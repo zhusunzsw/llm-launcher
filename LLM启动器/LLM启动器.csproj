@@ -13,12 +13,5 @@
   <ItemGroup>
     <!-- config.json 随构建复制到输出目录；运行时用 AppContext.BaseDirectory 定位 -->
     <None Update="config.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- Tests/ 是独立工程：父工程默认的 **/*.cs 通配会把它一并编进 WinExe，必须排除 -->
-    <Compile Remove="Tests/**" />
-    <None Remove="Tests/**" />
-    <!-- 让 Tests 工程能直接测 ParamService / LauncherService 的 internal 纯函数（§7、§13） -->
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>Tests</_Parameter1>
-    </AssemblyAttribute>
   </ItemGroup>
 </Project>

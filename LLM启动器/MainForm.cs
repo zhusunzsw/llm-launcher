@@ -54,6 +54,7 @@ public partial class MainForm : Form
     // ---------------- 扫描 / 刷新 ----------------
     private void RefreshAll()
     {
+        _cfg.Reload();   // 刷新 = 重读 config.json（§9.1），再重扫引擎目录
         _engines = _eng.GetEngines(_cfg.Current);
 
         EngineCb.Items.Clear();

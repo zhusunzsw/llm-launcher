@@ -40,6 +40,22 @@ public static class ConfigServiceTests
             Check.Equal("ninfer", ConfigService.Normalize("NInfer"), "NInfer → ninfer");
             Check.Equal("", ConfigService.Normalize(""), "空串保持空");
         });
+        TestRunner.Case("Config: Reload() 重读 config.json 并清空旧警告", () =>
+        {
+            var dir = MakeTempDir();
+            try
+            {
+                var svc = new ConfigService(dir);   // 无文件 → 警告
+                Check.True(svc.Warnings.Count > 0, "缺配置应有警告");
+
+                File.WriteAllText(Path.Combine(dir, "config.json"),
+                    "{\"引擎目录\": \"引擎\", \"模型目录\": \"模型\"}");
+                svc.Reload();
+                Check.Equal(0, svc.Warnings.Count, "重载成功后旧警告应清空");
+                Check.Equal(Path.GetFullPath(Path.Combine(dir, "引擎")), svc.Current.EngineDir, "新配置生效");
+            }
+            finally { DeleteDir(dir); }
+        });
     }
 
     private static string MakeTempDir() =>

@@ -37,7 +37,7 @@ public sealed class ConfigService
     public string AppRoot { get; }
 
     /// <summary>读取结果（读失败时是空配置 + Warnings，不抛异常）</summary>
-    public Config Current { get; }
+    public Config Current { get; private set; } = new();
 
     /// <summary>配置缺失 / 解析失败等警告（UI 提示用）</summary>
     public List<string> Warnings { get; } = new();
@@ -47,6 +47,13 @@ public sealed class ConfigService
     public ConfigService(string? appRoot = null)
     {
         AppRoot = string.IsNullOrWhiteSpace(appRoot) ? AppContext.BaseDirectory : appRoot;
+        Current = Load();
+    }
+
+    /// <summary>重新读取 config.json（刷新按钮调用）；清空旧警告后再加载。</summary>
+    public void Reload()
+    {
+        Warnings.Clear();
         Current = Load();
     }
 

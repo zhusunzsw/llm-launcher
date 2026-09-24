@@ -11,7 +11,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- 第 10 步 Program.cs 落地前，父工程无 Main：作为依赖构建时强制 Library（直接构建仍用 -p:OutputType=Library） -->
-    <ProjectReference Include="..\LLM启动器.csproj" AdditionalProperties="OutputType=Library" />
+    <ProjectReference Include="..\LLM启动器.csproj" />
   </ItemGroup>
 </Project>

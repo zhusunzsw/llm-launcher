@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using LLM启动器.Data;
+
+namespace LLM启动器.Core;
+
+/// <summary>启动引擎、转发日志、停止进程树。</summary>
+public sealed class LauncherService : IDisposable
+{
+    private const int MaxLogLines = 2000;
+
+    private readonly object _gate = new();
+    private readonly List<string> _logs = new(MaxLogLines);
+    private Process? _proc;
+
+    /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 §9）</summary>
+    public event Action<string>? LogLine;
+
+    /// <summary>子进程退出时触发。**在后台线程**，参数 = 退出代码</summary>
+    public event Action<int>? Exited;
+
+    public bool IsRunning
+    {
+        get { lock (_gate) { return _proc != null && !_proc.HasExited; } }
+    }
+
+    public IReadOnlyList<string> LogLines { get { lock (_gate) return _logs.ToArray(); } }
+
+    /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。</summary>
+    public static List<string> BuildArgs(Engine engine, Model model, Param? param)
+    {
+        var args = new List<string>();
+
+        // 传模型：llama 用 "-m <path>"；NInfer 的 ModelArgFlag 为空 ⇒ 位置参数 "<path>"
+        if (!string.IsNullOrWhiteSpace(engine.ModelArgFlag))
+            args.Add(engine.ModelArgFlag);
+        args.Add(model.Path);
+
+        // 二选一：有同名 .txt 只用 .txt；没有才用引擎默认参数
+        if (param != null && param.HasFile)
+            args.AddRange(param.Args);
+        else
+            args.AddRange(engine.DefaultArgs);
+
+        return args;
+    }
+
+    /// <summary>可读命令行（仅为 UI 展示；启动走 ArgumentList）。</summary>
+    public static string Preview(Engine engine, Model model, Param? param) =>
+        engine.BinaryPath + " " + string.Join(" ", BuildArgs(engine, model, param).Select(Quote));
+
+    private static string Quote(string a) =>
+        a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
+            ? a
+            : "\"" + a.Replace("\"", "\\\"") + "\"";
+
+    public bool Start(Engine engine, Model model, Param? param, out string error)
+    {
+        error = string.Empty;
+
+        lock (_gate)
+        {
+            if (_proc != null && !_proc.HasExited)
+            {
+                error = "已有引擎在运行，请先停止。";
+                return false;
+            }
+        }
+
+        if (!File.Exists(engine.BinaryPath)) { error = $"找不到可执行文件: {engine.BinaryPath}"; return false; }
+        if (!File.Exists(model.Path))        { error = $"模型文件不存在: {model.Path}"; return false; }
+
+        var psi = new ProcessStartInfo
+        {
+            FileName               = engine.BinaryPath,
+            UseShellExecute        = false,   // 必须 false，否则拿不到 stdout/stderr
+            CreateNoWindow         = true,
+            WorkingDirectory       = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError  = true,
+        };
+        foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
+
+        try
+        {
+            lock (_gate) { _logs.Clear(); }
+
+            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
+            p.ErrorDataReceived  += OnError;
+            p.Exited             += OnExited;     // EventHandler
+
+            Append($"[cmd] {Preview(engine, model, param)}");
+            if (!p.Start()) { error = "Process.Start 返回 false"; return false; }
+
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            lock (_gate) { _proc = p; }
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"启动异常: {ex.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>停止：先 taskkill 杀**整个进程树**（子进程也要清），再兜底 Kill。</summary>
+    public void Stop()
+    {
+        Process? p;
+        lock (_gate) { p = _proc; }
+
+        if (p != null)
+        {
+            try
+            {
+                if (!p.HasExited)
+                {
+                    // UseShellExecute 必须 false：true 时不允许重定向，会抛 InvalidOperationException
+                    var psi = new ProcessStartInfo
+                    {
+                        FileName              = Path.Combine(Environment.SystemDirectory, "taskkill.exe"),
+                        UseShellExecute       = false,
+                        CreateNoWindow        = true,
+                        RedirectStandardError = true,
+                    };
+                    psi.ArgumentList.Add("/F");
+                    psi.ArgumentList.Add("/T");
+                    psi.ArgumentList.Add("/PID");
+                    psi.ArgumentList.Add(p.Id.ToString());
+                    using var tk = Process.Start(psi);
+                    tk?.WaitForExit(5000);
+                }
+            }
+            catch { /* taskkill 失败不致命，下面还有 Kill */ }
+
+            try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch { }
+        }
+
+        lock (_gate)
+        {
+            var done = _proc;
+            _proc = null;
+            done?.Dispose();
+        }
+    }
+
+    public void Dispose() => Stop();
+
+    private void OnOutput(object? s, DataReceivedEventArgs e) => Append(e.Data);
+    private void OnError(object? s, DataReceivedEventArgs e)  => Append("[stderr] " + e.Data);
+
+    private void OnExited(object? s, EventArgs e)
+    {
+        var code = -1;
+        var p = s as Process;
+        try { if (p != null) code = p.ExitCode; } catch { }
+
+        lock (_gate) { if (ReferenceEquals(_proc, p)) _proc = null; }
+        p?.Dispose();
+
+        Append($"[done] 进程已退出，退出代码: {code}");
+        Exited?.Invoke(code);
+    }
+
+    private void Append(string? line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+        lock (_gate)
+        {
+            _logs.Add(line);
+            if (_logs.Count > MaxLogLines) _logs.RemoveAt(0);
+        }
+        LogLine?.Invoke(line);   // 注意：在后台线程触发
+    }
+}

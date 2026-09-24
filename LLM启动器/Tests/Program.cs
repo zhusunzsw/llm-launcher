@@ -8,6 +8,7 @@ public static class Program
         EngineServiceTests.Register();
         ModelServiceTests.Register();
         ParamServiceTests.Register();
+        LauncherServiceTests.Register();
         return TestRunner.RunAll();
     }
 }

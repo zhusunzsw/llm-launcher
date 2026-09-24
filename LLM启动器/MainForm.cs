@@ -27,6 +27,10 @@ public partial class MainForm : Form
     private Param?  _selParam;
     private System.Windows.Forms.Timer? _copyTimer;
 
+    // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
+    private NotifyIcon? _trayIcon;
+    private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
+
     // 日志分级配色（对应原型 B 风格）
     private static readonly Color CInfo = Color.FromArgb(154, 164, 178);
     private static readonly Color CWarn = Color.FromArgb(210, 153, 34);
@@ -52,15 +56,66 @@ public partial class MainForm : Form
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
 
+        SetupTray();
         SetRunning(false);
+    }
+
+    // ---------------- 托盘 ----------------
+    private void SetupTray()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("显示主窗口", null, (_, _) => ShowFromTray());
+        menu.Items.Add("退出",       null, (_, _) => ExitFromTray());
+
+        _trayIcon = new NotifyIcon
+        {
+            Text   = "大模型启动器",
+            Icon   = Icon ?? SystemIcons.Application,
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowFromTray();
+    }
+
+    private void ShowFromTray()
+    {
+        if (IsDisposed) return;
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void ExitFromTray()
+    {
+        _trayExit = true;
+        Close();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _trayIcon?.Visible = false;   // 真退出才走这里；先隐藏再释放，避免任务栏残留图标
+        _trayIcon?.Dispose();
+        base.OnFormClosed(e);
     }
 
     private void OnFormClosing(object? s, FormClosingEventArgs e)
     {
+        // 普通关窗（点右上角 ×）：问一句「缩小到托盘还是退出」；
+        // 从托盘菜单「退出」点过来（_trayExit）则直接走真退出流程。
+        if (!_trayExit && e.CloseReason == CloseReason.UserClosing)
+        {
+            var r = MessageBox.Show(
+                "缩小到托盘（引擎继续运行），还是退出程序？", "大模型启动器",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) { e.Cancel = true; return; }
+            if (r == DialogResult.Yes)    { e.Cancel = true; Hide(); return; }   // 缩小到托盘
+            // No = 退出 → 继续往下走
+        }
+
         if (!_launch.IsRunning) return;
-        var r = MessageBox.Show("引擎仍在运行，退出将强制停止它。继续？", "确认退出",
+        var r2 = MessageBox.Show("引擎仍在运行，退出将强制停止它。继续？", "确认退出",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (r != DialogResult.Yes) { e.Cancel = true; return; }
+        if (r2 != DialogResult.Yes) { e.Cancel = true; return; }
         _launch.Stop();   // 不留孤儿进程（llama-server / ninfer-serve 会一直占显存）
     }
 

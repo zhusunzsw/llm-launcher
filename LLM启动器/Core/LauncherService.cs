@@ -81,6 +81,9 @@ public sealed class LauncherService : IDisposable
             WorkingDirectory       = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError  = true,
+            // 两个引擎都输出 UTF-8；不设则 WinExe 无控制台时按系统 ANSI(936) 解码 → 中文乱码
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding  = System.Text.Encoding.UTF8,
         };
         foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
 

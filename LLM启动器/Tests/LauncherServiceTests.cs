@@ -87,6 +87,31 @@ public static class LauncherServiceTests
                 try { Directory.Delete(modelDir, recursive: true); } catch (Exception) { }
             }
         });
+        TestRunner.Case("Launcher: 重定向子进程输出按 UTF-8 解码（中文不乱码）", () =>
+        {
+            var self = Environment.ProcessPath
+                       ?? throw new Exception("拿不到当前进程 exe 路径");
+            var eng = new Engine { BinaryPath = self, ModelArgFlag = "",
+                                   DefaultArgs = new List<string> { "--probe-utf8" } };
+            using var svc = new LauncherService();
+            var lines = new System.Collections.Generic.List<string>();
+            var gate = new object();
+            using var exited = new System.Threading.ManualResetEventSlim(false);
+            svc.LogLine += l => { Console.Error.WriteLine($"[diag] logline {DateTime.Now:HH:mm:ss.fff}: {l}"); lock (gate) lines.Add(l); };
+            svc.Exited   += _ => { Console.Error.WriteLine($"[diag] exited {DateTime.Now:HH:mm:ss.fff}"); exited.Set(); };
+
+            Check.True(svc.Start(eng, Model(self), null, out var err), $"启动应成功: {err}");
+            Console.Error.WriteLine($"[diag] Start ok at {DateTime.Now:HH:mm:ss.fff}");
+            Check.True(exited.Wait(TimeSpan.FromSeconds(15)), "15 秒内子进程应退出");
+
+            // ReadLine 交付可与 Exited 交错，[cmd]/[done]/[stderr] 行会夹在中间；
+            // 不取"最后一行"，而是断言整批日志**存在**预期 UTF-8 行（位置无关，
+            // 与真实引擎多行交错日志一致）。给一点时间让可能的尾随 ReadLine 落齐。
+            System.Threading.Thread.Sleep(100);
+            bool found;
+            lock (gate) found = lines.Contains("加载模型: 大模型启动器/模型/models/Qwen3.8-27B 完成 ✓");
+            Check.True(found, "UTF-8 日志应含原文中文行（验证子进程输出按 UTF-8 解码）");
+        });
     }
 
     private static Engine Llama(string? binaryPath = null) => new()

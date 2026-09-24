@@ -6,6 +6,7 @@ public static class Program
     {
         ConfigServiceTests.Register();
         EngineServiceTests.Register();
+        ModelServiceTests.Register();
         return TestRunner.RunAll();
     }
 }

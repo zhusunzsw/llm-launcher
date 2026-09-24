@@ -7,6 +7,7 @@ public static class Program
         ConfigServiceTests.Register();
         EngineServiceTests.Register();
         ModelServiceTests.Register();
+        ParamServiceTests.Register();
         return TestRunner.RunAll();
     }
 }

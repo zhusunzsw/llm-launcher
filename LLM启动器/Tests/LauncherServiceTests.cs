@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Diagnostics;
 using LLM启动器.Core;
 using LLM启动器.Data;
 using Tests;
@@ -111,6 +114,42 @@ public static class LauncherServiceTests
             bool found;
             lock (gate) found = lines.Contains("加载模型: 大模型启动器/模型/models/Qwen3.8-27B 完成 ✓");
             Check.True(found, "UTF-8 日志应含原文中文行（验证子进程输出按 UTF-8 解码）");
+        });
+
+        TestRunner.Case("Launcher: 启动竞态 — 已 Dispose 的 _proc 使 IsRunning 不抛（缺陷#5）", () =>
+        {
+            using var svc = new LauncherService();
+            // 用反射把 _proc 指向一个已退出且已 Dispose 的 Process，
+            // 模拟子进程极快退出的终态：修复前 IsRunning 会抛 InvalidOperationException。
+            var field = typeof(LauncherService).GetField("_proc", BindingFlags.NonPublic | BindingFlags.Instance);
+            var fakePsi = new ProcessStartInfo { FileName = "cmd.exe", UseShellExecute = false };
+            var p = new Process { StartInfo = fakePsi };
+            p.Start();
+            p.WaitForExit();
+            p.Dispose();
+            field.SetValue(svc, p);
+
+            Check.True(!svc.IsRunning, "已 Dispose 的 _proc：IsRunning 应返回 false 且不抛");
+            // 再跑一次确认幂等
+            Check.True(!svc.IsRunning, "重复调用仍不抛");
+        });
+
+        TestRunner.Case("Launcher: Start — 快速退出子进程不遗留孤儿，Exited 后 IsRunning=false（缺陷#5）", () =>
+        {
+            var self = Environment.ProcessPath
+                         ?? throw new Exception("拿不到当前进程 exe 路径");
+            var eng = new Engine { BinaryPath = self, ModelArgFlag = "",
+                                   DefaultArgs = new List<string> { "--probe-utf8" } };
+            using var svc = new LauncherService();
+            var exited = new ManualResetEventSlim(false);
+            svc.Exited += _ => exited.Set();
+
+            var ok = svc.Start(eng, Model(self), null, out var err);
+            Check.True(ok, $"启动应成功: {err}");
+            Check.True(exited.Wait(TimeSpan.FromSeconds(15)), "子进程应在 15 秒内退出");
+            Thread.Sleep(100);
+            // Exited 已触发，_proc 已被 OnExited 置 null；IsRunning 必须返回 false 且不抛
+            Check.True(!svc.IsRunning, "子进程退出后 IsRunning 应为 false");
         });
     }
 

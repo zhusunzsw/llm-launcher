@@ -24,7 +24,16 @@ public sealed class LauncherService : IDisposable
 
     public bool IsRunning
     {
-        get { lock (_gate) { return _proc != null && !_proc.HasExited; } }
+        get
+        {
+            lock (_gate)
+            {
+                var p = _proc;
+                if (p == null) return false;
+                try { return !p.HasExited; }
+                catch { return false; }   // 已 Dispose 的 Process：不抛，视为已停（启动竞态兜底）
+            }
+        }
     }
 
     public IReadOnlyList<string> LogLines { get { lock (_gate) return _logs.ToArray(); } }
@@ -87,25 +96,34 @@ public sealed class LauncherService : IDisposable
         };
         foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
 
+        var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
+        p.ErrorDataReceived  += OnError;
+        p.Exited             += OnExited;     // EventHandler
+
         try
         {
             lock (_gate) { _logs.Clear(); }
-
-            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
-            p.ErrorDataReceived  += OnError;
-            p.Exited             += OnExited;     // EventHandler
-
             Append($"[cmd] {Preview(engine, model, param)}");
-            if (!p.Start()) { error = "Process.Start 返回 false"; return false; }
-
+            if (!p.Start())
+            {
+                p.Dispose();
+                error = "Process.Start 返回 false";
+                return false;
+            }
+            // 先置位 _proc 再 Begin*：子进程即使极快退出，OnExited 也能
+            // ReferenceEquals(_proc, p) 命中并置 _proc=null，避免把已 Dispose 的
+            // Process 挂到 _proc 上（启动竞态）。
+            lock (_gate) { _proc = p; }
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
-            lock (_gate) { _proc = p; }
             return true;
         }
         catch (Exception ex)
         {
+            // Begin* 可能因子进程已退出而抛：清掉 _proc、dispose p，不留孤儿。
+            lock (_gate) { if (ReferenceEquals(_proc, p)) _proc = null; }
+            p?.Dispose();
             error = $"启动异常: {ex.Message}";
             return false;
         }

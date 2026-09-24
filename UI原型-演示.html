@@ -1,0 +1,532 @@
+<!doctype html>
+<!--
+  PROTOTYPE — 一次性原型，非生产代码
+  问题：本地大模型启动器主窗口"应该长什么样？"
+  4 个变体，经 ?variant= 切换：
+    A = 当前基线（还原现有 WinForms 布局，仅作对照）
+    B = 深色控制台（开发者工具风格）
+    C = 浅色卡片（现代仪表盘风格）
+    D = 分步引导（向导式流程）
+  单文件 HTML，双击即可打开。底部浮动条为原型切换器（非设计内容）。
+-->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>本地大模型启动器 — UI 原型</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: linear-gradient(160deg, #c9ced6, #b2b8c3);
+    font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+  }
+  /* ── 共享窗口外壳（仅用于演示"这是应用窗口"）────────────── */
+  .win { width: 1020px; border-radius: 10px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.4); }
+  .win-titlebar {
+    height: 38px; background: #1c2027; display: flex; align-items: center; padding: 0 14px; gap: 10px;
+  }
+  .win-dots { display: flex; gap: 7px; }
+  .win-dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .win-dots i:nth-child(1){ background:#ff5f57; } .win-dots i:nth-child(2){ background:#febc2e; } .win-dots i:nth-child(3){ background:#28c840; }
+  .win-title { flex: 1; text-align: center; color: #9aa3b2; font-size: 13px; letter-spacing: 1px; }
+  .win-body { height: 640px; position: relative; }
+
+  /* ═══════════ A — 当前基线（还原现有 WinForms） ═══════════ */
+  .a-body { background: #f0f0f0; color: #000; font-size: 12px; display: flex; flex-direction: column; height: 640px; }
+  .a-top { height: 190px; padding: 14px 12px 0; }
+  .a-row { display: flex; align-items: center; margin-bottom: 14px; gap: 8px; }
+  .a-row label { width: 36px; }
+  .a-body select {
+    font: 12px "Segoe UI"; height: 26px; border: 1px solid #7a7a7a; background: #fff; padding: 0 4px;
+  }
+  .a-engine-sel { width: 340px; } .a-model-sel { width: 430px; }
+  .a-body button {
+    font: 12px "Segoe UI"; background: #e1e1e1; border: 1px solid #8e8f92; padding: 4px 16px; cursor: pointer;
+  }
+  .a-body button:hover { background: #e8e8e8; }
+  .a-body button:disabled { color: #9b9b9b; border-color: #c0c0c0; }
+  .a-param {
+    margin-top: 4px; width: 700px; height: 85px; background: #fff; border: 1px solid #7a7a7a;
+    font: 12px Consolas, monospace; padding: 6px 8px; overflow: auto; white-space: pre-wrap;
+  }
+  .a-log { flex: 1; min-height: 0; background: #fff; border: 1px solid #7a7a7a; margin: 0 12px; font: 12px Consolas, monospace; padding: 4px 8px; overflow: auto; white-space: pre; }
+  .a-bottom { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+
+  /* ═══════════ B — 深色控制台 ═══════════ */
+  .b-body { background: #101318; color: #d6dbe3; height: 640px; display: flex; flex-direction: column; }
+  .b-top { height: 52px; display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid #232936; }
+  .b-brand { font-size: 14px; font-weight: 600; color: #eef1f6; display: flex; align-items: center; gap: 8px; }
+  .b-brand i { width: 9px; height: 9px; border-radius: 50%; background: #5b8cff; box-shadow: 0 0 8px #5b8cff; }
+  .b-seg { display: flex; background: #1a1f28; border: 1px solid #2a303b; border-radius: 7px; padding: 2px; margin-left: 12px; }
+  .b-seg button {
+    font: 12px "Segoe UI", "Microsoft YaHei"; color: #8b94a3; background: transparent; border: 0;
+    padding: 5px 16px; border-radius: 5px; cursor: pointer;
+  }
+  .b-seg button.on { background: #2a3550; color: #cfe0ff; }
+  .b-rescan {
+    margin-left: auto; font: 12px "Segoe UI", "Microsoft YaHei"; color: #8b94a3; background: transparent;
+    border: 1px solid #2a303b; border-radius: 6px; padding: 5px 14px; cursor: pointer;
+  }
+  .b-rescan:hover { color: #d6dbe3; border-color: #3a4254; }
+  .b-main { flex: 1; display: grid; grid-template-columns: 330px 1fr; gap: 12px; padding: 12px 16px; min-height: 0; }
+  .b-left { background: #151922; border: 1px solid #232936; border-radius: 8px; display: flex; flex-direction: column; min-height: 0; }
+  .b-sec { font-size: 12px; color: #8b94a3; padding: 10px 12px 6px; display: flex; justify-content: space-between; }
+  .b-sec b { color: #d6dbe3; font-weight: 600; }
+  .b-sec .cnt { color: #556; }
+  .b-models { flex: 1; overflow: auto; padding: 0 8px 8px; }
+  .b-model { padding: 9px 10px; border-radius: 6px; cursor: pointer; border: 1px solid transparent; border-left: 2px solid transparent; margin-bottom: 4px; }
+  .b-model:hover { background: #1c212b; }
+  .b-model.on { background: #1d2534; border-color: #2a303b; border-left-color: #5b8cff; }
+  .b-model .nm { font-size: 13px; color: #d6dbe3; word-break: break-all; }
+  .b-model .sz { font-size: 11px; color: #6b7484; margin-top: 3px; }
+  .b-right { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+  .b-cmd { background: #151922; border: 1px solid #232936; border-radius: 8px; }
+  .b-cmd-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid #1f2530; font-size: 12px; color: #8b94a3; }
+  .b-cmd-head button { font: 11px "Segoe UI"; color: #5b8cff; background: none; border: 0; cursor: pointer; }
+  .b-cmd pre { padding: 10px 12px; font: 12px Consolas, monospace; color: #a8d0ff; white-space: pre-wrap; word-break: break-all; }
+  .b-cmd-note { padding: 0 12px 9px; font-size: 11px; color: #5a6374; }
+  .b-log { flex: 1; background: #0c0f14; border: 1px solid #232936; border-radius: 8px; display: flex; flex-direction: column; min-height: 0; }
+  .b-log-head { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; color: #8b94a3; border-bottom: 1px solid #1f2530; }
+  .b-log-head a { color: #5b8cff; cursor: pointer; text-decoration: none; }
+  .b-log-body { flex: 1; overflow: auto; padding: 8px 12px; font: 12px Consolas, monospace; line-height: 1.7; }
+  .l-t { color: #4a5262; margin-right: 8px; }
+  .l-info { color: #aab3c0; } .l-ok { color: #3fb950; } .l-warn { color: #d29922; } .l-err { color: #f85149; }
+  .b-bottom { height: 56px; display: flex; align-items: center; padding: 0 16px; border-top: 1px solid #232936; background: #12151c; }
+  .b-status { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #8b94a3; }
+  .b-dot { width: 9px; height: 9px; border-radius: 50%; background: #555e6e; }
+  .b-dot.starting { background: #d29922; animation: pulse 1s infinite; }
+  .b-dot.running { background: #3fb950; box-shadow: 0 0 8px #3fb950; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .b-actions { margin-left: auto; display: flex; gap: 10px; }
+  .b-start { font: 13px "Segoe UI", "Microsoft YaHei"; background: #238636; color: #fff; border: 1px solid #2ea043; padding: 8px 26px; border-radius: 6px; cursor: pointer; }
+  .b-start:hover { background: #2c9a44; }
+  .b-start:disabled { background: #1d3a27; border-color: #24502f; color: #6f8f77; cursor: default; }
+  .b-stop { font: 13px "Segoe UI", "Microsoft YaHei"; background: transparent; color: #f85149; border: 1px solid rgba(248,81,73,.4); padding: 8px 20px; border-radius: 6px; cursor: pointer; }
+  .b-stop:hover { background: rgba(248,81,73,.1); }
+  .b-stop:disabled { color: #6b5050; border-color: #3a2c2c; cursor: default; }
+
+  /* ═══════════ C — 浅色卡片 ═══════════ */
+  .c-body { background: #f3f5f9; height: 640px; display: flex; flex-direction: column; }
+  .c-head { padding: 20px 24px 14px; display: flex; align-items: flex-start; }
+  .c-head h1 { font-size: 20px; color: #1f2937; font-weight: 700; letter-spacing: .5px; }
+  .c-head p { font-size: 12px; color: #8a94a6; margin-top: 4px; }
+  .c-rescan { margin-left: auto; font: 12px "Segoe UI", "Microsoft YaHei"; color: #5b6472; background: #fff; border: 1px solid #dfe4ec; border-radius: 7px; padding: 7px 16px; cursor: pointer; }
+  .c-rescan:hover { border-color: #b9c2d0; color: #1f2937; }
+  .c-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto auto 1fr; gap: 12px; padding: 0 24px 12px; }
+  .c-card { background: #fff; border: 1px solid #e3e8ef; border-radius: 10px; box-shadow: 0 1px 3px rgba(16,24,40,.05); display: flex; flex-direction: column; min-height: 0; }
+  .c-card-title { font-size: 12px; font-weight: 600; color: #8a94a6; letter-spacing: 1px; padding: 12px 14px 8px; display: flex; align-items: center; gap: 6px; }
+  .c-card-title .n { background: #eef1f7; color: #5b6472; border-radius: 10px; font-size: 11px; padding: 1px 8px; }
+  .c-eng { padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+  .c-eng-row { display: flex; align-items: center; gap: 12px; border: 1px solid #e3e8ef; border-radius: 8px; padding: 10px 12px; cursor: pointer; }
+  .c-eng-row:hover { background: #f8fafd; }
+  .c-eng-row.on { border-color: #2563eb; background: #eff4ff; box-shadow: 0 0 0 1px #2563eb inset; }
+  .c-eng-icon { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; color: #fff; }
+  .c-eng-row.on .c-eng-icon { background: #2563eb; }
+  .c-eng-row:not(.on) .c-eng-icon { background: #dfe4ec; color: #8a94a6; }
+  .c-eng-nm { font-size: 14px; color: #1f2937; font-weight: 600; }
+  .c-eng-ds { font-size: 11px; color: #98a1b3; margin-top: 2px; }
+  .c-models { flex: 1; overflow: auto; padding: 4px 10px 10px; }
+  .c-model { display: flex; justify-content: space-between; align-items: center; border: 1px solid #e3e8ef; border-radius: 8px; padding: 9px 12px; margin-bottom: 7px; cursor: pointer; }
+  .c-model:hover { background: #f8fafd; }
+  .c-model.on { border-color: #2563eb; background: #eff4ff; box-shadow: 0 0 0 1px #2563eb inset; }
+  .c-model .nm { font-size: 13px; color: #1f2937; word-break: break-all; }
+  .c-model .sz { font-size: 11px; color: #98a1b3; margin-top: 2px; }
+  .c-model .fsz { font-size: 12px; color: #8a94a6; white-space: nowrap; margin-left: 10px; }
+  .c-cmd-card, .c-log-card { grid-column: 1 / -1; }
+  .c-cmd-wrap { padding: 2px 14px 12px; }
+  .c-cmd-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .c-cmd-head span { font-size: 11px; color: #98a1b3; }
+  .c-cmd-head button { font: 11px "Segoe UI"; color: #2563eb; background: #eff4ff; border: 0; border-radius: 5px; padding: 3px 10px; cursor: pointer; }
+  .c-cmd { background: #171b22; color: #a8d0ff; font: 12px Consolas, monospace; border-radius: 8px; padding: 10px 12px; white-space: pre-wrap; word-break: break-all; }
+  .c-cmd-note { font-size: 11px; color: #98a1b3; margin-top: 6px; }
+  .c-log-body { flex: 1; overflow: auto; background: #fbfcfe; border-radius: 0 0 10px 10px; padding: 8px 14px; font: 12px Consolas, monospace; line-height: 1.7; }
+  .c-foot { height: 62px; background: #fff; border-top: 1px solid #e3e8ef; display: flex; align-items: center; padding: 0 24px; }
+  .c-status { display: flex; align-items: center; gap: 9px; font-size: 13px; color: #8a94a6; }
+  .c-dot { width: 9px; height: 9px; border-radius: 50%; background: #c3cad6; }
+  .c-dot.starting { background: #f59e0b; animation: pulse 1s infinite; }
+  .c-dot.running { background: #16a34a; box-shadow: 0 0 8px rgba(22,163,74,.6); }
+  .c-actions { margin-left: auto; display: flex; gap: 10px; }
+  .c-stop { font: 13px "Segoe UI", "Microsoft YaHei"; background: #fff; color: #dc2626; border: 1px solid #f3c2c2; padding: 9px 22px; border-radius: 8px; cursor: pointer; }
+  .c-stop:hover { background: #fef2f2; }
+  .c-stop:disabled { color: #b6bcc8; border-color: #e3e8ef; cursor: default; }
+  .c-start { font: 14px "Segoe UI", "Microsoft YaHei"; font-weight: 600; background: linear-gradient(135deg, #2563eb, #3b76f7); color: #fff; border: 0; padding: 10px 34px; border-radius: 8px; cursor: pointer; box-shadow: 0 2px 8px rgba(37,99,235,.35); }
+  .c-start:hover { filter: brightness(1.08); }
+  .c-start:disabled { background: #c8d4ee; box-shadow: none; cursor: default; }
+
+  /* ═══════════ D — 分步引导 ═══════════ */
+  .d-body { background: #f7f8fa; height: 640px; display: flex; flex-direction: column; }
+  .d-top { height: 52px; background: #fff; border-bottom: 1px solid #e5e8ee; display: flex; align-items: center; padding: 0 20px; gap: 14px; }
+  .d-top .t { font-size: 15px; font-weight: 700; color: #1f2937; }
+  .d-rescan { margin-left: auto; font: 12px "Segoe UI", "Microsoft YaHei"; color: #5b6472; background: #fff; border: 1px solid #dfe4ec; border-radius: 7px; padding: 6px 14px; cursor: pointer; }
+  .d-rescan:hover { border-color: #b9c2d0; }
+  .d-main { flex: 1; display: grid; grid-template-columns: 250px 1fr; min-height: 0; }
+  .d-rail { background: #fff; border-right: 1px solid #e5e8ee; padding: 18px 14px; display: flex; flex-direction: column; }
+  .d-step { display: flex; gap: 12px; cursor: pointer; position: relative; padding-bottom: 26px; }
+  .d-step:not(:last-child)::before { content: ""; position: absolute; left: 15px; top: 34px; bottom: 0; width: 2px; background: #e5e8ee; }
+  .d-step.done:not(:last-child)::before { background: #b7e0cd; }
+  .d-circle { width: 32px; height: 32px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; background: #eef0f4; color: #98a1b3; border: 2px solid transparent; }
+  .d-step.active .d-circle { background: #0d9488; color: #fff; box-shadow: 0 0 0 4px rgba(13,148,136,.15); }
+  .d-step.done .d-circle { background: #e6f6f0; color: #0d9488; border-color: #0d9488; }
+  .d-step-nm { font-size: 14px; color: #6b7280; padding-top: 6px; }
+  .d-step.active .d-step-nm { color: #1f2937; font-weight: 600; }
+  .d-step.done .d-step-nm { color: #0d9488; }
+  .d-step-sub { font-size: 11px; color: #98a1b3; margin-top: 2px; word-break: break-all; }
+  .d-pane { padding: 22px 26px; overflow: auto; display: flex; flex-direction: column; min-height: 0; }
+  .d-pane h2 { font-size: 17px; color: #1f2937; margin-bottom: 4px; }
+  .d-pane .hint { font-size: 12px; color: #98a1b3; margin-bottom: 16px; }
+  .d-eng-card { display: flex; align-items: center; gap: 14px; border: 1px solid #e5e8ee; border-radius: 10px; padding: 14px 16px; cursor: pointer; background: #fff; margin-bottom: 12px; }
+  .d-eng-card:hover { border-color: #9ecfc4; }
+  .d-eng-card.on { border-color: #0d9488; box-shadow: 0 0 0 1px #0d9488 inset; background: #f2fbf8; }
+  .d-eng-icon { width: 40px; height: 40px; border-radius: 10px; background: #eef0f4; color: #98a1b3; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 700; }
+  .d-eng-card.on .d-eng-icon { background: #0d9488; color: #fff; }
+  .d-eng-nm { font-size: 15px; font-weight: 600; color: #1f2937; }
+  .d-eng-ds { font-size: 12px; color: #98a1b3; margin-top: 3px; }
+  .d-model-row { display: flex; justify-content: space-between; align-items: center; border: 1px solid #e5e8ee; border-radius: 9px; padding: 12px 14px; background: #fff; cursor: pointer; margin-bottom: 10px; }
+  .d-model-row:hover { border-color: #9ecfc4; }
+  .d-model-row.on { border-color: #0d9488; box-shadow: 0 0 0 1px #0d9488 inset; background: #f2fbf8; }
+  .d-model-row .nm { font-size: 14px; color: #1f2937; word-break: break-all; }
+  .d-model-row .sz { font-size: 11px; color: #98a1b3; margin-top: 2px; }
+  .d-model-row .fsz { font-size: 12px; color: #8a94a6; white-space: nowrap; margin-left: 10px; }
+  .d-cmd-box { background: #171b22; color: #a8d0ff; font: 12px Consolas, monospace; border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; word-break: break-all; margin-bottom: 10px; }
+  .d-note { font-size: 12px; color: #98a1b3; background: #f0f7f5; border: 1px solid #d5ebe3; border-radius: 8px; padding: 10px 12px; }
+  .d-run { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+  .d-pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #6b7280; background: #fff; border: 1px solid #e5e8ee; border-radius: 20px; padding: 7px 16px; }
+  .d-pill i { width: 9px; height: 9px; border-radius: 50%; background: #b6bcc6; }
+  .d-pill.starting { color: #b45309; border-color: #fcd9a8; } .d-pill.starting i { background: #d29922; animation: pulse 1s infinite; }
+  .d-pill.running { color: #047857; border-color: #a7e3cd; } .d-pill.running i { background: #10b981; box-shadow: 0 0 6px #10b981; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .d-btn-start { font: 13px "Segoe UI", "Microsoft YaHei"; color: #fff; background: #0d9488; border: 0; border-radius: 8px; padding: 9px 26px; cursor: pointer; }
+  .d-btn-start:hover { filter: brightness(1.08); } .d-btn-start:disabled { background: #b9d8d3; cursor: default; }
+  .d-btn-stop { font: 13px "Segoe UI", "Microsoft YaHei"; color: #dc2626; background: #fff; border: 1px solid #f1c4c4; border-radius: 8px; padding: 9px 22px; cursor: pointer; }
+  .d-btn-stop:hover { background: #fef5f5; } .d-btn-stop:disabled { color: #b0a0a0; border-color: #e8dcdc; cursor: default; }
+  .d-log { flex: 1; min-height: 120px; background: #14181f; border-radius: 8px; overflow: auto; padding: 10px 14px; font: 12px Consolas, monospace; line-height: 1.7; }
+  .l-t { color: #4a5262; margin-right: 8px; }
+  .l-info { color: #aab3c0; } .l-ok { color: #3fb950; } .l-warn { color: #d29922; } .l-err { color: #f85149; }
+  .d-empty { flex: 1; display: flex; align-items: center; justify-content: center; color: #b6bcc6; font-size: 13px; }
+
+  /* ── 原型切换器（非设计内容）────────────────────────────── */
+  #switcher {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 99;
+    background: #14161c; color: #e8ebf0; border-radius: 999px; padding: 8px 10px;
+    display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.45);
+    font-size: 13px; user-select: none;
+  }
+  #switcher .tag { background: #f59e0b; color: #1a1205; border-radius: 999px; font-size: 10px; font-weight: 700; padding: 2px 8px; letter-spacing: 1px; }
+  #switcher button { background: none; border: 0; color: #cfd5e0; font-size: 16px; cursor: pointer; padding: 2px 8px; }
+  #switcher button:hover { color: #fff; }
+  #switcher .cur { min-width: 190px; text-align: center; }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="win-titlebar">
+    <span class="win-dots"><i></i><i></i><i></i></span>
+    <span class="win-title">本地大模型启动器 — 窗口尺寸 1020 × 678</span>
+  </div>
+  <div class="win-body" id="app"></div>
+</div>
+<div id="switcher">
+  <button id="sv-prev" title="上一个变体 (←)">←</button>
+  <span class="tag">PROTOTYPE</span>
+  <span class="cur" id="sv-cur"></span>
+  <button id="sv-next" title="下一个变体 (→)">→</button>
+</div>
+<script>
+"use strict";
+/* ── 桩数据（模拟真实引擎/模型扫描结果）────────────────────── */
+const ENGINES = {
+  llama_cpp: { label: "llama.cpp", exe: "llama-server.exe", models: [
+    { name: "Qwen3.6-27B-Q8_0.gguf",     size: "16.8 GB" },
+    { name: "Qwen3.5-14B-Q5_K_M.gguf",   size: "9.1 GB"  },
+    { name: "TinyLlama-1.1B-Q4_0.gguf",  size: "0.9 GB"  },
+  ]},
+  NInfer: { label: "NInfer", exe: "ninfer.exe", models: [
+    { name: "Qwen3.6-27B-NInfer.ninfer", size: "15.4 GB" },
+  ]},
+};
+const VARIANTS = [
+  ["A", "当前基线（对照）"],
+  ["B", "深色控制台"],
+  ["C", "浅色卡片"],
+  ["D", "分步引导"],
+];
+
+/* ── 状态（内存态，原型不持久化）────────────────────────────── */
+let S = null, timers = [];
+function resetState(preselect) {
+  S = { engine: preselect ? "llama_cpp" : null, mi: preselect ? 0 : null,
+        status: "idle", log: [], startTs: 0 };
+}
+function eng()  { return ENGINES[S.engine]; }
+function model(){ return S.mi == null ? null : eng().models[S.mi]; }
+function cmd() {
+  const m = model(); if (!m) return "（未选择模型）";
+  if (S.engine === "llama_cpp")
+    return `llama-server.exe --model "${m.name}" --host 127.0.0.1 --port 24548 -ncpu 8`;
+  const id = m.name.replace(/\.ninfer$/i, "").replace(/-ternary$/i, "");
+  return `ninfer.exe --model ${id} --host 127.0.0.1 --port 24548`;
+}
+function now() { const d = new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":"); }
+function addLog(type, text) { S.log.push({ t: now(), type, text }); if (S.log.length > 300) S.log.shift(); }
+function schedule(ms, fn) { timers.push(setTimeout(fn, ms)); }
+function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+function logHtml() {
+  return S.log.map(l => `<div class="l-${l.type}"><span class="l-t">${l.t}</span>${l.text}</div>`).join("");
+}
+
+/* ── 行为（各变体共用）──────────────────────────────────────── */
+function doStart() {
+  if (!model() || S.status !== "idle") return;
+  S.status = "starting"; render();
+  const m = model(), e = eng();
+  schedule(500,  () => { addLog("info", `正在启动 ${e.exe} …`); render(); });
+  schedule(1300, () => { addLog("info", `加载模型 ${m.name}（${m.size}）…`); render(); });
+  schedule(3400, () => { S.status = "running"; S.startTs = Date.now();
+                         addLog("ok", "模型加载完成");
+                         addLog("ok", "服务就绪 → http://127.0.0.1:24548"); render(); });
+}
+function doStop() {
+  clearTimers();
+  addLog("warn", "已发送停止信号，进程退出");
+  S.status = "idle"; render();
+}
+function doRescan() {
+  addLog("info", "重新扫描引擎与模型目录 …"); render();
+  schedule(900, () => { addLog("ok", `扫描完成：${Object.keys(ENGINES).length} 个引擎，${Object.values(ENGINES).reduce((n, e) => n + e.models.length, 0)} 个模型`); render(); });
+}
+function doCopy(btn) {
+  const c = cmd();
+  if (navigator.clipboard) navigator.clipboard.writeText(c).catch(() => {});
+  btn.textContent = "已复制 ✓"; setTimeout(() => { btn.textContent = "复制"; }, 1200);
+}
+function statusText() {
+  if (S.status === "starting") return "正在启动…";
+  if (S.status === "running")  return `运行中 · http://127.0.0.1:24548`;
+  return "已停止";
+}
+
+/* ── 变体渲染 ─────────────────────────────────────────────── */
+function renderA() { // 当前基线：还原现有 WinForms 四区布局
+  const e = ENGINES[S.engine] || {};
+  return `<div class="a-body">
+    <div class="a-top">
+      <div class="a-row"><label>引擎</label>
+        <select class="a-engine-sel">${Object.keys(ENGINES).map(k => `<option ${k===S.engine?"selected":""}>${k}</option>`).join("")}</select>
+        <button data-act="rescan">重新扫描</button></div>
+      <div class="a-row"><label>模型</label>
+        <select class="a-model-sel" id="m">${(e.models||[]).map((m, i) => `<option ${i===S.mi?"selected":""}>${m.name}</option>`).join("")}</select></div>
+      <div class="a-row"><label>参数</label></div>
+      <div class="a-param">${cmd()}</div>
+    </div>
+    <div class="a-log" id="log">${logHtml()}</div>
+    <div class="a-bottom">
+      <button data-act="start" ${S.status!=="idle"?"disabled":""}>启动</button>
+      <button data-act="stop" ${S.status==="idle"?"disabled":""}>停止</button>
+      <span>${statusText()}</span>
+    </div></div>`;
+}
+
+function renderB() { // 深色控制台
+  const e = ENGINES[S.engine] || {};
+  return `<div class="b-body">
+    <div class="b-top">
+      <div class="b-brand"><i></i>本地大模型启动器</div>
+      <div class="b-seg">${Object.keys(ENGINES).map(k => `<button data-eng="${k}" class="${k===S.engine?"on":""}">${k}</button>`).join("")}</div>
+      <button class="b-rescan" data-act="rescan">重新扫描</button>
+    </div>
+    <div class="b-main">
+      <div class="b-left">
+        <div class="b-sec"><span><b>模型</b></span><span class="cnt">${(e.models||[]).length} 个</span></div>
+        <div class="b-models">${(e.models||[]).map((m, i) =>
+          `<div class="b-model ${i===S.mi?"on":""}" data-mi="${i}"><div class="nm">${m.name}</div><div class="sz">${m.size}</div></div>`).join("")}
+        </div>
+      </div>
+      <div class="b-right">
+        <div class="b-cmd">
+          <div class="b-cmd-head"><span>启动命令</span><button data-act="copy">复制</button></div>
+          <pre>${cmd()}</pre>
+          <div class="b-cmd-note">参数读取自模型同名 .txt 文件（只读，# 开头为注释）</div>
+        </div>
+        <div class="b-log">
+          <div class="b-log-head"><span>运行日志</span><a data-act="clearlog">清空</a></div>
+          <div class="b-log-body" id="log">${logHtml()}</div>
+        </div>
+      </div>
+    </div>
+    <div class="b-bottom">
+      <div class="b-status"><span class="b-dot ${S.status}"></span>${statusText()}</div>
+      <div style="margin-left:auto;display:flex;gap:10px">
+        <button class="b-stop" data-act="stop" ${S.status==="idle"?"disabled":""}>停止</button>
+        <button class="b-start" data-act="start" ${S.status!=="idle"||!model()?"disabled":""}>启动服务</button>
+      </div>
+    </div></div>`;
+}
+
+function renderC() { // 浅色卡片
+  const e = ENGINES[S.engine] || {};
+  return `<div class="c-body">
+    <div class="c-head">
+      <div><h1>本地大模型启动器</h1><p>选择推理引擎与模型，一键启动本地推理服务</p></div>
+      <button class="c-rescan" data-act="rescan">重新扫描</button>
+    </div>
+    <div class="c-grid">
+      <div class="c-card">
+        <div class="c-card-title">① 推理引擎</div>
+        <div class="c-eng">${Object.entries(ENGINES).map(([k, v]) =>
+          `<div class="c-eng-row ${k===S.engine?"on":""}" data-eng="${k}">
+             <div class="c-eng-icon">${k === "llama_cpp" ? "LC" : "NI"}</div>
+             <div><div class="c-eng-nm">${k}</div><div class="c-eng-ds">${v.exe} · ${v.models.length} 个模型</div></div>
+           </div>`).join("")}
+        </div>
+      </div>
+      <div class="c-card">
+        <div class="c-card-title"><span>② 模型</span><span class="n">${(e.models||[]).length}</span></div>
+        <div class="c-models">${(e.models||[]).map((m, i) =>
+          `<div class="c-model ${i===S.mi?"on":""}" data-mi="${i}">
+             <div><div class="nm">${m.name}</div><div class="sz">${m.size}</div></div>
+           </div>`).join("")}
+        </div>
+      </div>
+      <div class="c-card c-cmd-card">
+        <div class="c-card-title">③ 启动命令</div>
+        <div class="c-cmd-wrap">
+          <div class="c-cmd-head"><span>参数来自模型同名 .txt（只读）</span><button data-act="copy">复制</button></div>
+          <div class="c-cmd">${cmd()}</div>
+        </div>
+      </div>
+      <div class="c-card c-log-card">
+        <div class="c-card-title">④ 运行日志 <span style="margin-left:auto;font-weight:400;color:#2563eb;cursor:pointer" data-act="clearlog">清空</span></div>
+        <div class="c-log-body" id="log">${logHtml()}</div>
+      </div>
+    </div>
+    <div class="c-foot" style="display:flex;align-items:center;padding:0 24px;gap:12px">
+      <span class="b-status" style="color:#8a94a6"><span class="b-dot ${S.status}"></span>${statusText()}</span>
+      <div style="margin-left:auto;display:flex;gap:10px">
+        <button class="d-btn-stop" data-act="stop" ${S.status==="idle"?"disabled":""}>停止</button>
+        <button class="c-start" data-act="start" ${S.status!=="idle"||!model()?"disabled":""}>启动服务</button>
+      </div>
+    </div></div>`;
+}
+
+function renderD() { // 分步引导
+  const e = ENGINES[S.engine] || {};
+  const hasEng = !!S.engine, hasModel = !!model();
+  const steps = [
+    ["选择引擎", hasEng ? S.engine : "llama.cpp / NInfer"],
+    ["选择模型", hasModel ? model().name : "从扫描结果中选择"],
+    ["确认参数", hasModel ? "已读取同名 .txt" : "等待模型选择"],
+    ["启动监控", S.status === "idle" ? "就绪" : statusText()],
+  ];
+  const done = [hasEng, hasModel, hasModel, S.status !== "idle"];
+  const active = done.findIndex(d => !d) === -1 ? 3 : done.findIndex(d => !d);
+  const pane = document.getElementById("app");
+  let body = "";
+  if (active === 0 || (!hasEng)) {
+    body = `<h2>选择推理引擎</h2><div class="hint">引擎决定可用模型格式（.gguf / .ninfer）</div>
+      ${Object.entries(ENGINES).map(([k, v]) =>
+        `<div class="d-eng-card" data-eng="${k}"><div class="c-eng-icon" style="background:${k===S.engine?"#0d9488":"#dfe4ec"};color:${k===S.engine?"#fff":"#8a94a6"}">${k === "llama_cpp" ? "LC" : "NI"}</div>
+        <div><div class="c-eng-nm">${k}</div><div class="c-eng-ds">${v.exe} · ${v.models.length} 个模型</div></div></div>`).join("")}`;
+  } else if (active === 1 || !hasModel) {
+    body = `<h2>选择模型</h2><div class="hint">仅显示当前引擎（${S.engine}）对应的模型</div>
+      ${(e.models||[]).map((m, i) =>
+        `<div class="d-model-row ${i===S.mi?"on":""}" data-mi="${i}"><div class="nm">${m.name}</div><div class="fsz">${m.size}</div></div>`).join("")}`;
+  } else if (active === 2) {
+    body = `<h2>确认启动参数</h2><div class="hint">参数读取自模型同名 .txt 文件（只读，# 开头为注释行）</div>
+      <div class="d-cmd-box">${cmd()}</div>
+      <div class="d-note">确认后进入下一步。启动时命令由程序自动拼装，无需手工编辑。</div>`;
+  } else {
+    body = `<h2>启动与监控</h2><div class="hint">流式日志实时显示在下方</div>
+      <div class="d-run">
+        <span class="d-pill ${S.status}"><i></i>${statusText()}</span>
+        <button class="d-btn-start" data-act="start" ${S.status!=="idle"?"disabled":""}>启动服务</button>
+        <button class="d-btn-stop" data-act="stop" ${S.status==="idle"?"disabled":""}>停止</button>
+      </div>
+      <div class="d-log" id="log">${logHtml() || '<div class="d-empty">暂无日志</div>'}</div>`;
+  }
+  return `<div class="d-body">
+    <div class="d-top"><span class="t">本地大模型启动器</span>
+      <button class="d-rescan" data-act="rescan">重新扫描</button></div>
+    <div class="d-main">
+      <div class="d-rail">${steps.map((s, i) =>
+        `<div class="d-step ${i===active?"active":""} ${done[i]?"done":""}" data-step="${i}">
+           <div class="d-circle">${done[i] && i!==active ? "✓" : i+1}</div>
+           <div><div class="d-step-nm">${s[0]}</div><div class="d-step-sub">${s[1]}</div></div>
+         </div>`).join("")}
+      </div>
+      <div class="d-pane">${body}</div>
+    </div></div>`;
+}
+
+/* ── 渲染与事件绑定 ───────────────────────────────────────── */
+const app = document.getElementById("app");
+let curVariant = "B";
+function render() {
+  const html = { A: renderA, B: renderB, C: renderC, D: renderD }[curVariant]();
+  app.innerHTML = html;
+  const logEl = document.getElementById("log");
+  if (logEl) logEl.scrollTop = logEl.scrollHeight;
+  bindEvents();
+}
+function setEngine(k) {
+  if (S.engine === k) return;
+  S.engine = k; S.mi = 0;
+  if (S.status !== "idle") doStop();
+  render();
+}
+function setModel(i) { S.mi = i; render(); }
+
+function bindEvents() {
+  app.querySelectorAll("[data-eng]").forEach(n => n.addEventListener("click", () => setEngine(n.dataset.eng)));
+  app.querySelectorAll("[data-mi]").forEach(n => n.addEventListener("click", () => setModel(+n.dataset.mi)));
+  app.querySelectorAll("[data-act]").forEach(n => n.addEventListener("click", () => {
+    const a = n.dataset.act;
+    if (a === "start") doStart();
+    else if (a === "stop") doStop();
+    else if (a === "rescan") doRescan();
+    else if (a === "copy") doCopy(n);
+    else if (a === "clearlog") { S.log = []; render(); }
+  }));
+  // 变体 A：原生 select
+  const engSel = app.querySelector(".a-engine-sel");
+  if (engSel) engSel.addEventListener("change", ev => setEngine(ev.target.value));
+  const modSel = app.querySelector(".a-model-sel");
+  if (modSel) modSel.addEventListener("change", ev => setModel(+ev.target.selectedIndex));
+}
+
+/* ── 切换器 ──────────────────────────────────────────────── */
+function readVariant() {
+  try { const q = new URLSearchParams(location.search).get("variant"); if (q) return q; } catch (e) {}
+  const h = location.hash.match(/variant=([A-D])/); if (h) return h[1];
+  return "B";
+}
+function writeVariant(v) {
+  try { const u = new URL(location.href); u.searchParams.set("variant", v); history.replaceState(null, "", u); }
+  catch (e) { location.hash = "variant=" + v; }
+}
+function showVariant(v) {
+  curVariant = v; clearTimers();
+  resetState(v !== "D"); // D 从"未选择"开始，展示完整引导流程
+  render();
+  const meta = VARIANTS.find(x => x[0] === v);
+  document.getElementById("sv-cur").textContent = `${v} — ${meta[1]}`;
+  writeVariant(v);
+}
+function cycle(dir) {
+  const i = VARIANTS.findIndex(x => x[0] === curVariant);
+  const n = (i + dir + VARIANTS.length) % VARIANTS.length;
+  showVariant(VARIANTS[n][0]);
+}
+document.getElementById("sv-prev").addEventListener("click", () => cycle(-1));
+document.getElementById("sv-next").addEventListener("click", () => cycle(1));
+document.addEventListener("keydown", ev => {
+  const t = ev.target;
+  if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+  if (ev.key === "ArrowLeft") cycle(-1);
+  else if (ev.key === "ArrowRight") cycle(1);
+});
+showVariant(readVariant());
+</script>
+</body>
+</html>

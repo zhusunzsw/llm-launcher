@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -24,6 +25,13 @@ public partial class MainForm : Form
     private Engine? _selEngine;
     private Model?  _selModel;
     private Param?  _selParam;
+    private System.Windows.Forms.Timer? _copyTimer;
+
+    // 日志分级配色（对应原型 B 风格）
+    private static readonly Color CInfo = Color.FromArgb(154, 164, 178);
+    private static readonly Color CWarn = Color.FromArgb(210, 153, 34);
+    private static readonly Color CErr  = Color.FromArgb(248, 81, 73);
+    private static readonly Color COk   = Color.FromArgb(63, 185, 80);
 
     public MainForm()
     {
@@ -37,6 +45,8 @@ public partial class MainForm : Form
         ModelCb.SelectedIndexChanged  += (_, _) => OnModelChanged();
         StartBtn.Click                += OnStartClick;
         StopBtn.Click                 += OnStopClick;
+        CopyBtn.Click                 += OnCopyClick;
+        ClearLogBtn.Click             += OnClearLogClick;
 
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
@@ -182,6 +192,7 @@ public partial class MainForm : Form
         if (ans != DialogResult.Yes) return;
 
         LogBox.Clear();
+        StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…");
 
         if (_launch.Start(_selEngine, _selModel, _selParam, out var err))
@@ -210,11 +221,14 @@ public partial class MainForm : Form
     }
 
     // ---------------- 全局状态 ----------------
+    private static readonly Color CDim = Color.FromArgb(139, 148, 163);
+
     private void SetRunning(bool running)
     {
         var busy = running || _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
         StopBtn.Enabled  = busy;
+        StatusDot.ForeColor = busy ? COk : CDim;
     }
 
     private void SetStatus(string text) => StatusLbl.Text = text;
@@ -230,6 +244,9 @@ public partial class MainForm : Form
     // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
     private void OnLogLine(string line) => Ui(() =>
     {
+        // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
+        LogBox.SelectionStart = LogBox.TextLength;
+        LogBox.SelectionColor = ClassifyLog(line);
         LogBox.AppendText(line + Environment.NewLine);
         // 缺陷#7：RichTextBox 无内建行数上限，超过 2000 行裁掉最旧部分
         var t = LogBox.Text;
@@ -244,6 +261,34 @@ public partial class MainForm : Form
         LogBox.SelectionStart = LogBox.TextLength;
         LogBox.ScrollToCaret();
     });
+
+    private static Color ClassifyLog(string line)
+    {
+        if (line.Contains("错误") || line.Contains("失败") ||
+            line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return CErr;
+        if (line.Contains("警告") ||
+            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return CWarn;
+        if (line.Contains("就绪") || line.Contains("完成") ||
+            line.Contains("ready", StringComparison.OrdinalIgnoreCase)) return COk;
+        return CInfo;
+    }
+
+    // ---------------- 复制命令 / 清空日志 ----------------
+    private void OnCopyClick(object? s, EventArgs e)
+    {
+        if (_selEngine == null || _selModel == null) { SetStatus("未选择模型，无可复制的命令"); return; }
+
+        Clipboard.SetText(LauncherService.Preview(_selEngine, _selModel, _selParam));
+        CopyBtn.Text = "已复制 ✓";
+
+        _copyTimer?.Stop();
+        _copyTimer = new System.Windows.Forms.Timer { Interval = 1200 };
+        _copyTimer.Tick += (_, _) => { _copyTimer.Stop(); if (!IsDisposed) CopyBtn.Text = "复制"; };
+        _copyTimer.Start();
+    }
+
+    private void OnClearLogClick(object? s, EventArgs e) => LogBox.Clear();
 
     private void OnEngineExited(int code) => Ui(() =>
     {

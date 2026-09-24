@@ -30,6 +30,11 @@ public sealed class EngineService
         {
             var name = kv.Key;
             var ec = kv.Value;
+            if (ec == null)
+            {
+                Warnings.Add($"引擎 {name}：配置节点为空，不列入列表");
+                continue;
+            }
             var bin = ResolveBinary(cfg, name, ec, out var ambiguous);
             if (bin == null)
             {

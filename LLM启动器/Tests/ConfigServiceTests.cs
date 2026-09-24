@@ -56,6 +56,38 @@ public static class ConfigServiceTests
             }
             finally { DeleteDir(dir); }
         });
+
+        TestRunner.Case("Config: {\"引擎\":null} 不崩，引擎列表为空 + 有警告", () =>
+        {
+            var dir = MakeTempDir();
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, "config.json"), "{\"引擎\": null}");
+                var svc = new ConfigService(dir);
+                Check.True(svc.Current.Engines != null, "Engines 不应为 null");
+                Check.Equal(0, svc.Current.Engines.Count, "引擎数应为 0");
+
+                var list = new EngineService().GetEngines(svc.Current);
+                Check.Equal(0, list.Count, "GetEngines 应返回空");
+            }
+            finally { DeleteDir(dir); }
+        });
+
+        TestRunner.Case("Config: {\"默认参数\":null} 不崩，DefaultArgs 非 null", () =>
+        {
+            var dir = MakeTempDir();
+            try
+            {
+                File.WriteAllText(Path.Combine(dir, "config.json"),
+                    "{\"引擎\":{\"llama\":{\"默认参数\":null,\"模型格式\":\"gguf\",\"exe名\":\"llama-server.exe\",\"exe路径\":\"C:\\\\x\\\\llama-server.exe\"}}}");
+                var svc = new ConfigService(dir);
+                var ec = svc.Current.Engines["llama"];
+                Check.True(ec != null, "引擎节点不应为 null");
+                Check.True(ec.DefaultArgs != null, "DefaultArgs 不应为 null（null 合并）");
+                Check.Equal(0, ec.DefaultArgs.Count, "DefaultArgs 应为空列表");
+            }
+            finally { DeleteDir(dir); }
+        });
     }
 
     private static string MakeTempDir() =>

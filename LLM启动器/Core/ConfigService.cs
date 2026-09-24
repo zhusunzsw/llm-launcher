@@ -79,10 +79,16 @@ public sealed class ConfigService
         cfg.EngineDir   = Resolve(cfg.EngineDir);
         cfg.ModelDir    = Resolve(cfg.ModelDir);
         cfg.TemplateDir = Resolve(cfg.TemplateDir);
+
+        // null 节点兜底：JSON 显式写 null 会把属性置 null（绕过默认值），
+        // 否则下游 foreach / AddRange 抛 NReferenceException/ArgumentNullException。
+        cfg.Engines ??= new();
         foreach (var kv in cfg.Engines)
         {
-            kv.Value.ExePath = Resolve(kv.Value.ExePath);
+            if (kv.Value == null) continue;              // {"引擎":{"x":null}} 不崩
+            kv.Value.ExePath     = Resolve(kv.Value.ExePath);
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
+            kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
         }
         return cfg;
     }

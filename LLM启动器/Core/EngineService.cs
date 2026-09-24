@@ -72,10 +72,19 @@ public sealed class EngineService
         if (string.IsNullOrWhiteSpace(ec.ExeName) || !Directory.Exists(cfg.EngineDir))
             return null;
 
-        var hits = Directory
-            .EnumerateFiles(cfg.EngineDir, ec.ExeName, SearchOption.AllDirectories)
-            .OrderBy(p => p, StringComparer.Ordinal)
-            .ToList();
+        List<string> hits = new();
+        try
+        {
+            hits = Directory
+                .EnumerateFiles(cfg.EngineDir, ec.ExeName, SearchOption.AllDirectories)
+                .OrderBy(p => p, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add($"引擎 {engineName}：枚举引擎目录失败（{ex.Message}），不列入列表");
+            return null;
+        }
 
         if (hits.Count == 0) return null;
         if (hits.Count > 1)

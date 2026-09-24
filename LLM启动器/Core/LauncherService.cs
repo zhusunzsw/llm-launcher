@@ -10,10 +10,7 @@ namespace LLM启动器.Core;
 /// <summary>启动引擎、转发日志、停止进程树。</summary>
 public sealed class LauncherService : IDisposable
 {
-    private const int MaxLogLines = 2000;
-
     private readonly object _gate = new();
-    private readonly List<string> _logs = new(MaxLogLines);
     private Process? _proc;
 
     /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 §9）</summary>
@@ -36,7 +33,7 @@ public sealed class LauncherService : IDisposable
         }
     }
 
-    public IReadOnlyList<string> LogLines { get { lock (_gate) return _logs.ToArray(); } }
+    // LogLines 已移除：UI 用 RichTextBox 自带行上限（缺陷#7），不再需要内部日志缓冲
 
     /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。</summary>
     public static List<string> BuildArgs(Engine engine, Model model, Param? param)
@@ -103,7 +100,6 @@ public sealed class LauncherService : IDisposable
 
         try
         {
-            lock (_gate) { _logs.Clear(); }
             Append($"[cmd] {Preview(engine, model, param)}");
             if (!p.Start())
             {
@@ -191,11 +187,6 @@ public sealed class LauncherService : IDisposable
     private void Append(string? line)
     {
         if (string.IsNullOrEmpty(line)) return;
-        lock (_gate)
-        {
-            _logs.Add(line);
-            if (_logs.Count > MaxLogLines) _logs.RemoveAt(0);
-        }
-        LogLine?.Invoke(line);   // 注意：在后台线程触发
+        LogLine?.Invoke(line);   // 注意：在后台线程触发；UI 端 RichTextBox 自带行上限
     }
 }

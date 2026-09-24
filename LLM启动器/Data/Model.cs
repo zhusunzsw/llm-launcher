@@ -10,8 +10,7 @@ public sealed class Model
     /// <summary>模型文件绝对路径</summary>
     public string Path { get; init; } = string.Empty;
 
-    /// <summary>格式："gguf" / "ninfer"（小写，不含点）</summary>
-    public string Format { get; init; } = string.Empty;
+    // 格式由 engine.ModelFormat 决定，Model 自身不再重复存储
 
     /// <summary>对应引擎标识（llama_cpp / NInfer）</summary>
     public string EngineName { get; init; } = string.Empty;

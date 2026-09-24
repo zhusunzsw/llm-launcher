@@ -77,7 +77,7 @@ public sealed class ParamService
                 sb.Append(c);
                 i++;
             }
-            if (sb.Length > 0) list.Add(sb.ToString());
+            list.Add(sb.ToString());   // 空引号 "" 也保留为空 token，避免吞掉 flag 的值
         }
         return list;
     }
@@ -158,11 +158,17 @@ public sealed class ParamService
             }
 
             res.Add(tok);   // 尾匹配失败：存在就合法保留，不存在才警告
-            if (!File.Exists(tok) && !Directory.Exists(tok))
+            if (LooksLikePath(tok) && !IsUrl(tok) && !File.Exists(tok) && !Directory.Exists(tok))
                 param.Warnings.Add($"路径无法解析（保持原样，启动可能失败）: {tok}");
         }
         return res;
     }
+
+    /// <summary>是否 URL（http/https/file）：不是本地路径，不需要重写也不该警告。</summary>
+    private static bool IsUrl(string t) =>
+        t.StartsWith("http://", StringComparison.Ordinal) ||
+        t.StartsWith("https://", StringComparison.Ordinal) ||
+        t.StartsWith("file://", StringComparison.Ordinal);
 
     /// <summary>是否"看起来像路径"：含分隔符，或形如 `C:` 的盘符开头。</summary>
     private static bool LooksLikePath(string t)

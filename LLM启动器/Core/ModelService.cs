@@ -18,13 +18,26 @@ public sealed class ModelService
 
         var pattern = "*." + engine.ModelFormat;   // *.gguf / *.ninfer
 
-        foreach (var f in Directory.EnumerateFiles(modelRoot, pattern, SearchOption.AllDirectories))
+        List<string> fileList;
+        try
+        {
+            fileList = Directory.EnumerateFiles(modelRoot, pattern, SearchOption.AllDirectories)
+                .ToList();
+        }
+        catch
+        {
+            // 目录枚举失败（IOException/UnauthorizedAccessException）→ 静默返回空，不崩 UI
+            return res;
+        }
+
+        foreach (var f in fileList)
         {
             var baseName = Path.GetFileNameWithoutExtension(f);
             if (string.IsNullOrWhiteSpace(baseName)) continue;
 
-            // 视觉辅助模型 mmproj-*.gguf 不是可启动模型，排除
-            if (baseName.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)) continue;
+            // 视觉辅助模型 mmproj-*.gguf 不是可启动模型，排除（仅 gguf 引擎）
+            if (engine.ModelFormat.Equals("gguf", StringComparison.OrdinalIgnoreCase) &&
+                baseName.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)) continue;
 
             // 同名 .txt = **换扩展名**（真实文件是 X.gguf 配 X.txt，不是 X.gguf.txt）
             var txt = Path.ChangeExtension(f, ".txt");
@@ -33,7 +46,6 @@ public sealed class ModelService
             {
                 Display    = ToDisplay(modelRoot, f),
                 Path       = f,
-                Format     = engine.ModelFormat,
                 EngineName = engine.Name,
                 ParamPath  = File.Exists(txt) ? txt : string.Empty,
             });

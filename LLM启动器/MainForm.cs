@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -10,6 +11,8 @@ namespace LLM启动器;
 
 public partial class MainForm : Form
 {
+    private const int MaxUiLogLines = 2000;
+
     private readonly ConfigService   _cfg    = new();     // 路径基准 = AppContext.BaseDirectory
     private readonly EngineService   _eng    = new();
     private readonly ModelService    _mod    = new();
@@ -128,13 +131,9 @@ public partial class MainForm : Form
         sb.AppendLine("模型: " + _selModel.Display);
         sb.AppendLine("文件: " + _selModel.Path);
 
-        if (_selParam is not { HasFile: true })
-        {
-            sb.AppendLine();
-            sb.AppendLine("（无同名 .txt → 启动时使用引擎默认参数）");
-            sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
-        }
-        else
+        var hasFile = _selParam is { HasFile: true };
+
+        if (hasFile)
         {
             sb.AppendLine("参数文件: " + _selParam.SourceFile);
             sb.AppendLine();
@@ -146,12 +145,20 @@ public partial class MainForm : Form
                 sb.AppendLine("已重写路径:");
                 foreach (var r in _selParam.Rewritten) sb.AppendLine("  " + r);
             }
-            if (_selParam.Warnings.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("警告:");
-                foreach (var w in _selParam.Warnings) sb.AppendLine("  " + w);
-            }
+        }
+        else
+        {
+            sb.AppendLine();
+            sb.AppendLine("（无同名 .txt → 启动时使用引擎默认参数）");
+            sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
+        }
+
+        // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容
+        if (_selParam.Warnings.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("警告:");
+            foreach (var w in _selParam.Warnings) sb.AppendLine("  " + w);
         }
 
         sb.AppendLine();
@@ -224,6 +231,16 @@ public partial class MainForm : Form
     private void OnLogLine(string line) => Ui(() =>
     {
         LogBox.AppendText(line + Environment.NewLine);
+        // 缺陷#7：RichTextBox 无内建行数上限，超过 2000 行裁掉最旧部分
+        var t = LogBox.Text;
+        if (t.Length > 0)
+        {
+            var lines = t.Split(Environment.NewLine);
+            if (lines.Length > MaxUiLogLines)
+            {
+                LogBox.Text = string.Join(Environment.NewLine, lines.Skip(lines.Length - MaxUiLogLines));
+            }
+        }
         LogBox.SelectionStart = LogBox.TextLength;
         LogBox.ScrollToCaret();
     });

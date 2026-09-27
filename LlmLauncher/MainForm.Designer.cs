@@ -66,6 +66,7 @@ partial class MainForm
         BrandLbl = new Label { Text = "本地大模型启动器", AutoSize = true, Location = new Point(38, 12), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 11.5F, FontStyle.Bold) };
         RefreshBtn = MakeGhostButton("重新扫描", 96);
         RefreshBtn.Location = new Point(1020 - 16 - 96, 11);
+        RefreshBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;   // 随窗口宽度贴右，避免缩窗后被挤出可视区
 
         // ────────── 引擎 / 模型下拉行 ──────────
         SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 64), BackColor = FormBg };
@@ -84,6 +85,7 @@ partial class MainForm
         CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(18, 10), ForeColor = DimC };
         CopyBtn = MakeGhostButton("复制", 70);
         CopyBtn.Location = new Point(1020 - 16 - 70, 5);
+        CopyBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         ParamBox = new RichTextBox {
             Location = new Point(14, 36),
             Size = new Size(1020 - 28, 168),
@@ -101,6 +103,7 @@ partial class MainForm
         LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(18, 8), ForeColor = DimC };
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
+        ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         LogBox = new RichTextBox {
             Dock = DockStyle.Fill,
             BackColor = Well, ForeColor = Color.FromArgb(154, 164, 178),
@@ -167,6 +170,8 @@ partial class MainForm
         this.AutoScaleMode = AutoScaleMode.Dpi;
         this.AutoScaleDimensions = new SizeF(96F, 96F);
         this.ClientSize = new Size(1020, 640);
+        // 顶栏 52 + 下拉 64 + 命令 236 + 底栏 56 = 408 固定高度，再小日志区会被挤没、按钮被裁掉
+        this.MinimumSize = new Size(820, 600);
         this.BackColor = FormBg;
         this.ForeColor = TextC;
         this.StartPosition = FormStartPosition.CenterScreen;

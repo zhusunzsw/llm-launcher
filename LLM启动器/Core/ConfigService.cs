@@ -33,7 +33,7 @@ public sealed class ConfigService
         AllowTrailingCommas = true,
     };
 
-    /// <summary>路径基准。默认 = 程序 exe 所在目录（AppContext.BaseDirectory）；测试可注入临时目录</summary>
+    /// <summary>路径基准 = 含 config.json 的目录（相对路径按它展开）；测试可注入临时目录</summary>
     public string AppRoot { get; }
 
     /// <summary>读取结果（读失败时是空配置 + Warnings，不抛异常）</summary>
@@ -46,8 +46,21 @@ public sealed class ConfigService
 
     public ConfigService(string? appRoot = null)
     {
-        AppRoot = string.IsNullOrWhiteSpace(appRoot) ? AppContext.BaseDirectory : appRoot;
+        AppRoot = string.IsNullOrWhiteSpace(appRoot) ? FindRoot(AppContext.BaseDirectory) : appRoot;
         Current = Load();
+    }
+
+    /// <summary>定位**唯一一份** config.json：exe 所在目录优先（发布态），
+    /// 否则从 exe 目录逐级向上找（开发态 exe 在 bin/ 下，配置留在工程目录）。
+    /// 都没找到则回退 startDir —— Load() 会给出「未找到配置文件」警告。</summary>
+    internal static string FindRoot(string startDir)
+    {
+        for (var dir = new DirectoryInfo(startDir); dir != null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "config.json")))
+                return dir.FullName;
+        }
+        return startDir;
     }
 
     /// <summary>重新读取 config.json（刷新按钮调用）；清空旧警告后再加载。</summary>

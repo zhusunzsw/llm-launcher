@@ -9,9 +9,4 @@
     <RootNamespace>LLM启动器</RootNamespace>
     <AssemblyName>LLM启动器</AssemblyName>
   </PropertyGroup>
-
-  <ItemGroup>
-    <!-- config.json 随构建复制到输出目录；运行时用 AppContext.BaseDirectory 定位 -->
-    <None Update="config.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
 </Project>

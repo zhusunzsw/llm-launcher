@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -50,6 +52,7 @@ public partial class MainForm : Form
         StartBtn.Click                += OnStartClick;
         StopBtn.Click                 += OnStopClick;
         CopyBtn.Click                 += OnCopyClick;
+        OpenParamBtn.Click            += OnOpenParamClick;
         ClearLogBtn.Click             += OnClearLogClick;
 
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
@@ -344,6 +347,34 @@ public partial class MainForm : Form
     }
 
     private void OnClearLogClick(object? s, EventArgs e) => LogBox.Clear();
+
+    // ---------------- 打开参数文件 ----------------
+    private void OnOpenParamClick(object? s, EventArgs e)
+    {
+        if (_selModel == null) { SetStatus("请先选择模型"); return; }
+
+        // ParamPath 仅在「同名 .txt 存在」时非空，见 ModelService
+        if (!_selModel.HasParamFile)
+        {
+            var want = Path.ChangeExtension(_selModel.Path, ".txt");
+            SetStatus("该模型没有同名参数文件");
+            MessageBox.Show(
+                $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n查找路径：{want}",
+                "无参数文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(_selModel.ParamPath) { UseShellExecute = true });
+            SetStatus("已打开参数文件：" + Path.GetFileName(_selModel.ParamPath));
+        }
+        catch (Exception ex)
+        {
+            SetStatus("打开参数文件失败：" + ex.Message);
+            MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
 
     private void OnEngineExited(int code) => Ui(() =>
     {

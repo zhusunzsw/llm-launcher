@@ -2,21 +2,22 @@
 
 ## 项目
 - 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，零 NuGet 依赖）
-- 工程目录：`LLM启动器/LLM启动器.csproj`
+- 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
+- 工程目录：`LlmLauncher/LlmLauncher.csproj`
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型 → 读取同名参数文件 → 确认 → 启动 → 流式日志 → 停止
-- 引擎表：由 `LLM启动器/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前含 llama_cpp / llama-kvmem_cpp（`.gguf`）+ NInfer（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应
-- 配置：**全工程只有一份 `LLM启动器/config.json`**（不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
+- 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前含 llama_cpp / llama-kvmem_cpp（`.gguf`）+ NInfer（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应
+- 配置：**全工程只有一份 `LlmLauncher/config.json`**（不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
-- 设计文档：`项目设计.md`（方案）、`项目设计-技术实现.md`（代码规格，含逐文件实现顺序）
-- Git：仓库已初始化（`main` 分支），`模型/` `引擎/` 被 `.gitignore` 忽略
+- 设计文档：`design.md`（方案）、`design-technical.md`（代码规格，含逐文件实现顺序）
+- Git：仓库已初始化（`main` 分支），`models/` `engines/` 被 `.gitignore` 忽略
 
 ## 硬性规定（必须遵守）
 1. **每次改动后必须创建对应的 Git commit** — 便于追踪和回滚。
    - 改代码/文档后执行 `git add` + `git commit`，提交信息说明本次改动内容。
    - 不空提交、不攒多个改动混一个提交；改动可被独立回滚。
 2. **每次改动后必须通过构建与功能验证，交付前确保验证通过**
-   - 交付前 `dotnet build LLM启动器/LLM启动器.csproj` 必须 0 错误（0 警告为佳），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
-   - （2026-09-24：零 NuGet 单测工程 `Tests/` 已按用户要求移除；此前单测命令为 `dotnet run --project LLM启动器/Tests/Tests.csproj`，退出码 0 = 全绿。）
+   - 交付前 `dotnet build LlmLauncher/LlmLauncher.csproj` 必须 0 错误（0 警告为佳），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
+   - （2026-09-24：零 NuGet 单测工程 `Tests/` 已按用户要求移除；此前单测命令为 `dotnet run --project LlmLauncher/Tests/Tests.csproj`，退出码 0 = 全绿。）
 
 ## 当前状态
 - 代码已实现并交付（技术实现文档 §15 的阶段 1–7 全部完成，含集成验证）。

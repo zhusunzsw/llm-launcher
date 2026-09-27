@@ -6,7 +6,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
-    <RootNamespace>LLM启动器</RootNamespace>
-    <AssemblyName>LLM启动器</AssemblyName>
+    <RootNamespace>LlmLauncher</RootNamespace>
+    <AssemblyName>LlmLauncher</AssemblyName>
   </PropertyGroup>
 </Project>

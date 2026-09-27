@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using LLM启动器.Data;
+using LlmLauncher.Data;
 
-namespace LLM启动器.Core;
+namespace LlmLauncher.Core;
 
 /// <summary>同名 .txt 读取 + 规范化。只读，绝不写回文件。</summary>
 public sealed class ParamService

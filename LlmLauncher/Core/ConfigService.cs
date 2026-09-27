@@ -4,7 +4,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace LLM启动器.Core;
+namespace LlmLauncher.Core;
 
 /// <summary>config.json 的强类型映射。</summary>
 public sealed class Config

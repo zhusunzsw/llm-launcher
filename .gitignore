@@ -1,6 +1,6 @@
 # ---- 本地模型权重 / 引擎(大文件,不进仓库) ----
-模型/
-引擎/
+models/
+engines/
 *.gguf
 *.safetensors
 *.bin

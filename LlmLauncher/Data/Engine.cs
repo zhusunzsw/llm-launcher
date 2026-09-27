@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace LLM启动器.Data;
+namespace LlmLauncher.Data;
 
 /// <summary>引擎：由 config.json 的「引擎」节 + EngineService 搜索补全。</summary>
 public sealed class Engine

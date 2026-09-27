@@ -5,10 +5,10 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using LLM启动器.Core;
-using LLM启动器.Data;
+using LlmLauncher.Core;
+using LlmLauncher.Data;
 
-namespace LLM启动器;
+namespace LlmLauncher;
 
 public partial class MainForm : Form
 {

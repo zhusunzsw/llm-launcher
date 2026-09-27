@@ -1,24 +1,24 @@
 # 大模型启动器 — 项目设计（C# WinForm · 双引擎 · 图形化选择 + 启动）
 
 > 本文件是**方案**（目标、边界、流程、选型、计划）。
-> **代码规格**（逐文件、可直接照抄的 API 与实现）在《`项目设计-技术实现.md`》——两份文档有冲突时**以技术实现文档为准**，
+> **代码规格**（逐文件、可直接照抄的 API 与实现）在《`design-technical.md`》——两份文档有冲突时**以技术实现文档为准**，
 > 且技术实现文档里每条关键结论都标了**实测来源**（本机真实 `.txt` / `.bat` / exe `--help`）。
 
 ## 0. 目标与边界
 
 **目标（图形化界面，手动选择 + 启动）**：
-1. 读取 `引擎/` 中的**多个推理引擎** → 界面下拉手动选择（已确认两个：llama_cpp / NInfer）；
-2. 读取 `模型/models/` 中的**多个模型** → 界面下拉手动选择（已确认两种格式：`.gguf` / `.ninfer`）；
+1. 读取 `engines/` 中的**多个推理引擎** → 界面下拉手动选择（已确认两个：llama_cpp / NInfer）；
+2. 读取 `models/` 中的**多个模型** → 界面下拉手动选择（已确认两种格式：`.gguf` / `.ninfer`）；
 3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
 4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
 
 **两个引擎（已确认）**：
-- **llama_cpp**：`llama-server.exe`，模型 `.gguf`，参数 = 同名 `.txt`（参照 `引擎/llama-b10956-bin-win-cuda-13.3-x64/llamacpp启动.bat`）；
-- **NInfer**：`ninfer-serve.exe`，模型 `.ninfer`，参数 = 同名 `.txt`（参照 `引擎/ninfer/build-vision/ninfer_start.bat`）。
+- **llama_cpp**：`llama-server.exe`，模型 `.gguf`，参数 = 同名 `.txt`（参照 `engines/llama-b10956-bin-win-cuda-13.3-x64/llamacpp-start.bat`）；
+- **NInfer**：`ninfer-serve.exe`，模型 `.ninfer`，参数 = 同名 `.txt`（参照 `engines/ninfer/build-vision/ninfer_start.bat`）。
 
 **参数取值规则（关键）**：**同名 `.txt` 与引擎默认参数是"二选一"，不是叠加** ——
 有 `.txt` 就**只用** `.txt`（已按其规则规范化），没有就**只用** `config.json` 里的默认参数。
-这与 `llamacpp启动.bat` 的实际行为一致；叠加会重复传 `--host/--port`。
+这与 `llamacpp-start.bat` 的实际行为一致；叠加会重复传 `--host/--port`。
 
 **不做**：其他引擎（接口已预留）；多实例并发；GPU 检测；自动下载；直接启动模式（bat 的命令行指定模型）；桌面壳之外。
 
@@ -42,10 +42,10 @@
 │  服务层 Core（纯逻辑，可单测，不依赖 UI）        │ ← 配置·引擎·模型·参数·启动
 └───┬──────────────────────────────────┬───────────┘
     │ 读文件 / 起进程                   │
-┌───▼─────────────┐            ┌───────▼───────────┐
-│ 引擎/  模型/    │            │ 子进程 llama-server│
-│ (git 忽略)      │            │ / ninfer-serve     │
-└─────────────────┘            └───────────────────┘
+┌───▼──────────────┐            ┌───────▼───────────┐
+│ engines/ models/ │            │ 子进程 llama-server│
+│ (git 忽略)        │            │ / ninfer-serve     │
+└──────────────────┘            └───────────────────┘
 ```
 
 **分层**：UI 只做"选 + 显示"，全部逻辑在 `Core/`；`Core/` 不引用 `System.Windows.Forms`，因此**可离线单测**。
@@ -56,44 +56,43 @@
 ## 2. 目录结构
 
 ```
-大模型启动器/                      # 仓库根
-├── 引擎/                          # git 忽略 · 两引擎都放这里
+llm-launcher/                    # 仓库根
+├── engines/                     # git 忽略 · 两引擎都放这里
 │   ├── llama-b10956-bin-win-cuda-13.3-x64/   # llama.cpp（llama-server.exe）
-│   └── ninfer/                    # NInfer 源码树，exe 在 build/apps 与 build-vision/apps
-├── 模型/                          # git 忽略
-│   ├── models/                    # .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
-│   │   └── Qwen3.8-27B/           # 真实示例目录（含嵌套子目录）
-│   └── templates/                 # 聊天模板（chat_template.jinja）
+│   └── ninfer/                  # NInfer 源码树，exe 在 build/apps 与 build-vision/apps
+├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
+│   ├── Qwen3.8-27B/             # 真实示例目录（含嵌套子目录）
+│   └── templates/               # 聊天模板（chat_template.jinja）
 │
-├── LLM启动器/                     # 本工程（进 git）
-│   ├── LLM启动器.csproj           # net10.0-windows · WinExe · x64 · 零包引用
+├── LlmLauncher/                 # 本工程（进 git）
+│   ├── LlmLauncher.csproj       # net10.0-windows · WinExe · x64 · 零包引用
 │   ├── Program.cs
-│   ├── config.json                # 目录 + 引擎表 + 默认参数（唯一一份，不复制到输出目录）
-│   ├── MainForm.cs                # UI 逻辑
-│   ├── MainForm.Designer.cs       # 控件布局
-│   ├── Data/                      # Engine.cs · Model.cs · Param.cs
-│   ├── Core/                      # ConfigService · EngineService · ModelService
-│   │                              # ParamService · LauncherService
-│   └── Tests/                     # 零 NuGet 测试工程（手写断言 + 退出码）
-├── 项目设计.md                    # 本文件（方案）
-├── 项目设计-技术实现.md           # 代码规格（实现时照它写）
-└── AGENTS.md                      # 项目说明书 + 硬性规定
+│   ├── config.json              # 目录 + 引擎表 + 默认参数（唯一一份，不复制到输出目录）
+│   ├── MainForm.cs              # UI 逻辑
+│   ├── MainForm.Designer.cs     # 控件布局
+│   ├── Data/                    # Engine.cs · Model.cs · Param.cs
+│   ├── Core/                    # ConfigService · EngineService · ModelService
+│   │                            # ParamService · LauncherService
+│   └── Tests/                   # 零 NuGet 测试工程（手写断言 + 退出码）
+├── design.md                    # 本文件（方案）
+├── design-technical.md          # 代码规格（实现时照它写）
+└── AGENTS.md                    # 项目说明书 + 硬性规定
 ```
 
-> - 两引擎都放 `引擎/`；两格式都放 `模型/models/` 同一根下**递归**枚举；参数 `.txt` 与模型**同目录**。
+> - 两引擎都放 `engines/`；两格式都放 `models/` 同一根下**递归**枚举；参数 `.txt` 与模型**同目录**。
 > - **exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
->   本机 `引擎/ninfer/` 下正好有**两个**同名 `ninfer-serve.exe`（`build/apps`、`build-vision/apps`），
+>   本机 `engines/ninfer/` 下正好有**两个**同名 `ninfer-serve.exe`（`build/apps`、`build-vision/apps`），
 >   所以 `exe路径` 显式钉到 `build-vision`（与真实 bat、与磁盘上那个 `.ninfer` 模型同源）。
 
 ---
 
 ## 3. 核心逻辑（**API 以技术实现文档为准**）
 
-> 下面只写"做什么/为什么"。逐行可编译的代码在《项目设计-技术实现.md》§3–§8。
+> 下面只写"做什么/为什么"。逐行可编译的代码在《design-technical.md》§3–§8。
 
 ### 3.1 配置（`Core/ConfigService.cs`）
 - `config.json` → 强类型对象（`System.Text.Json`）。键名用中文，靠 `[JsonPropertyName]` 直接映射。
-- **配置唯一一份**：`config.json` 只保留 `LLM启动器/config.json`，不复制到输出目录。
+- **配置唯一一份**：`config.json` 只保留 `LlmLauncher/config.json`，不复制到输出目录。
   `ConfigService` 从 exe 目录向上逐级找第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）；
   相对路径按基准展开成绝对路径 → 测试可注入临时目录。
 - 缺文件 / 解析失败 → **返回空配置 + `Warnings`**，不抛异常。
@@ -108,7 +107,7 @@
 - **排除 `mmproj-*`**（视觉辅助模型，不是可启动模型）。
 - **同名参数**：`Path.ChangeExtension(模型, ".txt")`（**换扩展名**，真实文件是 `X.gguf` + `X.txt`），
   存在才记 `ParamPath`；不存在留空 → 走默认参数。
-- **显示名** = 相对 `模型/models/` 的路径去扩展名（如 `Qwen3.8-27B/huihui/Huihui-...-mtp`）。
+- **显示名** = 相对 `models/` 的路径去扩展名（如 `Qwen3.8-27B/huihui/Huihui-...-mtp`）。
   真实仓库里 `mmproj-Qwen3.8-27B-BF16.gguf` 这类文件**在不同子目录重名**，纯文件名无法区分，所以必须带父目录。
 
 ### 3.4 参数（`Core/ParamService.cs`）— 只读 + 内存规范化
@@ -120,7 +119,7 @@
   —— 模型永远由 UI 选中项决定。（实测：重复 `-m` 是"后值盖前值"，旧 `.txt` 会把 UI 选的模型顶掉。）
 - **保留路径类参数**：`--mmproj` / `--chat-template-file` / `--grammar-file` / `--prompt-file` / `--lora` /
   `--draft-model` 等**连值保留**（否则 `--mmproj` 会变成悬空参数）。
-- **路径重写**：`.txt` 里的绝对路径（旧 `C:\llama.cpp\...`）按**相对路径尾**在 `模型/models/`、`模型/templates/`
+- **路径重写**：`.txt` 里的绝对路径（旧 `C:\llama.cpp\...`）按**相对路径尾**在 `models/`、`models/templates/`
   下匹配；命中 → 换成真实路径；未命中 → 原样保留 + 记 `Warnings`。
   **不再用"旧文件是否存在"来决定是否重写**（那种启发式很脆）。
 
@@ -149,7 +148,7 @@
 | **格式** | 每行 1 个或多个参数；`"..."` 内空格=同一个值；`#` **行首**=注释；空行忽略 |
 | **行尾** | 真实文件是 CRLF、行尾可能带空格 ⇒ 每个 token 先 `Trim()` |
 | **只读** | 原文件**永不改写**；只在内存里规范化（去 exe 名 / 去模型参数 / 重写路径） |
-| **路径重写** | 按**相对路径尾**重写到当前 `模型/models/` 或 `模型/templates/` |
+| **路径重写** | 按**相对路径尾**重写到当前 `models/` 或 `models/templates/` |
 | **无文件** | **整个改用**引擎默认参数（不叠加） |
 | **编码** | UTF-8 |
 
@@ -169,7 +168,7 @@
 
 ## 5. 前端 UI（WinForm，四区，无第三方控件）
 
-1. **引擎区**：`ComboBox` + **刷新按钮**（重扫 config/引擎/模型）；下方 `Label` 显示配置与引擎警告。
+1. **引擎区**：`ComboBox` + **刷新按钮**（重扫 config / engines / models）；下方 `Label` 显示配置与引擎警告。
 2. **模型区**：`ComboBox`（选引擎后按格式刷新；显示相对路径，重名可区分）。
 3. **参数卡**：只读 `RichTextBox`：来源 `.txt` / 规范化后的 token / 被重写的路径 / 警告；
    无 `.txt` → 明确写"无同名 .txt → 使用引擎默认参数"并**列出默认参数**；
@@ -213,7 +212,7 @@
 
 ## 8. 配置（`config.json`）
 
-**完整规格与示例见《项目设计-技术实现.md》§4.1 —— 单一来源，避免两处漂移。** 这里只列结构：
+**完整规格与示例见《design-technical.md》§4.1 —— 单一来源，避免两处漂移。** 这里只列结构：
 
 | 键 | 内容 |
 |---|---|
@@ -223,8 +222,8 @@
 | `引擎.<名>.模型参数` | `-m` = 用 `-m <路径>` 传模型；**空串 = 位置参数** |
 | `引擎.<名>.默认参数` | **token 数组**，无同名 `.txt` 时才用 |
 
-- 默认参数来源是**本机真实 bat**：`llamacpp启动.bat`（`--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`）与
-  `引擎/ninfer/build-vision/ninfer_start.bat`（`--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2
+- 默认参数来源是**本机真实 bat**：`llamacpp-start.bat`（`--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`）与
+  `engines/ninfer/build-vision/ninfer_start.bat`（`--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2
   --max-context 195000 --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1 --spec dflash2 --draft-tokens 3
   --lm-head-draft --wddm-evictable-budget --cors`）。
 - **不注入环境变量**：与磁盘模型对应的 `ninfer_start.bat` 并没有 `set CUDA_VISIBLE_DEVICES`
@@ -250,7 +249,7 @@
 ## 10. 开发计划（分阶段，**每步一次 commit**）
 
 - **阶段 1 — 核心（纯逻辑）**：`Data` 三实体 + `ConfigService` / `EngineService` / `ModelService` / `ParamService`；
-  同步写 `Tests/`（零 NuGet runner）。**产物**：核心跑通，`dotnet run --project LLM启动器/Tests/Tests.csproj` 退出码 0。
+  同步写 `Tests/`（零 NuGet runner）。**产物**：核心跑通，`dotnet run --project LlmLauncher/Tests/Tests.csproj` 退出码 0。
 - **阶段 2 — 启动**：`LauncherService`（拼参数 / 执行 / 日志 / 停止）+ 测试。
   **产物**：`BuildArgs` 两引擎都正确（llama 有 `-m`、NInfer 无 `--model-id`、有 `.txt` 不叠加默认）。
 - **阶段 3 — UI**：`MainForm` 四区（跨线程、确认显示真实命令、关闭时停引擎）。**产物**：界面完整可操作。
@@ -287,21 +286,21 @@
 1. **引擎范围**：✅ 两个：llama_cpp + NInfer；都要启动。
 2. **模型格式**：✅ 两种：`.gguf` + `.ninfer`；都要扫（统一根、递归）。
 3. **.NET 版本**：✅ 本机 .NET 10（10.0.401）；TFM = `net10.0-windows`。
-4. **工程命名**：✅ `LLM启动器`（`LLM启动器.csproj`）。
+4. **工程命名**：✅ `LlmLauncher`（`LlmLauncher.csproj`）。
 5. **参数规格**：✅ 同名 `.txt`；只读（原文件不改写，只在内存规范化）；引号感知 + 去 exe 名 + 去模型参数 + 路径重写；
    无 → **改用**默认参数（不叠加）。
-6. **引擎/模型对应**：✅ 要；选引擎后模型按格式过滤（统一 `模型/models/` 递归）。
+6. **engines/模型对应**：✅ 要；选引擎后模型按格式过滤（统一 `models/` 递归）。
 7. **NInfer `--model-id`**：✅ 默认读 `.ninfer` 内置；仅 `.txt` 显式写才覆盖。
 8. **测试**：✅ 零 NuGet —— `Tests/` 零包引用控制台程序，手写断言 + 退出码（不用 xunit / `dotnet test`）。
-9. **默认参数来源**：✅ 本机真实 bat（`llamacpp启动.bat`、`build-vision/ninfer_start.bat`），**不是** `start_4090.bat`。
+9. **默认参数来源**：✅ 本机真实 bat（`llamacpp-start.bat`、`build-vision/ninfer_start.bat`），**不是** `start_4090.bat`。
 
 ---
 
 ## 13. 下一步
 
-按《项目设计-技术实现.md》§15 的顺序实现阶段 1（核心只读服务 + 零 NuGet 单测）：
+按《design-technical.md》§15 的顺序实现阶段 1（核心只读服务 + 零 NuGet 单测）：
 
-1. `LLM启动器.csproj`（含 `<Compile Remove="Tests/**" />`、`InternalsVisibleTo`、复制 `config.json`）
+1. `LlmLauncher.csproj`（含 `<Compile Remove="Tests/**" />`、`InternalsVisibleTo`、复制 `config.json`）
 2. `Data/Engine.cs` · `Model.cs` · `Param.cs`
 3. `config.json` + `Core/ConfigService.cs`
 4. `Core/EngineService.cs`

@@ -1,4 +1,4 @@
-namespace LLM启动器.Data;
+namespace LlmLauncher.Data;
 
 /// <summary>模型。</summary>
 public sealed class Model

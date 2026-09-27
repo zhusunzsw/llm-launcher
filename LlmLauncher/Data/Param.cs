@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace LLM启动器.Data;
+namespace LlmLauncher.Data;
 
 /// <summary>参数文件读取 + 规范化结果。</summary>
 public sealed class Param

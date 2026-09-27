@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using LLM启动器.Data;
+using LlmLauncher.Data;
 
-namespace LLM启动器.Core;
+namespace LlmLauncher.Core;
 
 /// <summary>把 config.json 的「引擎」节点变成 Engine 列表（补全 exe 路径）。</summary>
 public sealed class EngineService

@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using LLM启动器.Data;
+using LlmLauncher.Data;
 
-namespace LLM启动器.Core;
+namespace LlmLauncher.Core;
 
 /// <summary>启动引擎、转发日志、停止进程树。</summary>
 public sealed class LauncherService : IDisposable

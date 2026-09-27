@@ -1,7 +1,7 @@
 using System;
 using System.Windows.Forms;
 
-namespace LLM启动器;
+namespace LlmLauncher;
 
 static class Program
 {

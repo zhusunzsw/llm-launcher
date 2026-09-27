@@ -2,9 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using LLM启动器.Data;
+using LlmLauncher.Data;
 
-namespace LLM启动器.Core;
+namespace LlmLauncher.Core;
 
 /// <summary>模型枚举 + 引擎对应。</summary>
 public sealed class ModelService

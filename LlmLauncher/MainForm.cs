@@ -140,6 +140,11 @@ public partial class MainForm : Form
     // ---------------- 扫描 / 刷新 ----------------
     private void RefreshAll()
     {
+        // 重扫前记住当前选择（用引擎名 / 模型全路径，而不是下拉索引——重扫后顺序可能变），
+        // 重扫后尽量回填。否则用户每点一次「重新扫描」都得把引擎和模型重选一遍。
+        var prevEngineName = _selEngine?.Name;
+        var prevModelPath  = _selModel?.Path;
+
         _cfg.Reload();   // 刷新 = 重读 config.json（§9.1），再重扫引擎目录
         _engines = _eng.GetEngines(_cfg.Current);
 
@@ -158,9 +163,31 @@ public partial class MainForm : Form
         warn.AddRange(_cfg.Warnings);      // 缺 config.json / 解析失败
         warn.AddRange(_eng.Warnings);      // exe 找不到 / 命中多个
         if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
+
+        // 回填放在写状态**之前**：回填会经 OnEngineChanged / OnModelChanged 级联，而它们
+        // 各自会写自己的状态文案；警告必须最后写，否则会被级联文案盖掉、界面上再也看不到。
+        RestoreSelection(prevEngineName, prevModelPath);
+
         SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎");
 
         SetRunning();
+    }
+
+    /// <summary>重扫后按名字回填原选择。逐级赋 SelectedIndex，让既有的
+    /// OnEngineChanged / OnModelChanged 照常级联刷新模型列表与参数卡，不另写一份逻辑。</summary>
+    private void RestoreSelection(string? engineName, string? modelPath)
+    {
+        if (engineName == null) return;
+
+        var ei = _engines.FindIndex(e => e.Name == engineName);
+        if (ei < 0) return;                     // 该引擎已从 config.json 拿掉 → 保持未选
+        EngineCb.SelectedIndex = ei;            // → OnEngineChanged：填 _models 与 ModelCb
+
+        if (modelPath == null) return;
+
+        var mi = _models.FindIndex(m => m.Path == modelPath);
+        if (mi < 0) return;                     // 模型文件已不在 → 停在引擎级
+        ModelCb.SelectedIndex = mi;             // → OnModelChanged：读参数、刷参数卡
     }
 
     // ---------------- 选引擎 → 刷模型 ----------------

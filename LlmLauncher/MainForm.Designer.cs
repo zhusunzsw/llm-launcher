@@ -112,7 +112,7 @@ partial class MainForm
             Dock = DockStyle.Fill,
             BackColor = Well, ForeColor = Color.FromArgb(154, 164, 178),
             BorderStyle = BorderStyle.None,
-            WordWrap = false, DetectUrls = false,
+            ReadOnly = true, WordWrap = false, DetectUrls = false,
             Font = new Font("Consolas", 9.5F)
         };
 

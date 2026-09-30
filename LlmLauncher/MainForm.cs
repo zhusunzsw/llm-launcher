@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -15,6 +14,7 @@ namespace LlmLauncher;
 public partial class MainForm : Form
 {
     private const int MaxUiLogLines = 2000;
+    private const int LogTrimChunk  = 200;    // 一次多裁几行，摊还掉 RichTextBox 前部删除的搬移成本
 
     private readonly ConfigService   _cfg    = new();     // 路径基准 = AppContext.BaseDirectory
     private readonly EngineService   _eng    = new();
@@ -28,6 +28,7 @@ public partial class MainForm : Form
     private Model?  _selModel;
     private Param?  _selParam;
     private System.Windows.Forms.Timer? _copyTimer;
+    private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
 
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
@@ -249,7 +250,7 @@ public partial class MainForm : Form
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
-        LogBox.Clear();
+        ClearLog();
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…");
 
@@ -306,16 +307,23 @@ public partial class MainForm : Form
         LogBox.SelectionStart = LogBox.TextLength;
         LogBox.SelectionColor = ClassifyLog(line);
         LogBox.AppendText(line + Environment.NewLine);
-        // 缺陷#7：RichTextBox 无内建行数上限，超过 2000 行裁掉最旧部分
-        var t = LogBox.Text;
-        if (t.Length > 0)
+        _logLineCount++;
+
+        // RichTextBox 没有内建行数上限（缺陷#7），这里按**行**裁切：一次删掉最旧的
+        // LogTrimChunk 行，摊还到每行只承担 1/LogTrimChunk 次原生删除。旧实现是每来一行
+        // 就取全文 Split + Join 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
+        if (_logLineCount >= MaxUiLogLines)
         {
-            var lines = t.Split(Environment.NewLine);
-            if (lines.Length > MaxUiLogLines)
+            var keep = MaxUiLogLines - LogTrimChunk;
+            var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
+            if (cut > 0)
             {
-                LogBox.Text = string.Join(Environment.NewLine, lines.Skip(lines.Length - MaxUiLogLines));
+                LogBox.Select(0, cut);              // 连行首起、含该行末尾换行符一起删
+                LogBox.SelectedText = string.Empty;
+                _logLineCount = keep;
             }
         }
+
         LogBox.SelectionStart = LogBox.TextLength;
         LogBox.ScrollToCaret();
     });
@@ -346,7 +354,14 @@ public partial class MainForm : Form
         _copyTimer.Start();
     }
 
-    private void OnClearLogClick(object? s, EventArgs e) => LogBox.Clear();
+    /// <summary>清空日志。必须同时归零行计数，否则下一次裁切会按过期的行号算错位置。</summary>
+    private void ClearLog()
+    {
+        LogBox.Clear();
+        _logLineCount = 0;
+    }
+
+    private void OnClearLogClick(object? s, EventArgs e) => ClearLog();
 
     // ---------------- 打开参数文件 ----------------
     private void OnOpenParamClick(object? s, EventArgs e)

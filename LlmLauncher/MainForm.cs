@@ -200,19 +200,17 @@ public partial class MainForm : Form
         sb.AppendLine("模型: " + _selModel.Display);
         sb.AppendLine("文件: " + _selModel.Path);
 
-        var hasFile = _selParam is { HasFile: true };
-
-        if (hasFile)
+        if (_selParam is { HasFile: true } pf)
         {
-            sb.AppendLine("参数文件: " + _selParam.SourceFile);
+            sb.AppendLine("参数文件: " + pf.SourceFile);
             sb.AppendLine();
-            sb.AppendLine(string.Join("\n", _selParam.Args));
+            sb.AppendLine(string.Join("\n", pf.Args));
 
-            if (_selParam.Rewritten.Count > 0)
+            if (pf.Rewritten.Count > 0)
             {
                 sb.AppendLine();
                 sb.AppendLine("已重写路径:");
-                foreach (var r in _selParam.Rewritten) sb.AppendLine("  " + r);
+                foreach (var r in pf.Rewritten) sb.AppendLine("  " + r);
             }
         }
         else
@@ -222,12 +220,14 @@ public partial class MainForm : Form
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
 
-        // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容
-        if (_selParam.Warnings.Count > 0)
+        // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容。
+        // 用模式匹配取非空实例，而不是先把 hasFile 收进 bool：后者编译器无法据此收窄
+        // _selParam，会留下两处 CS8602（解引用可能出现空引用）。
+        if (_selParam is { Warnings.Count: > 0 } pw)
         {
             sb.AppendLine();
             sb.AppendLine("警告:");
-            foreach (var w in _selParam.Warnings) sb.AppendLine("  " + w);
+            foreach (var w in pw.Warnings) sb.AppendLine("  " + w);
         }
 
         sb.AppendLine();

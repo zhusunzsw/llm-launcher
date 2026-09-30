@@ -27,7 +27,7 @@ public partial class MainForm : Form
     private Engine? _selEngine;
     private Model?  _selModel;
     private Param?  _selParam;
-    private System.Windows.Forms.Timer? _copyTimer;
+    private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
 
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
@@ -55,6 +55,14 @@ public partial class MainForm : Form
         CopyBtn.Click                 += OnCopyClick;
         OpenParamBtn.Click            += OnOpenParamClick;
         ClearLogBtn.Click             += OnClearLogClick;
+
+        // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
+        // 点多少次都只是重新计时，不再每点一次就 new 一个把旧的丢掉。
+        _copyTimer.Tick += (_, _) =>
+        {
+            _copyTimer.Stop();
+            if (!IsDisposed) CopyBtn.Text = "复制";
+        };
 
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
@@ -99,6 +107,12 @@ public partial class MainForm : Form
     {
         _trayIcon?.Visible = false;   // 真退出才走这里；先隐藏再释放，避免任务栏残留图标
         _trayIcon?.Dispose();
+
+        // _launch / _copyTimer 都活到窗体销毁。Dispose(bool) 已被 Designer 占用（只
+        // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
+        _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
+        _copyTimer.Dispose();
+
         base.OnFormClosed(e);
     }
 
@@ -351,9 +365,7 @@ public partial class MainForm : Form
         Clipboard.SetText(LauncherService.Preview(_selEngine, _selModel, _selParam));
         CopyBtn.Text = "已复制 ✓";
 
-        _copyTimer?.Stop();
-        _copyTimer = new System.Windows.Forms.Timer { Interval = 1200 };
-        _copyTimer.Tick += (_, _) => { _copyTimer.Stop(); if (!IsDisposed) CopyBtn.Text = "复制"; };
+        _copyTimer.Stop();   // 重复点击 = 重新计时（Stop+Start 才会重置倒数）
         _copyTimer.Start();
     }
 

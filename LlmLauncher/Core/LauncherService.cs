@@ -33,8 +33,6 @@ public sealed class LauncherService : IDisposable
         }
     }
 
-    // LogLines 已移除：UI 用 RichTextBox 自带行上限（缺陷#7），不再需要内部日志缓冲
-
     /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。</summary>
     public static List<string> BuildArgs(Engine engine, Model model, Param? param)
     {
@@ -194,6 +192,6 @@ public sealed class LauncherService : IDisposable
     private void Append(string? line)
     {
         if (string.IsNullOrEmpty(line)) return;
-        LogLine?.Invoke(line);   // 注意：在后台线程触发；UI 端 RichTextBox 自带行上限
+        LogLine?.Invoke(line);   // 注意：在后台线程触发；切回 UI 线程由 MainForm 负责
     }
 }

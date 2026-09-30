@@ -61,7 +61,7 @@ public partial class MainForm : Form
         _launch.Exited  += OnEngineExited;
 
         SetupTray();
-        SetRunning(false);
+        SetRunning();
     }
 
     // ---------------- 托盘 ----------------
@@ -146,7 +146,7 @@ public partial class MainForm : Form
         if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
         SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎");
 
-        SetRunning(_launch.IsRunning);
+        SetRunning();
     }
 
     // ---------------- 选引擎 → 刷模型 ----------------
@@ -170,7 +170,7 @@ public partial class MainForm : Form
         else if (_models.Count == 0)  SetStatus($"「{_selEngine.Display}」下未找到 *.{_selEngine.ModelFormat} 模型");
         else                          SetStatus($"「{_selEngine.Display}」：{_models.Count} 个模型");
 
-        SetRunning(_launch.IsRunning);
+        SetRunning();
     }
 
     // ---------------- 选模型 → 读参数 ----------------
@@ -189,7 +189,7 @@ public partial class MainForm : Form
         }
 
         UpdateParamCard();
-        SetRunning(_launch.IsRunning);
+        SetRunning();
     }
 
     private void UpdateParamCard()
@@ -256,12 +256,12 @@ public partial class MainForm : Form
 
         if (_launch.Start(_selEngine, _selModel, _selParam, out var err))
         {
-            SetRunning(true);
+            SetRunning();
             SetStatus("运行中");
         }
         else
         {
-            SetRunning(false);
+            SetRunning();
             SetStatus("启动失败：" + err);
             MessageBox.Show(err, "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -275,16 +275,19 @@ public partial class MainForm : Form
         // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
         await Task.Run(() => _launch.Stop());
 
-        SetRunning(false);
+        SetRunning();
         SetStatus("已停止");
     }
 
     // ---------------- 全局状态 ----------------
     private static readonly Color CDim = Color.FromArgb(139, 148, 163);
 
-    private void SetRunning(bool running)
+    /// <summary>按引擎的真实运行状态刷新按钮与状态灯。
+    /// 不再接收调用方传入的 running：那个形参与 <c>_launch.IsRunning</c> 恒等
+    /// （Start 返回 true 时 _proc 已置位），是死参数。</summary>
+    private void SetRunning()
     {
-        var busy = running || _launch.IsRunning;
+        var busy = _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
         StopBtn.Enabled  = busy;
         StatusDot.ForeColor = busy ? COk : CDim;
@@ -393,7 +396,7 @@ public partial class MainForm : Form
 
     private void OnEngineExited(int code) => Ui(() =>
     {
-        SetRunning(false);
+        SetRunning();
         SetStatus(code == 0 ? "引擎已退出（代码 0）" : $"引擎已退出（代码 {code}），详见日志");
     });
 }

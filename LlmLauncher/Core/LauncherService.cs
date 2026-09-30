@@ -169,7 +169,14 @@ public sealed class LauncherService : IDisposable
     public void Dispose() => Stop();
 
     private void OnOutput(object? s, DataReceivedEventArgs e) => Append(e.Data);
-    private void OnError(object? s, DataReceivedEventArgs e)  => Append("[stderr] " + e.Data);
+
+    private void OnError(object? s, DataReceivedEventArgs e)
+    {
+        // DataReceivedEventArgs.Data 在**流结束时为 null**。不判空就会拼出非空的
+        // "[stderr] "，Append 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
+        if (string.IsNullOrEmpty(e.Data)) return;
+        Append("[stderr] " + e.Data);
+    }
 
     private void OnExited(object? s, EventArgs e)
     {

@@ -1,0 +1,15 @@
+<Project>
+
+  <!-- 为什么放在工程目录、而不是仓库根：
+       仓库根的 Directory.Build.props 会沿目录树被 engines/ 下的 vendored 第三方
+       源码继承，不该拿本项目的规则去卡它们。放在 LlmLauncher/ 下，作用范围就是
+       本工程（以及日后若重建的 LlmLauncher/Tests/），不会外溢。 -->
+
+  <PropertyGroup>
+    <!-- AGENTS.md 硬性规定 H2：交付前 dotnet build 必须 0 错误（0 警告为佳）。
+         把警告升级为错误，让「0 警告」由构建强制，而不是靠人记得看输出——
+         之前就是没人拦，两处 CS8602 一路留到了交付。 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+</Project>

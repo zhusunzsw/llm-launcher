@@ -5,6 +5,9 @@
 > **已验证**：§3–§8 与 §13 `TestRunner` 的代码块已从本文逐块抽出、在本机 `net10.0-windows` 下 `dotnet build` 编译通过（0 警告 0 错误）；
 > §2 的 csproj/工程结构与零 NuGet 测试 runner 也已实测（父工程输出不含 `Tests/` 产物、`InternalsVisibleTo` 生效、`dotnet run --project LlmLauncher/Tests/Tests.csproj` 退出码 0；`config.json` 后改为唯一一份、不复制到输出目录）。
 > **未验证**：§9 `MainForm.cs` 依赖 Designer 生成的控件字段，未单独编译；§13 用例清单里引用的测试类尚未实现。
+> **同步状态（2026-09-25 优化批次）**：§8.2 / §9.2 的代码块已按仓库真实文件（`Core/LauncherService.cs`、`MainForm.cs`）整体重灌并逐字节校验一致；§3.1 / §3.2 / §5 / §6 已删掉实现里不存在的成员（`HasBinary` / `BinaryAmbiguous` / `Model.Format` / `Model.EngineName` / `ResolveBinary` 的 `out bool`）。
+> 因此 §15 / §16 里的「行号区间」是编写时版本，会随本文行数变化而偏移 —— 定位请以函数名或 § 标题为准。
+> 另：单测工程 `Tests/` 已于 2026-09-24 按用户要求移除（§13 开头已注明）；本文其余仍以现在时提到它的地方属历史记录，不再代表当前工程结构。
 > 实现时以"能编译 + 测试全绿"为准；若与本文冲突，先改代码跑通，再回改本文（不许两边不一致）。
 > **范围**：llama_cpp（`.gguf`）+ NInfer（`.ninfer`）双引擎；图形化选择；同名 `.txt` 参数文件（只读、**自动重写失效绝对路径**）；确认 → 启动 → 流式日志 → 停止。
 > **.NET**：本机已装 .NET 10（10.0.401），目标框架 **`net10.0-windows`**（WinForms 必须带 `-windows`，否则报 NETSDK1136），x64。
@@ -141,11 +144,6 @@ public sealed class Engine
 
     /// <summary>引擎默认参数（**无同名 .txt 时**才用；来自 config.json）</summary>
     public IReadOnlyList<string> DefaultArgs { get; init; } = new List<string>();
-
-    /// <summary>搜索时命中多个同名 exe 的警告（UI 提示用）</summary>
-    public bool BinaryAmbiguous { get; init; }
-
-    public bool HasBinary => !string.IsNullOrEmpty(BinaryPath);
 }
 ```
 
@@ -163,11 +161,7 @@ public sealed class Model
     /// <summary>模型文件绝对路径</summary>
     public string Path { get; init; } = string.Empty;
 
-    /// <summary>格式："gguf" / "ninfer"（小写，不含点）</summary>
-    public string Format { get; init; } = string.Empty;
-
-    /// <summary>对应引擎标识（llama_cpp / NInfer）</summary>
-    public string EngineName { get; init; } = string.Empty;
+    // 格式由 engine.ModelFormat 决定，Model 自身不再重复存储
 
     /// <summary>同名 .txt 的绝对路径（= 模型路径换扩展名为 .txt）；不存在则为空</summary>
     public string ParamPath { get; init; } = string.Empty;
@@ -402,7 +396,7 @@ public sealed class EngineService
         {
             var name = kv.Key;
             var ec = kv.Value;
-            var bin = ResolveBinary(cfg, name, ec, out var ambiguous);
+            var bin = ResolveBinary(cfg, name, ec);
             if (bin == null)
             {
                 Warnings.Add($"引擎 {name}：未找到 {ec.ExeName}，不列入列表");
@@ -411,25 +405,22 @@ public sealed class EngineService
 
             res.Add(new Engine
             {
-                Name            = name,
-                Display         = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
-                ModelFormat     = ec.ModelFormat,
-                BinaryPath      = bin,
-                BinaryName      = Path.GetFileNameWithoutExtension(bin),
-                ModelArgFlag    = ec.ModelArgFlag,
-                DefaultArgs     = ec.DefaultArgs,
-                BinaryAmbiguous = ambiguous,
+                Name         = name,
+                Display      = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
+                ModelFormat  = ec.ModelFormat,
+                BinaryPath   = bin,
+                BinaryName   = Path.GetFileNameWithoutExtension(bin),
+                ModelArgFlag = ec.ModelArgFlag,
+                DefaultArgs  = ec.DefaultArgs,
             });
         }
         return res;
     }
 
     /// <summary>exe 定位：<c>exe路径</c> 优先；否则在 引擎目录 下按 <c>exe名</c> 递归搜索。
-    /// 命中多个时取**全路径字典序第一个**（确定性），并置 <paramref name="ambiguous"/>。</summary>
-    private string? ResolveBinary(Config cfg, string engineName, EngineConfig ec, out bool ambiguous)
+    /// 命中多个时取**全路径字典序第一个**（确定性），并记一条 <see cref="Warnings"/>。</summary>
+    private string? ResolveBinary(Config cfg, string engineName, EngineConfig ec)
     {
-        ambiguous = false;
-
         if (!string.IsNullOrWhiteSpace(ec.ExePath))
         {
             if (File.Exists(ec.ExePath)) return ec.ExePath;
@@ -447,7 +438,6 @@ public sealed class EngineService
         if (hits.Count == 0) return null;
         if (hits.Count > 1)
         {
-            ambiguous = true;
             Warnings.Add($"引擎 {engineName}：在 引擎目录 下找到 {hits.Count} 个 {ec.ExeName}，" +
                          $"已取字典序第一个：{hits[0]}；请在 config.json 用 exe路径 明确指定。");
         }
@@ -496,11 +486,9 @@ public sealed class ModelService
 
             res.Add(new Model
             {
-                Display    = ToDisplay(modelRoot, f),
-                Path       = f,
-                Format     = engine.ModelFormat,
-                EngineName = engine.Name,
-                ParamPath  = File.Exists(txt) ? txt : string.Empty,
+                Display   = ToDisplay(modelRoot, f),
+                Path      = f,
+                ParamPath = File.Exists(txt) ? txt : string.Empty,
             });
         }
 
@@ -787,10 +775,7 @@ namespace LlmLauncher.Core;
 /// <summary>启动引擎、转发日志、停止进程树。</summary>
 public sealed class LauncherService : IDisposable
 {
-    private const int MaxLogLines = 2000;
-
     private readonly object _gate = new();
-    private readonly List<string> _logs = new(MaxLogLines);
     private Process? _proc;
 
     /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 §9）</summary>
@@ -801,10 +786,17 @@ public sealed class LauncherService : IDisposable
 
     public bool IsRunning
     {
-        get { lock (_gate) { return _proc != null && !_proc.HasExited; } }
+        get
+        {
+            lock (_gate)
+            {
+                var p = _proc;
+                if (p == null) return false;
+                try { return !p.HasExited; }
+                catch { return false; }   // 已 Dispose 的 Process：不抛，视为已停（启动竞态兜底）
+            }
+        }
     }
-
-    public IReadOnlyList<string> LogLines { get { lock (_gate) return _logs.ToArray(); } }
 
     /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。</summary>
     public static List<string> BuildArgs(Engine engine, Model model, Param? param)
@@ -858,28 +850,39 @@ public sealed class LauncherService : IDisposable
             WorkingDirectory       = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError  = true,
+            // 两个引擎都输出 UTF-8；不设则 WinExe 无控制台时按系统 ANSI(936) 解码 → 中文乱码
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding  = System.Text.Encoding.UTF8,
         };
         foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
 
+        var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
+        p.ErrorDataReceived  += OnError;
+        p.Exited             += OnExited;     // EventHandler
+
         try
         {
-            lock (_gate) { _logs.Clear(); }
-
-            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
-            p.ErrorDataReceived  += OnError;
-            p.Exited             += OnExited;     // EventHandler
-
             Append($"[cmd] {Preview(engine, model, param)}");
-            if (!p.Start()) { error = "Process.Start 返回 false"; return false; }
-
+            if (!p.Start())
+            {
+                p.Dispose();
+                error = "Process.Start 返回 false";
+                return false;
+            }
+            // 先置位 _proc 再 Begin*：子进程即使极快退出，OnExited 也能
+            // ReferenceEquals(_proc, p) 命中并置 _proc=null，避免把已 Dispose 的
+            // Process 挂到 _proc 上（启动竞态）。
+            lock (_gate) { _proc = p; }
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
-            lock (_gate) { _proc = p; }
             return true;
         }
         catch (Exception ex)
         {
+            // Begin* 可能因子进程已退出而抛：清掉 _proc、dispose p，不留孤儿。
+            lock (_gate) { if (ReferenceEquals(_proc, p)) _proc = null; }
+            p?.Dispose();
             error = $"启动异常: {ex.Message}";
             return false;
         }
@@ -929,7 +932,14 @@ public sealed class LauncherService : IDisposable
     public void Dispose() => Stop();
 
     private void OnOutput(object? s, DataReceivedEventArgs e) => Append(e.Data);
-    private void OnError(object? s, DataReceivedEventArgs e)  => Append("[stderr] " + e.Data);
+
+    private void OnError(object? s, DataReceivedEventArgs e)
+    {
+        // DataReceivedEventArgs.Data 在**流结束时为 null**。不判空就会拼出非空的
+        // "[stderr] "，Append 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
+        if (string.IsNullOrEmpty(e.Data)) return;
+        Append("[stderr] " + e.Data);
+    }
 
     private void OnExited(object? s, EventArgs e)
     {
@@ -947,12 +957,7 @@ public sealed class LauncherService : IDisposable
     private void Append(string? line)
     {
         if (string.IsNullOrEmpty(line)) return;
-        lock (_gate)
-        {
-            _logs.Add(line);
-            if (_logs.Count > MaxLogLines) _logs.RemoveAt(0);
-        }
-        LogLine?.Invoke(line);   // 注意：在后台线程触发
+        LogLine?.Invoke(line);   // 注意：在后台线程触发；切回 UI 线程由 MainForm 负责
     }
 }
 ```
@@ -964,15 +969,25 @@ public sealed class LauncherService : IDisposable
 ## 9. UI 层（`MainForm.cs`）
 
 ### 9.1 布局（四区，与 `design.md` 的「UI 四区」一致）
+
+界面由 5 个停靠面板拼成（`TopPanel` / `SelectPanel` / `CmdPanel` / `LogPanel` / `BottomPanel`），逻辑上仍是四区：
+
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
-| ① 引擎 | `RefreshBtn` | Button | 重新扫描：重读 `config.json` → 引擎 → 模型 |
-| ① | `EngineCb` | ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
-| ② 模型 | `ModelCb` | ComboBox | 只列**当前引擎格式**的模型；显示 `Model.Display`（相对模型根的路径，重名文件可区分） |
-| ③ 参数 | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明"用默认参数"并列出默认参数 |
-| ④ 操作 | `StartBtn` `StopBtn` | Button | 启动 / 停止；运行中互斥 |
-| ④ | `LogBox` | RichTextBox | 流式日志（只读、`WordWrap = false`） |
-| ④ | `StatusLbl` | Label | 状态 + 配置/引擎警告汇总 |
+| 顶栏 | `BrandDot` `BrandLbl` | Label | 应用名「本地大模型启动器」+ 品牌色圆点 |
+| ① 引擎 | `RefreshBtn` | Button | 重新扫描：重读 `config.json` → 引擎 → 模型；**并保留原引擎/模型选择**（见下） |
+| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
+| ② 模型 | `ModelLbl` `ModelCb` | Label + ComboBox | 只列**当前引擎格式**的模型；显示 `Model.Display`（相对模型根的路径，重名文件可区分） |
+| ③ 参数 | `CmdTitleLbl` `NoteLbl` | Label | 参数卡标题 + 底部提示（"所见即所执行"，见下） |
+| ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明"用默认参数"并列出默认参数 |
+| ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时禁用） |
+| ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
+| ④ | `LogBox` | RichTextBox | 流式日志（**`ReadOnly = true`**、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
+| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
+| ④ | `StartBtn` `StopBtn` | Button | 启动 / 停止；运行中互斥 |
+| 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
+
+> 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
 
 ### 9.2 `MainForm.cs`（完整逻辑）
 > 旧版这节有 4 个实质错误：① `_mod.GetModels(root, _selEngine.ModelFormat)` 用的是废弃签名；
@@ -983,6 +998,9 @@ public sealed class LauncherService : IDisposable
 ```csharp
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -993,7 +1011,10 @@ namespace LlmLauncher;
 
 public partial class MainForm : Form
 {
-    private readonly ConfigService   _cfg    = new();     // 路径基准 = 含 config.json 的目录（向上定位）
+    private const int MaxUiLogLines = 2000;
+    private const int LogTrimChunk  = 200;    // 一次多裁几行，摊还掉 RichTextBox 前部删除的搬移成本
+
+    private readonly ConfigService   _cfg    = new();     // 路径基准 = AppContext.BaseDirectory
     private readonly EngineService   _eng    = new();
     private readonly ModelService    _mod    = new();
     private readonly ParamService    _ps     = new();
@@ -1004,6 +1025,18 @@ public partial class MainForm : Form
     private Engine? _selEngine;
     private Model?  _selModel;
     private Param?  _selParam;
+    private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
+    private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
+
+    // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
+    private NotifyIcon? _trayIcon;
+    private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
+
+    // 日志分级配色（对应原型 B 风格）
+    private static readonly Color CInfo = Color.FromArgb(154, 164, 178);
+    private static readonly Color CWarn = Color.FromArgb(210, 153, 34);
+    private static readonly Color CErr  = Color.FromArgb(248, 81, 73);
+    private static readonly Color COk   = Color.FromArgb(63, 185, 80);
 
     public MainForm()
     {
@@ -1017,26 +1050,100 @@ public partial class MainForm : Form
         ModelCb.SelectedIndexChanged  += (_, _) => OnModelChanged();
         StartBtn.Click                += OnStartClick;
         StopBtn.Click                 += OnStopClick;
+        CopyBtn.Click                 += OnCopyClick;
+        OpenParamBtn.Click            += OnOpenParamClick;
+        ClearLogBtn.Click             += OnClearLogClick;
+
+        // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
+        // 点多少次都只是重新计时，不再每点一次就 new 一个把旧的丢掉。
+        _copyTimer.Tick += (_, _) =>
+        {
+            _copyTimer.Stop();
+            if (!IsDisposed) CopyBtn.Text = "复制";
+        };
 
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
 
-        SetRunning(false);
+        SetupTray();
+        SetRunning();
+    }
+
+    // ---------------- 托盘 ----------------
+    private void SetupTray()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("显示主窗口", null, (_, _) => ShowFromTray());
+        menu.Items.Add("退出",       null, (_, _) => ExitFromTray());
+
+        _trayIcon = new NotifyIcon
+        {
+            Text   = "大模型启动器",
+            Icon   = Icon ?? SystemIcons.Application,
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        _trayIcon.DoubleClick += (_, _) => ShowFromTray();
+    }
+
+    private void ShowFromTray()
+    {
+        if (IsDisposed) return;
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void ExitFromTray()
+    {
+        _trayExit = true;
+        Close();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _trayIcon?.Visible = false;   // 真退出才走这里；先隐藏再释放，避免任务栏残留图标
+        _trayIcon?.Dispose();
+
+        // _launch / _copyTimer 都活到窗体销毁。Dispose(bool) 已被 Designer 占用（只
+        // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
+        _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
+        _copyTimer.Dispose();
+
+        base.OnFormClosed(e);
     }
 
     private void OnFormClosing(object? s, FormClosingEventArgs e)
     {
+        // 普通关窗（点右上角 ×）：问一句「缩小到托盘还是退出」；
+        // 从托盘菜单「退出」点过来（_trayExit）则直接走真退出流程。
+        if (!_trayExit && e.CloseReason == CloseReason.UserClosing)
+        {
+            var r = MessageBox.Show(
+                "缩小到托盘（引擎继续运行），还是退出程序？", "大模型启动器",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            if (r == DialogResult.Cancel) { e.Cancel = true; return; }
+            if (r == DialogResult.Yes)    { e.Cancel = true; Hide(); return; }   // 缩小到托盘
+            // No = 退出 → 继续往下走
+        }
+
         if (!_launch.IsRunning) return;
-        var r = MessageBox.Show("引擎仍在运行，退出将强制停止它。继续？", "确认退出",
+        var r2 = MessageBox.Show("引擎仍在运行，退出将强制停止它。继续？", "确认退出",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (r != DialogResult.Yes) { e.Cancel = true; return; }
+        if (r2 != DialogResult.Yes) { e.Cancel = true; return; }
         _launch.Stop();   // 不留孤儿进程（llama-server / ninfer-serve 会一直占显存）
     }
 
     // ---------------- 扫描 / 刷新 ----------------
     private void RefreshAll()
     {
+        // 重扫前记住当前选择（用引擎名 / 模型全路径，而不是下拉索引——重扫后顺序可能变），
+        // 重扫后尽量回填。否则用户每点一次「重新扫描」都得把引擎和模型重选一遍。
+        var prevEngineName = _selEngine?.Name;
+        var prevModelPath  = _selModel?.Path;
+
+        _cfg.Reload();   // 刷新 = 重读 config.json（§9.1），再重扫引擎目录
         _engines = _eng.GetEngines(_cfg.Current);
 
         EngineCb.Items.Clear();
@@ -1054,9 +1161,31 @@ public partial class MainForm : Form
         warn.AddRange(_cfg.Warnings);      // 缺 config.json / 解析失败
         warn.AddRange(_eng.Warnings);      // exe 找不到 / 命中多个
         if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
+
+        // 回填放在写状态**之前**：回填会经 OnEngineChanged / OnModelChanged 级联，而它们
+        // 各自会写自己的状态文案；警告必须最后写，否则会被级联文案盖掉、界面上再也看不到。
+        RestoreSelection(prevEngineName, prevModelPath);
+
         SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎");
 
-        SetRunning(_launch.IsRunning);
+        SetRunning();
+    }
+
+    /// <summary>重扫后按名字回填原选择。逐级赋 SelectedIndex，让既有的
+    /// OnEngineChanged / OnModelChanged 照常级联刷新模型列表与参数卡，不另写一份逻辑。</summary>
+    private void RestoreSelection(string? engineName, string? modelPath)
+    {
+        if (engineName == null) return;
+
+        var ei = _engines.FindIndex(e => e.Name == engineName);
+        if (ei < 0) return;                     // 该引擎已从 config.json 拿掉 → 保持未选
+        EngineCb.SelectedIndex = ei;            // → OnEngineChanged：填 _models 与 ModelCb
+
+        if (modelPath == null) return;
+
+        var mi = _models.FindIndex(m => m.Path == modelPath);
+        if (mi < 0) return;                     // 模型文件已不在 → 停在引擎级
+        ModelCb.SelectedIndex = mi;             // → OnModelChanged：读参数、刷参数卡
     }
 
     // ---------------- 选引擎 → 刷模型 ----------------
@@ -1080,7 +1209,7 @@ public partial class MainForm : Form
         else if (_models.Count == 0)  SetStatus($"「{_selEngine.Display}」下未找到 *.{_selEngine.ModelFormat} 模型");
         else                          SetStatus($"「{_selEngine.Display}」：{_models.Count} 个模型");
 
-        SetRunning(_launch.IsRunning);
+        SetRunning();
     }
 
     // ---------------- 选模型 → 读参数 ----------------
@@ -1099,7 +1228,7 @@ public partial class MainForm : Form
         }
 
         UpdateParamCard();
-        SetRunning(_launch.IsRunning);
+        SetRunning();
     }
 
     private void UpdateParamCard()
@@ -1110,30 +1239,34 @@ public partial class MainForm : Form
         sb.AppendLine("模型: " + _selModel.Display);
         sb.AppendLine("文件: " + _selModel.Path);
 
-        if (_selParam is not { HasFile: true })
+        if (_selParam is { HasFile: true } pf)
+        {
+            sb.AppendLine("参数文件: " + pf.SourceFile);
+            sb.AppendLine();
+            sb.AppendLine(string.Join("\n", pf.Args));
+
+            if (pf.Rewritten.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("已重写路径:");
+                foreach (var r in pf.Rewritten) sb.AppendLine("  " + r);
+            }
+        }
+        else
         {
             sb.AppendLine();
             sb.AppendLine("（无同名 .txt → 启动时使用引擎默认参数）");
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
-        else
-        {
-            sb.AppendLine("参数文件: " + _selParam.SourceFile);
-            sb.AppendLine();
-            sb.AppendLine(string.Join("\n", _selParam.Args));
 
-            if (_selParam.Rewritten.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("已重写路径:");
-                foreach (var r in _selParam.Rewritten) sb.AppendLine("  " + r);
-            }
-            if (_selParam.Warnings.Count > 0)
-            {
-                sb.AppendLine();
-                sb.AppendLine("警告:");
-                foreach (var w in _selParam.Warnings) sb.AppendLine("  " + w);
-            }
+        // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容。
+        // 用模式匹配取非空实例，而不是先把 hasFile 收进 bool：后者编译器无法据此收窄
+        // _selParam，会留下两处 CS8602（解引用可能出现空引用）。
+        if (_selParam is { Warnings.Count: > 0 } pw)
+        {
+            sb.AppendLine();
+            sb.AppendLine("警告:");
+            foreach (var w in pw.Warnings) sb.AppendLine("  " + w);
         }
 
         sb.AppendLine();
@@ -1156,17 +1289,18 @@ public partial class MainForm : Form
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
-        LogBox.Clear();
+        ClearLog();
+        StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…");
 
         if (_launch.Start(_selEngine, _selModel, _selParam, out var err))
         {
-            SetRunning(true);
+            SetRunning();
             SetStatus("运行中");
         }
         else
         {
-            SetRunning(false);
+            SetRunning();
             SetStatus("启动失败：" + err);
             MessageBox.Show(err, "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -1180,16 +1314,22 @@ public partial class MainForm : Form
         // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
         await Task.Run(() => _launch.Stop());
 
-        SetRunning(false);
+        SetRunning();
         SetStatus("已停止");
     }
 
     // ---------------- 全局状态 ----------------
-    private void SetRunning(bool running)
+    private static readonly Color CDim = Color.FromArgb(139, 148, 163);
+
+    /// <summary>按引擎的真实运行状态刷新按钮与状态灯。
+    /// 不再接收调用方传入的 running：那个形参与 <c>_launch.IsRunning</c> 恒等
+    /// （Start 返回 true 时 _proc 已置位），是死参数。</summary>
+    private void SetRunning()
     {
-        var busy = running || _launch.IsRunning;
+        var busy = _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
         StopBtn.Enabled  = busy;
+        StatusDot.ForeColor = busy ? COk : CDim;
     }
 
     private void SetStatus(string text) => StatusLbl.Text = text;
@@ -1205,14 +1345,100 @@ public partial class MainForm : Form
     // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
     private void OnLogLine(string line) => Ui(() =>
     {
+        // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
+        LogBox.SelectionStart = LogBox.TextLength;
+        LogBox.SelectionColor = ClassifyLog(line);
         LogBox.AppendText(line + Environment.NewLine);
+        _logLineCount++;
+
+        // RichTextBox 没有内建行数上限（缺陷#7），这里按**行**裁切：一次删掉最旧的
+        // LogTrimChunk 行，摊还到每行只承担 1/LogTrimChunk 次原生删除。旧实现是每来一行
+        // 就取全文 Split + Join 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
+        if (_logLineCount >= MaxUiLogLines)
+        {
+            var keep = MaxUiLogLines - LogTrimChunk;
+            var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
+            if (cut > 0)
+            {
+                // ReadOnly 的 RichTextBox 会**吞掉** SelectedText = ""（实测：置空无效，
+                // 反而写入非空内容会生效），所以删除期间临时摘掉 ReadOnly，删完立刻恢复。
+                var readOnly = LogBox.ReadOnly;
+                LogBox.ReadOnly = false;
+                LogBox.Select(0, cut);              // 从行首起、含该行末尾换行符一起删
+                LogBox.SelectedText = string.Empty;
+                LogBox.ReadOnly = readOnly;
+                _logLineCount = keep;
+            }
+        }
+
         LogBox.SelectionStart = LogBox.TextLength;
         LogBox.ScrollToCaret();
     });
 
+    private static Color ClassifyLog(string line)
+    {
+        if (line.Contains("错误") || line.Contains("失败") ||
+            line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return CErr;
+        if (line.Contains("警告") ||
+            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return CWarn;
+        if (line.Contains("就绪") || line.Contains("完成") ||
+            line.Contains("ready", StringComparison.OrdinalIgnoreCase)) return COk;
+        return CInfo;
+    }
+
+    // ---------------- 复制命令 / 清空日志 ----------------
+    private void OnCopyClick(object? s, EventArgs e)
+    {
+        if (_selEngine == null || _selModel == null) { SetStatus("未选择模型，无可复制的命令"); return; }
+
+        Clipboard.SetText(LauncherService.Preview(_selEngine, _selModel, _selParam));
+        CopyBtn.Text = "已复制 ✓";
+
+        _copyTimer.Stop();   // 重复点击 = 重新计时（Stop+Start 才会重置倒数）
+        _copyTimer.Start();
+    }
+
+    /// <summary>清空日志。必须同时归零行计数，否则下一次裁切会按过期的行号算错位置。</summary>
+    private void ClearLog()
+    {
+        LogBox.Clear();
+        _logLineCount = 0;
+    }
+
+    private void OnClearLogClick(object? s, EventArgs e) => ClearLog();
+
+    // ---------------- 打开参数文件 ----------------
+    private void OnOpenParamClick(object? s, EventArgs e)
+    {
+        if (_selModel == null) { SetStatus("请先选择模型"); return; }
+
+        // ParamPath 仅在「同名 .txt 存在」时非空，见 ModelService
+        if (!_selModel.HasParamFile)
+        {
+            var want = Path.ChangeExtension(_selModel.Path, ".txt");
+            SetStatus("该模型没有同名参数文件");
+            MessageBox.Show(
+                $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n查找路径：{want}",
+                "无参数文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo(_selModel.ParamPath) { UseShellExecute = true });
+            SetStatus("已打开参数文件：" + Path.GetFileName(_selModel.ParamPath));
+        }
+        catch (Exception ex)
+        {
+            SetStatus("打开参数文件失败：" + ex.Message);
+            MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void OnEngineExited(int code) => Ui(() =>
     {
-        SetRunning(false);
+        SetRunning();
         SetStatus(code == 0 ? "引擎已退出（代码 0）" : $"引擎已退出（代码 {code}），详见日志");
     });
 }
@@ -1220,7 +1446,11 @@ public partial class MainForm : Form
 > **所见即所执行**：确认框、参数卡底部、真正启动三处都用 `LauncherService.Preview` / `BuildArgs`（§8），不再各写一份。
 > **跨线程**：`LogLine` / `Exited` 都在后台线程触发，统一走 `Ui()` 的 `BeginInvoke`。
 > **停止不卡 UI**：`Stop()` 等 taskkill 最多 5 秒，包在 `Task.Run` 里。
-> **关闭窗口先停引擎**：`FormClosing` 里确认后 `Stop()`，避免留下占显存的孤儿进程。
+> **关闭窗口先停引擎**：`FormClosing` 里确认后 `Stop()`，避免留下占显存的孤儿进程；`OnFormClosed` 再 `_launch.Dispose()` + `_copyTimer.Dispose()`。
+> **日志封顶按行批量裁切**：`OnLogLine` 用 `_logLineCount` 计数，超过 `MaxUiLogLines`(2000) 时一次性删最旧的 `LogTrimChunk`(200) 行 —— `GetFirstCharIndexFromLine` 取字符边界，`Select` + `SelectedText = ""` 删除，**不再每行取 `LogBox.Text` 全文重建**（旧写法是 O(n²)；而且 RichTextBox 内部用 `\n` 表示换行，旧代码按 `Environment.NewLine`(`\r\n`) 切分只会得到 1 段，**2000 行上限其实从未生效**）。
+> **`ReadOnly` 会吞掉删除**：对 `ReadOnly = true` 的 RichTextBox，`SelectedText = ""` 是**空操作**（写入非空内容却生效）。裁切时必须临时 `ReadOnly = false`，删完按原值恢复。`ClearLogBtn` 与启动新引擎统一走 `ClearLog()`，同时把 `_logLineCount` 归零，否则计数器与文本行数脱节。
+> **重扫保留选择**：`RefreshAll()` 重读 `config.json` 后按「引擎名 / 模型全路径」回填原选择（`RestoreSelection`）；回填放在 `SetStatus` 之前，避免级联文案盖掉配置/引擎警告。
+> **`_copyTimer` 是单例**：字段初始化只建一个（旧代码每次点「复制」都 `new` 一个 Timer，旧实例永不释放）。
 
 ---
 

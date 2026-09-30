@@ -12,9 +12,6 @@ public sealed class Model
 
     // 格式由 engine.ModelFormat 决定，Model 自身不再重复存储
 
-    /// <summary>对应引擎标识（llama_cpp / NInfer）</summary>
-    public string EngineName { get; init; } = string.Empty;
-
     /// <summary>同名 .txt 的绝对路径（= 模型路径换扩展名为 .txt）；不存在则为空</summary>
     public string ParamPath { get; init; } = string.Empty;
 

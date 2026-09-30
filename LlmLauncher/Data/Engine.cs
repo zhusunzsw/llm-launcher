@@ -25,9 +25,4 @@ public sealed class Engine
 
     /// <summary>引擎默认参数（**无同名 .txt 时**才用；来自 config.json）</summary>
     public IReadOnlyList<string> DefaultArgs { get; init; } = new List<string>();
-
-    /// <summary>搜索时命中多个同名 exe 的警告（UI 提示用）</summary>
-    public bool BinaryAmbiguous { get; init; }
-
-    public bool HasBinary => !string.IsNullOrEmpty(BinaryPath);
 }

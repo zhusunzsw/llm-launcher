@@ -44,10 +44,9 @@ public sealed class ModelService
 
             res.Add(new Model
             {
-                Display    = ToDisplay(modelRoot, f),
-                Path       = f,
-                EngineName = engine.Name,
-                ParamPath  = File.Exists(txt) ? txt : string.Empty,
+                Display   = ToDisplay(modelRoot, f),
+                Path      = f,
+                ParamPath = File.Exists(txt) ? txt : string.Empty,
             });
         }
 

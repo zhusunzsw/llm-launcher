@@ -35,7 +35,7 @@ public sealed class EngineService
                 Warnings.Add($"引擎 {name}：配置节点为空，不列入列表");
                 continue;
             }
-            var bin = ResolveBinary(cfg, name, ec, out var ambiguous);
+            var bin = ResolveBinary(cfg, name, ec);
             if (bin == null)
             {
                 Warnings.Add($"引擎 {name}：未找到 {ec.ExeName}，不列入列表");
@@ -44,25 +44,22 @@ public sealed class EngineService
 
             res.Add(new Engine
             {
-                Name            = name,
-                Display         = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
-                ModelFormat     = ec.ModelFormat,
-                BinaryPath      = bin,
-                BinaryName      = Path.GetFileNameWithoutExtension(bin),
-                ModelArgFlag    = ec.ModelArgFlag,
-                DefaultArgs     = ec.DefaultArgs,
-                BinaryAmbiguous = ambiguous,
+                Name         = name,
+                Display      = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
+                ModelFormat  = ec.ModelFormat,
+                BinaryPath   = bin,
+                BinaryName   = Path.GetFileNameWithoutExtension(bin),
+                ModelArgFlag = ec.ModelArgFlag,
+                DefaultArgs  = ec.DefaultArgs,
             });
         }
         return res;
     }
 
     /// <summary>exe 定位：<c>exe路径</c> 优先；否则在 引擎目录 下按 <c>exe名</c> 递归搜索。
-    /// 命中多个时取**全路径字典序第一个**（确定性），并置 <paramref name="ambiguous"/>。</summary>
-    private string? ResolveBinary(Config cfg, string engineName, EngineConfig ec, out bool ambiguous)
+    /// 命中多个时取**全路径字典序第一个**（确定性），并记一条 <see cref="Warnings"/>。</summary>
+    private string? ResolveBinary(Config cfg, string engineName, EngineConfig ec)
     {
-        ambiguous = false;
-
         if (!string.IsNullOrWhiteSpace(ec.ExePath))
         {
             if (File.Exists(ec.ExePath)) return ec.ExePath;
@@ -89,7 +86,6 @@ public sealed class EngineService
         if (hits.Count == 0) return null;
         if (hits.Count > 1)
         {
-            ambiguous = true;
             Warnings.Add($"引擎 {engineName}：在 引擎目录 下找到 {hits.Count} 个 {ec.ExeName}，" +
                          $"已取字典序第一个：{hits[0]}；请在 config.json 用 exe路径 明确指定。");
         }

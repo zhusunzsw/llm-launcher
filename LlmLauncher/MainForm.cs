@@ -362,8 +362,13 @@ public partial class MainForm : Form
             var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
             if (cut > 0)
             {
-                LogBox.Select(0, cut);              // 连行首起、含该行末尾换行符一起删
+                // ReadOnly 的 RichTextBox 会**吞掉** SelectedText = ""（实测：置空无效，
+                // 反而写入非空内容会生效），所以删除期间临时摘掉 ReadOnly，删完立刻恢复。
+                var readOnly = LogBox.ReadOnly;
+                LogBox.ReadOnly = false;
+                LogBox.Select(0, cut);              // 从行首起、含该行末尾换行符一起删
                 LogBox.SelectedText = string.Empty;
+                LogBox.ReadOnly = readOnly;
                 _logLineCount = keep;
             }
         }

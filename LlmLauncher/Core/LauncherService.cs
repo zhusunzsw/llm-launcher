@@ -61,7 +61,8 @@ public sealed class LauncherService : IDisposable
             ? a
             : "\"" + a.Replace("\"", "\\\"") + "\"";
 
-    public bool Start(Engine engine, Model model, Param? param, out string error)
+    public bool Start(Engine engine, Model model, Param? param,
+                      IReadOnlyDictionary<string, string>? env, out string error)
     {
         error = string.Empty;
 
@@ -90,6 +91,16 @@ public sealed class LauncherService : IDisposable
             StandardErrorEncoding  = System.Text.Encoding.UTF8,
         };
         foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
+
+        // 模型环境变量：UseShellExecute=false 时子进程继承本进程环境，这里逐条
+        // 覆盖/新增 —— 等效于终端里先「set 变量名=值」再启动引擎。
+        if (env != null)
+            foreach (var kv in env)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                psi.Environment[kv.Key] = kv.Value;
+                Append($"[env] {kv.Key}={kv.Value}");
+            }
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler

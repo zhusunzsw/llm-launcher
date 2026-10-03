@@ -26,6 +26,7 @@ partial class MainForm
     private Panel         BottomPanel;
     private Button        CopyBtn;
     private Button        OpenParamBtn;
+    private Button        EnvBtn;
     private Button        ClearLogBtn;
     private Label         BrandDot;
     private Label         BrandLbl;
@@ -90,6 +91,9 @@ partial class MainForm
         OpenParamBtn = MakeGhostButton("打开参数文件", 110);
         OpenParamBtn.Location = new Point(1020 - 16 - 70 - 8 - 110, 5);   // 放在「复制」左侧
         OpenParamBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        EnvBtn = MakeGhostButton("环境变量", 96);
+        EnvBtn.Location = new Point(1020 - 16 - 70 - 8 - 110 - 8 - 96, 5);   // 放在「打开参数文件」左侧
+        EnvBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         ParamBox = new RichTextBox {
             Location = new Point(14, 36),
             Size = new Size(1020 - 28, 168),
@@ -150,6 +154,7 @@ partial class MainForm
         CmdPanel.Controls.Add(CmdTitleLbl);
         CmdPanel.Controls.Add(CopyBtn);
         CmdPanel.Controls.Add(OpenParamBtn);
+        CmdPanel.Controls.Add(EnvBtn);
         CmdPanel.Controls.Add(ParamBox);
         CmdPanel.Controls.Add(NoteLbl);
 

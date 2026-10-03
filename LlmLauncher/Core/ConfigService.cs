@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace LlmLauncher.Core;
@@ -13,6 +16,12 @@ public sealed class Config
     [JsonPropertyName("模型目录")] public string ModelDir { get; set; } = string.Empty;
     [JsonPropertyName("模板目录")] public string TemplateDir { get; set; } = string.Empty;
     [JsonPropertyName("引擎")]     public Dictionary<string, EngineConfig> Engines { get; set; } = new();
+    [JsonPropertyName("模型")]     public Dictionary<string, ModelConfig>  Models  { get; set; } = new();
+}
+
+public sealed class ModelConfig
+{
+    [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
 }
 
 public sealed class EngineConfig
@@ -103,6 +112,13 @@ public sealed class ConfigService
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
         }
+
+        cfg.Models ??= new();
+        foreach (var kv in cfg.Models)
+        {
+            if (kv.Value == null) continue;              // {"模型":{"x":null}} 不崩
+            kv.Value.EnvVars ??= new();                  // {"环境变量":null} 不崩
+        }
         return cfg;
     }
 
@@ -116,4 +132,67 @@ public sealed class ConfigService
         string.IsNullOrWhiteSpace(s) ? string.Empty
         : Path.IsPathRooted(s) ? s
         : Path.GetFullPath(Path.Combine(AppRoot, s));
+
+    private static readonly IReadOnlyDictionary<string, string> EmptyEnv = new Dictionary<string, string>();
+
+    /// <summary>模型在 config.json「模型」节点的键 = 相对 模型目录 的路径（/ 分隔、含扩展名），
+    /// 与磁盘文件一一对应，换根目录也不串键。</summary>
+    public static string ModelKey(string modelDir, string modelPath) =>
+        string.IsNullOrWhiteSpace(modelDir) ? modelPath.Replace('\\', '/')
+        : Path.GetRelativePath(modelDir, modelPath).Replace('\\', '/');
+
+    /// <summary>读某模型配置的环境变量；未配置 → 空字典。</summary>
+    public IReadOnlyDictionary<string, string> GetModelEnv(string modelPath)
+    {
+        if (Current.Models.TryGetValue(ModelKey(Current.ModelDir, modelPath), out var mc) &&
+            mc?.EnvVars is { Count: > 0 })
+            return mc.EnvVars;
+        return EmptyEnv;
+    }
+
+    /// <summary>把模型环境变量写回 config.json 的「模型」节点（其余节点原样保留；// 注释会丢失）。
+    /// env 为空 → 删除该模型的节点。成功后 Reload，Current 与磁盘保持一致。</summary>
+    public bool SaveModelEnv(string modelPath, IReadOnlyDictionary<string, string> env)
+    {
+        try
+        {
+            // 直接在原始 JSON 树上只改「模型」节点，而不是把强类型 Config 序列化回去 ——
+            // 后者会把未知节点和注释一并抹掉。
+            var root = JsonNode.Parse(File.ReadAllText(ConfigPath), documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            }) as JsonObject ?? throw new InvalidDataException("config.json 根节点不是 JSON 对象");
+
+            var models   = root["模型"] as JsonObject ?? new JsonObject();
+            var key      = ModelKey(Current.ModelDir, modelPath);
+            var entries  = env.Where(kv => !string.IsNullOrWhiteSpace(kv.Key)).ToList();
+
+            if (entries.Count == 0)
+            {
+                models.Remove(key);
+            }
+            else
+            {
+                var vars = new JsonObject();
+                foreach (var kv in entries) vars[kv.Key] = kv.Value;
+                models[key] = new JsonObject { ["环境变量"] = vars };
+            }
+
+            if (models.Count > 0) root["模型"] = models; else root.Remove("模型");
+
+            File.WriteAllText(ConfigPath, root.ToJsonString(new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // 中文/路径不转义成 \uXXXX
+            }));
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add($"config.json 写入失败：{ex.Message}");
+            return false;
+        }
+        Reload();
+        return true;
+    }
 }

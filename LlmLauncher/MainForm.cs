@@ -54,6 +54,7 @@ public partial class MainForm : Form
         StopBtn.Click                 += OnStopClick;
         CopyBtn.Click                 += OnCopyClick;
         OpenParamBtn.Click            += OnOpenParamClick;
+        EnvBtn.Click                  += OnEnvClick;
         ClearLogBtn.Click             += OnClearLogClick;
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
@@ -261,6 +262,13 @@ public partial class MainForm : Form
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
 
+        // 模型环境变量（config.json「模型」节点，「环境变量」按钮编辑）——
+        // 与启动时注入 LauncherService 的是同一份（GetModelEnv），保证"看到的 = 执行的"。
+        var env = _cfg.GetModelEnv(_selModel.Path);
+        sb.AppendLine();
+        sb.AppendLine(env.Count > 0 ? $"环境变量 ({env.Count}):" : "环境变量: （无，点「环境变量」添加）");
+        foreach (var kv in env) sb.AppendLine("  " + kv.Key + "=" + kv.Value);
+
         // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容。
         // 用模式匹配取非空实例，而不是先把 hasFile 收进 bool：后者编译器无法据此收窄
         // _selParam，会留下两处 CS8602（解引用可能出现空引用）。
@@ -282,12 +290,22 @@ public partial class MainForm : Form
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
 
-        // 确认框里显示的就是真正要执行的命令：与 §8 的 BuildArgs 同源，不另写一份
+        // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 §8 的 BuildArgs
+        // 及 Start 里的 psi.Environment 同源，不另写一份
         var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam);
         var src = _selParam is { HasFile: true } ? _selParam.SourceFile : "无同名 .txt → 引擎默认参数";
+        var env = _cfg.GetModelEnv(_selModel.Path);
+
+        var envNote = new StringBuilder();
+        if (env.Count > 0)
+        {
+            envNote.AppendLine("环境变量（调起前等效 set）:");
+            foreach (var kv in env) envNote.AppendLine("  " + kv.Key + "=" + kv.Value);
+            envNote.AppendLine();
+        }
 
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{cmd}\n\n参数来源：{src}\n\n确认启动？",
+            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
@@ -295,7 +313,7 @@ public partial class MainForm : Form
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…");
 
-        if (_launch.Start(_selEngine, _selModel, _selParam, out var err))
+        if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
             SetRunning();
             SetStatus("运行中");
@@ -435,6 +453,27 @@ public partial class MainForm : Form
         {
             SetStatus("打开参数文件失败：" + ex.Message);
             MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    // ---------------- 环境变量 ----------------
+    private void OnEnvClick(object? s, EventArgs e)
+    {
+        if (_selModel == null) { SetStatus("请先选择模型"); return; }
+
+        var edited = EnvDialog.Edit(this, _selModel.Display, _cfg.GetModelEnv(_selModel.Path));
+        if (edited == null) return;                      // 取消
+
+        if (_cfg.SaveModelEnv(_selModel.Path, edited))
+        {
+            SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
+            UpdateParamCard();                           // 参数卡立即反映新配置
+        }
+        else
+        {
+            var why = _cfg.Warnings.Count > 0 ? _cfg.Warnings[^1] : "未知错误";
+            SetStatus("保存失败：" + why);
+            MessageBox.Show(why, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

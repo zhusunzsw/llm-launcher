@@ -97,8 +97,10 @@ partial class MainForm
         EnvBtn.Location = new Point(1020 - 16 - 70 - 8 - 110 - 8 - 96, 5);   // 放在「打开参数文件」左侧
         EnvBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         ParamBox = new RichTextBox {
-            Location = new Point(14, 36),
-            Size = new Size(1020 - 28, 168),
+            // 满宽：与 LogBox 同一条左右基准（原先 14px 内缩，导致参数井/日志井两套井边距，
+            // 且两条竖滚动条右缘差 13.6px 不在同一条竖线上）。标题与按钮仍是 18/16px 内缩。
+            Location = new Point(0, 36),
+            Size = new Size(1020, 168),
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             BackColor = Well, ForeColor = Color.FromArgb(201, 209, 220),
             BorderStyle = BorderStyle.None,

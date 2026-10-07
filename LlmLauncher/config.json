@@ -2,7 +2,6 @@
   "引擎目录": "C:\\llm-launcher\\engines",
   "模型目录": "C:\\llm-launcher\\models",
   "模板目录": "C:\\llm-launcher\\models\\templates",
-
   "引擎": {
     "llama_cpp": {
       "显示名": "llama.cpp",
@@ -10,7 +9,18 @@
       "exe名": "llama-server.exe",
       "exe路径": "",
       "模型参数": "-m",
-      "默认参数": ["--host", "127.0.0.1", "--port", "24548", "-ngl", "99", "-c", "4096", "-t", "8"]
+      "默认参数": [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "24548",
+        "-ngl",
+        "99",
+        "-c",
+        "4096",
+        "-t",
+        "8"
+      ]
     },
     "llama-kvmem_cpp": {
       "显示名": "llama-kvmem.cpp",
@@ -18,7 +28,18 @@
       "exe名": "llama-kvmem-server.exe",
       "exe路径": "C:\\llm-launcher\\engines\\kvmem-v0.16.0-rc3-windows-x86_64-cuda13.2.86\\bin\\llama-kvmem-server.exe",
       "模型参数": "-m",
-      "默认参数": ["--host", "127.0.0.1", "--port", "24548", "-ngl", "99", "-c", "4096", "-t", "8"]
+      "默认参数": [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "24548",
+        "-ngl",
+        "99",
+        "-c",
+        "4096",
+        "-t",
+        "8"
+      ]
     },
     "Kvmem_NInfer": {
       "显示名": "Kvmem_NInfer",
@@ -26,14 +47,49 @@
       "exe名": "Kvmem_NInfer.exe",
       "exe路径": "C:\\llm-launcher\\engines\\infer-engine-sm120a-20261002\\engine\\ninfer-serve-120a.exe",
       "模型参数": "",
-      "默认参数": ["--host", "127.0.0.1", "--port", "8080", "--host-kv-mib", "2048", "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto", "--kv-dtype", "nvfp4", "--max-concurrency", "1", "--cors"]
+      "默认参数": [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8080",
+        "--host-kv-mib",
+        "2048",
+        "--host-state-slots",
+        "2",
+        "--max-context",
+        "195000",
+        "--kv-capacity",
+        "auto",
+        "--kv-dtype",
+        "nvfp4",
+        "--max-concurrency",
+        "1",
+        "--cors"
+      ]
     }
   },
-
   "模型": {
     "Qwen3.8-27B/kvmem_ninfer/gsq_rco_iq3_s_dflash2_prop.ninfer": {
       "环境变量": {
+        "NINFER_KV_WINDOW": "8192",
+        "NINFER_KV_RETRIEVE": "8192",
+        "NINFER_KV_RING": "1",
+        "NINFER_HOST_PAGEABLE": "1",
+        "NINFER_KV_REUSE_HOSTBACKED": "1"
+      }
+    },
+    "Qwen3.8-27B/kvmem_ninfer/Ternary-Bonsai-2-27B-ninfer-v3.ninfer": {
+      "环境变量": {
         "NINFER_KV_WINDOW": "16384",
+        "NINFER_KV_RETRIEVE": "8192",
+        "NINFER_KV_RING": "1",
+        "NINFER_HOST_PAGEABLE": "1",
+        "NINFER_KV_REUSE_HOSTBACKED": "1"
+      }
+    },
+    "Qwen3.8-27B/kvmem_ninfer/swift-qwen38-rco-iq3s.ninfer": {
+      "环境变量": {
+        "NINFER_KV_WINDOW": "8192",
         "NINFER_KV_RETRIEVE": "8192",
         "NINFER_KV_RING": "1",
         "NINFER_HOST_PAGEABLE": "1",

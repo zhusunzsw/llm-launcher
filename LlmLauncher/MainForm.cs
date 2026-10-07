@@ -41,6 +41,10 @@ public partial class MainForm : Form
     private static readonly Color CErr  = Color.FromArgb(248, 81, 73);
     private static readonly Color COk   = Color.FromArgb(63, 185, 80);
 
+    /// <summary>参数卡首行「将执行」的字体。静态复用：SelectionFont 每次赋值都新建 Font，
+    /// 按模型切换频率新建会一路留下 GDI 句柄等 GC 收。</summary>
+    private static readonly Font CmdLineFont = new("Consolas", 9.5F, FontStyle.Bold);
+
     public MainForm()
     {
         InitializeComponent();
@@ -170,7 +174,8 @@ public partial class MainForm : Form
         // 各自会写自己的状态文案；警告必须最后写，否则会被级联文案盖掉、界面上再也看不到。
         RestoreSelection(prevEngineName, prevModelPath);
 
-        SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎");
+        SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎",
+                  warn.Count > 0 ? CWarn : CDim);
 
         SetRunning();
     }
@@ -288,7 +293,18 @@ public partial class MainForm : Form
         }
 
         ParamBox.Text = sb.ToString();
-        ParamBox.SelectionStart = 0;
+
+        // 首行「将执行」加粗提亮：它是启动前唯一必须核对的一行，要与下面的元数据/参数明细
+        // 拉开层次（原先同色同字重，视线落不到真正要执行的命令上）。WordWrap 下命令行会折行，
+        // 但按逻辑换行符取首行即可，折行处仍属同一段。
+        var firstLineEnd = ParamBox.Text.IndexOf('\n');
+        if (firstLineEnd > 0)
+        {
+            ParamBox.Select(0, firstLineEnd);
+            ParamBox.SelectionFont  = CmdLineFont;
+            ParamBox.SelectionColor = TextC;
+            ParamBox.Select(0, 0);           // 收起选区：只读框也会把选区画成高亮
+        }
     }
 
     // ---------------- 启动 / 停止 ----------------
@@ -317,17 +333,18 @@ public partial class MainForm : Form
 
         ClearLog();
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
-        SetStatus("正在启动…");
+        SetStatus("正在启动…", CWarn);
 
         if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
             SetRunning();
-            SetStatus("运行中");
+            SetStatus("运行中", COk);
         }
         else
         {
             SetRunning();
-            SetStatus("启动失败：" + err);
+            StatusDot.ForeColor = CErr;    // 启动失败 → 红，不再回落成「已停止」的灰
+            SetStatus("启动失败：" + err, CErr);
             MessageBox.Show(err, "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -341,7 +358,7 @@ public partial class MainForm : Form
         _stopping = true;
         try
         {
-            SetStatus("正在停止…");
+            SetStatus("正在停止…", CWarn);
 
             // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
             await Task.Run(() => _launch.Stop());
@@ -363,10 +380,20 @@ public partial class MainForm : Form
         var busy = _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
         // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
+        // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
+        StopBtn.ForeColor = busy ? RedC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
     }
 
-    private void SetStatus(string text) => StatusLbl.Text = text;
+    /// <summary>状态文字默认灰（提示类文案）；强调型状态用带色重载——过渡黄、运行绿、失败红。
+    /// 原先文字恒灰、只有圆点变色，运行中/启动失败都得靠圆点间接读。</summary>
+    private void SetStatus(string text) => SetStatus(text, CDim);
+
+    private void SetStatus(string text, Color color)
+    {
+        StatusLbl.Text = text;
+        StatusLbl.ForeColor = color;
+    }
 
     /// <summary>把动作切回 UI 线程（事件来自后台线程）。</summary>
     private void Ui(Action action)
@@ -451,7 +478,7 @@ public partial class MainForm : Form
         if (!_selModel.HasParamFile)
         {
             var want = Path.ChangeExtension(_selModel.Path, ".txt");
-            SetStatus("该模型没有同名参数文件");
+            SetStatus("该模型没有同名参数文件", CWarn);
             MessageBox.Show(
                 $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n查找路径：{want}",
                 "无参数文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -465,7 +492,7 @@ public partial class MainForm : Form
         }
         catch (Exception ex)
         {
-            SetStatus("打开参数文件失败：" + ex.Message);
+            SetStatus("打开参数文件失败：" + ex.Message, CErr);
             MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -486,7 +513,7 @@ public partial class MainForm : Form
         else
         {
             var why = _cfg.Warnings.Count > 0 ? _cfg.Warnings[^1] : "未知错误";
-            SetStatus("保存失败：" + why);
+            SetStatus("保存失败：" + why, CErr);
             MessageBox.Show(why, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
@@ -494,6 +521,9 @@ public partial class MainForm : Form
     private void OnEngineExited(int code) => Ui(() =>
     {
         SetRunning();
-        SetStatus(code == 0 ? "引擎已退出（代码 0）" : $"引擎已退出（代码 {code}），详见日志");
+        // 非 0 退出是失败信号，和「启动失败」用同一种红；0 正常退出回落成灰
+        if (code != 0) StatusDot.ForeColor = CErr;
+        SetStatus(code == 0 ? "引擎已退出（代码 0）" : $"引擎已退出（代码 {code}），详见日志",
+                  code == 0 ? CDim : CErr);
     });
 }

@@ -18,7 +18,6 @@ partial class MainForm
     private Label         StatusLbl;
 
     // 新版布局新增
-    private Panel         TopPanel;
     private Panel         SelectPanel;
     private Panel         CmdPanel;
     private Panel         LogPanel;
@@ -28,12 +27,9 @@ partial class MainForm
     private Button        OpenParamBtn;
     private Button        EnvBtn;
     private Button        ClearLogBtn;
-    private Label         BrandDot;
-    private Label         BrandLbl;
     private Label         EngineLbl;
     private Label         ModelLbl;
     private Label         CmdTitleLbl;
-    private Label         NoteLbl;
     private Label         LogTitleLbl;
     private Label         StatusDot;
 
@@ -57,36 +53,33 @@ partial class MainForm
     private static readonly Color RedC     = Color.FromArgb(248, 81, 73);   // #f85149
     private static readonly Color StopBd   = Color.FromArgb(150, 66, 58);
 
-    /// <summary>布局：① 顶栏（品牌 + 重新扫描）② 引擎/模型下拉 ③ 启动命令（加大，可滚动）④ 日志 ⑤ 底栏（状态 + 停止/启动服务）。
+    /// <summary>布局：① 引擎/模型下拉 + 重新扫描 ② 启动命令（可滚动）③ 日志 ④ 底栏（状态 + 停止/启动服务）。
+    /// 原顶栏（品牌名 + 重新扫描）已去掉：品牌名与窗口标题栏重复，省下的 52px 全归日志区。
+    /// 左右边距统一 16px（原先左 18/右 16 不对称）。
     /// 文字类控件（Label）的 Y：与同一行里「有边框控件内的文字」按笔画光学中心对齐来定，不是按控件框居中——
     /// 按钮/下拉的文字在框内本身就偏下 2~3px（125% DPI 实测），所以标签 Y 要比「(行高-标签高)/2」再大 2px。</summary>
     private void InitializeComponent()
     {
         this.SuspendLayout();
 
-        // ────────── 顶栏 ──────────
-        TopPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 52), BackColor = FormBg };
-        BrandDot = new Label { Text = "●", AutoSize = true, Location = new Point(18, 15), ForeColor = GreenC, Font = new Font("Microsoft YaHei UI", 10F) };
-        BrandLbl = new Label { Text = "本地大模型启动器", AutoSize = true, Location = new Point(38, 14), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 11.5F, FontStyle.Bold) };
+        // ────────── 引擎 / 模型下拉行 + 重新扫描 ──────────
+        SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 48), BackColor = FormBg };
+        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(16, 15), ForeColor = DimC };
+        EngineCb = MakeDarkCombo();
+        EngineCb.Location = new Point(56, 10);
+        EngineCb.Width = 190;
+        ModelLbl = new Label { Text = "模型", AutoSize = true, Location = new Point(262, 15), ForeColor = DimC };
+        ModelCb = MakeDarkCombo();
+        ModelCb.Location = new Point(302, 10);
+        ModelCb.Width = 1020 - 302 - 96 - 8 - 16;   // 右侧给「重新扫描」留位
+        ModelCb.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         RefreshBtn = MakeGhostButton("重新扫描", 96);
-        RefreshBtn.Location = new Point(1020 - 16 - 96, 11);
+        RefreshBtn.Location = new Point(1020 - 16 - 96, 10);
         RefreshBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;   // 随窗口宽度贴右，避免缩窗后被挤出可视区
 
-        // ────────── 引擎 / 模型下拉行 ──────────
-        SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 64), BackColor = FormBg };
-        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(18, 26), ForeColor = DimC };
-        EngineCb = MakeDarkCombo();
-        EngineCb.Location = new Point(72, 21);
-        EngineCb.Width = 220;
-        ModelLbl = new Label { Text = "模型", AutoSize = true, Location = new Point(314, 26), ForeColor = DimC };
-        ModelCb = MakeDarkCombo();
-        ModelCb.Location = new Point(368, 21);
-        ModelCb.Width = 1020 - 368 - 16;
-        ModelCb.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-
-        // ────────── 启动命令（加大） ──────────
-        CmdPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 236), BackColor = FormBg };
-        CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(18, 10), ForeColor = DimC };
+        // ────────── 启动命令 ──────────
+        CmdPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 212), BackColor = FormBg };
+        CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(16, 10), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold) };
         CopyBtn = MakeGhostButton("复制", 70);
         CopyBtn.Location = new Point(1020 - 16 - 70, 5);
         CopyBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -107,12 +100,14 @@ partial class MainForm
             ReadOnly = true, WordWrap = true, DetectUrls = false,
             Font = new Font("Consolas", 9.5F)
         };
-        NoteLbl = new Label { Text = "参数来自模型同名 .txt 文件（只读），行首 # 为注释", AutoSize = true, Location = new Point(18, 212), ForeColor = DimC };
+        // 参数卡下方的「参数来自模型同名 .txt 文件（只读），行首 # 为注释」提示已去掉：
+        // 参数来源在参数卡内已有「参数文件: <路径>」一行，重复说明占一行高度、只会挤掉日志区。
 
         // ────────── 日志 ──────────
         LogPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
-        LogHead = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = Surface };
-        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(18, 10), ForeColor = DimC };
+        // 与「启动命令」同为扁平标题（原先一条 Surface 凸起底板，两个区块标题处理不一致）
+        LogHead = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = FormBg };
+        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(16, 10), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold) };
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
         ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -126,10 +121,11 @@ partial class MainForm
 
         // ────────── 底栏 ──────────
         BottomPanel = new Panel { Dock = DockStyle.Bottom, Size = new Size(1020, 56), BackColor = FormBg };
-        StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(18, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
-        StatusLbl = new Label { Text = "已停止", AutoSize = true, Location = new Point(40, 20), ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(16, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
+        StatusLbl = new Label { Text = "已停止", AutoSize = true, Location = new Point(38, 20), ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        // 主操作 32 高、幽灵按钮 28：拉开 4px 才是能被看见的主次分层（原 30 vs 28 的 2px 只是显得不齐）
         StartBtn = new Button {
-            Text = "启动服务", Size = new Size(110, 30), Location = new Point(1020 - 16 - 110, 13),
+            Text = "启动服务", Size = new Size(110, 32), Location = new Point(1020 - 16 - 110, 12),
             Anchor = AnchorStyles.Right,
             FlatStyle = FlatStyle.Flat, BackColor = StartBg, ForeColor = Color.FromArgb(245, 247, 250),
             Font = new Font("Microsoft YaHei UI", 9.5F)
@@ -137,7 +133,7 @@ partial class MainForm
         StartBtn.FlatAppearance.BorderColor = StartBd;
         StartBtn.FlatAppearance.BorderSize = 1;
         StopBtn = new Button {
-            Text = "停止", Size = new Size(76, 30), Location = new Point(1020 - 16 - 110 - 8 - 76, 13),
+            Text = "停止", Size = new Size(76, 32), Location = new Point(1020 - 16 - 110 - 8 - 76, 12),
             Anchor = AnchorStyles.Right,
             FlatStyle = FlatStyle.Flat, BackColor = Surface, ForeColor = RedC,
             Font = new Font("Microsoft YaHei UI", 9.5F)
@@ -146,21 +142,17 @@ partial class MainForm
         StopBtn.FlatAppearance.BorderSize = 1;
 
         // ────────── 组装 ──────────
-        TopPanel.Controls.Add(BrandDot);
-        TopPanel.Controls.Add(BrandLbl);
-        TopPanel.Controls.Add(RefreshBtn);
-
         SelectPanel.Controls.Add(EngineLbl);
         SelectPanel.Controls.Add(EngineCb);
         SelectPanel.Controls.Add(ModelLbl);
         SelectPanel.Controls.Add(ModelCb);
+        SelectPanel.Controls.Add(RefreshBtn);
 
         CmdPanel.Controls.Add(CmdTitleLbl);
         CmdPanel.Controls.Add(CopyBtn);
         CmdPanel.Controls.Add(OpenParamBtn);
         CmdPanel.Controls.Add(EnvBtn);
         CmdPanel.Controls.Add(ParamBox);
-        CmdPanel.Controls.Add(NoteLbl);
 
         LogHead.Controls.Add(LogTitleLbl);
         LogHead.Controls.Add(ClearLogBtn);
@@ -177,14 +169,13 @@ partial class MainForm
         this.Controls.Add(BottomPanel);
         this.Controls.Add(CmdPanel);
         this.Controls.Add(SelectPanel);
-        this.Controls.Add(TopPanel);
 
         // ────────── Form ──────────
         this.Font = new Font("Microsoft YaHei UI", 9F);
         this.AutoScaleMode = AutoScaleMode.Dpi;
         this.AutoScaleDimensions = new SizeF(96F, 96F);
         this.ClientSize = new Size(1020, 640);
-        // 顶栏 52 + 下拉 64 + 命令 236 + 底栏 56 = 408 固定高度，再小日志区会被挤没、按钮被裁掉
+        // 下拉行 48 + 命令 212 + 底栏 56 = 316 固定高度，再小日志区会被挤没、按钮被裁掉
         this.MinimumSize = new Size(820, 600);
         this.BackColor = FormBg;
         this.ForeColor = TextC;

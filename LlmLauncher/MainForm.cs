@@ -239,6 +239,12 @@ public partial class MainForm : Form
         if (_selModel == null) { ParamBox.Clear(); return; }
 
         var sb = new StringBuilder();
+
+        // 「将执行」是点「启动服务」前唯一必须核对的一行 —— 放首屏，
+        // 否则会被下面的参数明细挤到 168px 框的可视区之外（实测只看得见 1/7 内容）。
+        sb.AppendLine("将执行: " + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
+        sb.AppendLine();
+
         sb.AppendLine("模型: " + _selModel.Display);
         sb.AppendLine("文件: " + _selModel.Path);
 
@@ -246,7 +252,8 @@ public partial class MainForm : Form
         {
             sb.AppendLine("参数文件: " + pf.SourceFile);
             sb.AppendLine();
-            sb.AppendLine(string.Join("\n", pf.Args));
+            // 空格连接而非逐 token 换行：参数文件一行可能含多个 token，拆行会平白多出几十行。
+            sb.AppendLine(string.Join(" ", pf.Args));
 
             if (pf.Rewritten.Count > 0)
             {
@@ -279,8 +286,6 @@ public partial class MainForm : Form
             foreach (var w in pw.Warnings) sb.AppendLine("  " + w);
         }
 
-        sb.AppendLine();
-        sb.AppendLine("将执行: " + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
         ParamBox.Text = sb.ToString();
         ParamBox.SelectionStart = 0;
     }

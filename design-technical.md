@@ -7,6 +7,7 @@
 > **未验证**：§9 `MainForm.cs` 依赖 Designer 生成的控件字段，未单独编译；§13 用例清单里引用的测试类尚未实现。
 > **同步状态（2026-09-25 优化批次）**：§8.2 / §9.2 的代码块已按仓库真实文件（`Core/LauncherService.cs`、`MainForm.cs`）整体重灌并逐字节校验一致；§3.1 / §3.2 / §5 / §6 已删掉实现里不存在的成员（`HasBinary` / `BinaryAmbiguous` / `Model.Format` / `Model.EngineName` / `ResolveBinary` 的 `out bool`）。
 > 因此 §15 / §16 里的「行号区间」是编写时版本，会随本文行数变化而偏移 —— 定位请以函数名或 § 标题为准。
+> **同步状态（2026-10-07 UI 批次）**：§9.2 代码块再次按 `MainForm.cs` **整体重灌**（顺带补齐此前「每模型环境变量」功能遗留的漂移）；§9.1 补记全局深色模式的取舍。
 > 另：单测工程 `Tests/` 已于 2026-09-24 按用户要求移除（§13 开头已注明）；本文其余仍以现在时提到它的地方属历史记录，不再代表当前工程结构。
 > 实现时以"能编译 + 测试全绿"为准；若与本文冲突，先改代码跑通，再回改本文（不许两边不一致）。
 > **范围**：llama_cpp（`.gguf`）+ NInfer（`.ninfer`）双引擎；图形化选择；同名 `.txt` 参数文件（只读、**自动重写失效绝对路径**）；确认 → 启动 → 流式日志 → 停止。
@@ -239,7 +240,10 @@ public sealed class Param
 > （`build/apps/` 与 `build-vision/apps/`，字节不同但 `--help` 完全一致）。同名文件无法靠搜索决定用哪个，
 > 所以这里显式钉到 `build-vision`（与上面真实 bat、与磁盘上那个 `.ninfer` 模型同源）。**实现前请确认这个选择**；
 > 留空则退化为"递归搜索 + 命中多个时取字典序第一个"并在 UI 报警告。
-> **未做启动 env 注入**：与磁盘模型对应的 `ninfer_start.bat` 并没有 `set CUDA_VISIBLE_DEVICES`（只有本机模型不存在的 `start_4090.bat` 才设），故不引入 env 机制；将来多卡真需要，再在 `引擎` 节点加一个 `环境变量` 对象即可。
+> **env 注入（已实现，后补）**：与磁盘模型对应的 `ninfer_start.bat` 本身不 `set CUDA_VISIBLE_DEVICES`（只有本机模型不存在的
+> `start_4090.bat` 才设），但**现按「模型」维度注入环境变量**：写在各模型自己的 `环境变量` 对象里（`"变量名": "值"`），
+> 由 `EnvBtn` 编辑（见 §9.1 / §9.2），启动时等效 `set VAR=VAL` 注入引擎进程。**本节原先"未做启动 env 注入、
+> 将来往「引擎」节点加"的备注已作废**——实际落地按模型而非按引擎。
 
 ### 4.2 `ConfigService.cs`
 > 用 `System.Text.Json` 的强类型反序列化（中文键名直接映射），**不要手工走 `JsonDocument`**：旧版正是在这里写出了
@@ -981,6 +985,7 @@ public sealed class LauncherService : IDisposable
 | ③ 参数 | `CmdTitleLbl` `NoteLbl` | Label | 参数卡标题 + 底部提示（"所见即所执行"，见下） |
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明"用默认参数"并列出默认参数 |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时禁用） |
+| ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入；见 §4.1） |
 | ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
 | ④ | `LogBox` | RichTextBox | 流式日志（**`ReadOnly = true`**、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
@@ -988,6 +993,9 @@ public sealed class LauncherService : IDisposable
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
 
 > 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
+> **深色模式（全局开关）**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用 `Application.SetColorMode(SystemColorMode.Dark)`（.NET 10 WinForms 的全局深色开关，非实验 API，无需 `#pragma`）。
+> 它一次收干净原生浅色：ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDialog` 这类未显式设色的对话框整窗自动变深色（**故 `EnvDialog.cs` 零改动**）。
+> **代价**：系统会接管 Flat 按钮显式设置的 `FlatAppearance.BorderColor`（全部落到 `#9b9b9b`），所以「按 token 精确描边」与「一次收干净原生浅色」二者只能取一 —— 本项目取后者；`BackColor` / `ForeColor` 不受影响。
 
 ### 9.2 `MainForm.cs`（完整逻辑）
 > 旧版这节有 4 个实质错误：① `_mod.GetModels(root, _selEngine.ModelFormat)` 用的是废弃签名；
@@ -1027,6 +1035,7 @@ public partial class MainForm : Form
     private Param?  _selParam;
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
+    private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
 
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
@@ -1052,6 +1061,7 @@ public partial class MainForm : Form
         StopBtn.Click                 += OnStopClick;
         CopyBtn.Click                 += OnCopyClick;
         OpenParamBtn.Click            += OnOpenParamClick;
+        EnvBtn.Click                  += OnEnvClick;
         ClearLogBtn.Click             += OnClearLogClick;
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
@@ -1236,6 +1246,12 @@ public partial class MainForm : Form
         if (_selModel == null) { ParamBox.Clear(); return; }
 
         var sb = new StringBuilder();
+
+        // 「将执行」是点「启动服务」前唯一必须核对的一行 —— 放首屏，
+        // 否则会被下面的参数明细挤到 168px 框的可视区之外（实测只看得见 1/7 内容）。
+        sb.AppendLine("将执行: " + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
+        sb.AppendLine();
+
         sb.AppendLine("模型: " + _selModel.Display);
         sb.AppendLine("文件: " + _selModel.Path);
 
@@ -1243,7 +1259,8 @@ public partial class MainForm : Form
         {
             sb.AppendLine("参数文件: " + pf.SourceFile);
             sb.AppendLine();
-            sb.AppendLine(string.Join("\n", pf.Args));
+            // 空格连接而非逐 token 换行：参数文件一行可能含多个 token，拆行会平白多出几十行。
+            sb.AppendLine(string.Join(" ", pf.Args));
 
             if (pf.Rewritten.Count > 0)
             {
@@ -1259,6 +1276,13 @@ public partial class MainForm : Form
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
 
+        // 模型环境变量（config.json「模型」节点，「环境变量」按钮编辑）——
+        // 与启动时注入 LauncherService 的是同一份（GetModelEnv），保证"看到的 = 执行的"。
+        var env = _cfg.GetModelEnv(_selModel.Path);
+        sb.AppendLine();
+        sb.AppendLine(env.Count > 0 ? $"环境变量 ({env.Count}):" : "环境变量: （无，点「环境变量」添加）");
+        foreach (var kv in env) sb.AppendLine("  " + kv.Key + "=" + kv.Value);
+
         // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容。
         // 用模式匹配取非空实例，而不是先把 hasFile 收进 bool：后者编译器无法据此收窄
         // _selParam，会留下两处 CS8602（解引用可能出现空引用）。
@@ -1269,8 +1293,6 @@ public partial class MainForm : Form
             foreach (var w in pw.Warnings) sb.AppendLine("  " + w);
         }
 
-        sb.AppendLine();
-        sb.AppendLine("将执行: " + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
         ParamBox.Text = sb.ToString();
         ParamBox.SelectionStart = 0;
     }
@@ -1280,12 +1302,22 @@ public partial class MainForm : Form
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
 
-        // 确认框里显示的就是真正要执行的命令：与 §8 的 BuildArgs 同源，不另写一份
+        // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 §8 的 BuildArgs
+        // 及 Start 里的 psi.Environment 同源，不另写一份
         var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam);
         var src = _selParam is { HasFile: true } ? _selParam.SourceFile : "无同名 .txt → 引擎默认参数";
+        var env = _cfg.GetModelEnv(_selModel.Path);
+
+        var envNote = new StringBuilder();
+        if (env.Count > 0)
+        {
+            envNote.AppendLine("环境变量（调起前等效 set）:");
+            foreach (var kv in env) envNote.AppendLine("  " + kv.Key + "=" + kv.Value);
+            envNote.AppendLine();
+        }
 
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{cmd}\n\n参数来源：{src}\n\n确认启动？",
+            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
@@ -1293,7 +1325,7 @@ public partial class MainForm : Form
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…");
 
-        if (_launch.Start(_selEngine, _selModel, _selParam, out var err))
+        if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
             SetRunning();
             SetStatus("运行中");
@@ -1308,14 +1340,22 @@ public partial class MainForm : Form
 
     private async void OnStopClick(object? s, EventArgs e)
     {
-        StopBtn.Enabled = false;          // 防连点
-        SetStatus("正在停止…");
+        // 防连点不用 StopBtn.Enabled=false：WinForms 给禁用的 Flat 按钮画的是近黑文字
+        // （实测 #070a0c 压在 #171b22 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
+        // 改用重入标志，让「停止」始终以 #f85149 可读（5.2:1）；未运行时点击是 no-op。
+        if (_stopping || !_launch.IsRunning) return;
+        _stopping = true;
+        try
+        {
+            SetStatus("正在停止…");
 
-        // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
-        await Task.Run(() => _launch.Stop());
+            // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
+            await Task.Run(() => _launch.Stop());
 
-        SetRunning();
-        SetStatus("已停止");
+            SetRunning();
+            SetStatus("已停止");
+        }
+        finally { _stopping = false; }
     }
 
     // ---------------- 全局状态 ----------------
@@ -1328,7 +1368,7 @@ public partial class MainForm : Form
     {
         var busy = _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
-        StopBtn.Enabled  = busy;
+        // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         StatusDot.ForeColor = busy ? COk : CDim;
     }
 
@@ -1433,6 +1473,27 @@ public partial class MainForm : Form
         {
             SetStatus("打开参数文件失败：" + ex.Message);
             MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    // ---------------- 环境变量 ----------------
+    private void OnEnvClick(object? s, EventArgs e)
+    {
+        if (_selModel == null) { SetStatus("请先选择模型"); return; }
+
+        var edited = EnvDialog.Edit(this, _selModel.Display, _cfg.GetModelEnv(_selModel.Path));
+        if (edited == null) return;                      // 取消
+
+        if (_cfg.SaveModelEnv(_selModel.Path, edited))
+        {
+            SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
+            UpdateParamCard();                           // 参数卡立即反映新配置
+        }
+        else
+        {
+            var why = _cfg.Warnings.Count > 0 ? _cfg.Warnings[^1] : "未知错误";
+            SetStatus("保存失败：" + why);
+            MessageBox.Show(why, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
 

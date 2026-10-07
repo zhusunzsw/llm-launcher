@@ -21,6 +21,8 @@ public partial class MainForm : Form
     private readonly ModelService    _mod    = new();
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
+    private readonly BenchmarkService _bench  = new();
+    private bool _benching;                   // 「测速」重入保护（同 _stopping：禁用态文字不可读，改用标志）
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
@@ -73,6 +75,12 @@ public partial class MainForm : Form
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
+
+        BenchBtn.Click += OnBenchClick;
+        // BenchmarkService 的事件同样在后台线程触发
+        _bench.LogLine  += line => Ui(() => OnLogLine(line));
+        _bench.Finished += r    => Ui(() => OnBenchFinished(r));
+        _bench.Failed   += err  => Ui(() => OnBenchFailed(err));
 
         SetupTray();
         SetRunning();
@@ -369,6 +377,57 @@ public partial class MainForm : Form
         finally { _stopping = false; }
     }
 
+    // ---------------- 测速 ----------------
+    private void OnBenchClick(object? s, EventArgs e)
+    {
+        if (_benching) return;
+        if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
+        if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+
+        // 正在运行的服务就是按当前选择启动的：从最终参数列表（参数文件覆盖引擎默认）解析 --host/--port
+        var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
+        var hp = FindHostPort(args);
+        if (hp == null) { SetStatus("参数里没找到 --host/--port，无法测速", CWarn); return; }
+
+        var b = _cfg.Current.Benchmark;
+        _benching = true;
+        BenchBtn.ForeColor = CDim;
+        SetStatus("测速中…", CWarn);
+        OnLogLine($"[测速] 开始（prompt {b.Prompt.Length} 字，max_tokens {b.MaxTokens}，超时 {b.TimeoutSeconds}s）");
+
+        // 请求可能跑几分钟：放后台，UI 靠事件回来
+        Task.Run(() => _bench.Run(hp.Value.Host, hp.Value.Port, b.Prompt, b.Model, b.MaxTokens, b.TimeoutSeconds));
+    }
+
+    /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>
+    private static (string Host, int Port)? FindHostPort(IReadOnlyList<string> args)
+    {
+        string? host = null;
+        var port = 0;
+        for (var i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "--host") host = args[i + 1];
+            else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
+        }
+        return host != null && port > 0 ? (host, port) : null;
+    }
+
+    private void OnBenchFinished(BenchmarkResult r)
+    {
+        _benching = false;
+        SetRunning();
+        OnLogLine(r.Format());
+        SetStatus("测速完成", COk);
+    }
+
+    private void OnBenchFailed(string err)
+    {
+        _benching = false;
+        SetRunning();
+        OnLogLine("[测速] " + err);
+        SetStatus("测速失败", CErr);
+    }
+
     // ---------------- 全局状态 ----------------
     private static readonly Color CDim = Color.FromArgb(139, 148, 163);
 
@@ -382,6 +441,8 @@ public partial class MainForm : Form
         // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
         StopBtn.ForeColor = busy ? RedC : CDim;
+        // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
+        BenchBtn.ForeColor = busy ? TextC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
     }
 

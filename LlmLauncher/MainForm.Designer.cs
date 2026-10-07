@@ -14,6 +14,7 @@ partial class MainForm
     private RichTextBox   ParamBox;
     private Button        StartBtn;
     private Button        StopBtn;
+    private Button        BenchBtn;
     private RichTextBox   LogBox;
     private Label         StatusLbl;
 
@@ -140,6 +141,9 @@ partial class MainForm
         };
         StopBtn.FlatAppearance.BorderColor = StopBd;
         StopBtn.FlatAppearance.BorderSize = 1;
+        BenchBtn = MakeGhostButton("测速", 70);
+        BenchBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70, 14);   // 「停止」左侧
+        BenchBtn.Anchor = AnchorStyles.Right;
 
         // ────────── 组装 ──────────
         SelectPanel.Controls.Add(EngineLbl);
@@ -163,6 +167,7 @@ partial class MainForm
         BottomPanel.Controls.Add(StatusLbl);
         BottomPanel.Controls.Add(StartBtn);
         BottomPanel.Controls.Add(StopBtn);
+        BottomPanel.Controls.Add(BenchBtn);
 
         // Dock 解析按逆 z 序：Fill 先加，Bottom 次之，Top 自上而下依次后加
         this.Controls.Add(LogPanel);

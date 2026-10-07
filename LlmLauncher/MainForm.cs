@@ -76,6 +76,11 @@ public partial class MainForm : Form
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
 
+        // 引擎控制台行同时喂给测速器：NInfer 的权威读数（TTFT/prefill/decode/cache%）
+        // 打在 req#N done 行里、不在 HTTP 响应里。OfferEngineLine 线程安全，
+        // 直接后台转发、不切 UI 线程。
+        _launch.LogLine += line => _bench.OfferEngineLine(line);
+
         BenchBtn.Click += OnBenchClick;
         // BenchmarkService 的事件同样在后台线程触发
         _bench.LogLine  += line => Ui(() => OnLogLine(line));
@@ -390,13 +395,16 @@ public partial class MainForm : Form
         if (hp == null) { SetStatus("参数里没找到 --host/--port，无法测速", CWarn); return; }
 
         var b = _cfg.Current.Benchmark;
+        // 题面：配置为空 → 内置数数字语料（白皮书 §8.5 口径，可预测输出让投机头全速发挥）
+        var prompt = string.IsNullOrWhiteSpace(b.Prompt) ? BenchmarkConfig.BuildDefaultPrompt() : b.Prompt;
+        var effort = string.IsNullOrWhiteSpace(b.ReasoningEffort) ? "不发" : b.ReasoningEffort;
         _benching = true;
         BenchBtn.ForeColor = CDim;
         SetStatus("测速中…", CWarn);
-        OnLogLine($"[测速] 开始（prompt {b.Prompt.Length} 字，max_tokens {b.MaxTokens}，超时 {b.TimeoutSeconds}s）");
+        OnLogLine($"[测速] 开始（题面 {prompt.Length} 字，max_tokens {b.MaxTokens}，temperature 0，reasoning_effort {effort}，超时 {b.TimeoutSeconds}s）");
 
         // 请求可能跑几分钟：放后台，UI 靠事件回来
-        Task.Run(() => _bench.Run(hp.Value.Host, hp.Value.Port, b.Prompt, b.Model, b.MaxTokens, b.TimeoutSeconds));
+        Task.Run(() => _bench.Run(hp.Value.Host, hp.Value.Port, prompt, b.Model, b.MaxTokens, b.TimeoutSeconds, b.ReasoningEffort));
     }
 
     /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>

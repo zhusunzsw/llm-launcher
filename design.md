@@ -137,6 +137,17 @@ llm-launcher/                    # 仓库根
 - **单实例**：已有引擎在跑则拒绝再启动，提示"请先停止"。
 - 大模型首启动慢 → 进程异步 + 流式日志，UI 不卡。
 
+### 3.6 测速（`Core/BenchmarkService.cs`）
+- **口径对齐 NInfer 复现白皮书 §8.5「短测」**：数数字语料（`1 2 3 … 300` 空格分隔 + 续数指令，题面 ≈ 1100 token）+
+  `max_tokens=1000` + `temperature=0` + `reasoning_effort=none`。可预测输出让投机解码头（mtp/dflash2）全速发挥——
+  散文/思考题面实测会把 decode 拉低 3~6 倍（投机接受率 91.5% vs 28.8%），测不出引擎真实速度。
+- **读数三级优先**：① 引擎控制台 `req#N done` 行（NInfer 权威口径，TTFT/prefill/decode/cache%/投机接受一次全齐；
+  由 MainForm 把 LauncherService 日志行转发进 `OfferEngineLine`）；② 响应 `timings` 字段（llama.cpp：
+  `prompt_n/prompt_ms`、`predicted_n/predicted_ms`）；③ 客户端计时估算（TTFT ≈ prefill，总时长 − TTFT ≈ decode）。
+- **防缓存命中**：prompt 首部拼随机盐（KV 前缀复用会让第二轮 TTFT 塌到毫秒级）；`cache% ≥ 5%` 时结果行追加警告。
+- **跑满校验**：`completion < max_tokens` ⇒ 结果行追加"未跑满，仅供参考"（没跑满时 decode 未进入稳态）。
+- UI：底栏「测速」按钮，仅服务运行时可用；从最终参数解析 `--host/--port`；结果写日志与状态行。
+
 ---
 
 ## 4. 参数文件规格（两个引擎一致）
@@ -221,6 +232,9 @@ llm-launcher/                    # 仓库根
 | `引擎.<名>.exe名` / `exe路径` | `exe路径` 优先（本机 NInfer 必须显式写，因为有**两个**同名 exe） |
 | `引擎.<名>.模型参数` | `-m` = 用 `-m <路径>` 传模型；**空串 = 位置参数** |
 | `引擎.<名>.默认参数` | **token 数组**，无同名 `.txt` 时才用 |
+| `测速`（可选） | `prompt`（空 = 内置数数字语料）/ `maxTokens`（1000）/ `model`（空 = 不发）/
+  `reasoningEffort`（`none`；空 = 不发该字段）/ `timeoutSeconds`（300）——缺省即默认值 |
+| `模型.<相对路径>.环境变量` | 每模型环境变量，启动时注入；`EnvBtn` 编辑（见 §3.5 env 注入备注） |
 
 - 默认参数来源是**本机真实 bat**：`llamacpp-start.bat`（`--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`）与
   `engines/ninfer/build-vision/ninfer_start.bat`（`--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2
@@ -235,11 +249,13 @@ llm-launcher/                    # 仓库根
 ## 9. MPV 范围（做 / 不做）
 
 **做**：
-- WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/日志/状态）；
+- WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/日志/状态）；
 - 枚举引擎（按 `exe名` 定位；两个引擎）；枚举模型（统一根、递归、按格式过滤、排除 `mmproj-`）；
 - 引擎↔模型按格式对应；
 - 读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
 - 确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；
+- 每模型环境变量（编辑 + 启动注入）；
+- 运行中一键测速（prefill/decode/TTFT，口径见 §3.6）；
 - 空态与错误友好提示；`config.json`；两份文档。
 
 **不做**：其他引擎（接口预留）；多实例并发；GPU 检测；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。
@@ -311,3 +327,5 @@ llm-launcher/                    # 仓库根
 9. `MainForm.cs` + `MainForm.Designer.cs`
 10. `Program.cs`
 11. 集成验证（真实引擎 + 真实模型）
+
+> AI生成

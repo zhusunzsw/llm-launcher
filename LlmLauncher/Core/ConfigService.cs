@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -25,17 +26,31 @@ public sealed class ModelConfig
     [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
 }
 
-/// <summary>「测速」节点（可选，缺省即默认值）：prompt 为被测提示词，maxTokens 固定生成长度，
-/// model 缺省不发给引擎（llama-server 收到不匹配的 model 名会 404），timeoutSeconds 防挂死。</summary>
+/// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」：
+/// 数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+ 1000 token 出 + temperature 0 +
+/// 关思考——散文/思考题面实测会把 decode 拉低 3~6 倍（投机接受率 91.5% vs 28.8%）。
+/// prompt 非空时覆盖内置语料；model 缺省不发给引擎（llama-server 收到不匹配的 model 名会 404）；
+/// reasoningEffort 空 = 不发该字段；timeoutSeconds 防挂死。</summary>
 public sealed class BenchmarkConfig
 {
-    public const string DefaultPrompt =
-        "请详细解释大语言模型推理过程中 prefill 阶段与 decode 阶段的计算特征差异，包括两者在内存访问模式、算术强度、批处理策略上的不同，以及针对 GPU 和 CPU 各自的常见优化手段。";
+    /// <summary>数数字语料：1 2 3 … 300 空格分隔（题面 ≈ 1100 token）+ 一句续数指令。</summary>
+    public const string CountInstruction = "接着往下数，只输出数字。";
+    public const int CountTo = 300;
 
-    [JsonPropertyName("prompt")]         public string Prompt { get; set; } = DefaultPrompt;
-    [JsonPropertyName("maxTokens")]      public int MaxTokens { get; set; } = 96;
-    [JsonPropertyName("model")]          public string Model { get; set; } = string.Empty;
-    [JsonPropertyName("timeoutSeconds")] public int TimeoutSeconds { get; set; } = 300;
+    /// <summary>内置题面（prompt 配置为空时使用）。</summary>
+    public static string BuildDefaultPrompt()
+    {
+        var sb = new StringBuilder(CountTo * 5);
+        for (var i = 1; i <= CountTo; i++) sb.Append(i).Append(' ');
+        sb.Append('\n').Append(CountInstruction);
+        return sb.ToString();
+    }
+
+    [JsonPropertyName("prompt")]          public string Prompt { get; set; } = string.Empty;
+    [JsonPropertyName("maxTokens")]       public int MaxTokens { get; set; } = 1000;
+    [JsonPropertyName("model")]           public string Model { get; set; } = string.Empty;
+    [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
+    [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
 }
 
 public sealed class EngineConfig

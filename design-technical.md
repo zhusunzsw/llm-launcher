@@ -72,7 +72,8 @@ LlmLauncher/
 │   ├── EngineService.cs          # 引擎枚举（按已知 exe 名递归找）
 │   ├── ModelService.cs           # 模型枚举（递归）+ 格式判定 + 引擎对应
 │   ├── ParamService.cs           # 同名 .txt 读取 + 规范化（引号 / 路径重写 / 去模型参数）
-│   └── LauncherService.cs        # 命令构建 + Process + 日志 + 停止
+│   ├── LauncherService.cs        # 命令构建 + Process + 日志 + 停止
+│   └── BenchmarkService.cs       # 测速：流式 chat 请求 + 引擎控制台 req# 行解析（见 §8.5）
 ├── Tests/                        # 测试工程（零包引用控制台程序，见 §13）
 │   ├── Tests.csproj
 │   ├── TestRunner.cs             # 手写断言 + 汇总 + 退出码
@@ -244,6 +245,20 @@ public sealed class Param
 > `start_4090.bat` 才设），但**现按「模型」维度注入环境变量**：写在各模型自己的 `环境变量` 对象里（`"变量名": "值"`），
 > 由 `EnvBtn` 编辑（见 §9.1 / §9.2），启动时等效 `set VAR=VAL` 注入引擎进程。**本节原先"未做启动 env 注入、
 > 将来往「引擎」节点加"的备注已作废**——实际落地按模型而非按引擎。
+>
+> **「测速」节点（2026-10-07 新增，可选；缺省即默认值）**：
+> ```json
+> "测速": {
+>   "prompt": "",                // 空 = 内置数数字语料（白皮书 §8.5 口径）
+>   "maxTokens": 1000,
+>   "model": "",                 // 空 = 不发该字段（llama-server 不匹配会 404）
+>   "reasoningEffort": "none",   // 空 = 不发；none 防思考吃掉 max_tokens
+>   "timeoutSeconds": 300
+> }
+> ```
+> 口径对齐 NInfer 复现白皮书 §8.5「短测」：数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+
+> 1000 token 出 + `temperature=0`（代码固定）+ 关思考。散文/思考题面实测会把 decode 拉低 3~6 倍
+> （投机接受率 91.5% vs 28.8%），测不出引擎真实速度。读数来源与解析见 §8.5。
 
 ### 4.2 `ConfigService.cs`
 > 用 `System.Text.Json` 的强类型反序列化（中文键名直接映射），**不要手工走 `JsonDocument`**：旧版正是在这里写出了
@@ -265,6 +280,24 @@ public sealed class Config
     [JsonPropertyName("模型目录")] public string ModelDir { get; set; } = string.Empty;
     [JsonPropertyName("模板目录")] public string TemplateDir { get; set; } = string.Empty;
     [JsonPropertyName("引擎")]     public Dictionary<string, EngineConfig> Engines { get; set; } = new();
+    [JsonPropertyName("模型")]     public Dictionary<string, ModelConfig>  Models  { get; set; } = new();
+    [JsonPropertyName("测速")]     public BenchmarkConfig Benchmark { get; set; } = new();
+}
+
+public sealed class ModelConfig
+{
+    [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
+}
+
+/// <summary>「测速」节点：见 §4.1 后补规格与 §8.5；内置语料 BuildDefaultPrompt() 拼接
+/// `1 2 3 … 300` + 续数指令（题面 ≈ 1100 token）。</summary>
+public sealed class BenchmarkConfig
+{
+    [JsonPropertyName("prompt")]          public string Prompt { get; set; } = string.Empty;
+    [JsonPropertyName("maxTokens")]       public int MaxTokens { get; set; } = 1000;
+    [JsonPropertyName("model")]           public string Model { get; set; } = string.Empty;
+    [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
+    [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
 }
 
 public sealed class EngineConfig
@@ -968,6 +1001,64 @@ public sealed class LauncherService : IDisposable
 > **工作目录** = 引擎 exe 所在目录（llama 要同目录 dll；NInfer 要同目录的 ffmpeg 等 dll）。
 > **`EnableRaisingEvents = true` 是必须的**：否则不 WaitForExit 就收不到 `Exited`，`停止` 按钮的状态会永远不恢复。
 
+### 8.5 测速服务（`BenchmarkService.cs`）— 2026-10-07 新增
+
+**接口**（事件均在调用 `Run` 的线程触发，约定调用方在后台线程跑、自己切回 UI）：
+
+```csharp
+public sealed class BenchmarkService
+{
+    public event Action<string>?          LogLine;    // 过程日志
+    public event Action<BenchmarkResult>? Finished;   // 结果（含读数来源标记）
+    public event Action<string>?          Failed;     // 失败原因
+
+    public void Run(string host, int port, string prompt, string model, int maxTokens,
+                    int timeoutSeconds, string reasoningEffort);
+
+    public void OfferEngineLine(string line);   // 引擎控制台行喂入口（线程安全；
+                                                //   MainForm 把 _launch.LogLine 直接转发过来）
+}
+```
+
+**读数三级合并**（优先级从高到低；结果行末尾标注来源）):
+
+| 级 | 来源 | 覆盖字段 | 引擎 |
+|---|---|---|---|
+| ① | 控制台 `req#N done` 行 | TTFT/prefill/decode/prompt/output/cache%/结束原因/投机接受率 | NInfer |
+| ② | 响应 `timings` 字段 | `prompt_n/prompt_ms` → prefill；`predicted_n/predicted_ms`、`predicted_per_second` → decode | llama.cpp / NInfer |
+| ③ | 客户端计时估算 | TTFT ≈ prefill；总时长 − TTFT ≈ decode | 兕底 |
+
+**请求构造**：`stream=true`、`temperature=0`、`max_tokens`（默认 1000）、`reasoning_effort`（默认 `none`，空不发）、
+`model`（空不发）；**prompt 首部拼随机盐** `【随机编号 NNNNNNNNN】`——KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，
+测的就是缓存命中而不是 prefill。TTFT 取首个非空 `delta.content` 或 `delta.reasoning_content`（推理模型先吐思考 token）。
+
+**控制台行解析**（NInfer 路径；llama.cpp 不打 `req#` 行 → 水位后找不到 `started` → 不等待、零开销）：
+
+1. `Run` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
+2. 客户端读完 SSE 流后轮询（100ms × 上限 3s）等 `req#N done` 行——引擎打这行可能晚于客户端读完流；
+3. 控制台窄行折行：续行以 `|` 或含 `tok/s|accepted|cache` 键拼回，最多拼 3 个物理行；
+4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`）：
+
+```csharp
+// req#1 done | openai-chat | output limit | prompt 1,133 | output 1,000 | cache 0 (0.0%) |
+//   TTFT 396 ms | total 2.2s | prefill 2,870.0 tok/s | decode 571.9 tok/s | mtp accepted 12/13 (91.5%)
+RxReqStart   = ^req#(\d+) started
+RxDoneReason = done \| [^|]+ \| ([^|]+) \|
+RxDonePrompt = \| prompt ([\d,]+)
+RxDoneOutput = \| output ([\d,]+)
+RxDoneCache  = \| cache [\d,]+ \(([\d.]+)%\)
+RxDoneTtft   = \| TTFT ([\d,.]+) ms
+RxDonePrefill= \| prefill ([\d,.]+) tok/s
+RxDoneDecode = \| decode ([\d,.]+) tok/s
+RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
+```
+
+`BenchmarkResult.Format()` 输出一行式结果，自带两道警告：`cache% ≥ 5` ⇒「前缀缓存命中，prefill 非冷启动」；
+`completion < maxTokens` ⇒「未跑满，仅供参考」（decode 未进入稳态）。`SpecAccepted` 无自报百分比时只报 `a/b`。
+
+**收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，封顶 4096 行、超出裁前 1/4）——
+测速只需最近几十行，防无界增长。
+
 ---
 
 ## 9. UI 层（`MainForm.cs`）
@@ -988,7 +1079,7 @@ public sealed class LauncherService : IDisposable
 | ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
 | ④ | `LogBox` | RichTextBox | 流式日志（**`ReadOnly = true`**、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
-| ④ | `StartBtn` `StopBtn` | Button | 启动 / 停止；运行中互斥 |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` | Button | 启动 / 停止 / 测速；运行中互斥（测速：`_benching` 旗标防重入，未运行时灰字） |
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
 
 > 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
@@ -1001,6 +1092,12 @@ public sealed class LauncherService : IDisposable
 > ② `_ps.Read(..., _selEngine.BinaryName)` 参数传错（契约要的是整个 `Engine`）；
 > ③ 自写的 `DisplayCommand()` 重算了一遍命令行，**无同名 `.txt` 时把默认参数整个丢掉** → "确认框里看到的命令" ≠ "实际执行的命令"；
 > ④ `LogLine` / `Exited` 在**后台线程**触发却直接改控件（跨线程操作 UI，随机抛异常）。
+>
+> **测速接线（2026-10-07 新增，代码块未重灌）**：构造函数里 `_launch.LogLine += line => _bench.OfferEngineLine(line)`
+> （后台线程直接转发，不切 UI）；`BenchBtn.Click → OnBenchClick`：从最终参数解析 `--host/--port` →
+> `Task.Run(() => _bench.Run(host, port, prompt, model, maxTokens, timeout, reasoningEffort))`，
+> prompt 为空时用 `BenchmarkConfig.BuildDefaultPrompt()`；`_bench.LogLine/Finished/Failed` 经 `Ui()` 切回 UI 线程，
+> 结果行写日志、状态栏收尾；`_benching` 旗标防重入。详见 §8.5。
 
 ```csharp
 using System;
@@ -1795,4 +1892,4 @@ llama-server.exe -m "<模型.gguf>" --host 127.0.0.1 --port 24548 -ngl 99 -c 409
 
 **下一步**：按 §15 顺序开始实现阶段 1（核心只读服务 + 零 NuGet 单测），每步一次 commit。
 
-
+> AI生成

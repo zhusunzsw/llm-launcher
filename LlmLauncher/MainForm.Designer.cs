@@ -57,7 +57,9 @@ partial class MainForm
     private static readonly Color RedC     = Color.FromArgb(248, 81, 73);   // #f85149
     private static readonly Color StopBd   = Color.FromArgb(150, 66, 58);
 
-    /// <summary>布局：① 顶栏（品牌 + 重新扫描）② 引擎/模型下拉 ③ 启动命令（加大，可滚动）④ 日志 ⑤ 底栏（状态 + 停止/启动服务）。</summary>
+    /// <summary>布局：① 顶栏（品牌 + 重新扫描）② 引擎/模型下拉 ③ 启动命令（加大，可滚动）④ 日志 ⑤ 底栏（状态 + 停止/启动服务）。
+    /// 文字类控件（Label）的 Y：与同一行里「有边框控件内的文字」按笔画光学中心对齐来定，不是按控件框居中——
+    /// 按钮/下拉的文字在框内本身就偏下 2~3px（125% DPI 实测），所以标签 Y 要比「(行高-标签高)/2」再大 2px。</summary>
     private void InitializeComponent()
     {
         this.SuspendLayout();
@@ -65,20 +67,20 @@ partial class MainForm
         // ────────── 顶栏 ──────────
         TopPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 52), BackColor = FormBg };
         BrandDot = new Label { Text = "●", AutoSize = true, Location = new Point(18, 15), ForeColor = GreenC, Font = new Font("Microsoft YaHei UI", 10F) };
-        BrandLbl = new Label { Text = "本地大模型启动器", AutoSize = true, Location = new Point(38, 12), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 11.5F, FontStyle.Bold) };
+        BrandLbl = new Label { Text = "本地大模型启动器", AutoSize = true, Location = new Point(38, 14), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 11.5F, FontStyle.Bold) };
         RefreshBtn = MakeGhostButton("重新扫描", 96);
         RefreshBtn.Location = new Point(1020 - 16 - 96, 11);
         RefreshBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;   // 随窗口宽度贴右，避免缩窗后被挤出可视区
 
         // ────────── 引擎 / 模型下拉行 ──────────
         SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 64), BackColor = FormBg };
-        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(18, 21), ForeColor = DimC };
+        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(18, 26), ForeColor = DimC };
         EngineCb = MakeDarkCombo();
-        EngineCb.Location = new Point(72, 15);
+        EngineCb.Location = new Point(72, 21);
         EngineCb.Width = 220;
-        ModelLbl = new Label { Text = "模型", AutoSize = true, Location = new Point(314, 21), ForeColor = DimC };
+        ModelLbl = new Label { Text = "模型", AutoSize = true, Location = new Point(314, 26), ForeColor = DimC };
         ModelCb = MakeDarkCombo();
-        ModelCb.Location = new Point(368, 15);
+        ModelCb.Location = new Point(368, 21);
         ModelCb.Width = 1020 - 368 - 16;
         ModelCb.Anchor = AnchorStyles.Left | AnchorStyles.Right;
 
@@ -108,7 +110,7 @@ partial class MainForm
         // ────────── 日志 ──────────
         LogPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
         LogHead = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = Surface };
-        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(18, 8), ForeColor = DimC };
+        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(18, 10), ForeColor = DimC };
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
         ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -122,8 +124,8 @@ partial class MainForm
 
         // ────────── 底栏 ──────────
         BottomPanel = new Panel { Dock = DockStyle.Bottom, Size = new Size(1020, 56), BackColor = FormBg };
-        StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(18, 18), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
-        StatusLbl = new Label { Text = "已停止", AutoSize = true, Location = new Point(40, 18), ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(18, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
+        StatusLbl = new Label { Text = "已停止", AutoSize = true, Location = new Point(40, 20), ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right };
         StartBtn = new Button {
             Text = "启动服务", Size = new Size(110, 30), Location = new Point(1020 - 16 - 110, 13),
             Anchor = AnchorStyles.Right,

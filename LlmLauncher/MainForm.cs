@@ -29,6 +29,7 @@ public partial class MainForm : Form
     private Param?  _selParam;
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
+    private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
 
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
@@ -333,14 +334,22 @@ public partial class MainForm : Form
 
     private async void OnStopClick(object? s, EventArgs e)
     {
-        StopBtn.Enabled = false;          // 防连点
-        SetStatus("正在停止…");
+        // 防连点不用 StopBtn.Enabled=false：WinForms 给禁用的 Flat 按钮画的是近黑文字
+        // （实测 #070a0c 压在 #171b22 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
+        // 改用重入标志，让「停止」始终以 #f85149 可读（5.2:1）；未运行时点击是 no-op。
+        if (_stopping || !_launch.IsRunning) return;
+        _stopping = true;
+        try
+        {
+            SetStatus("正在停止…");
 
-        // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
-        await Task.Run(() => _launch.Stop());
+            // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
+            await Task.Run(() => _launch.Stop());
 
-        SetRunning();
-        SetStatus("已停止");
+            SetRunning();
+            SetStatus("已停止");
+        }
+        finally { _stopping = false; }
     }
 
     // ---------------- 全局状态 ----------------
@@ -353,7 +362,7 @@ public partial class MainForm : Form
     {
         var busy = _launch.IsRunning;
         StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
-        StopBtn.Enabled  = busy;
+        // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         StatusDot.ForeColor = busy ? COk : CDim;
     }
 

@@ -29,27 +29,16 @@ public sealed class ModelConfig
 /// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」：
 /// 数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+ 1000 token 出 + temperature 0 +
 /// 关思考——散文/思考题面实测会把 decode 拉低 3~6 倍（投机接受率 91.5% vs 28.8%）。
-/// prompt 非空时覆盖内置语料；model 缺省不发给引擎（llama-server 收到不匹配的 model 名会 404）；
-/// reasoningEffort 空 = 不发该字段；timeoutSeconds 防挂死。</summary>
+/// prompt 非空 = 自定义语料（测速窗「自定义」勾选项）；model 缺省不发给引擎
+/// （llama-server 收到不匹配的 model 名会 404）；reasoningEffort 空 = 不发该字段；
+/// rounds = 每场景正式轮数（预热 1 轮自动丢弃）；timeoutSeconds 防挂死。</summary>
 public sealed class BenchmarkConfig
 {
-    /// <summary>数数字语料：1 2 3 … 300 空格分隔（题面 ≈ 1100 token）+ 一句续数指令。</summary>
-    public const string CountInstruction = "接着往下数，只输出数字。";
-    public const int CountTo = 300;
-
-    /// <summary>内置题面（prompt 配置为空时使用）。</summary>
-    public static string BuildDefaultPrompt()
-    {
-        var sb = new StringBuilder(CountTo * 5);
-        for (var i = 1; i <= CountTo; i++) sb.Append(i).Append(' ');
-        sb.Append('\n').Append(CountInstruction);
-        return sb.ToString();
-    }
-
     [JsonPropertyName("prompt")]          public string Prompt { get; set; } = string.Empty;
     [JsonPropertyName("maxTokens")]       public int MaxTokens { get; set; } = 1000;
     [JsonPropertyName("model")]           public string Model { get; set; } = string.Empty;
     [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
+    [JsonPropertyName("rounds")]          public int Rounds { get; set; } = 3;
     [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
 }
 

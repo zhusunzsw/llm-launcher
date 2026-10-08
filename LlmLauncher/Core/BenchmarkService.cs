@@ -13,107 +13,117 @@ using System.Threading;
 
 namespace LlmLauncher.Core;
 
-/// <summary>一次测速（一条流式 chat 请求 + 引擎控制台读数）的结果。</summary>
-public sealed class BenchmarkResult
+/// <summary>一次流式 chat 请求的完整测速读数（单轮原始数据，统计聚合由 BenchmarkRunner 做）。</summary>
+public sealed class SingleBenchResult
 {
-    public double TtftMs { get; init; }          // 首 token 延迟
-    public double TotalMs { get; init; }         // 整请求耗时（客户端计时）
+    public bool Ok { get; init; }
+    public bool Cancelled { get; init; }
+    public string Error { get; init; } = "";
+    public double TtftMs { get; init; } = -1;
+    public double TotalMs { get; init; }              // 客户端墙钟（含网络与收流开销）
     public int PromptTokens { get; init; }
     public int CompletionTokens { get; init; }
-    public int MaxTokens { get; init; }          // 跑满校验用
+    public int MaxTokens { get; init; }
     public double PrefillTokS { get; init; }
     public double DecodeTokS { get; init; }
-    public double CachePct { get; init; } = -1;      // <0 = 引擎没报
-    public string FinishReason { get; init; } = "";  // 引擎行口径：stop token / output limit …
-    public string SpecAccepted { get; init; } = "";  // 投机解码接受 a/b (p%)
-    public string Source { get; init; } = "";        // 读数来源：引擎控制台行 / 响应 timings / 客户端估算
+    public double CachePct { get; init; } = -1;       // <0 = 引擎没报
+    public string FinishReason { get; init; } = "";
+    public string SpecAccepted { get; init; } = "";
+    public string Source { get; init; } = "";         // 引擎控制台行 / 响应 timings / 客户端估算 / 并发合计
+    public string OutputText { get; init; } = "";     // 正文（复用测试第二轮要回灌 assistant 消息）
+    /// <summary>逐 token 速度曲线：AtTok = token 位，TokS = 该 50-token 段的瞬时速度。
+    /// 时间线按字符累计采样、用引擎自报 completion_tokens 标定 chars→token 比例后折算。</summary>
+    public IReadOnlyList<(double AtTok, double TokS)> Curve { get; init; }
+        = Array.Empty<(double, double)>();
 
-    /// <summary>一行结果（日志/状态用）。</summary>
-    public string Format()
-    {
-        var sb = new StringBuilder();
-        sb.Append($"测速完成: TTFT {TtftMs:N0}ms · prefill {PromptTokens:N0} tok @ {PrefillTokS:N0} tok/s")
-          .Append($" · decode {CompletionTokens:N0} tok @ {DecodeTokS:N0} tok/s（{Source}）")
-          .Append($" · 总 {TotalMs / 1000:N1}s");
-        if (CachePct >= 0)
-            sb.Append(CachePct >= 5
-                ? $" · ⚠ 前缀缓存命中 {CachePct:N1}%（prefill 非冷启动，读数偏高）"
-                : $" · 前缀缓存命中 {CachePct:N1}%");
-        if (SpecAccepted.Length > 0) sb.Append($" · 投机接受 {SpecAccepted}");
-        // 没跑满 max_tokens ⇒ decode 没进入稳态，读数只作参考（判据三件套之一）
-        if (CompletionTokens > 0 && CompletionTokens < MaxTokens)
-            sb.Append($" · ⚠ 未跑满（{CompletionTokens:N0}/{MaxTokens:N0}），读数仅供参考");
-        return sb.ToString();
-    }
+    /// <summary>跑满判定：完成数 ≥ 98% max_tokens，或引擎明说 output limit
+    /// （投机解码可能超出 max_tokens 几个，卡 100% 会把正常轮误判成未跑满）。</summary>
+    public bool RanFull =>
+        Ok && CompletionTokens > 0 &&
+        (CompletionTokens >= MaxTokens * 0.98 || FinishReason.Contains("limit", StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>对已运行的服务发一条流式 chat 请求，测 prefill / decode 速度。
-///
-/// 口径对齐 NInfer 复现白皮书 §8.5「短测」：数数字语料（可预测输出 ⇒ 投机头全速发挥）、
-/// 1000 token 进 / 1000 token 出、temperature=0、reasoning_effort=none（思考不吃掉 max_tokens）。
-///
-/// 读数三级优先：① 引擎控制台 req#N done 行（NInfer 权威口径，TTFT/prefill/decode/cache
-/// 一次全齐——由调用方把 LauncherService 的日志行转发进 OfferEngineLine）；② 响应里的
-/// timings 字段（llama.cpp：prompt_n/prompt_ms、predicted_n/predicted_ms）；③ 客户端计时
-/// 估算（TTFT ≈ prefill 时间，总时长 − TTFT ≈ decode 时间）。
-/// 事件都在调用 Run 的线程上触发——约定调用方在后台线程跑 Run，自己切回 UI。</summary>
+/// <summary>一次流式 chat 请求的参数。</summary>
+public sealed class BenchRequest
+{
+    public required string Host { get; init; }
+    public required int Port { get; init; }
+    public string Model { get; init; } = "";              // 空 = 不发（llama-server 不匹配会 404）
+    public string Prompt { get; init; } = "";
+    /// <summary>多轮消息（复用测试）：非空时忽略 Prompt；RunOnce 内部 DeepClone，可跨轮复用。</summary>
+    public JsonArray? Messages { get; init; }
+    public int MaxTokens { get; init; } = 1000;
+    public int TimeoutSeconds { get; init; } = 300;
+    public string ReasoningEffort { get; init; } = "none"; // 空 = 不发；none 防思考吃掉 max_tokens
+    /// <summary>llama.cpp：stream_options.include_usage=true 拿流末 usage；
+    /// NInfer 不发（未知键兼容性没验过，读数走控制台行更权威）。</summary>
+    public bool SendStreamOptions { get; init; }
+    /// <summary>并发场景置 false：多请求的 req# 行互相穿插，对不上号。</summary>
+    public bool UseEngineLine { get; init; } = true;
+    public CancellationToken Cancel { get; init; }
+}
+
+/// <summary>发一条流式 chat 请求并收齐读数。读数三级优先：
+/// ① 引擎控制台 req#N done 行（NInfer 权威口径，TTFT/prefill/decode/cache/投机接受一次全齐，
+///    由调用方把 LauncherService 的日志行转发进 OfferEngineLine）；
+/// ② 响应 timings 字段（llama.cpp：prompt_n/prompt_ms、predicted_n/predicted_ms；NInfer：predicted_per_second）；
+/// ③ 客户端计时估算（TTFT ≈ prefill，总时长 − TTFT ≈ decode）。
+/// 所有方法线程安全（OfferEngineLine 与 RunOnce 可在不同线程并发调）；RunOnce 是阻塞调用，
+/// 约定在后台线程跑。</summary>
 public sealed class BenchmarkService
 {
-    public event Action<string>? LogLine;
-    public event Action<BenchmarkResult>? Finished;
-    public event Action<string>? Failed;
+    // ================= 单请求 =================
 
-    public void Run(string host, int port, string prompt, string model, int maxTokens,
-                    int timeoutSeconds, string reasoningEffort)
+    public SingleBenchResult RunOnce(BenchRequest rq)
     {
         var sw = Stopwatch.StartNew();
         try
         {
-            // 随机盐放在 prompt 最前：引擎的 KV 前缀复用会让第二轮起 TTFT 掉到毫秒级，
-            // 那测的是缓存命中速度而不是 prefill 速度
+            // 随机盐放最前：KV 前缀复用会让第二轮起 TTFT 掉到毫秒级，测的是缓存命中不是 prefill
             var salt = $"【随机编号 {Random.Shared.Next(1_000_000_000):D9}】";
             var root = new JsonObject
             {
-                ["messages"] = new JsonArray(new JsonObject
-                {
-                    ["role"] = "user",
-                    ["content"] = salt + prompt,
-                }),
-                ["max_tokens"] = maxTokens,
+                ["messages"] = rq.Messages?.DeepClone()
+                              ?? new JsonArray(new JsonObject { ["role"] = "user", ["content"] = salt + rq.Prompt }),
+                ["max_tokens"] = rq.MaxTokens,
                 ["stream"] = true,
                 ["temperature"] = 0,
             };
-            // 关思考：思考型模型会把 max_tokens 全花在 reasoning 上、正文为空
-            // （参考仓 verify 脚本的 S9-E 陷阱）；空 = 不发（llama.cpp 不认识该字段也无所谓）
-            if (!string.IsNullOrEmpty(reasoningEffort)) root["reasoning_effort"] = reasoningEffort;
-            if (!string.IsNullOrEmpty(model)) root["model"] = model;   // 缺省不发：llama-server 收到不匹配的 model 会 404
+            if (!string.IsNullOrEmpty(rq.ReasoningEffort)) root["reasoning_effort"] = rq.ReasoningEffort;
+            if (!string.IsNullOrEmpty(rq.Model)) root["model"] = rq.Model;
+            if (rq.SendStreamOptions) root["stream_options"] = new JsonObject { ["include_usage"] = true };
 
             // 发请求前记水位：水位之后出现的 req# started/done 行才是本次请求的
-            var watermark = CurrentSeq();
+            var watermark = rq.UseEngineLine ? CurrentSeq() : 0L;
 
-            LogLine?.Invoke($"[测速] 发送流式请求 http://{host}:{port}/v1/chat/completions（max_tokens={maxTokens}）…");
-
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
-            using var req = new HttpRequestMessage(HttpMethod.Post, $"http://{host}:{port}/v1/chat/completions")
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(rq.TimeoutSeconds) };
+            using var reqMsg = new HttpRequestMessage(HttpMethod.Post, $"http://{rq.Host}:{rq.Port}/v1/chat/completions")
             {
                 Content = new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json"),
             };
-            using var resp = http.Send(req, HttpCompletionOption.ResponseHeadersRead);
+            using var resp = http.Send(reqMsg, HttpCompletionOption.ResponseHeadersRead);
             if (!resp.IsSuccessStatusCode)
             {
                 var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
                 throw new Exception($"HTTP {(int)resp.StatusCode}：{Truncate(body, 300)}");
             }
 
+            var respStream = resp.Content.ReadAsStream();
+            // 取消 → Dispose 流：ReadLine 立刻抛 IOException，长预填也能及时收手
+            using var reg = rq.Cancel.Register(() => { try { respStream.Dispose(); } catch { } });
+
             var ttft = -1.0;
             var pTok = 0;
             var cTok = 0;
             double? engPrefill = null;
             double? engDecode = null;
+            var outText = new StringBuilder();
+            // 曲线时间线：(距请求发起 ms, 累计输出字符)
+            var timeline = new List<(double Ms, int Chars)>();
 
-            using var reader = new StreamReader(resp.Content.ReadAsStream(), Encoding.UTF8);
+            using var reader = new StreamReader(respStream, Encoding.UTF8);
             string? line;
-            while ((line = reader.ReadLine()) != null)
+            while (!rq.Cancel.IsCancellationRequested && (line = reader.ReadLine()) != null)
             {
                 if (!line.StartsWith("data:")) continue;
                 var data = line.Substring(5).Trim();
@@ -124,26 +134,31 @@ public sealed class BenchmarkService
 
                 // 首个非空 delta（content 或 reasoning_content）→ TTFT：
                 // 推理模型先吐思考 token，只认 content 会把 TTFT 记大
-                if (ttft < 0
-                    && r.TryGetProperty("choices", out var ch)
+                if (r.TryGetProperty("choices", out var ch)
                     && ch.ValueKind == JsonValueKind.Array && ch.GetArrayLength() > 0
                     && ch[0].TryGetProperty("delta", out var delta))
                 {
                     string? txt = null;
-                    if (delta.TryGetProperty("content", out var c1) && c1.ValueKind == JsonValueKind.String) txt = c1.GetString();
+                    var isContent = delta.TryGetProperty("content", out var c1) && c1.ValueKind == JsonValueKind.String;
+                    if (isContent) txt = c1.GetString();
                     else if (delta.TryGetProperty("reasoning_content", out var c2) && c2.ValueKind == JsonValueKind.String) txt = c2.GetString();
                     if (!string.IsNullOrEmpty(txt))
                     {
-                        ttft = sw.Elapsed.TotalMilliseconds;
-                        LogLine?.Invoke($"[测速] 首 token 到达（TTFT {ttft:N0}ms）");
+                        if (ttft < 0)
+                        {
+                            ttft = sw.Elapsed.TotalMilliseconds;
+                            timeline.Add((ttft, 0));
+                        }
+                        timeline.Add((sw.Elapsed.TotalMilliseconds, timeline[^1].Chars + txt.Length));
+                        if (isContent) outText.Append(txt);      // 只回灌正文，思考不灌
                     }
                 }
 
-                // token 数优先取 usage；NInfer 的流式响应没有 usage，退回 timings 的 prompt_n/predicted_n
+                // token 数优先取 usage；NInfer 流式无 usage 时退回 timings 的 prompt_n/predicted_n
                 if (r.TryGetProperty("usage", out var u))
                 {
-                    if (u.TryGetProperty("prompt_tokens", out var pt)) pTok = pt.GetInt32();
-                    if (u.TryGetProperty("completion_tokens", out var ct)) cTok = ct.GetInt32();
+                    if (u.TryGetProperty("prompt_tokens", out var pt) && pt.ValueKind == JsonValueKind.Number) pTok = pt.GetInt32();
+                    if (u.TryGetProperty("completion_tokens", out var ct) && ct.ValueKind == JsonValueKind.Number) cTok = ct.GetInt32();
                 }
 
                 if (r.TryGetProperty("timings", out var t))
@@ -166,8 +181,8 @@ public sealed class BenchmarkService
 
             var total = sw.Elapsed.TotalMilliseconds;
 
-            // NInfer 的权威读数在引擎控制台 req#N done 行里（llama.cpp 不打这种行，直接跳过、零等待）
-            var done = WaitEngineDone(watermark);
+            // NInfer 权威读数在控制台 req#N done 行（llama.cpp 不打这种行 → 不等待、零开销）
+            var done = rq.UseEngineLine ? WaitEngineDone(watermark) : null;
 
             // 三级合并：控制台行 > 响应 timings > 客户端估算
             var ttftMs = done is { TtftMs: > 0 } ? done.TtftMs : (ttft > 0 ? ttft : total);
@@ -181,25 +196,66 @@ public sealed class BenchmarkService
                        : engPrefill != null || engDecode != null ? "响应 timings"
                        : "客户端估算";
 
-            Finished?.Invoke(new BenchmarkResult
+            return new SingleBenchResult
             {
+                Ok = true,
                 TtftMs = ttftMs,
                 TotalMs = total,
                 PromptTokens = pTokF,
                 CompletionTokens = cTokF,
-                MaxTokens = maxTokens,
+                MaxTokens = rq.MaxTokens,
                 PrefillTokS = prefill,
                 DecodeTokS = decode,
                 CachePct = done?.CachePct ?? -1,
                 FinishReason = done?.FinishReason ?? "",
                 SpecAccepted = done?.SpecAccepted ?? "",
                 Source = source,
-            });
+                OutputText = outText.ToString(),
+                Curve = BuildCurve(timeline, cTokF),
+            };
+        }
+        catch (Exception) when (rq.Cancel.IsCancellationRequested)
+        {
+            return new SingleBenchResult { Ok = false, Cancelled = true, Error = "已取消", MaxTokens = rq.MaxTokens };
         }
         catch (Exception ex)
         {
-            Failed?.Invoke("测速失败：" + ex.Message);
+            return new SingleBenchResult { Ok = false, Error = ex.Message, MaxTokens = rq.MaxTokens };
         }
+    }
+
+    /// <summary>时间线 → 逐 token 速度曲线：把字符累计按引擎自报 token 数标定成 token 位，
+    /// 每 50 token 一段报瞬时速度（段边界时间线性插值）。样本太少 / 没拿到 token 数 → 空曲线。</summary>
+    private static IReadOnlyList<(double AtTok, double TokS)> BuildCurve(
+        List<(double Ms, int Chars)> timeline, int completionTokens)
+    {
+        if (timeline.Count < 4 || completionTokens < 50) return Array.Empty<(double, double)>();
+        var charsPerTok = timeline[^1].Chars / (double)completionTokens;
+        if (charsPerTok <= 0) return Array.Empty<(double, double)>();
+
+        const double step = 50;
+        var pts = new List<(double, double)>();
+        var bucketStartMs = timeline[0].Ms;
+        var boundary = step;
+        for (var i = 1; i < timeline.Count && boundary <= completionTokens; i++)
+        {
+            var (prevMs, prevCh) = timeline[i - 1];
+            var (curMs, curCh) = timeline[i];
+            var tokHere = curCh / charsPerTok;
+            while (tokHere >= boundary && boundary <= completionTokens)
+            {
+                var chB = boundary * charsPerTok;
+                var span = curCh - prevCh;
+                if (span <= 0) { boundary += step; continue; }
+                var frac = (chB - prevCh) / span;
+                var msB = prevMs + frac * (curMs - prevMs);
+                var tokS = step / Math.Max(msB - bucketStartMs, 0.001) * 1000;
+                pts.Add((boundary, tokS));
+                bucketStartMs = msB;
+                boundary += step;
+            }
+        }
+        return pts;
     }
 
     // ================= 引擎控制台行收集（NInfer 权威读数）=================
@@ -213,9 +269,9 @@ public sealed class BenchmarkService
     private readonly List<(long Seq, string Line)> _engineLines = new();
     private long _seq;
 
-    /// <summary>引擎控制台行喂入口：调用方（MainForm）把 LauncherService 的 LogLine 直接转发过来，
-    /// 后台线程调用安全。NInfer 的权威速度读数（TTFT/prefill/decode/cache%）打在 req# 行里、
-    /// 不在 HTTP 响应里。</summary>
+    /// <summary>引擎控制台行喂入口：调用方（BenchForm）把 LauncherService 的 LogLine 直接转发过来，
+    /// 后台线程调用安全。也可把主窗日志框里的历史行喂进来（解析 capacity 等启动期行用）。
+    /// NInfer 的权威速度读数（TTFT/prefill/decode/cache%）打在 req# 行里、不在 HTTP 响应里。</summary>
     public void OfferEngineLine(string line)
     {
         if (string.IsNullOrEmpty(line)) return;
@@ -227,7 +283,36 @@ public sealed class BenchmarkService
         }
     }
 
-    private long CurrentSeq() { lock (_logGate) return _seq; }
+    /// <summary>当前行序号（做水位用）。</summary>
+    public long CurrentSeq() { lock (_logGate) return _seq; }
+
+    /// <summary>缓冲区快照（最早到最新）。BenchForm 开窗时喂入主窗日志历史后，
+    /// 用它解析 capacity 等启动期读数。</summary>
+    public List<string> SnapshotLines()
+    {
+        lock (_logGate) return _engineLines.Select(x => x.Line).ToList();
+    }
+
+    /// <summary>统计 sinceSeq 之后出现过多少条 kvmem_score: SELECT 行（超窗换页在跑的判据；
+    /// 题面小于窗口时本来就没有，不是故障）。</summary>
+    public int CountSelectLines(long sinceSeq)
+    {
+        lock (_logGate)
+            return _engineLines.Count(x => x.Seq > sinceSeq && RxSelect.IsMatch(x.Line));
+    }
+
+    /// <summary>从引擎行里解析 KV 池容量（NInfer 启动行 `capacity | KV 17,920 tokens, …`）；
+    /// 找不到（llama.cpp / 日志已滚掉）返回 null。</summary>
+    public static int? ParseKvCapacity(IEnumerable<string> lines)
+    {
+        foreach (var l in lines)
+        {
+            var m = RxCapacity.Match(l);
+            if (m.Success && int.TryParse(m.Groups[1].Value.Replace(",", ""), out var kv))
+                return kv;
+        }
+        return null;
+    }
 
     private List<string> LinesAfter(long seq)
     {
@@ -246,15 +331,10 @@ public sealed class BenchmarkService
         if (lastStart < 0) return null;
 
         var n = RxReqStart.Match(lines[lastStart]).Groups[1].Value;
-        LogLine?.Invoke($"[测速] 引擎请求编号 req#{n}，等控制台 done 行（最多 {DoneWaitMs / 1000:N0}s）…");
         for (var waited = 0; ; )
         {
             var joined = JoinDoneFor(LinesAfter(watermark), n);
-            if (joined != null)
-            {
-                LogLine?.Invoke($"[测速] 引擎控制台: {joined}");
-                return ParseDone(joined);
-            }
+            if (joined != null) return ParseDone(joined);
             waited += DonePollMs;
             if (waited >= DoneWaitMs) return null;
             Thread.Sleep(DonePollMs);
@@ -304,6 +384,8 @@ public sealed class BenchmarkService
     // （数字可能带千分位逗号；done 行可被控制台折行，由 JoinDoneFor 拼回后再解析）
     private static readonly Regex RxReqHead   = new(@"^req#\d+ ", RegexOptions.Compiled);
     private static readonly Regex RxTailHint  = new(@"tok/s|accepted|cache", RegexOptions.Compiled);
+    private static readonly Regex RxSelect    = new(@"kvmem_score:\s*SELECT", RegexOptions.Compiled);
+    private static readonly Regex RxCapacity  = new(@"capacity\s*\|\s*KV ([\d,]+) tokens", RegexOptions.Compiled);
     private static readonly Regex RxDoneReason  = new(@"done \| [^|]+ \| ([^|]+) \|", RegexOptions.Compiled);
     private static readonly Regex RxDonePrompt  = new(@"\| prompt ([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxDoneOutput  = new(@"\| output ([\d,]+)", RegexOptions.Compiled);
@@ -344,7 +426,7 @@ public sealed class BenchmarkService
             var b = ac.Groups[2].Value;
             d.SpecAccepted = ac.Groups[3].Success
                 ? $"{a}/{b} ({ac.Groups[3].Value}%)"
-                : $"{a}/{b}";                                     // 无自报百分比：不算了，留 a/b
+                : $"{a}/{b}";                                     // 无自报百分比：留 a/b
         }
         return d;
     }

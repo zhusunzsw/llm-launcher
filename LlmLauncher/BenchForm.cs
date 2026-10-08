@@ -1,0 +1,538 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using LlmLauncher.Core;
+
+namespace LlmLauncher;
+
+/// <summary>独立测速窗口（点主窗「测速」进入）：三级基准矩阵（快测/标准测/全面测）的
+/// 选项、过程日志、结果表与逐段速度曲线都在这里，不打扰主窗。
+/// 纯代码建窗体（同 EnvDialog 先例，不另写 Designer 文件）。</summary>
+public sealed class BenchForm : Form
+{
+    // 主题色（与 MainForm.Designer 一致）
+    private static readonly Color FormBg  = Color.FromArgb(16, 19, 24);
+    private static readonly Color Surface = Color.FromArgb(23, 27, 34);
+    private static readonly Color Well    = Color.FromArgb(18, 21, 28);
+    private static readonly Color BorderC = Color.FromArgb(42, 48, 59);
+    private static readonly Color TextC   = Color.FromArgb(214, 219, 227);
+    private static readonly Color DimC    = Color.FromArgb(139, 148, 163);
+    private static readonly Color GreenC  = Color.FromArgb(63, 185, 80);
+    private static readonly Color RedC    = Color.FromArgb(248, 81, 73);
+    private static readonly Color StartBg = Color.FromArgb(35, 134, 54);
+    private static readonly Color StartBd = Color.FromArgb(46, 160, 67);
+    private static readonly Color StopBd  = Color.FromArgb(150, 66, 58);
+    private static readonly Color CInfo   = Color.FromArgb(154, 164, 178);
+    private static readonly Color CWarn   = Color.FromArgb(210, 153, 34);
+
+    private static readonly Font UiFont    = new("Microsoft YaHei UI", 9F);
+    private static readonly Font BoldFont  = new("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
+    private static readonly Font MonoFont  = new("Consolas", 9.5F);
+    private static readonly Font SmallFont = new("Microsoft YaHei UI", 8F);
+
+    // 依赖（构造时注入）
+    private readonly LauncherService _launch;        // 订阅 LogLine 喂引擎控制台行
+    private readonly string _host;
+    private readonly int _port;
+    private readonly string _engineDisplay;
+    private readonly string _engineName;             // 判 llama 系（发 stream_options）
+    private readonly string _modelDisplay;
+    private readonly BenchmarkConfig _cfg;           // config「测速」节点
+    private readonly string _appRoot;                // bench-history.csv 落点
+    private readonly BenchmarkService _svc = new();  // 引擎行收集器（窗体持有，跨次运行复用）
+
+    private readonly List<BenchScenarioResult> _results = new();
+    private IReadOnlyList<(double AtTok, double TokS)>? _curve;
+    private BenchmarkRunner? _runner;
+    private bool _running;
+    private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
+    private bool _kvFromEngine;
+
+    // 控件
+    private readonly RadioButton _rbFast = new() { Text = "快测", AutoSize = true };
+    private readonly RadioButton _rbStd  = new() { Text = "标准测", AutoSize = true };
+    private readonly RadioButton _rbFull = new() { Text = "全面测", AutoSize = true };
+    private readonly NumericUpDown _rounds = new() { Minimum = 1, Maximum = 10, Value = 3, Width = 52 };
+    private readonly Button _runBtn   = MakeBtn("开始", 96, StartBg, TextC, StartBd);
+    private readonly Button _stopBtn  = MakeBtn("停止", 70, Surface, RedC, StopBd);
+    private readonly Button _histBtn  = MakeBtn("打开历史CSV", 108, Surface, TextC, BorderC);
+    private readonly Label _statusLbl = new() { AutoSize = true, ForeColor = DimC };
+
+    private readonly CheckBox _ckCount = new() { Text = "数数字", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckRand  = new() { Text = "随机四位数", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckProse = new() { Text = "散文", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckCustom = new() { Text = "自定义", AutoSize = true };
+    private readonly CheckBox _ck128  = new() { Text = "pp128", AutoSize = true };
+    private readonly CheckBox _ck4k   = new() { Text = "pp4k", AutoSize = true, Checked = true };
+    private readonly CheckBox _ck16k  = new() { Text = "pp16k", AutoSize = true, Checked = true };
+    private readonly CheckBox _ck64k  = new() { Text = "pp64k", AutoSize = true };
+    private readonly CheckBox _ckShort = new() { Text = "短出128", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckCc2 = new() { Text = "×2路", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckCc4 = new() { Text = "×4路", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckCc8 = new() { Text = "×8路", AutoSize = true };
+    private readonly CheckBox _ckReuse  = new() { Text = "复用测试", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckPaging = new() { Text = "超窗换页", AutoSize = true, Checked = true };
+    private readonly CheckBox _ckGpu    = new() { Text = "GPU采样", AutoSize = true, Checked = true };
+
+    private readonly RichTextBox _log = new()
+    {
+        Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, DetectUrls = false,
+        BackColor = Well, ForeColor = CInfo, BorderStyle = BorderStyle.None, Font = MonoFont,
+    };
+    private readonly DataGridView _grid = new();
+    private readonly Panel _curvePanel = new() { Dock = DockStyle.Fill, BackColor = Well };
+    private readonly Label _curveTitle = new() { AutoSize = true, ForeColor = DimC, Font = SmallFont };
+
+    private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
+
+    public BenchForm(LauncherService launch, string host, int port, string engineName, string engineDisplay,
+                     string modelDisplay, BenchmarkConfig cfg, string appRoot, string[] existingLog)
+    {
+        _launch = launch;
+        _host = host; _port = port;
+        _engineName = engineName; _engineDisplay = engineDisplay;
+        _modelDisplay = modelDisplay;
+        _cfg = cfg; _appRoot = appRoot;
+
+        // 引擎历史行先喂给收集器（capacity 行在启动期就打过了，窗体后开拿不到实时行）
+        foreach (var l in existingLog) _svc.OfferEngineLine(l);
+        var kv = BenchmarkService.ParseKvCapacity(_svc.SnapshotLines());
+        _kvPool = kv ?? 16384;
+        _kvFromEngine = kv != null;
+
+        Text = $"测速 — {_engineDisplay} · {_modelDisplay}";
+        StartPosition = FormStartPosition.CenterParent;
+        Font = UiFont;
+        BackColor = FormBg;
+        ForeColor = TextC;
+        ClientSize = new Size(1080, 720);
+        MinimumSize = new Size(920, 620);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+
+        BuildUi();
+        _rounds.Value = Math.Clamp(_cfg.Rounds, 1, 10);   // config「测速.rounds」；UI 可临时调
+        UpdateLevelEnable();
+
+        _launch.LogLine += OnEngineLine;
+        FormClosing += OnFormClosing;
+        FormClosed += (_, _) => _launch.LogLine -= OnEngineLine;
+
+        _runBtn.Click += OnRunClick;
+        _stopBtn.Click += (_, _) => { _runner?.Stop(); SetStatus("正在停止（当前请求收尾后结束）…", CWarn); };
+        _histBtn.Click += OnHistClick;
+        _rbFast.CheckedChanged += (_, _) => UpdateLevelEnable();
+        _rbStd.CheckedChanged  += (_, _) => UpdateLevelEnable();
+        _rbFull.CheckedChanged += (_, _) => UpdateLevelEnable();
+        _grid.SelectionChanged += OnGridSelectionChanged;
+        _curvePanel.Paint += OnCurvePaint;
+
+        AppendLog($"就绪：http://{_host}:{_port} · KV 池 {_kvPool:N0} tok（{_kvFromEngineOrDefault()}"
+                + $" · 轮数 {(int)_rounds.Value}（预热 1 轮自动丢弃）· 语料口径 = 数数字可预测 / 随机数不可预测 / 散文居中");
+    }
+
+    private string _kvFromEngineOrDefault() => _kvFromEngine ? "取自 capacity 行" : "默认值，capacity 行未见";
+
+    // ================= UI 构建 =================
+
+    private void BuildUi()
+    {
+        var top = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = FormBg };
+
+        // 第 1 行：级别 + 轮数 + 说明
+        var l1 = Label("级别", 16, 15);
+        _rbFast.Location = new Point(56, 11);
+        _rbStd.Location = new Point(118, 11);
+        _rbFull.Location = new Point(196, 11);
+        _rbStd.Checked = true;
+        var l2 = Label("轮数", 286, 15);
+        _rounds.Location = new Point(324, 11);
+        StyleNum(_rounds);
+        var levelHint = new Label
+        {
+            AutoSize = true, ForeColor = DimC, Font = SmallFont, Location = new Point(400, 15),
+            Text = "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）",
+        };
+
+        // 第 2 行：语料 + 长度阶梯 + 短出
+        var l3 = Label("语料", 16, 47);
+        _ckCount.Location = new Point(56, 43);
+        _ckRand.Location = new Point(126, 43);
+        _ckProse.Location = new Point(212, 43);
+        _ckCustom.Location = new Point(262, 43);
+        if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
+        var l4 = Label("长度阶梯", 336, 47);
+        _ck128.Location = new Point(406, 43);
+        _ck4k.Location = new Point(466, 43);
+        _ck16k.Location = new Point(518, 43);
+        _ck64k.Location = new Point(578, 43);
+        _ckShort.Location = new Point(638, 43);
+
+        // 第 3 行：并发 + 专项开关
+        var l5 = Label("并发", 16, 79);
+        _ckCc2.Location = new Point(56, 75);
+        _ckCc4.Location = new Point(110, 75);
+        _ckCc8.Location = new Point(164, 75);
+        _ckReuse.Location = new Point(240, 75);
+        _ckPaging.Location = new Point(328, 75);
+        _ckGpu.Location = new Point(412, 75);
+        var ccHint = new Label
+        {
+            AutoSize = true, ForeColor = DimC, Font = SmallFont, Location = new Point(496, 79),
+            Text = "并发受引擎 --max-concurrency 限制时为串行排队（本身也是发现）",
+        };
+
+        // 第 4 行：按钮 + 状态
+        _runBtn.Size = new Size(96, 32); _runBtn.Location = new Point(16, 106 - 6);
+        _stopBtn.Size = new Size(70, 32); _stopBtn.Location = new Point(16 + 96 + 8, 106 - 6);
+        _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(16 + 96 + 8 + 70 + 8, 106 - 4);
+        _statusLbl.Location = new Point(330, 106 - 2);
+        _statusLbl.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+
+        foreach (var c in new Control[] { l1, _rbFast, _rbStd, _rbFull, l2, _rounds, levelHint,
+                 l3, _ckCount, _ckRand, _ckProse, _ckCustom, l4, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
+                 l5, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu, ccHint,
+                 _runBtn, _stopBtn, _histBtn, _statusLbl })
+        {
+            if (c is RadioButton or CheckBox) { c.ForeColor = TextC; c.BackColor = FormBg; }
+            top.Controls.Add(c);
+        }
+
+        // 过程日志
+        var logPanel = new Panel { Dock = DockStyle.Top, Height = 170, BackColor = FormBg, Padding = new Padding(0, 4, 0, 0) };
+        var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 6) };
+        _log.Dock = DockStyle.Fill;
+        var logInner = new Panel { Dock = DockStyle.Fill, BackColor = FormBg, Padding = new Padding(0, 26, 0, 0) };
+        logInner.Controls.Add(_log);
+        logPanel.Controls.Add(logInner);
+        logPanel.Controls.Add(logTitle);
+
+        // 结果表
+        BuildGrid();
+
+        // 曲线区
+        var curveWrap = new Panel { Dock = DockStyle.Bottom, Height = 190, BackColor = FormBg, Padding = new Padding(0, 4, 0, 0) };
+        _curveTitle.Location = new Point(16, 6);
+        _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
+        var curveInner = new Panel { Dock = DockStyle.Fill, BackColor = FormBg, Padding = new Padding(0, 24, 0, 0) };
+        curveInner.Controls.Add(_curvePanel);
+        curveWrap.Controls.Add(curveInner);
+        curveWrap.Controls.Add(_curveTitle);
+
+        // Dock 逆 z 序：Fill 先加
+        Controls.Add(_grid);
+        Controls.Add(curveWrap);
+        Controls.Add(logPanel);
+        Controls.Add(top);
+
+        _stopBtn.ForeColor = DimC;   // 未运行时灰
+    }
+
+    private void BuildGrid()
+    {
+        _grid.BackgroundColor = Well;
+        _grid.BorderStyle = BorderStyle.None;
+        _grid.GridColor = BorderC;
+        _grid.EnableHeadersVisualStyles = false;
+        _grid.ReadOnly = true;
+        _grid.AllowUserToAddRows = false;
+        _grid.AllowUserToDeleteRows = false;
+        _grid.AllowUserToResizeRows = false;
+        _grid.RowHeadersVisible = false;
+        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _grid.MultiSelect = false;
+        _grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        _grid.RowTemplate.Height = 26;
+        _grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
+        {
+            BackColor = Surface, ForeColor = DimC, SelectionBackColor = Surface, SelectionForeColor = DimC,
+            Font = SmallFont, Padding = new Padding(4, 2, 4, 2),
+        };
+        _grid.DefaultCellStyle = new DataGridViewCellStyle
+        {
+            BackColor = Well, ForeColor = Color.FromArgb(201, 209, 220),
+            SelectionBackColor = Surface, SelectionForeColor = TextC, Font = UiFont,
+            Padding = new Padding(4, 2, 4, 2),
+        };
+
+        void Col(string name, int width, DataGridViewContentAlignment align = DataGridViewContentAlignment.MiddleRight)
+        {
+            _grid.Columns.Add(name, name);
+            _grid.Columns[^1].Width = width;
+            _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
+            _grid.Columns[^1].DefaultCellStyle.Alignment = align;
+        }
+        Col("场景", 150, DataGridViewContentAlignment.MiddleLeft);
+        Col("语料", 70, DataGridViewContentAlignment.MiddleLeft);
+        Col("题面tok", 60);
+        Col("出tok", 50);
+        Col("并发", 40);
+        Col("轮数", 40);
+        Col("TTFT中位ms", 78);
+        Col("prefill中位", 78);
+        Col("decode中位", 78);
+        Col("decode最优", 72);
+        Col("decodeP95", 72);
+        Col("投机接受", 84);
+        Col("cache%", 54);
+        _grid.Columns.Add("备注", "备注");
+        _grid.Columns[^1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
+        _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+    }
+
+    private static Label Label(string text, int x, int y) =>
+        new() { Text = text, AutoSize = true, ForeColor = DimC, Location = new Point(x, y) };
+
+    private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd) => new()
+    {
+        Text = text, Size = new Size(w, 28),
+        FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
+        Font = new Font("Microsoft YaHei UI", 9F),
+    };
+
+    private static void StyleNum(NumericUpDown n)
+    {
+        n.BackColor = Surface; n.ForeColor = TextC; n.BorderStyle = BorderStyle.FixedSingle;
+        n.Font = UiFont;
+    }
+
+    private void UpdateLevelEnable()
+    {
+        var std = _rbStd.Checked || _rbFull.Checked;
+        var full = _rbFull.Checked;
+        foreach (var c in new Control[] { _ckCount, _ckRand, _ckProse, _ckCustom, _ck128, _ck4k, _ck16k, _ck64k, _ckShort })
+            c.Enabled = std;
+        foreach (var c in new Control[] { _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu })
+            c.Enabled = full;
+    }
+
+    // ================= 运行 =================
+
+    private void OnRunClick(object? s, EventArgs e)
+    {
+        if (_running) return;
+
+        var o = new BenchOptions
+        {
+            Level = _rbFast.Checked ? BenchLevel.Fast : _rbStd.Checked ? BenchLevel.Standard : BenchLevel.Full,
+            Rounds = (int)_rounds.Value,
+            CustomPrompt = _cfg.Prompt ?? "",
+            MaxTokens = _cfg.MaxTokens,
+            TimeoutSeconds = _cfg.TimeoutSeconds,
+            ReasoningEffort = string.IsNullOrWhiteSpace(_cfg.ReasoningEffort) ? "" : _cfg.ReasoningEffort,
+            SendStreamOptions = _engineName.Contains("llama", StringComparison.OrdinalIgnoreCase),
+            KvPoolTokens = _kvPool,
+            EngineDisplay = _engineDisplay,
+            ModelDisplay = _modelDisplay,
+            AppRoot = _appRoot,
+        };
+        if (_ckCount.Checked) o.Corpora.Add(BenchCorpus.Counting);
+        if (_ckRand.Checked) o.Corpora.Add(BenchCorpus.RandomDigits);
+        if (_ckProse.Checked) o.Corpora.Add(BenchCorpus.Prose);
+        if (_ckCustom.Checked && _ckCustom.Enabled) o.Corpora.Add(BenchCorpus.Custom);
+        if (_ck128.Checked) o.LadderTokens.Add(128);
+        if (_ck4k.Checked) o.LadderTokens.Add(4096);
+        if (_ck16k.Checked) o.LadderTokens.Add(16384);
+        if (_ck64k.Checked) o.LadderTokens.Add(65536);
+        o.ShortOut = _ckShort.Checked;
+        if (_ckCc2.Checked) o.Concurrency.Add(2);
+        if (_ckCc4.Checked) o.Concurrency.Add(4);
+        if (_ckCc8.Checked) o.Concurrency.Add(8);
+        o.ReuseTest = _ckReuse.Checked;
+        o.PagingTest = _ckPaging.Checked;
+        o.GpuSample = _ckGpu.Checked;
+
+        if (o.Level != BenchLevel.Fast && o.Corpora.Count == 0 && o.LadderTokens.Count == 0)
+        {
+            MessageBox.Show(this, "至少勾一个语料或长度阶梯。", "没有可跑的场景", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        _running = true;
+        _runBtn.ForeColor = DimC;
+        _stopBtn.ForeColor = RedC;
+        SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
+        AppendLog($"[开始] {_engineDisplay} · {_modelDisplay} · 级别 {o.Level} · max_tokens {o.MaxTokens} · "
+                + $"reasoning_effort {(o.ReasoningEffort.Length == 0 ? "不发" : o.ReasoningEffort)} · 超时 {o.TimeoutSeconds}s");
+
+        _runner = new BenchmarkRunner(_svc, _host, _port, _cfg.Model ?? "");
+        _runner.LogLine += l => Ui(() => AppendLog(l));
+        _runner.ScenarioDone += r => Ui(() => AddRow(r));
+        _runner.AllDone += rows => Ui(() => FinishRun(rows));
+        Task.Run(() => _runner.Run(o));
+    }
+
+    private void FinishRun(IReadOnlyList<BenchScenarioResult> rows)
+    {
+        _running = false;
+        _runBtn.ForeColor = TextC;
+        _stopBtn.ForeColor = DimC;
+        var ok = rows.Count(r => !r.Failed && !r.Cancelled);
+        var fail = rows.Count(r => r.Failed);
+        var gpu = _runner?.GpuSummary;
+        SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}"
+                + (string.IsNullOrEmpty(gpu) ? "" : $" · {gpu}"), fail > 0 ? RedC : GreenC);
+    }
+
+    private void OnHistClick(object? s, EventArgs e)
+    {
+        if (!File.Exists(HistoryPath))
+        {
+            MessageBox.Show(this, $"还没有历史记录（跑一次测速后生成）：\n{HistoryPath}",
+                "bench-history.csv", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(HistoryPath) { UseShellExecute = true });
+            SetStatus("已打开历史 CSV", DimC);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    // ================= 结果表 / 曲线 =================
+
+    private void AddRow(BenchScenarioResult r)
+    {
+        _results.Add(r);
+        var idx = _grid.Rows.Add(
+            r.Name,
+            r.Corpus,
+            F(r.PromptTokens, "N0"),
+            F(r.OutTokens, "N0"),
+            r.Concurrency > 1 ? "×" + r.Concurrency : "1",
+            r.Rounds > 0 ? r.Rounds.ToString() : "-",
+            F(r.TtftMed, "N0"),
+            F(r.PrefillMed, "N0"),
+            F(r.DecodeMed, "N0"),
+            F(r.DecodeBest, "N0"),
+            F(r.DecodeP95, "N0"),
+            r.SpecAccepted,
+            r.CachePct >= 0 ? F(r.CachePct, "N1") : "-",
+            r.Failed ? "失败：" + r.Error : r.Cancelled ? "已取消" : r.Notes);
+        var row = _grid.Rows[idx];
+        if (r.Failed) row.DefaultCellStyle.ForeColor = RedC;
+        else if (r.Cancelled) row.DefaultCellStyle.ForeColor = DimC;
+        else if (r.Notes.Contains('⚠')) row.Cells["备注"].Style.ForeColor = CWarn;
+        _grid.FirstDisplayedScrollingRowIndex = idx;   // 跟随最新行
+    }
+
+    private static string F(double v, string fmt) => v < 0 ? "-" : v.ToString(fmt);
+
+    private void OnGridSelectionChanged(object? s, EventArgs e)
+    {
+        var idx = _grid.CurrentRow?.Index ?? -1;
+        if (idx >= 0 && idx < _results.Count)
+        {
+            _curve = _results[idx].Curve;
+            _curveTitle.Text = $"decode 逐段速度 — {_results[idx].Name}（每 50 token 一段，能看出换页塌陷/收尾掉速）";
+        }
+        _curvePanel.Invalidate();
+    }
+
+    private void OnCurvePaint(object? s, PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var w = _curvePanel.ClientSize.Width;
+        var h = _curvePanel.ClientSize.Height;
+        using (var bg = new SolidBrush(Well)) g.FillRectangle(bg, 0, 0, w, h);
+        using (var border = new Pen(BorderC, 1)) g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+
+        if (_curve == null || _curve.Count < 2)
+        {
+            using var dim = new SolidBrush(DimC);
+            g.DrawString("选中上方结果行，这里画该场景中位轮的逐段 decode 速度（tok/s @ token 位）", SmallFont, dim, 12, h / 2 - 8);
+            return;
+        }
+
+        const int padL = 52, padR = 14, padT = 12, padB = 24;
+        var maxTok = _curve.Max(p => p.TokS);
+        var minTok = Math.Max(0, _curve.Min(p => p.TokS) * 0.85);
+        var maxAt = _curve[^1].AtTok;
+        var span = Math.Max(maxTok - minTok, 1e-6);
+        double X(double at) => padL + at / maxAt * (w - padL - padR);
+        double Y(double v) => padT + (1 - (v - minTok) / span) * (h - padT - padB);
+
+        // 横向网格（3 档）+ 刻度
+        using (var gridPen = new Pen(BorderC, 1) { DashStyle = DashStyle.Dot })
+        using (var dimBrush = new SolidBrush(DimC))
+        {
+            for (var i = 0; i <= 2; i++)
+            {
+                var v = minTok + span * i / 2;
+                var y = (float)Y(v);
+                g.DrawLine(gridPen, padL, y, w - padR, y);
+                g.DrawString(v.ToString("N0"), SmallFont, dimBrush, 4, y - 7);
+            }
+            g.DrawString("tok/s", SmallFont, dimBrush, 4, 2);
+            g.DrawString("0", SmallFont, dimBrush, padL - 8, h - padB + 6);
+            var atLabel = maxAt.ToString("N0") + " tok";
+            g.DrawString(atLabel, SmallFont, dimBrush, w - padR - (atLabel.Length * 6), h - padB + 6);
+        }
+
+        // 中位参考线（全程均值口径的 decode 中位）
+        var med = _curve.Average(p => p.TokS);
+        using (var medPen = new Pen(CWarn, 1) { DashStyle = DashStyle.Dash })
+        {
+            var y = (float)Y(med);
+            g.DrawLine(medPen, padL, y, w - padR, y);
+        }
+
+        var pts = _curve.Select(p => new PointF((float)X(p.AtTok), (float)Y(p.TokS))).ToArray();
+        using (var linePen = new Pen(GreenC, 1.8f)) g.DrawLines(linePen, pts);
+        using (var ptBrush = new SolidBrush(GreenC))
+            g.FillEllipse(ptBrush, pts[^1].X - 2.5f, pts[^1].Y - 2.5f, 5, 5);
+    }
+
+    // ================= 日志 / 状态 / 线程 =================
+
+    private void OnEngineLine(string line) => _svc.OfferEngineLine(line);   // 后台线程，收集器自带锁
+
+    private void AppendLog(string line)
+    {
+        _log.SelectionStart = _log.TextLength;
+        _log.SelectionColor = Classify(line);
+        _log.AppendText(line + Environment.NewLine);
+        _log.SelectionStart = _log.TextLength;
+        _log.ScrollToCaret();
+    }
+
+    private static Color Classify(string line) =>
+        line.Contains("失败") || line.Contains("✗") || line.Contains("error", StringComparison.OrdinalIgnoreCase) ? RedC
+        : line.Contains("⚠") || line.Contains("取消") ? CWarn
+        : line.Contains("结束") || line.Contains("复用生效") ? GreenC
+        : CInfo;
+
+    private void SetStatus(string text, Color color)
+    {
+        _statusLbl.Text = text;
+        _statusLbl.ForeColor = color;
+    }
+
+    private void Ui(Action action)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) BeginInvoke(action);
+        else action();
+    }
+
+    private void OnFormClosing(object? s, FormClosingEventArgs e)
+    {
+        if (!_running) return;
+        var r = MessageBox.Show(this, "测速还在跑，关闭窗口将停止它。继续？", "测速运行中",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        if (r != DialogResult.Yes) { e.Cancel = true; return; }
+        _runner?.Stop();
+    }
+}

@@ -31,6 +31,9 @@ TestResults/
 .DS_Store
 Thumbs.db
 
+# ---- 运行时产物（测速历史）----
+bench-history.csv
+
 # ---- Python 相关 ----
 __pycache__/
 *.pyc

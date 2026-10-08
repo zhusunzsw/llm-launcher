@@ -21,8 +21,7 @@ public partial class MainForm : Form
     private readonly ModelService    _mod    = new();
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
-    private readonly BenchmarkService _bench  = new();
-    private bool _benching;                   // 「测速」重入保护（同 _stopping：禁用态文字不可读，改用标志）
+    private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
@@ -76,16 +75,7 @@ public partial class MainForm : Form
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
 
-        // 引擎控制台行同时喂给测速器：NInfer 的权威读数（TTFT/prefill/decode/cache%）
-        // 打在 req#N done 行里、不在 HTTP 响应里。OfferEngineLine 线程安全，
-        // 直接后台转发、不切 UI 线程。
-        _launch.LogLine += line => _bench.OfferEngineLine(line);
-
         BenchBtn.Click += OnBenchClick;
-        // BenchmarkService 的事件同样在后台线程触发
-        _bench.LogLine  += line => Ui(() => OnLogLine(line));
-        _bench.Finished += r    => Ui(() => OnBenchFinished(r));
-        _bench.Failed   += err  => Ui(() => OnBenchFailed(err));
 
         SetupTray();
         SetRunning();
@@ -382,29 +372,24 @@ public partial class MainForm : Form
         finally { _stopping = false; }
     }
 
-    // ---------------- 测速 ----------------
+    // ---------------- 测速（独立窗口：选项/过程/结果都在里面）----------------
     private void OnBenchClick(object? s, EventArgs e)
     {
-        if (_benching) return;
         if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+        if (_benchForm is { IsDisposed: false }) { _benchForm.Show(); _benchForm.Activate(); return; }
 
         // 正在运行的服务就是按当前选择启动的：从最终参数列表（参数文件覆盖引擎默认）解析 --host/--port
         var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
         var hp = FindHostPort(args);
         if (hp == null) { SetStatus("参数里没找到 --host/--port，无法测速", CWarn); return; }
 
-        var b = _cfg.Current.Benchmark;
-        // 题面：配置为空 → 内置数数字语料（白皮书 §8.5 口径，可预测输出让投机头全速发挥）
-        var prompt = string.IsNullOrWhiteSpace(b.Prompt) ? BenchmarkConfig.BuildDefaultPrompt() : b.Prompt;
-        var effort = string.IsNullOrWhiteSpace(b.ReasoningEffort) ? "不发" : b.ReasoningEffort;
-        _benching = true;
-        BenchBtn.ForeColor = CDim;
-        SetStatus("测速中…", CWarn);
-        OnLogLine($"[测速] 开始（题面 {prompt.Length} 字，max_tokens {b.MaxTokens}，temperature 0，reasoning_effort {effort}，超时 {b.TimeoutSeconds}s）");
-
-        // 请求可能跑几分钟：放后台，UI 靠事件回来
-        Task.Run(() => _bench.Run(hp.Value.Host, hp.Value.Port, prompt, b.Model, b.MaxTokens, b.TimeoutSeconds, b.ReasoningEffort));
+        // LogBox.Lines：把引擎启动期日志（含 capacity 行）的快照带过去——测速窗后开，
+        // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
+        _benchForm = new BenchForm(_launch, hp.Value.Host, hp.Value.Port, _selEngine.Name, _selEngine.Display,
+            _selModel.Display, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+        _benchForm.Show(this);
+        SetStatus("测速窗口已打开");
     }
 
     /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>
@@ -418,22 +403,6 @@ public partial class MainForm : Form
             else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
         }
         return host != null && port > 0 ? (host, port) : null;
-    }
-
-    private void OnBenchFinished(BenchmarkResult r)
-    {
-        _benching = false;
-        SetRunning();
-        OnLogLine(r.Format());
-        SetStatus("测速完成", COk);
-    }
-
-    private void OnBenchFailed(string err)
-    {
-        _benching = false;
-        SetRunning();
-        OnLogLine("[测速] " + err);
-        SetStatus("测速失败", CErr);
     }
 
     // ---------------- 全局状态 ----------------

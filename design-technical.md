@@ -61,8 +61,10 @@ LlmLauncher/
 ├── LlmLauncher.csproj
 ├── Program.cs
 ├── config.json                   # 配置（见 §4）；唯一一份，不复制到输出目录
-├── MainForm.cs                   # UI 逻辑
-├── MainForm.Designer.cs          # 控件布局
+├── MainForm.cs                   # UI 逻辑（主窗：选择/启动/停止/日志）
+├── MainForm.Designer.cs          # 主窗控件布局
+├── BenchForm.cs                  # 测速窗（独立非模态；纯代码建窗，见 §9.3）
+├── EnvDialog.cs                  # 模型环境变量编辑器（纯代码建窗）
 ├── Data/
 │   ├── Engine.cs                 # 引擎实体
 │   ├── Model.cs                  # 模型实体
@@ -73,16 +75,13 @@ LlmLauncher/
 │   ├── ModelService.cs           # 模型枚举（递归）+ 格式判定 + 引擎对应
 │   ├── ParamService.cs           # 同名 .txt 读取 + 规范化（引号 / 路径重写 / 去模型参数）
 │   ├── LauncherService.cs        # 命令构建 + Process + 日志 + 停止
-│   └── BenchmarkService.cs       # 测速：流式 chat 请求 + 引擎控制台 req# 行解析（见 §8.5）
-├── Tests/                        # 测试工程（零包引用控制台程序，见 §13）
-│   ├── Tests.csproj
-│   ├── TestRunner.cs             # 手写断言 + 汇总 + 退出码
-│   ├── EngineServiceTests.cs
-│   ├── ModelServiceTests.cs
-│   ├── ParamServiceTests.cs
-│   └── LauncherServiceTests.cs
-└── README.md
+│   ├── BenchmarkService.cs       # 单请求测速引擎 + 引擎行收集/req# 行解析（见 §8.5）
+│   ├── BenchmarkRunner.cs        # 场景编排：预热多轮/三语料/阶梯/并发/复用/换页/GPU/CSV（见 §8.5）
+│   └── CorpusGen.cs              # 三语料生成（数数字/随机四位数/散文）
+└── bench-history.csv             # 测速历史（运行时生成于 AppRoot，UTF-8 BOM）
 ```
+
+> `Tests/` 已于 2026-09-24 按用户要求移除；`README.md` 未落地（文档即 design.md / design-technical.md）。
 
 **`LlmLauncher.csproj`**：
 ```xml
@@ -246,19 +245,21 @@ public sealed class Param
 > 由 `EnvBtn` 编辑（见 §9.1 / §9.2），启动时等效 `set VAR=VAL` 注入引擎进程。**本节原先"未做启动 env 注入、
 > 将来往「引擎」节点加"的备注已作废**——实际落地按模型而非按引擎。
 >
-> **「测速」节点（2026-10-07 新增，可选；缺省即默认值）**：
+> **「测速」节点（2026-10-07 新增，2026-10-08 随测速窗扩展；可选，缺省即默认值）**：
 > ```json
 > "测速": {
->   "prompt": "",                // 空 = 内置数数字语料（白皮书 §8.5 口径）
->   "maxTokens": 1000,
+>   "prompt": "",                // 非空 = 测速窗「自定义」语料勾选项；空 = 不提供
+>   "maxTokens": 1000,           // 长出（短出 128 固定在场景里）
 >   "model": "",                 // 空 = 不发该字段（llama-server 不匹配会 404）
 >   "reasoningEffort": "none",   // 空 = 不发；none 防思考吃掉 max_tokens
+>   "rounds": 3,                 // 每场景正式轮数（预热 1 轮自动丢弃）
 >   "timeoutSeconds": 300
 > }
 > ```
 > 口径对齐 NInfer 复现白皮书 §8.5「短测」：数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+
 > 1000 token 出 + `temperature=0`（代码固定）+ 关思考。散文/思考题面实测会把 decode 拉低 3~6 倍
-> （投机接受率 91.5% vs 28.8%），测不出引擎真实速度。读数来源与解析见 §8.5。
+> （投机接受率 91.5% vs 28.8%），测不出引擎真实速度。其余场景选项（语料/阶梯/并发/专项）在测速窗勾选，
+> 不进 config。读数来源与解析见 §8.5。
 
 ### 4.2 `ConfigService.cs`
 > 用 `System.Text.Json` 的强类型反序列化（中文键名直接映射），**不要手工走 `JsonDocument`**：旧版正是在这里写出了
@@ -289,14 +290,14 @@ public sealed class ModelConfig
     [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
 }
 
-/// <summary>「测速」节点：见 §4.1 后补规格与 §8.5；内置语料 BuildDefaultPrompt() 拼接
-/// `1 2 3 … 300` + 续数指令（题面 ≈ 1100 token）。</summary>
+/// <summary>「测速」节点：见 §4.1 后补规格与 §8.5；语料生成在 CorpusGen（数数字/随机四位数/散文）。</summary>
 public sealed class BenchmarkConfig
 {
     [JsonPropertyName("prompt")]          public string Prompt { get; set; } = string.Empty;
     [JsonPropertyName("maxTokens")]       public int MaxTokens { get; set; } = 1000;
     [JsonPropertyName("model")]           public string Model { get; set; } = string.Empty;
     [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
+    [JsonPropertyName("rounds")]          public int Rounds { get; set; } = 3;
     [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
 }
 
@@ -1001,43 +1002,65 @@ public sealed class LauncherService : IDisposable
 > **工作目录** = 引擎 exe 所在目录（llama 要同目录 dll；NInfer 要同目录的 ffmpeg 等 dll）。
 > **`EnableRaisingEvents = true` 是必须的**：否则不 WaitForExit 就收不到 `Exited`，`停止` 按钮的状态会永远不恢复。
 
-### 8.5 测速服务（`BenchmarkService.cs`）— 2026-10-07 新增
+### 8.5 测速（`BenchmarkService.cs` + `BenchmarkRunner.cs` + `CorpusGen.cs`）— 2026-10-07 新增，2026-10-08 改独立窗口 + 三级基准矩阵
 
-**接口**（事件均在调用 `Run` 的线程触发，约定调用方在后台线程跑、自己切回 UI）：
+**分层**：`BenchmarkService` = 单请求引擎（发一条流式 chat + 收齐读数 + 引擎行收集器）；
+`BenchmarkRunner` = 场景编排（预热/多轮统计/并发/复用/换页/GPU 采样/历史 CSV）；
+`CorpusGen` = 三语料生成；`BenchForm` = 独立测速窗（见 §9.3）。
+
+**BenchmarkService 接口**（全线程安全；`RunOnce` 阻塞、约定后台线程调用）：
 
 ```csharp
 public sealed class BenchmarkService
 {
-    public event Action<string>?          LogLine;    // 过程日志
-    public event Action<BenchmarkResult>? Finished;   // 结果（含读数来源标记）
-    public event Action<string>?          Failed;     // 失败原因
+    public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数
+    public void OfferEngineLine(string line);              // 引擎控制台行喂入口（含启动期历史行）
+    public long CurrentSeq();                              // 行序号（做水位）
+    public List<string> SnapshotLines();                   // 缓冲快照（解析 capacity 用）
+    public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
+    public static int? ParseKvCapacity(IEnumerable<string> lines);   // capacity | KV N tokens
+}
 
-    public void Run(string host, int port, string prompt, string model, int maxTokens,
-                    int timeoutSeconds, string reasoningEffort);
+public sealed class BenchRequest
+{
+    public required string Host, Port…;
+    public string Prompt, Model, ReasoningEffort;   // Model/ReasoningEffort 空 = 不发
+    public JsonArray? Messages;                     // 多轮（复用测试）；非空忽略 Prompt（内部 DeepClone）
+    public int MaxTokens, TimeoutSeconds;
+    public bool SendStreamOptions;                  // llama.cpp → stream_options.include_usage
+    public bool UseEngineLine = true;               // 并发场景 false：req# 行对不上号
+    public CancellationToken Cancel;                // 取消 → Dispose 响应流，长预填也能收手
+}
 
-    public void OfferEngineLine(string line);   // 引擎控制台行喂入口（线程安全；
-                                                //   MainForm 把 _launch.LogLine 直接转发过来）
+public sealed class SingleBenchResult
+{
+    Ok/Cancelled/Error, TtftMs, TotalMs, PromptTokens/CompletionTokens/MaxTokens,
+    PrefillTokS/DecodeTokS, CachePct(-1=没报), FinishReason, SpecAccepted, Source, OutputText,
+    Curve = IReadOnlyList<(double AtTok, double TokS)>;   // 每 50 token 一段瞬时速度
+    bool RanFull => CompletionTokens >= 98% MaxTokens || FinishReason 含 "limit";
 }
 ```
 
-**读数三级合并**（优先级从高到低；结果行末尾标注来源）):
+**读数三级合并**（优先级从高到低；结果标注来源）：
 
 | 级 | 来源 | 覆盖字段 | 引擎 |
 |---|---|---|---|
 | ① | 控制台 `req#N done` 行 | TTFT/prefill/decode/prompt/output/cache%/结束原因/投机接受率 | NInfer |
 | ② | 响应 `timings` 字段 | `prompt_n/prompt_ms` → prefill；`predicted_n/predicted_ms`、`predicted_per_second` → decode | llama.cpp / NInfer |
-| ③ | 客户端计时估算 | TTFT ≈ prefill；总时长 − TTFT ≈ decode | 兕底 |
+| ③ | 客户端计时估算 | TTFT ≈ prefill；总时长 − TTFT ≈ decode | 兜底 |
 
 **请求构造**：`stream=true`、`temperature=0`、`max_tokens`（默认 1000）、`reasoning_effort`（默认 `none`，空不发）、
-`model`（空不发）；**prompt 首部拼随机盐** `【随机编号 NNNNNNNNN】`——KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，
-测的就是缓存命中而不是 prefill。TTFT 取首个非空 `delta.content` 或 `delta.reasoning_content`（推理模型先吐思考 token）。
+`model`（空不发）、llama 系加 `stream_options.include_usage=true`；**prompt 首部拼随机盐** `【随机编号 NNNNNNNNN】`——
+KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，测的就是缓存命中而不是 prefill。TTFT 取首个非空 `delta.content`
+或 `delta.reasoning_content`（推理模型先吐思考 token）。**逐段曲线**：delta 按字符累计采样，
+用引擎自报 completion_tokens 标定 chars→token 比例，每 50 token 段线性插值出瞬时 tok/s。
 
 **控制台行解析**（NInfer 路径；llama.cpp 不打 `req#` 行 → 水位后找不到 `started` → 不等待、零开销）：
 
-1. `Run` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
+1. `RunOnce` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
 2. 客户端读完 SSE 流后轮询（100ms × 上限 3s）等 `req#N done` 行——引擎打这行可能晚于客户端读完流；
 3. 控制台窄行折行：续行以 `|` 或含 `tok/s|accepted|cache` 键拼回，最多拼 3 个物理行；
-4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`）：
+4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`；已用白皮书 §9.5 原始行逐一验证）：
 
 ```csharp
 // req#1 done | openai-chat | output limit | prompt 1,133 | output 1,000 | cache 0 (0.0%) |
@@ -1051,13 +1074,29 @@ RxDoneTtft   = \| TTFT ([\d,.]+) ms
 RxDonePrefill= \| prefill ([\d,.]+) tok/s
 RxDoneDecode = \| decode ([\d,.]+) tok/s
 RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
+RxSelect     = kvmem_score:\s*SELECT
+RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 ```
 
-`BenchmarkResult.Format()` 输出一行式结果，自带两道警告：`cache% ≥ 5` ⇒「前缀缓存命中，prefill 非冷启动」；
-`completion < maxTokens` ⇒「未跑满，仅供参考」（decode 未进入稳态）。`SpecAccepted` 无自报百分比时只报 `a/b`。
-
 **收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，封顶 4096 行、超出裁前 1/4）——
-测速只需最近几十行，防无界增长。
+测速只需最近几十行，防无界增长。BenchForm 开窗时把主窗日志快照（`LogBox.Lines`，含启动期 capacity 行）喂进去。
+
+**BenchmarkRunner**（事件 `LogLine` / `ScenarioDone` / `AllDone`，在 Run 线程触发；`Stop()` 取消）：
+
+- **场景集**（`BuildScenarios`）：L1 快测 = 数数字 pp≈1100 出1000；L2 标准测 = 三语料（数数字/随机四位数/散文）
+  + 长度阶梯（pp128/4k/16k/64k 勾选）+ 短出 128；L3 全面测 = 再加并发 ×2/4/8 + 超窗（KV 池 ×1.25/×2.5/×5，
+  统计 SELECT 行）+ 复用测试（随机四位数长题面问两针，判据 cache ≥90% 且第二轮 TTFT 塌缩过半，针答打分）。
+- **每场景**：预热 1 轮丢弃（JIT/显存分配/GPU 升频）→ 正式 N 轮（config `rounds`，默认 3）→
+  中位/最优/p95 聚合；曲线与投机接受取中位轮。并发轮 = N 条并行请求（`UseEngineLine=false`），
+  decode 报合计吞吐、prefill 位列单路中位。
+- **语料**（`CorpusGen`）：数数字 = `1 2 3 … N` + 续数指令（N 按目标 token 标定，1..300 ≈ 1100 token）；
+  随机四位数 = 种子随机列表 + 复述指令（不可预测输出 ⇒ 投机头最差情形，返回数字列表供复用测试打分）；
+  散文 = 固定题面（~100 token）。真实题面 token 以引擎自报为准。
+- **GPU 采样**：`nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm
+  --format=csv -l 1` 后台进程，收尾杀掉并汇总峰值（显存/温度/功耗）与平均利用率；启动失败记日志不中断。
+- **历史 CSV**：跑完把汇总行追加 `<AppRoot>\bench-history.csv`（UTF-8 BOM；列含时间/引擎/模型/场景/
+  题面/出tok/并发/轮数/TTFT中位/prefill中位/decode 中位·最优·p95/投机接受/cache%/备注）——换引擎版本或
+  改参数后跑一轮即可对比；**速度数连同口径一起入行**。
 
 ---
 
@@ -1079,8 +1118,9 @@ RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
 | ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
 | ④ | `LogBox` | RichTextBox | 流式日志（**`ReadOnly = true`**、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` | Button | 启动 / 停止 / 测速；运行中互斥（测速：`_benching` 旗标防重入，未运行时灰字） |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` | Button | 启动 / 停止 / 测速；运行中互斥（测速：服务未运行时灰字，点击被拦） |
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
+| 测速窗 | `_benchForm` | BenchForm | 点 `BenchBtn` 打开的**非模态独立窗**（单实例，重复点只置前）；见 §9.3 |
 
 > 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
 > **深色模式（全局开关）**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用 `Application.SetColorMode(SystemColorMode.Dark)`（.NET 10 WinForms 的全局深色开关，非实验 API，无需 `#pragma`）。
@@ -1093,11 +1133,10 @@ RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
 > ③ 自写的 `DisplayCommand()` 重算了一遍命令行，**无同名 `.txt` 时把默认参数整个丢掉** → "确认框里看到的命令" ≠ "实际执行的命令"；
 > ④ `LogLine` / `Exited` 在**后台线程**触发却直接改控件（跨线程操作 UI，随机抛异常）。
 >
-> **测速接线（2026-10-07 新增，代码块未重灌）**：构造函数里 `_launch.LogLine += line => _bench.OfferEngineLine(line)`
-> （后台线程直接转发，不切 UI）；`BenchBtn.Click → OnBenchClick`：从最终参数解析 `--host/--port` →
-> `Task.Run(() => _bench.Run(host, port, prompt, model, maxTokens, timeout, reasoningEffort))`，
-> prompt 为空时用 `BenchmarkConfig.BuildDefaultPrompt()`；`_bench.LogLine/Finished/Failed` 经 `Ui()` 切回 UI 线程，
-> 结果行写日志、状态栏收尾；`_benching` 旗标防重入。详见 §8.5。
+> **测速接线（2026-10-08 改独立窗口，代码块未重灌）**：`BenchBtn.Click → OnBenchClick`：服务运行中且
+> 解析到 `--host/--port` 时 `new BenchForm(_launch, host, port, 引擎名/显示名, 模型显示名, BenchmarkConfig,
+> AppRoot, LogBox.Lines).Show(this)`——非模态单实例；主窗不再持有 BenchmarkService，引擎行转发与全部
+> 测速 UI 都在 BenchForm 里（见 §9.3）；旧的 `_bench` 字段、`_benching` 旗标、`OnBenchFinished/Failed` 已删除。
 
 ```csharp
 using System;
@@ -1640,6 +1679,33 @@ public partial class MainForm : Form
 > **`ReadOnly` 会吞掉删除**：对 `ReadOnly = true` 的 RichTextBox，`SelectedText = ""` 是**空操作**（写入非空内容却生效）。裁切时必须临时 `ReadOnly = false`，删完按原值恢复。`ClearLogBtn` 与启动新引擎统一走 `ClearLog()`，同时把 `_logLineCount` 归零，否则计数器与文本行数脱节。
 > **重扫保留选择**：`RefreshAll()` 重读 `config.json` 后按「引擎名 / 模型全路径」回填原选择（`RestoreSelection`）；回填放在 `SetStatus` 之前，避免级联文案盖掉配置/引擎警告。
 > **`_copyTimer` 是单例**：字段初始化只建一个（旧代码每次点「复制」都 `new` 一个 Timer，旧实例永不释放）。
+
+### 9.3 `BenchForm.cs`（测速窗，2026-10-08 新增）— 纯代码建窗体（同 `EnvDialog` 先例，不写 Designer）
+
+**构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`host/port`（主窗从最终参数解析）、
+引擎名/显示名（引擎名含 "llama" ⇒ 请求带 `stream_options.include_usage`）、模型显示名、`BenchmarkConfig`、
+`AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照（喂收行器 + 解析 `capacity | KV N tokens` 得 KV 池，
+找不到用默认 16384 并在就绪日志里说明）。
+
+**布局**（Dock 逆 z 序：结果表 Fill 先加）：
+
+| 区 | 控件 | 说明 |
+|---|---|---|
+| 顶选项（Top 118px） | 级别单选（快测/标准测/全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起=语料/长度阶梯/短出；全面测再=并发/复用/换页/GPU |
+| | 语料勾选：数数字/随机四位数/散文/自定义（config `prompt` 空则禁用） | 三语料对照 = 投机解码真实收益 |
+| | 长度阶梯：pp128/pp4k/pp16k/pp64k + 短出128 | 默认勾 4k/16k（64k 需引擎上下文允许） |
+| | 并发 ×2/×4/×8 路 + 复用测试 + 超窗换页 + GPU采样 | L3 专项 |
+| | `开始`（绿）/`停止`（红）/`打开历史CSV` + 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
+| 过程日志（Top 170px） | RichTextBox（Consolas，按内容着色：失败红/警告黄/结束绿） | Runner 的 `LogLine` 经 `Ui()` 回 UI 线程 |
+| 结果表（Fill） | DataGridView 14 列：场景/语料/题面/出tok/并发/轮数/TTFT中位/prefill中位/decode中位·最优·p95/投机接受/cache%/备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄 |
+| 曲线（Bottom 190px） | `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
+
+**运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
+（`_svc` 是窗体持有的 `BenchmarkService`，跨次运行复用、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
+`LogLine/ScenarioDone/AllDone` 经 `Ui()` 回 UI 线程。**关窗**：运行中先确认再 `runner.Stop()`。
+
+**深色主题**与 MainForm 同一套色板（`FormBg/Surface/Well/BorderC/TextC/DimC/GreenC/RedC`）；字体静态复用
+（`UiFont/BoldFont/MonoFont/SmallFont`），避免 GDI 句柄累积。
 
 ---
 

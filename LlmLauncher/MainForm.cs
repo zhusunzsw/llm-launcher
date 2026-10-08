@@ -22,6 +22,7 @@ public partial class MainForm : Form
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
     private readonly UiState         _ui;                 // 上次的引擎/模型选择（跨重启）
+    private readonly LogFile         _logFile = new();    // 引擎输出的磁盘副本（UI 只留 2000 行）
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
     private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
     private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
@@ -138,6 +139,7 @@ public partial class MainForm : Form
         // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
         _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
         _copyTimer.Dispose();
+        _logFile.Dispose();           // 关掉引擎日志文件句柄（没开过就是 no-op）
         StatusTip.Dispose();
 
         base.OnFormClosed(e);
@@ -393,6 +395,8 @@ public partial class MainForm : Form
         if (ans != DialogResult.Yes) return;
 
         ClearLog();
+        _logFile.Begin(_cfg.AppRoot, _selEngine.Display);   // 一次启动一个日志文件
+        if (_logFile.Path.Length > 0) OnLogLine("[日志] 本次输出的磁盘副本：" + _logFile.Path);
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
 
@@ -573,37 +577,43 @@ public partial class MainForm : Form
     }
 
     // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
-    private void OnLogLine(string line) => Ui(() =>
+    private void OnLogLine(string line)
     {
-        // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
-        LogBox.SelectionStart = LogBox.TextLength;
-        LogBox.SelectionColor = ClassifyLog(line);
-        LogBox.AppendText(line + Environment.NewLine);
-        _logLineCount++;
-
-        // RichTextBox 没有内建行数上限（缺陷#7），这里按**行**裁切：一次删掉最旧的
-        // LogTrimChunk 行，摊还到每行只承担 1/LogTrimChunk 次原生删除。旧实现是每来一行
-        // 就取全文 Split + Join 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
-        if (_logLineCount >= MaxUiLogLines)
+        // 落盘留在**调用线程**（LauncherService 的后台线程）做：UI 线程不必等磁盘。
+        // LogFile 内部加锁，且 AutoFlush —— 引擎崩溃时不丢最后几行，正是最想看的那几行。
+        _logFile.Write(line);
+        Ui(() =>
         {
-            var keep = MaxUiLogLines - LogTrimChunk;
-            var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
-            if (cut > 0)
-            {
-                // ReadOnly 的 RichTextBox 会**吞掉** SelectedText = ""（实测：置空无效，
-                // 反而写入非空内容会生效），所以删除期间临时摘掉 ReadOnly，删完立刻恢复。
-                var readOnly = LogBox.ReadOnly;
-                LogBox.ReadOnly = false;
-                LogBox.Select(0, cut);              // 从行首起、含该行末尾换行符一起删
-                LogBox.SelectedText = string.Empty;
-                LogBox.ReadOnly = readOnly;
-                _logLineCount = keep;
-            }
-        }
+            // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
+            LogBox.SelectionStart = LogBox.TextLength;
+            LogBox.SelectionColor = ClassifyLog(line);
+            LogBox.AppendText(line + Environment.NewLine);
+            _logLineCount++;
 
-        LogBox.SelectionStart = LogBox.TextLength;
-        LogBox.ScrollToCaret();
-    });
+            // RichTextBox 没有内建行数上限（缺陷#7），这里按**行**裁切：一次删掉最旧的
+            // LogTrimChunk 行，摊还到每行只承担 1/LogTrimChunk 次原生删除。旧实现是每来一行
+            // 就取全文 Split + Join 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
+            if (_logLineCount >= MaxUiLogLines)
+            {
+                var keep = MaxUiLogLines - LogTrimChunk;
+                var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
+                if (cut > 0)
+                {
+                    // ReadOnly 的 RichTextBox 会**吞掉** SelectedText = ""（实测：置空无效，
+                    // 反而写入非空内容会生效），所以删除期间临时摘掉 ReadOnly，删完立刻恢复。
+                    var readOnly = LogBox.ReadOnly;
+                    LogBox.ReadOnly = false;
+                    LogBox.Select(0, cut);              // 从行首起、含该行末尾换行符一起删
+                    LogBox.SelectedText = string.Empty;
+                    LogBox.ReadOnly = readOnly;
+                    _logLineCount = keep;
+                }
+            }
+
+            LogBox.SelectionStart = LogBox.TextLength;
+            LogBox.ScrollToCaret();
+        });
+    }
 
     private static Color ClassifyLog(string line)
     {

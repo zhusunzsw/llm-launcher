@@ -21,6 +21,7 @@ public partial class MainForm : Form
     private readonly ModelService    _mod    = new();
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
+    private readonly UiState         _ui;                 // 上次的引擎/模型选择（跨重启）
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
     private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
     private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
@@ -61,6 +62,9 @@ public partial class MainForm : Form
     public MainForm()
     {
         InitializeComponent();
+
+        // 先读上次的选择，再挂 Load（RefreshAll 的回填要拿它当默认值）
+        _ui = UiState.Load(_cfg.AppRoot);
 
         Load        += (_, _) => RefreshAll();
         FormClosing += OnFormClosing;
@@ -164,8 +168,9 @@ public partial class MainForm : Form
     {
         // 重扫前记住当前选择（用引擎名 / 模型全路径，而不是下拉索引——重扫后顺序可能变），
         // 重扫后尽量回填。否则用户每点一次「重新扫描」都得把引擎和模型重选一遍。
-        var prevEngineName = _selEngine?.Name;
-        var prevModelPath  = _selModel?.Path;
+        // 首次进窗口时没有当前选择，退回上次运行记住的那一组（_ui），重启即自动就位。
+        var prevEngineName = _selEngine?.Name ?? NullIfEmpty(_ui.Engine);
+        var prevModelPath  = _selModel?.Path  ?? PathFromModelKey(_ui.Model);
 
         _cfg.Reload();   // 刷新 = 重读 config.json（§9.1），再重扫引擎目录
         _engines = _eng.GetEngines(_cfg.Current);
@@ -214,6 +219,17 @@ public partial class MainForm : Form
         ModelCb.SelectedIndex = mi;             // → OnModelChanged：读参数、刷参数卡
     }
 
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+
+    /// <summary>ui-state.json 里的「模型」是相对 模型目录 的键；还原成绝对路径，文件已不在则返回 null。
+    /// 键是按 <see cref="ConfigService.ModelKey"/> 存的，所以换了模型根目录也仍然命中。</summary>
+    private string? PathFromModelKey(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        var full = Path.Combine(_cfg.Current.ModelDir, key.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(full) ? full : null;
+    }
+
     // ---------------- 选引擎 → 刷模型 ----------------
     private void OnEngineChanged()
     {
@@ -255,6 +271,14 @@ public partial class MainForm : Form
 
         UpdateParamCard();
         SetRunning();
+
+        // 只在真的选中模型时记住：重扫/清空下拉会途经 _selModel=null，那时写盘等于把记忆擦掉
+        if (_selEngine != null && _selModel != null)
+        {
+            _ui.Engine = _selEngine.Name;
+            _ui.Model  = ConfigService.ModelKey(_cfg.Current.ModelDir, _selModel.Path);
+            _ui.Save(_cfg.AppRoot);
+        }
     }
 
     private void UpdateParamCard()

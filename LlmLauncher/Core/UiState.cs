@@ -1,0 +1,43 @@
+using System;
+using System.IO;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace LlmLauncher.Core;
+
+/// <summary>跨重启记住上次的引擎 / 模型选择。
+/// 单独一个文件、不并入 config.json：config.json 是「配置」（手写、可带注释、SaveModelEnv 会整树重写），
+/// 这是「界面状态」（程序自己写、丢了也无害）。混进去会让 EnvDialog 保存时顺带改写用户手写的内容。</summary>
+public sealed class UiState
+{
+    [JsonPropertyName("引擎")] public string Engine { get; set; } = string.Empty;
+
+    /// <summary>相对 模型目录 的键（<see cref="ConfigService.ModelKey"/>），换模型根目录也不失效。</summary>
+    [JsonPropertyName("模型")] public string Model { get; set; } = string.Empty;
+
+    private static readonly JsonSerializerOptions Options = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // 路径里的中文不转义成 \uXXXX
+    };
+
+    /// <summary>读不到 / 解析失败 → 全空（等于没有记忆），不抛异常、不阻断启动。</summary>
+    public static UiState Load(string appRoot)
+    {
+        try
+        {
+            var path = Path.Combine(appRoot, "ui-state.json");
+            if (!File.Exists(path)) return new UiState();
+            return JsonSerializer.Deserialize<UiState>(File.ReadAllText(path)) ?? new UiState();
+        }
+        catch { return new UiState(); }
+    }
+
+    /// <summary>写失败静默：这只是「记得上次选什么」，不值得让界面报错。</summary>
+    public void Save(string appRoot)
+    {
+        try { File.WriteAllText(Path.Combine(appRoot, "ui-state.json"), JsonSerializer.Serialize(this, Options)); }
+        catch { }
+    }
+}

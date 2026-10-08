@@ -7,14 +7,15 @@
 ## 0. 目标与边界
 
 **目标（图形化界面，手动选择 + 启动）**：
-1. 读取 `engines/` 中的**多个推理引擎** → 界面下拉手动选择（已确认两个：llama_cpp / NInfer）；
+1. 读取 `engines/` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动；当前三个：llama_cpp / llama-kvmem_cpp / Kvmem_NInfer）；
 2. 读取 `models/` 中的**多个模型** → 界面下拉手动选择（已确认两种格式：`.gguf` / `.ninfer`）；
 3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
 4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
 
-**两个引擎（已确认）**：
-- **llama_cpp**：`llama-server.exe`，模型 `.gguf`，参数 = 同名 `.txt`（参照 `engines/llama-b10956-bin-win-cuda-13.3-x64/llamacpp-start.bat`）；
-- **NInfer**：`ninfer-serve.exe`，模型 `.ninfer`，参数 = 同名 `.txt`（参照 `engines/ninfer/build-vision/ninfer_start.bat`）。
+**引擎（配置驱动，可任意增删）**：
+- **llama_cpp**：`llama-server.exe`，模型 `.gguf`，参数 = 同名 `.txt`；
+- **llama-kvmem_cpp**：`llama-kvmem-server.exe`，模型 `.gguf`（kvmem 系）；
+- **Kvmem_NInfer**：`ninfer-serve` 系 exe，模型 `.ninfer`，参数 = 同名 `.txt`。
 
 **参数取值规则（关键）**：**同名 `.txt` 与引擎默认参数是"二选一"，不是叠加** ——
 有 `.txt` 就**只用** `.txt`（已按其规则规范化），没有就**只用** `config.json` 里的默认参数。
@@ -57,32 +58,29 @@
 
 ```
 llm-launcher/                    # 仓库根
-├── engines/                     # git 忽略 · 两引擎都放这里
-│   ├── llama-b10956-bin-win-cuda-13.3-x64/   # llama.cpp（llama-server.exe）
-│   └── ninfer/                  # NInfer 源码树，exe 在 build/apps 与 build-vision/apps
+├── engines/                     # git 忽略 · 引擎都放这里（llama.cpp / kvmem / NInfer 等，目录随版本变）
 ├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
-│   ├── Qwen3.8-27B/             # 真实示例目录（含嵌套子目录）
-│   └── templates/               # 聊天模板（chat_template.jinja）
 │
 ├── LlmLauncher/                 # 本工程（进 git）
 │   ├── LlmLauncher.csproj       # net10.0-windows · WinExe · x64 · 零包引用
 │   ├── Program.cs
 │   ├── config.json              # 目录 + 引擎表 + 默认参数（唯一一份，不复制到输出目录）
-│   ├── MainForm.cs              # UI 逻辑
-│   ├── MainForm.Designer.cs     # 控件布局
+│   ├── MainForm.cs / MainForm.Designer.cs / MainForm.resx
+│   ├── BenchForm.cs             # 独立测速窗（纯代码建窗，见 §3.6）
+│   ├── EnvDialog.cs             # 模型环境变量编辑器（纯代码建窗）
 │   ├── Data/                    # Engine.cs · Model.cs · Param.cs
-│   ├── Core/                    # ConfigService · EngineService · ModelService
-│   │                            # ParamService · LauncherService
-│   └── Tests/                   # 零 NuGet 测试工程（手写断言 + 退出码）
+│   ├── Core/                    # ConfigService · EngineService · ModelService · ParamService
+│   │                            # LauncherService · BenchmarkService · BenchmarkRunner · CorpusGen
+│   └── bench-history.csv        # 测速历史（运行时生成，git 忽略；AppRoot = 本目录）
 ├── design.md                    # 本文件（方案）
 ├── design-technical.md          # 代码规格（实现时照它写）
 └── AGENTS.md                    # 项目说明书 + 硬性规定
 ```
 
-> - 两引擎都放 `engines/`；两格式都放 `models/` 同一根下**递归**枚举；参数 `.txt` 与模型**同目录**。
+> - 引擎都放 `engines/`；两格式都放 `models/` 同一根下**递归**枚举；参数 `.txt` 与模型**同目录**。
 > - **exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
->   本机 `engines/ninfer/` 下正好有**两个**同名 `ninfer-serve.exe`（`build/apps`、`build-vision/apps`），
->   所以 `exe路径` 显式钉到 `build-vision`（与真实 bat、与磁盘上那个 `.ninfer` 模型同源）。
+>   同名 exe 重名问题依然存在（历史上 `engines/ninfer/` 下就曾有两个 `ninfer-serve.exe`），
+>   所以各引擎的 `exe路径` 显式钉到具体目录（当前 NInfer 钉到 `infer-engine-sm120a-20261002`）。
 
 ---
 
@@ -168,7 +166,8 @@ llm-launcher/                    # 仓库根
 - **跑满校验**：**decode 只统计「跑满」轮**（完成 ≥98% max 或 finish=output limit）：早停轮的几个
   token 瞬时速度是噪声——全部早停 → decode 置「-」并在备注给出 finish 原因与实际输出数；
   部分早停 → 只统计跑满轮。TTFT/prefill 不受早停影响。结果表「出tok」列 = 实际完成中位（非上限）。
-- **历史回归**：每次跑完把汇总行追加到 `<AppRoot>\bench-history.csv`（UTF-8 BOM，Excel 友好），
+- **历史回归**：每次跑完把汇总行追加到 `<AppRoot>\bench-history.csv`（UTF-8 BOM，Excel 友好；
+  17 列含题面tok 与语料种子——种子 + 场景长度可复现随机数语料），
   换引擎版本/改参数后跑一轮即可对比。速度数连同口径（引擎/模型/场景/并发）一起入行，缺口径的数不许进结论。
 
 ---

@@ -34,6 +34,9 @@ Thumbs.db
 # ---- 运行时产物（测速历史）----
 bench-history.csv
 
+# ---- 备份归档（本地打包，不进仓库）----
+*.rar
+
 # ---- Python 相关 ----
 __pycache__/
 *.pyc

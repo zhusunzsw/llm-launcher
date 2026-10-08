@@ -8,6 +8,8 @@
 > **同步状态（2026-09-25 优化批次）**：§8.2 / §9.2 的代码块已按仓库真实文件（`Core/LauncherService.cs`、`MainForm.cs`）整体重灌并逐字节校验一致；§3.1 / §3.2 / §5 / §6 已删掉实现里不存在的成员（`HasBinary` / `BinaryAmbiguous` / `Model.Format` / `Model.EngineName` / `ResolveBinary` 的 `out bool`）。
 > 因此 §15 / §16 里的「行号区间」是编写时版本，会随本文行数变化而偏移 —— 定位请以函数名或 § 标题为准。
 > **同步状态（2026-10-07 UI 批次）**：§9.2 代码块再次按 `MainForm.cs` **整体重灌**（顺带补齐此前「每模型环境变量」功能遗留的漂移）；§9.1 补记全局深色模式的取舍。
+> **同步状态（2026-10-08 优化批次）**：§9.2 按 `MainForm.cs` 整体重灌（旧块缺托盘/测速接线/启动代数三块）；
+> §8.5 补 HttpClient 单例与历史 CSV 17 列（题面tok + 语料种子）；§9.3 补测速窗重建与过程日志裁切。
 > 另：单测工程 `Tests/` 已于 2026-09-24 按用户要求移除（§13 开头已注明）；本文其余仍以现在时提到它的地方属历史记录，不再代表当前工程结构。
 > 实现时以"能编译 + 测试全绿"为准；若与本文冲突，先改代码跑通，再回改本文（不许两边不一致）。
 > **范围**：llama_cpp（`.gguf`）+ NInfer（`.ninfer`）双引擎；图形化选择；同名 `.txt` 参数文件（只读、**自动重写失效绝对路径**）；确认 → 启动 → 流式日志 → 停止。
@@ -1008,7 +1010,9 @@ public sealed class LauncherService : IDisposable
 `BenchmarkRunner` = 场景编排（预热/多轮统计/并发/复用/换页/GPU 采样/历史 CSV）；
 `CorpusGen` = 三语料生成；`BenchForm` = 独立测速窗（见 §9.3）。
 
-**BenchmarkService 接口**（全线程安全；`RunOnce` 阻塞、约定后台线程调用）：
+**BenchmarkService 接口**（全线程安全；`RunOnce` 阻塞、约定后台线程调用。HTTP 层 = **静态单例 HttpClient**：
+`SocketsHttpHandler` 连接池复用（每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）；超时不设在 `HttpClient.Timeout`，
+由每次请求的 linked CTS `CancelAfter` 控制——顺带覆盖读流中途卡死，取消/超时在 catch 过滤器里分流报错）：
 
 ```csharp
 public sealed class BenchmarkService
@@ -1103,9 +1107,11 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
   真实题面 token 以引擎自报为准。
 - **GPU 采样**：`nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm
   --format=csv -l 1` 后台进程，收尾杀掉并汇总峰值（显存/温度/功耗）与平均利用率；启动失败记日志不中断。
-- **历史 CSV**：跑完把汇总行追加 `<AppRoot>\bench-history.csv`（UTF-8 BOM；列含时间/引擎/模型/场景/
-  题面/**出tok=实际完成中位**/并发/轮数/TTFT中位/prefill中位/decode 中位·最优·p95/投机接受/cache%/备注）——
-  换引擎版本或改参数后跑一轮即可对比；**速度数连同口径一起入行**。
+- **历史 CSV**：跑完把汇总行追加 `<AppRoot>\bench-history.csv`（UTF-8 BOM；17 列 = 时间/引擎/模型/场景/
+  **题面tok**/**出tok=实际完成中位**/并发/轮数/TTFT中位/prefill中位/decode 中位·最优·p95/投机接受/cache%/
+  **语料种子**/备注；种子+场景长度可复现随机数语料）——换引擎版本或改参数后跑一轮即可对比；
+  **速度数连同口径一起入行**。2026-10-08 修复：b36246a 起数据行漏写题面tok（整行相对表头左移一格），
+  已补列并把存量 24 行错位数据脚本右移修复（题面列留空——该值当时未落盘）。
 
 ---
 
@@ -1129,7 +1135,7 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` | Button | 启动 / 停止 / 测速；运行中互斥（测速：服务未运行时灰字，点击被拦） |
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
-| 测速窗 | `_benchForm` | BenchForm | 点 `BenchBtn` 打开的**非模态独立窗**（单实例，重复点只置前）；见 §9.3 |
+| 测速窗 | `_benchForm` | BenchForm | 点 `BenchBtn` 打开的**非模态独立窗**（单实例，重复点只置前；**引擎重启后重建**：`_benchRunGen`/`_benchFormGen` 代数不一致 → `CloseForRecreate()` 关旧开新，防旧口径读数记错 CSV）；见 §9.3 |
 
 > 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
 > **深色模式（全局开关）**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用 `Application.SetColorMode(SystemColorMode.Dark)`（.NET 10 WinForms 的全局深色开关，非实验 API，无需 `#pragma`）。
@@ -1142,10 +1148,10 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 > ③ 自写的 `DisplayCommand()` 重算了一遍命令行，**无同名 `.txt` 时把默认参数整个丢掉** → "确认框里看到的命令" ≠ "实际执行的命令"；
 > ④ `LogLine` / `Exited` 在**后台线程**触发却直接改控件（跨线程操作 UI，随机抛异常）。
 >
-> **测速接线（2026-10-08 改独立窗口，代码块未重灌）**：`BenchBtn.Click → OnBenchClick`：服务运行中且
-> 解析到 `--host/--port` 时 `new BenchForm(_launch, host, port, 引擎名/显示名, 模型显示名, BenchmarkConfig,
-> AppRoot, LogBox.Lines).Show(this)`——非模态单实例；主窗不再持有 BenchmarkService，引擎行转发与全部
-> 测速 UI 都在 BenchForm 里（见 §9.3）；旧的 `_bench` 字段、`_benching` 旗标、`OnBenchFinished/Failed` 已删除。
+> **同步状态（2026-10-08 优化批次重灌）**：以下代码块已按当前 `MainForm.cs` 整体重灌——比上一版多三块：
+> 托盘（`SetupTray`：普通关窗=缩小到托盘、引擎继续运行；托盘菜单=退出）、测速接线（`OnBenchClick`：从最终
+> 参数解析 `--host/--port` 后 `new BenchForm(...).Show(this)` 非模态单实例）、启动代数（`_benchRunGen`/
+> `_benchFormGen`：引擎重启后再点「测速」会 `CloseForRecreate()` 关旧窗重建，防旧口径读数）。
 
 ```csharp
 using System;
@@ -1171,6 +1177,9 @@ public partial class MainForm : Form
     private readonly ModelService    _mod    = new();
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
+    private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
+    private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
+    private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
@@ -1223,6 +1232,8 @@ public partial class MainForm : Form
         // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
+
+        BenchBtn.Click += OnBenchClick;
 
         SetupTray();
         SetRunning();
@@ -1487,6 +1498,7 @@ public partial class MainForm : Form
 
         if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
+            _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
             SetRunning();
             SetStatus("运行中", COk);
         }
@@ -1519,6 +1531,46 @@ public partial class MainForm : Form
         finally { _stopping = false; }
     }
 
+    // ---------------- 测速（独立窗口：选项/过程/结果都在里面）----------------
+    private void OnBenchClick(object? s, EventArgs e)
+    {
+        if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
+        if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+        if (_benchForm is { IsDisposed: false } && _benchFormGen == _benchRunGen)
+        { _benchForm.Show(); _benchForm.Activate(); return; }
+
+        // 引擎重启过（换引擎/换模型/改参数）→ 旧测速窗固化的 host/port/模型显示名/KV 池全部过期：
+        // 端口没变时能跑但 CSV 里引擎/模型列记错，端口变了直接连错服务。强制关旧窗重建。
+        if (_benchForm is { IsDisposed: false }) _benchForm.CloseForRecreate();
+        _benchForm = null;
+
+        // 正在运行的服务就是按当前选择启动的：从最终参数列表（参数文件覆盖引擎默认）解析 --host/--port
+        var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
+        var hp = FindHostPort(args);
+        if (hp == null) { SetStatus("参数里没找到 --host/--port，无法测速", CWarn); return; }
+
+        // LogBox.Lines：把引擎启动期日志（含 capacity 行）的快照带过去——测速窗后开，
+        // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
+        _benchForm = new BenchForm(_launch, hp.Value.Host, hp.Value.Port, _selEngine.Name, _selEngine.Display,
+            _selModel.Display, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+        _benchFormGen = _benchRunGen;
+        _benchForm.Show(this);
+        SetStatus("测速窗口已打开");
+    }
+
+    /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>
+    private static (string Host, int Port)? FindHostPort(IReadOnlyList<string> args)
+    {
+        string? host = null;
+        var port = 0;
+        for (var i = 0; i + 1 < args.Count; i++)
+        {
+            if (args[i] == "--host") host = args[i + 1];
+            else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
+        }
+        return host != null && port > 0 ? (host, port) : null;
+    }
+
     // ---------------- 全局状态 ----------------
     private static readonly Color CDim = Color.FromArgb(139, 148, 163);
 
@@ -1532,6 +1584,8 @@ public partial class MainForm : Form
         // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
         StopBtn.ForeColor = busy ? RedC : CDim;
+        // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
+        BenchBtn.ForeColor = busy ? TextC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
     }
 
@@ -1710,13 +1764,15 @@ public partial class MainForm : Form
 | | 长度阶梯：pp128/pp4k/pp16k/pp64k + 短出128 | 默认勾 4k/16k（64k 需引擎上下文允许） |
 | | 并发 ×2/×4/×8 路 + 复用测试 + 超窗换页 + GPU采样 | L3 专项 |
 | | `开始`（绿）/`停止`（红）/`打开历史CSV` + 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
-| 过程日志（Top 160px = 标题条 30 + 日志 130） | 标题条 + RichTextBox（Consolas，按内容着色：失败红/警告黄/结束绿） | Runner 的 `LogLine` 经 `Ui()` 回 UI 线程 |
-| 结果表（Fill） | DataGridView 14 列：场景/语料/题面/出tok/并发/轮数/TTFT中位/prefill中位/decode中位·最优·p95/投机接受/cache%/备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄 |
+| 过程日志（Top 120px = 标题条 30 + 分隔线 1 + 日志 89） | 标题条 + RichTextBox（Consolas，按内容着色：失败红/警告黄/结束绿）；**封顶 2000 行批量裁切**（同主窗策略，一次删最旧 200 行） | Runner 的 `LogLine` 经 `Ui()` 回 UI 线程 |
+| 结果表（Fill） | DataGridView 13 列：场景/题面tok/出tok（实际完成中位）/并发/轮数/TTFT中位/prefill中位/decode中位·最优·p95/投机接受/cache%/备注（语料列已删——场景名以语料开头，信息重复） | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄；备注全文 Tooltip |
 | 曲线（Bottom 188px = 标题条 24 + 曲线 164） | 标题条 + `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
 
 **运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 是窗体持有的 `BenchmarkService`，跨次运行复用、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
-`LogLine/ScenarioDone/AllDone` 经 `Ui()` 回 UI 线程。**关窗**：运行中先确认再 `runner.Stop()`。
+`LogLine/ScenarioDone/AllDone` 经 `Ui()` 回 UI 线程。**关窗**：运行中先确认再 `runner.Stop()`；
+**主窗重建路径**（引擎重启后点「测速」）：`CloseForRecreate()` 免确认直接停 Runner 关窗
+（后台回调经 `Ui()` 查 `IsDisposed` 成为 no-op，不会踩已释放控件）。
 
 **深色主题**与 MainForm 同一套色板（`FormBg/Surface/Well/BorderC/TextC/DimC/GreenC/RedC`）；字体静态复用
 （`UiFont/BoldFont/MonoFont/SmallFont`），避免 GDI 句柄累积。

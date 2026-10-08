@@ -24,6 +24,10 @@
 - 代码已实现并交付（技术实现文档 §15 的阶段 1–7 全部完成，含集成验证）。
 - 单测工程 `Tests/` 已于 2026-09-24 按用户要求移除；后续改动遵守上述两条硬性规定。
 - 2026-10-08：测速改为独立窗口（`BenchForm`，纯代码建窗）+ 三级基准矩阵（`BenchmarkRunner`/`CorpusGen`/
-  `BenchmarkService`）；主窗只负责开窗与传参。测速历史落在仓库根 `bench-history.csv`。
+  `BenchmarkService`）；主窗只负责开窗与传参（引擎重启后启动代数不一致时会重建测速窗，防旧口径读数）。
+  测速历史落在 `LlmLauncher/bench-history.csv`（AppRoot = config.json 所在目录；17 列含题面tok 与语料种子）。
+- 2026-10-08 优化批次：修复历史 CSV 列错位（b36246a 起数据行漏写题面tok 致整行相对表头左移一格，
+  存量 24 行已脚本右移修复）；测速窗随引擎重启重建；`BenchmarkService` 改静态 HttpClient 连接池 +
+  每请求 CTS 超时；测速窗过程日志封顶 2000 行；GPU 采样排空 stderr 防卡死。
 
 > AI生成

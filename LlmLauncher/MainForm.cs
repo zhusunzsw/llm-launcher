@@ -77,6 +77,7 @@ public partial class MainForm : Form
         CopyBtn.Click                 += OnCopyClick;
         OpenParamBtn.Click            += OnOpenParamClick;
         EnvBtn.Click                  += OnEnvClick;
+        ConfigBtn.Click               += (_, _) => OnOpenConfigClick();
         ClearLogBtn.Click             += OnClearLogClick;
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
@@ -262,6 +263,14 @@ public partial class MainForm : Form
 
         if (_selModel != null)
         {
+            // 惰性取一次文件元信息（单个文件，切换选择时一次 stat，不扫目录）
+            try
+            {
+                var fi = new FileInfo(_selModel.Path);
+                if (fi.Exists) { _selModel.SizeBytes = fi.Length; _selModel.Modified = fi.LastWriteTime; }
+            }
+            catch { /* 取不到就留空，参数卡少显示一行而已 */ }
+
             _selParam = _ps.Read(
                 _selModel.ParamPath,          // 无同名 .txt 时为空 → 返回 HasFile = false
                 _cfg.Current.ModelDir,
@@ -296,6 +305,7 @@ public partial class MainForm : Form
         sb.AppendLine();
 
         sb.AppendLine("模型: " + _selModel.Display);
+        if (_selModel.SizeText.Length > 0) sb.AppendLine("大小: " + _selModel.SizeText);
         sb.AppendLine("文件: " + _selModel.Path);
 
         if (_selParam is { HasFile: true } pf)
@@ -638,9 +648,12 @@ public partial class MainForm : Form
         {
             var want = Path.ChangeExtension(_selModel.Path, ".txt");
             SetStatus("该模型没有同名参数文件", CWarn);
-            MessageBox.Show(
-                $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n查找路径：{want}",
-                "无参数文件", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            // 光给出路径没用：用户得自己一层层点进去把它建出来。直接给「打开所在文件夹」这一条出路。
+            if (MessageBox.Show(
+                    $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n" +
+                    $"如需自定义参数，请在该目录下新建：\n{Path.GetFileName(want)}\n\n是否打开所在文件夹？",
+                    "无参数文件", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                OpenFolder(Path.GetDirectoryName(_selModel.Path));
             return;
         }
 
@@ -656,9 +669,39 @@ public partial class MainForm : Form
         }
     }
 
-    // ---------------- 环境变量 ----------------
-    private void OnEnvClick(object? s, EventArgs e)
+    /// <summary>在资源管理器里定位一个文件或目录；路径为空或打不开都只是提示，不抛。</summary>
+    private void OpenFolder(string? path)
     {
+        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+        { SetStatus("目录不存在：" + path, CWarn); return; }
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = true });
+            SetStatus("已打开：" + path);
+        }
+        catch (Exception ex) { SetStatus("打开目录失败：" + ex.Message, CErr); }
+    }
+
+    /// <summary>打开 config.json 所在目录（并选中 config.json）。缺配置 / exe 找不到 / 要增删引擎时，
+    /// 警告只给了路径，用户得自己一层层点进去 —— 这条是那些警告的常驻出路。</summary>
+    private void OnOpenConfigClick()
+    {
+        // 一次 explorer 调用就够：/select 会把目录打开并把文件高亮（再调一次 OpenFolder 只会多弹一个窗）
+        if (File.Exists(_cfg.ConfigPath))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_cfg.ConfigPath}\"") { UseShellExecute = true });
+                SetStatus("已定位 config.json：" + _cfg.ConfigPath);
+                return;
+            }
+            catch { /* 落到 OpenFolder */ }
+        }
+        OpenFolder(_cfg.AppRoot);
+    }
+
+    // ---------------- 环境变量 ----------------
+    private void OnEnvClick(object? s, EventArgs e)    {
         if (_selModel == null) { SetStatus("请先选择模型"); return; }
 
         var edited = EnvDialog.Edit(this, _selModel.Display, _cfg.GetModelEnv(_selModel.Path));

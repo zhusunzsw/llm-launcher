@@ -28,6 +28,7 @@ partial class MainForm
     private Button        CopyBtn;
     private Button        OpenParamBtn;
     private Button        EnvBtn;
+    private Button        ConfigBtn;
     private Button        ClearLogBtn;
     private Label         EngineLbl;
     private Label         ModelLbl;
@@ -91,6 +92,11 @@ partial class MainForm
         EnvBtn = MakeGhostButton("环境变量", 96);
         EnvBtn.Location = new Point(1020 - 16 - 70 - 8 - 110 - 8 - 96, 5);   // 放在「打开参数文件」左侧
         EnvBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        // 「打开配置」= 定位 config.json / ui-state.json 所在目录。缺配置、exe 找不到、要加引擎时，
+        // 警告只告诉你路径、却要自己一层层点进资源管理器 —— 这条给它一个常驻出口。
+        ConfigBtn = MakeGhostButton("打开配置", 96);
+        ConfigBtn.Location = new Point(1020 - 16 - 70 - 8 - 110 - 8 - 96 - 8 - 96, 5);
+        ConfigBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         ParamBox = new RichTextBox {
             // 满宽：与 LogBox 同一条左右基准（原先 14px 内缩，导致参数井/日志井两套井边距，
             // 且两条竖滚动条右缘差 13.6px 不在同一条竖线上）。标题与按钮仍是 18/16px 内缩。
@@ -164,6 +170,7 @@ partial class MainForm
         CmdPanel.Controls.Add(CopyBtn);
         CmdPanel.Controls.Add(OpenParamBtn);
         CmdPanel.Controls.Add(EnvBtn);
+        CmdPanel.Controls.Add(ConfigBtn);
         CmdPanel.Controls.Add(ParamBox);
 
         LogHead.Controls.Add(LogTitleLbl);

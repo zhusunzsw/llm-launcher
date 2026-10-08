@@ -1,3 +1,5 @@
+using System;
+
 namespace LlmLauncher.Data;
 
 /// <summary>模型。</summary>
@@ -16,4 +18,23 @@ public sealed class Model
     public string ParamPath { get; init; } = string.Empty;
 
     public bool HasParamFile => !string.IsNullOrEmpty(ParamPath);
+
+    /// <summary>文件字节数（-1 = 没取到）。只在**选中**时才填：枚举阶段对整个模型目录做 stat，
+    /// 模型多时（几十上百 GB 权重躺在盘上）会让切引擎卡在 UI 线程。</summary>
+    public long SizeBytes { get; set; } = -1;
+
+    /// <summary>文件修改时间（<see cref="DateTime.MinValue"/> = 没取到）。同 <see cref="SizeBytes"/>，惰性填。</summary>
+    public DateTime Modified { get; set; } = DateTime.MinValue;
+
+    /// <summary>「1.94 GB · 2026-08-14」；取不到则空串（参数卡里显示一行空白比显示 "0 B" 好）。</summary>
+    public string SizeText
+    {
+        get
+        {
+            if (SizeBytes < 0) return string.Empty;
+            var mb = SizeBytes / 1024.0 / 1024.0;
+            var size = mb >= 1024 ? $"{mb / 1024:0.00} GB" : $"{mb:0} MB";
+            return Modified == DateTime.MinValue ? size : $"{size} · {Modified:yyyy-MM-dd}";
+        }
+    }
 }

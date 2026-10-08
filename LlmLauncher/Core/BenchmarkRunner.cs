@@ -515,15 +515,18 @@ public sealed class BenchmarkRunner
             var newFile = !File.Exists(path);
             using var w = new StreamWriter(path, append: true, new UTF8Encoding(true));
             if (newFile)
-                w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,备注");
-            // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）
+                w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注");
+            // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
+            // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
+            // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
             foreach (var r in rows)
                 w.WriteLine(string.Join(",",
                     Csv(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
                     Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
+                    Num(r.PromptTokens),
                     Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
                     F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
-                    Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Csv(r.Notes)));
+                    Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed), Csv(r.Notes)));
 
             static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
             static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);

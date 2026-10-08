@@ -22,6 +22,8 @@ public partial class MainForm : Form
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
+    private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
+    private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
@@ -340,6 +342,7 @@ public partial class MainForm : Form
 
         if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
+            _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
             SetRunning();
             SetStatus("运行中", COk);
         }
@@ -377,7 +380,13 @@ public partial class MainForm : Form
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
-        if (_benchForm is { IsDisposed: false }) { _benchForm.Show(); _benchForm.Activate(); return; }
+        if (_benchForm is { IsDisposed: false } && _benchFormGen == _benchRunGen)
+        { _benchForm.Show(); _benchForm.Activate(); return; }
+
+        // 引擎重启过（换引擎/换模型/改参数）→ 旧测速窗固化的 host/port/模型显示名/KV 池全部过期：
+        // 端口没变时能跑但 CSV 里引擎/模型列记错，端口变了直接连错服务。强制关旧窗重建。
+        if (_benchForm is { IsDisposed: false }) _benchForm.CloseForRecreate();
+        _benchForm = null;
 
         // 正在运行的服务就是按当前选择启动的：从最终参数列表（参数文件覆盖引擎默认）解析 --host/--port
         var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
@@ -388,6 +397,7 @@ public partial class MainForm : Form
         // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
         _benchForm = new BenchForm(_launch, hp.Value.Host, hp.Value.Port, _selEngine.Name, _selEngine.Display,
             _selModel.Display, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+        _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");
     }

@@ -51,6 +51,7 @@ public sealed class BenchForm : Form
     private IReadOnlyList<(double AtTok, double TokS)>? _curve;
     private BenchmarkRunner? _runner;
     private bool _running;
+    private bool _forceClose;                    // 主窗重建路径关窗：跳过「还在跑」确认
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
     private bool _kvFromEngine;
 
@@ -557,8 +558,18 @@ public sealed class BenchForm : Form
         else action();
     }
 
+    /// <summary>主窗在引擎重启后重建测速窗前调用：跳过「还在跑」确认，直接停 Runner 并关窗。
+    /// （后台 Task 的回调经 Ui() 检查 IsDisposed，关窗后自动成为 no-op，不会踩已释放控件。）</summary>
+    public void CloseForRecreate()
+    {
+        _forceClose = true;
+        _runner?.Stop();
+        Close();
+    }
+
     private void OnFormClosing(object? s, FormClosingEventArgs e)
     {
+        if (_forceClose) return;                 // 重建路径直接关（Runner 已在 CloseForRecreate 里 Stop）
         if (!_running) return;
         var r = MessageBox.Show(this, "测速还在跑，关闭窗口将停止它。继续？", "测速运行中",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);

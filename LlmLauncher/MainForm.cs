@@ -339,8 +339,15 @@ public partial class MainForm : Form
             envNote.AppendLine();
         }
 
+        // 端口占用预检：占用时不拦，但把结论写进同一个确认框 —— 否则用户只能从引擎日志的 bind 失败里反推
+        var args   = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
+        var hp     = FindHostPort(args);
+        var hpNote = hp != null && !IsPortFree(hp.Value.Host, hp.Value.Port)
+            ? $"⚠ 端口 {hp.Value.Port} 已被占用（可能已有服务在跑），启动大概率会因 bind 失败退出。\n\n"
+            : string.Empty;
+
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n确认启动？",
+            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n{hpNote}确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
@@ -354,14 +361,15 @@ public partial class MainForm : Form
 
             // 测速口径定格在**启动这一瞬**：此后用户改下拉不再影响已跑起来的服务，
             // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
-            var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
-            var hp   = FindHostPort(args);
             // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
             _benchSnapshot = hp == null ? null
                 : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port);
 
             SetRunning();
             SetStatus("运行中", COk);
+
+            // 进程活着 ≠ 服务可连（加载 27B 期间可达数十秒），而「测速」按钮只要进程活就可用
+            if (hp != null) _ = ProbeReadyAsync(hp.Value.Host, hp.Value.Port, _benchRunGen);
         }
         else
         {
@@ -428,6 +436,53 @@ public partial class MainForm : Form
             else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
         }
         return host != null && port > 0 ? (host, port) : null;
+    }
+
+    /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。
+    /// 只做一次 try-listen 再立刻释放，不干扰真正要 bind 的子进程（时序上先于 Start）。</summary>
+    private static bool IsPortFree(string host, int port)
+    {
+        try
+        {
+            var addr = System.Net.IPAddress.TryParse(host, out var ip)
+                ? ip
+                : System.Net.IPAddress.Loopback;
+            var l = new System.Net.Sockets.TcpListener(addr, port);
+            l.Start();
+            l.Stop();
+            return true;
+        }
+        catch { return false; }   // 占用 / 权限 / 地址不可用：一律按「不空闲」提示
+    }
+
+    /// <summary>启动后等待服务真正可连：端口能连上即算就绪。**只更新状态行，不改变任何可用性判定**——
+    /// 两个引擎的健康端点未实测，探活失败不能当成启动失败（进程可能只是还在加载权重）。
+    /// 代数比对保证：期间又启动了一代 / 已停止时，这条晚到的结论直接丢弃。</summary>
+    private async Task ProbeReadyAsync(string host, int port, int gen)
+    {
+        var addr = System.Net.IPAddress.TryParse(host, out var ip) ? ip : System.Net.IPAddress.Loopback;
+        var ok   = false;
+        for (var i = 0; i < 30 && !ok; i++)            // 最多 30×1s = 30s
+        {
+            if (gen != _benchRunGen || !_launch.IsRunning) return;
+            using (var c = new System.Net.Sockets.TcpClient())
+            {
+                try
+                {
+                    var t = c.ConnectAsync(addr, port);
+                    ok = await Task.WhenAny(t, Task.Delay(600)) == t && !t.IsFaulted;
+                }
+                catch { ok = false; }
+            }
+            if (!ok) await Task.Delay(1000);
+        }
+
+        Ui(() =>
+        {
+            if (gen != _benchRunGen || !_launch.IsRunning) return;
+            if (ok) SetStatus($"服务已就绪（{host}:{port}）", COk);
+            else    SetStatus($"服务 30 秒内未响应（{host}:{port}），可能仍在加载模型", CWarn);
+        });
     }
 
     // ---------------- 全局状态 ----------------

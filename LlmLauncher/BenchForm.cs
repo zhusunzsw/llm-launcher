@@ -111,8 +111,8 @@ public sealed class BenchForm : Form
         Font = UiFont;
         BackColor = FormBg;
         ForeColor = TextC;
-        ClientSize = new Size(1080, 720);
-        MinimumSize = new Size(920, 620);
+        ClientSize = new Size(1080, 760);
+        MinimumSize = new Size(940, 660);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
 
@@ -143,7 +143,7 @@ public sealed class BenchForm : Form
 
     private void BuildUi()
     {
-        var top = new Panel { Dock = DockStyle.Top, Height = 118, BackColor = FormBg };
+        var top = new Panel { Dock = DockStyle.Top, Height = 140, BackColor = FormBg };
 
         // 第 1 行：级别 + 轮数 + 说明
         var l1 = Label("级别", 16, 15);
@@ -188,12 +188,11 @@ public sealed class BenchForm : Form
             Text = "并发受引擎 --max-concurrency 限制时为串行排队（本身也是发现）",
         };
 
-        // 第 4 行：按钮 + 状态
-        _runBtn.Size = new Size(96, 32); _runBtn.Location = new Point(16, 106 - 6);
-        _stopBtn.Size = new Size(70, 32); _stopBtn.Location = new Point(16 + 96 + 8, 106 - 6);
-        _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(16 + 96 + 8 + 70 + 8, 106 - 4);
-        _statusLbl.Location = new Point(330, 106 - 2);
-        _statusLbl.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        // 第 4 行：按钮 + 状态（面板高 140：32 高按钮在 y=104，底边 136 + 4px 余量）
+        _runBtn.Size = new Size(96, 32); _runBtn.Location = new Point(16, 104);
+        _stopBtn.Size = new Size(70, 32); _stopBtn.Location = new Point(120, 104);
+        _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(198, 106);
+        _statusLbl.Location = new Point(330, 110);
 
         foreach (var c in new Control[] { l1, _rbFast, _rbStd, _rbFull, l2, _rounds, levelHint,
                  l3, _ckCount, _ckRand, _ckProse, _ckCustom, l4, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
@@ -204,26 +203,26 @@ public sealed class BenchForm : Form
             top.Controls.Add(c);
         }
 
-        // 过程日志
-        var logPanel = new Panel { Dock = DockStyle.Top, Height = 170, BackColor = FormBg, Padding = new Padding(0, 4, 0, 0) };
-        var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 6) };
-        _log.Dock = DockStyle.Fill;
-        var logInner = new Panel { Dock = DockStyle.Fill, BackColor = FormBg, Padding = new Padding(0, 26, 0, 0) };
-        logInner.Controls.Add(_log);
-        logPanel.Controls.Add(logInner);
-        logPanel.Controls.Add(logTitle);
+        // 过程日志：标题独立 Top 停靠条（同主窗 LogHead 结构）。
+        // 不能用浮动 Label + Fill 内衬：Fill 面板先加入 = z 序最前，会把浮动标题整个盖住。
+        var logPanel = new Panel { Dock = DockStyle.Top, Height = 160, BackColor = FormBg };
+        var logHead = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = FormBg };
+        var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 7) };
+        logHead.Controls.Add(logTitle);
+        logPanel.Controls.Add(_log);       // Fill 先加
+        logPanel.Controls.Add(logHead);    // Top 后加
 
         // 结果表
         BuildGrid();
 
-        // 曲线区
-        var curveWrap = new Panel { Dock = DockStyle.Bottom, Height = 190, BackColor = FormBg, Padding = new Padding(0, 4, 0, 0) };
-        _curveTitle.Location = new Point(16, 6);
+        // 曲线区：标题同样独立 Top 停靠条
+        var curveWrap = new Panel { Dock = DockStyle.Bottom, Height = 188, BackColor = FormBg };
+        var curveHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = FormBg };
+        _curveTitle.Location = new Point(16, 5);
         _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
-        var curveInner = new Panel { Dock = DockStyle.Fill, BackColor = FormBg, Padding = new Padding(0, 24, 0, 0) };
-        curveInner.Controls.Add(_curvePanel);
-        curveWrap.Controls.Add(curveInner);
-        curveWrap.Controls.Add(_curveTitle);
+        curveHead.Controls.Add(_curveTitle);
+        curveWrap.Controls.Add(_curvePanel);   // Fill 先加
+        curveWrap.Controls.Add(curveHead);     // Top 后加
 
         // Dock 逆 z 序：Fill 先加
         Controls.Add(_grid);
@@ -236,6 +235,7 @@ public sealed class BenchForm : Form
 
     private void BuildGrid()
     {
+        _grid.Dock = DockStyle.Fill;   // 关键：Fill 占中间剩余区（漏了它表格就以默认尺寸浮在左上角，盖住选项区）
         _grid.BackgroundColor = Well;
         _grid.BorderStyle = BorderStyle.None;
         _grid.GridColor = BorderC;
@@ -268,19 +268,19 @@ public sealed class BenchForm : Form
             _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
             _grid.Columns[^1].DefaultCellStyle.Alignment = align;
         }
-        Col("场景", 150, DataGridViewContentAlignment.MiddleLeft);
-        Col("语料", 70, DataGridViewContentAlignment.MiddleLeft);
-        Col("题面tok", 60);
-        Col("出tok", 50);
-        Col("并发", 40);
-        Col("轮数", 40);
-        Col("TTFT中位ms", 78);
-        Col("prefill中位", 78);
-        Col("decode中位", 78);
-        Col("decode最优", 72);
-        Col("decodeP95", 72);
-        Col("投机接受", 84);
-        Col("cache%", 54);
+        Col("场景", 140, DataGridViewContentAlignment.MiddleLeft);
+        Col("语料", 62, DataGridViewContentAlignment.MiddleLeft);
+        Col("题面tok", 56);
+        Col("出tok", 46);
+        Col("并发", 38);
+        Col("轮数", 38);
+        Col("TTFT中位ms", 72);
+        Col("prefill中位", 72);
+        Col("decode中位", 72);
+        Col("decode最优", 66);
+        Col("decodeP95", 66);
+        Col("投机接受", 100);
+        Col("cache%", 48);
         _grid.Columns.Add("备注", "备注");
         _grid.Columns[^1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;

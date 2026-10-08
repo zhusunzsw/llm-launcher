@@ -1687,18 +1687,23 @@ public partial class MainForm : Form
 `AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照（喂收行器 + 解析 `capacity | KV N tokens` 得 KV 池，
 找不到用默认 16384 并在就绪日志里说明）。
 
-**布局**（Dock 逆 z 序：结果表 Fill 先加）：
+**布局**（Dock 逆 z 序：结果表 Fill 先加；窗体 ClientSize 1080×760，MinimumSize 940×660）：
+
+> 布局三铁律（2026-10-08 修窗体错位时固化）：① DataGridView 必须 `Dock = Fill`——漏了它就以默认
+> 尺寸（≈240×150）浮在左上角盖住选项区；② 区块标题用独立 Top 停靠条（同主窗 LogHead 结构），
+> 不能用浮动 Label + Fill 内衬（Fill 先加入 = z 序最前，会把浮动标题整个盖住）；③ 顶栏高度要容得下
+> 按钮行（140px：32 高按钮在 y=104 + 4px 底距）。
 
 | 区 | 控件 | 说明 |
 |---|---|---|
-| 顶选项（Top 118px） | 级别单选（快测/标准测/全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起=语料/长度阶梯/短出；全面测再=并发/复用/换页/GPU |
+| 顶选项（Top 140px） | 级别单选（快测/标准测/全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起=语料/长度阶梯/短出；全面测再=并发/复用/换页/GPU |
 | | 语料勾选：数数字/随机四位数/散文/自定义（config `prompt` 空则禁用） | 三语料对照 = 投机解码真实收益 |
 | | 长度阶梯：pp128/pp4k/pp16k/pp64k + 短出128 | 默认勾 4k/16k（64k 需引擎上下文允许） |
 | | 并发 ×2/×4/×8 路 + 复用测试 + 超窗换页 + GPU采样 | L3 专项 |
 | | `开始`（绿）/`停止`（红）/`打开历史CSV` + 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
-| 过程日志（Top 170px） | RichTextBox（Consolas，按内容着色：失败红/警告黄/结束绿） | Runner 的 `LogLine` 经 `Ui()` 回 UI 线程 |
+| 过程日志（Top 160px = 标题条 30 + 日志 130） | 标题条 + RichTextBox（Consolas，按内容着色：失败红/警告黄/结束绿） | Runner 的 `LogLine` 经 `Ui()` 回 UI 线程 |
 | 结果表（Fill） | DataGridView 14 列：场景/语料/题面/出tok/并发/轮数/TTFT中位/prefill中位/decode中位·最优·p95/投机接受/cache%/备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄 |
-| 曲线（Bottom 190px） | `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
+| 曲线（Bottom 188px = 标题条 24 + 曲线 164） | 标题条 + `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
 
 **运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 是窗体持有的 `BenchmarkService`，跨次运行复用、行序号单调）→ `Task.Run(() => runner.Run(opt))`；

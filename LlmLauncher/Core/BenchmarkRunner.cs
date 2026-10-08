@@ -34,6 +34,8 @@ public sealed class BenchOptions
     public string EngineDisplay { get; set; } = "";
     public string ModelDisplay { get; set; } = "";
     public string AppRoot { get; set; } = "";                 // bench-history.csv 落点
+    /// <summary>历史 CSV 只保留最近多少次运行（0 = 不裁）。来自 config.json「测速.HistoryRuns」。</summary>
+    public int HistoryRuns { get; set; }
 }
 
 /// <summary>一个场景的聚合结果。</summary>
@@ -524,6 +526,74 @@ public sealed class BenchmarkRunner
 
     // ================= 历史 CSV（BOM，Excel 友好）=================
 
+    private const string HistoryHeader =
+        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
+
+    /// <summary>历史只保留最近 <paramref name="keepRuns"/> 次**测速运行**（同一时间戳 = 同一次运行，
+    /// 一次运行会写多行场景），顺手丢掉空行/脏行。每次落盘后都重写一遍（文件很小），
+    /// 这样存量脏行——老版本列错位修复留下的空行——也会被这次重写清掉。
+    /// 读失败、写失败都静默：历史是附带产物，不值得让测速报错。</summary>
+    internal static void TrimHistoryFile(string path, int keepRuns)
+    {
+        if (keepRuns <= 0 || !File.Exists(path)) return;
+        try
+        {
+            var lines = File.ReadAllLines(path);
+            if (lines.Length == 0) return;
+
+            var header = lines[0];
+            var data   = new List<(string Stamp, string Line)>();
+            var runs   = new List<string>();               // 出现顺序 = 写入顺序 = 时间顺序
+            foreach (var line in lines.Skip(1))
+            {
+                // 脏行（`,,,,,,` 与列错位残留 `,,,,,,,,,,,12,,,`）的真特征是**时间列为空**，
+                // 而不是「没有逗号」——它们逗号一个不少，用 Contains(',') 判会全部漏过。
+                var raw = StampOf(line);
+                if (raw.Length == 0) continue;
+                // 老行用当前区域性的 ToString() 写成 `2026/10/8 9:41`，新行固定写 `yyyy-MM-dd HH:mm:ss`。
+                // 同列两种写法会让 Excel 按时间排序时把它们分成两组（实测 103 行 vs 12 行），
+                // 而排序正是回归对比的第一步 —— 能解析的一律归一，解析不了的原样保留。
+                var stamp = NormalizeStamp(raw);
+                if (!runs.Contains(stamp)) runs.Add(stamp);
+                data.Add((stamp, line));
+            }
+
+            var kept = new HashSet<string>(runs.Skip(Math.Max(0, runs.Count - keepRuns)));
+
+            var outLines = new List<string>(data.Count + 1) { header };
+            foreach (var (stamp, line) in data)
+            {
+                if (!kept.Contains(stamp)) continue;
+                outLines.Add(stamp == StampOf(line) ? line : ReplaceFirstField(line, stamp));
+            }
+            File.WriteAllLines(path, outLines, new UTF8Encoding(true));
+        }
+        catch { }
+    }
+
+    /// <summary>把时间列归一到 <c>yyyy-MM-dd HH:mm:ss</c>；解析不了就原样返回（宁可留着也不猜）。</summary>
+    private static string NormalizeStamp(string raw)
+    {
+        // 用当前区域性能解析老格式，因为老行正是同一个 ToString() 的产物
+        if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.None, out var dt) ||
+            DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out dt))
+            return dt.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+        return raw;
+    }
+
+    /// <summary>换掉 CSV 行的时间列（第一个字段），其余原样保留 —— 不重排、不重算任何指标。</summary>
+    private static string ReplaceFirstField(string line, string stamp)
+    {
+        var end = line.IndexOf(',');
+        return "\"" + stamp + "\"" + line[end..];
+    }
+
+    private static string StampOf(string line)
+    {
+        var end = line.IndexOf(',');
+        return (end < 0 ? line : line[..end]).Trim('"').Trim();
+    }
+
     private void AppendHistoryCsv(List<BenchScenarioResult> rows)
     {
         // 取消行（Rounds=0、全指标 -1）没有可比的数，落进历史只会变成一排空壳污染回归对比：
@@ -543,9 +613,13 @@ public sealed class BenchmarkRunner
             // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
             // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
             // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
+            // 一次运行 = 一个时间戳：**在循环外取一次**。原先每行各取一次 DateTime.Now，一次跑几分钟的运行
+            // 会跨越秒边界、被切成「两次运行」（实测存量文件就有 20:30:53 一行 + 20:30:54 五行），
+            // 而「同一时间戳 = 同一次运行」正是保留最近 N 次所依赖的分组口径。
+            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
             foreach (var r in rows)
                 w.WriteLine(string.Join(",",
-                    Csv(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
+                    Csv(stamp),
                     Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
                     Num(r.PromptTokens),
                     Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
@@ -556,6 +630,9 @@ public sealed class BenchmarkRunner
             static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);
             static string F(double v) => v < 0 ? "" : v.ToString("F1", CultureInfo.InvariantCulture);
             Log($"历史已追加到 {path}");
+
+            // 落盘后裁到最近 N 次运行，避免历史无限增长（N 见 config.json「测速」节点 HistoryRuns）
+            if (_opt.HistoryRuns > 0) TrimHistoryFile(path, _opt.HistoryRuns);
         }
         catch (Exception ex)
         {

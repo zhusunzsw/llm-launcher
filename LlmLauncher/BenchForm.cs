@@ -398,6 +398,7 @@ public sealed class BenchForm : Form
             EngineDisplay = _engineDisplay,
             ModelDisplay = _modelDisplay,
             AppRoot = _appRoot,
+            HistoryRuns = _cfg.HistoryRuns,   // 0 = 不裁（config 显式关掉）
         };
         if (_ckCount.Checked) o.Corpora.Add(BenchCorpus.Counting);
         if (_ckRand.Checked) o.Corpora.Add(BenchCorpus.RandomDigits);

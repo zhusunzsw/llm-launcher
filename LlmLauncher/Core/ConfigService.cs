@@ -40,6 +40,8 @@ public sealed class BenchmarkConfig
     [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
     [JsonPropertyName("rounds")]          public int Rounds { get; set; } = 3;
     [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
+    /// <summary>bench-history.csv 只保留最近多少次运行（0 = 不裁）。</summary>
+    [JsonPropertyName("historyRuns")]     public int HistoryRuns { get; set; } = 10;
 }
 
 public sealed class EngineConfig

@@ -17,6 +17,7 @@ partial class MainForm
     private Button        BenchBtn;
     private RichTextBox   LogBox;
     private Label         StatusLbl;
+    private ToolTip       StatusTip;
 
     // 新版布局新增
     private Panel         SelectPanel;
@@ -123,7 +124,14 @@ partial class MainForm
         // ────────── 底栏 ──────────
         BottomPanel = new Panel { Dock = DockStyle.Bottom, Size = new Size(1020, 56), BackColor = FormBg };
         StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(16, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
-        StatusLbl = new Label { Text = "已停止", AutoSize = true, Location = new Point(38, 20), ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right };
+        // AutoSize 关掉才能截断：AutoSize 的 Label 会顶宽到文字全长，把右侧按钮顶出可视区（原实现无上限）。
+        // 宽度 = 最左按钮(BenchBtn x=732) - 16 间隙 - 左起点 38；AutoEllipsis 只画省略号，全文交给 ToolTip。
+        StatusLbl = new Label {
+            Text = "已停止", AutoSize = false, AutoEllipsis = true,
+            Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 16 - 38, 18),
+            ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
+        };
+        StatusTip = new ToolTip();
         // 主操作 32 高、幽灵按钮 28：拉开 4px 才是能被看见的主次分层（原 30 vs 28 的 2px 只是显得不齐）
         StartBtn = new Button {
             Text = "启动服务", Size = new Size(110, 32), Location = new Point(1020 - 16 - 110, 12),

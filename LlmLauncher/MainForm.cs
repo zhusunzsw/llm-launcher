@@ -39,6 +39,11 @@ public partial class MainForm : Form
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
     private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
 
+    // 配置/引擎类警告（缺 config.json、exe 找不到…）：常驻状态栏前缀 + ToolTip 全文。
+    // 不能只写一次就走了 —— 后续任何 SetStatus 都会把它盖掉，用户再也看不到。
+    private string _cfgWarnText = string.Empty;
+    private int    _warnCount;
+
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
     private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
@@ -128,6 +133,7 @@ public partial class MainForm : Form
         // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
         _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
         _copyTimer.Dispose();
+        StatusTip.Dispose();
 
         base.OnFormClosed(e);
     }
@@ -181,11 +187,12 @@ public partial class MainForm : Form
         if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
 
         // 回填放在写状态**之前**：回填会经 OnEngineChanged / OnModelChanged 级联，而它们
-        // 各自会写自己的状态文案；警告必须最后写，否则会被级联文案盖掉、界面上再也看不到。
+        // 各自会写自己的状态文案；警告存成常驻字段（见 SetStatus），不会被后续文案盖掉。
         RestoreSelection(prevEngineName, prevModelPath);
 
-        SetStatus(warn.Count > 0 ? string.Join("；", warn) : $"已加载 {_engines.Count} 个引擎",
-                  warn.Count > 0 ? CWarn : CDim);
+        _warnCount    = warn.Count;
+        _cfgWarnText  = string.Join("\n", warn);
+        SetStatus($"已加载 {_engines.Count} 个引擎", warn.Count > 0 ? CWarn : CDim);
 
         SetRunning();
     }
@@ -509,8 +516,12 @@ public partial class MainForm : Form
 
     private void SetStatus(string text, Color color)
     {
-        StatusLbl.Text = text;
+        // 配置/引擎类警告常驻：RefreshAll 写下的警告原先会被后续 SetStatus（选引擎、启动中、运行中…）
+        // 直接盖掉，界面上再也看不到。这里把它压成前缀徽标 + ToolTip 全文，状态色仍归调用方。
+        var warn = _cfgWarnText.Length > 0;
+        StatusLbl.Text = warn ? $"⚠ {_warnCount} 项配置警告 · {text}" : text;
         StatusLbl.ForeColor = color;
+        StatusTip.SetToolTip(StatusLbl, warn ? _cfgWarnText + "\n\n当前状态：" + text : text);
     }
 
     /// <summary>把动作切回 UI 线程（事件来自后台线程）。</summary>

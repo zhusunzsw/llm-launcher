@@ -86,8 +86,9 @@ public sealed class BenchForm : Form
         BackColor = Well, ForeColor = CInfo, BorderStyle = BorderStyle.None, Font = MonoFont,
     };
     private readonly DataGridView _grid = new();
+    private readonly ToolTip _tip = new();
     private readonly Panel _curvePanel = new() { Dock = DockStyle.Fill, BackColor = Well };
-    private readonly Label _curveTitle = new() { AutoSize = true, ForeColor = DimC, Font = SmallFont };
+    private readonly Label _curveTitle = new() { AutoSize = true, ForeColor = DimC, Font = BoldFont };
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
@@ -163,16 +164,16 @@ public sealed class BenchForm : Form
         // 第 2 行：语料 + 长度阶梯 + 短出
         var l3 = Label("语料", 16, 47);
         _ckCount.Location = new Point(56, 43);
-        _ckRand.Location = new Point(126, 43);
-        _ckProse.Location = new Point(212, 43);
-        _ckCustom.Location = new Point(262, 43);
+        _ckRand.Location = new Point(120, 43);
+        _ckProse.Location = new Point(208, 43);
+        _ckCustom.Location = new Point(260, 43);
         if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
-        var l4 = Label("长度阶梯", 336, 47);
-        _ck128.Location = new Point(406, 43);
-        _ck4k.Location = new Point(466, 43);
-        _ck16k.Location = new Point(518, 43);
-        _ck64k.Location = new Point(578, 43);
-        _ckShort.Location = new Point(638, 43);
+        var l4 = Label("长度阶梯", 328, 47);
+        _ck128.Location = new Point(388, 43);
+        _ck4k.Location = new Point(451, 43);
+        _ck16k.Location = new Point(503, 43);
+        _ck64k.Location = new Point(555, 43);
+        _ckShort.Location = new Point(607, 43);
 
         // 第 3 行：并发 + 专项开关
         var l5 = Label("并发", 16, 79);
@@ -185,12 +186,12 @@ public sealed class BenchForm : Form
         var ccHint = new Label
         {
             AutoSize = true, ForeColor = DimC, Font = SmallFont, Location = new Point(496, 79),
-            Text = "并发受引擎 --max-concurrency 限制时为串行排队（本身也是发现）",
+            Text = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队",
         };
 
-        // 第 4 行：按钮 + 状态（面板高 140：32 高按钮在 y=104，底边 136 + 4px 余量）
-        _runBtn.Size = new Size(96, 32); _runBtn.Location = new Point(16, 104);
-        _stopBtn.Size = new Size(70, 32); _stopBtn.Location = new Point(120, 104);
+        // 第 4 行：按钮 + 状态（面板高 140：三按钮统一 28 高 @ y=106，底边 134 + 6px 余量）
+        _runBtn.Size = new Size(96, 28); _runBtn.Location = new Point(16, 106);
+        _stopBtn.Size = new Size(70, 28); _stopBtn.Location = new Point(120, 106);
         _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(198, 106);
         _statusLbl.Location = new Point(330, 110);
 
@@ -205,12 +206,14 @@ public sealed class BenchForm : Form
 
         // 过程日志：标题独立 Top 停靠条（同主窗 LogHead 结构）。
         // 不能用浮动 Label + Fill 内衬：Fill 面板先加入 = z 序最前，会把浮动标题整个盖住。
-        var logPanel = new Panel { Dock = DockStyle.Top, Height = 160, BackColor = FormBg };
+        var logPanel = new Panel { Dock = DockStyle.Top, Height = 120, BackColor = FormBg };
         var logHead = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = FormBg };
         var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 7) };
         logHead.Controls.Add(logTitle);
+        var logSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
         logPanel.Controls.Add(_log);       // Fill 先加
         logPanel.Controls.Add(logHead);    // Top 后加
+        logPanel.Controls.Add(logSep);     // Top 最末 = 最先停靠 = 区顶 1px 分隔线
 
         // 结果表
         BuildGrid();
@@ -221,11 +224,19 @@ public sealed class BenchForm : Form
         _curveTitle.Location = new Point(16, 5);
         _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
         curveHead.Controls.Add(_curveTitle);
+        var curveSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
         curveWrap.Controls.Add(_curvePanel);   // Fill 先加
         curveWrap.Controls.Add(curveHead);     // Top 后加
+        curveWrap.Controls.Add(curveSep);      // Top 最末 = 区顶 1px 分隔线
+
+        // 结果表：外包一层，区顶同样加 1px 分隔线
+        var gridWrap = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
+        var gridSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
+        gridWrap.Controls.Add(_grid);      // Fill 先加
+        gridWrap.Controls.Add(gridSep);    // Top 后加
 
         // Dock 逆 z 序：Fill 先加
-        Controls.Add(_grid);
+        Controls.Add(gridWrap);
         Controls.Add(curveWrap);
         Controls.Add(logPanel);
         Controls.Add(top);
@@ -269,11 +280,11 @@ public sealed class BenchForm : Form
             _grid.Columns[^1].DefaultCellStyle.Alignment = align;
         }
         Col("场景", 140, DataGridViewContentAlignment.MiddleLeft);
-        Col("语料", 62, DataGridViewContentAlignment.MiddleLeft);
+        // 「语料」列已删：场景名本身以语料开头，信息重复且 62px 还放不下「随机四位数」
         Col("题面tok", 56);
         Col("出tok", 46);   // 实际完成中位（非上限）
-        Col("并发", 38);
-        Col("轮数", 38);
+        Col("并发", 44);    // 38→44：8pt 两汉字 + 左右各 4px Padding 需 ≥40px，否则表头截成「并…」
+        Col("轮数", 44);
         Col("TTFT中位ms", 72);
         Col("prefill中位", 72);
         Col("decode中位", 72);
@@ -285,6 +296,14 @@ public sealed class BenchForm : Form
         _grid.Columns[^1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
         _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
         _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
+
+        // 备注列全文用 Tooltip 展示（⚠ 警告文本最长 40+ 字符，列宽放不下）
+        _grid.CellMouseEnter += (_, e) =>
+        {
+            if (e.RowIndex >= 0 && _grid.Columns[e.ColumnIndex].Name == "备注")
+                _tip.SetToolTip(_grid, _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "");
+        };
+        _grid.CellMouseLeave += (_, _) => _tip.SetToolTip(_grid, "");
     }
 
     private static Label Label(string text, int x, int y) =>
@@ -294,7 +313,7 @@ public sealed class BenchForm : Form
     {
         Text = text, Size = new Size(w, 28),
         FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
-        Font = new Font("Microsoft YaHei UI", 9F),
+        Font = new Font("Microsoft YaHei UI", 9.5F),   // 9→9.5：对齐主窗按钮字号
     };
 
     private static void StyleNum(NumericUpDown n)
@@ -376,9 +395,8 @@ public sealed class BenchForm : Form
         _stopBtn.ForeColor = DimC;
         var ok = rows.Count(r => !r.Failed && !r.Cancelled);
         var fail = rows.Count(r => r.Failed);
-        var gpu = _runner?.GpuSummary;
-        SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}"
-                + (string.IsNullOrEmpty(gpu) ? "" : $" · {gpu}"), fail > 0 ? RedC : GreenC);
+        // GPU 摘要只在日志「全部结束」行完整呈现一次；状态栏只留短结论，不再重复
+        SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
     }
 
     private void OnHistClick(object? s, EventArgs e)
@@ -407,7 +425,6 @@ public sealed class BenchForm : Form
         _results.Add(r);
         var idx = _grid.Rows.Add(
             r.Name,
-            r.Corpus,
             F(r.PromptTokens, "N0"),
             // 实际完成中位（早停时远小于上限，一眼看出未跑满），无数据时退回上限
             F(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens, "N0"),
@@ -465,7 +482,7 @@ public sealed class BenchForm : Form
         double X(double at) => padL + at / maxAt * (w - padL - padR);
         double Y(double v) => padT + (1 - (v - minTok) / span) * (h - padT - padB);
 
-        // 横向网格（3 档）+ 刻度
+        // 横向网格（3 档）+ 刻度；单位「tok/s」紧跟顶刻度值右侧，不再与顶刻度叠压
         using (var gridPen = new Pen(BorderC, 1) { DashStyle = DashStyle.Dot })
         using (var dimBrush = new SolidBrush(DimC))
         {
@@ -476,18 +493,24 @@ public sealed class BenchForm : Form
                 g.DrawLine(gridPen, padL, y, w - padR, y);
                 g.DrawString(v.ToString("N0"), SmallFont, dimBrush, 4, y - 7);
             }
-            g.DrawString("tok/s", SmallFont, dimBrush, 4, 2);
+            var topV = (minTok + span).ToString("N0");
+            g.DrawString("tok/s", SmallFont, dimBrush,
+                4 + (float)g.MeasureString(topV, SmallFont).Width + 4, (float)Y(minTok + span) - 7);
             g.DrawString("0", SmallFont, dimBrush, padL - 8, h - padB + 6);
             var atLabel = maxAt.ToString("N0") + " tok";
             g.DrawString(atLabel, SmallFont, dimBrush, w - padR - (atLabel.Length * 6), h - padB + 6);
         }
 
-        // 中位参考线（全程均值口径的 decode 中位）
+        // 中位参考线（全程均值口径的 decode 中位）+ 右上角图例
         var med = _curve.Average(p => p.TokS);
         using (var medPen = new Pen(CWarn, 1) { DashStyle = DashStyle.Dash })
         {
             var y = (float)Y(med);
             g.DrawLine(medPen, padL, y, w - padR, y);
+            // 图例：虚线样条 + 文字（右上角，不与任何刻度/标签重叠）
+            g.DrawLine(medPen, w - padR - 92, 9, w - padR - 72, 9);
+            using var warnBrush = new SolidBrush(CWarn);
+            g.DrawString("decode 均值", SmallFont, warnBrush, w - padR - 68, 3);
         }
 
         var pts = _curve.Select(p => new PointF((float)X(p.AtTok), (float)Y(p.TokS))).ToArray();

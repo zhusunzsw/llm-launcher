@@ -463,7 +463,11 @@ public sealed class BenchmarkRunner
                 if (string.IsNullOrEmpty(e.Data)) return;
                 lock (_gpuGate) _gpuSamples.Add(e.Data);
             };
+            // stderr 重定向了就必须排空管道：不 BeginErrorReadLine 的话，nvidia-smi 一旦往
+            // stderr 写多了（驱动告警/多卡场景）缓冲填满会卡死采样进程
+            _gpuProc.ErrorDataReceived += (_, _) => { };
             _gpuProc.BeginOutputReadLine();
+            _gpuProc.BeginErrorReadLine();
             Log("GPU 采样已启动（nvidia-smi 1s 周期）");
         }
         catch (Exception ex)

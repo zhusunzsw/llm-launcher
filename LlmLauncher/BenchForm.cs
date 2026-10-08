@@ -55,6 +55,12 @@ public sealed class BenchForm : Form
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
     private bool _kvFromEngine;
 
+    // 过程日志行数封顶（同主窗 LogBox 策略）：L3 全面测 30 分钟+，日志无上限会把
+    // RichTextBox 越堆越卡（AppendText + ScrollToCaret 随文本量变慢）
+    private const int MaxLogLines = 2000;
+    private const int LogTrimChunk = 200;        // 一次多裁几行，摊还前部删除的搬移成本
+    private int _logLineCount;                   // RichTextBox 没有内建行数上限，自己记账
+
     // 控件
     private readonly RadioButton _rbFast = new() { Text = "快测", AutoSize = true };
     private readonly RadioButton _rbStd  = new() { Text = "标准测", AutoSize = true };
@@ -535,6 +541,25 @@ public sealed class BenchForm : Form
         _log.SelectionStart = _log.TextLength;
         _log.SelectionColor = Classify(line);
         _log.AppendText(line + Environment.NewLine);
+        _logLineCount++;
+
+        // 按行批量裁切（同主窗）：一次删最旧 200 行。ReadOnly 的 RichTextBox 会吞掉
+        // SelectedText=""（实测置空无效），删除期间临时摘掉 ReadOnly，删完立刻恢复。
+        if (_logLineCount >= MaxLogLines)
+        {
+            var keep = MaxLogLines - LogTrimChunk;
+            var cut  = _log.GetFirstCharIndexFromLine(_logLineCount - keep);
+            if (cut > 0)
+            {
+                var readOnly = _log.ReadOnly;
+                _log.ReadOnly = false;
+                _log.Select(0, cut);
+                _log.SelectedText = string.Empty;
+                _log.ReadOnly = readOnly;
+                _logLineCount = keep;
+            }
+        }
+
         _log.SelectionStart = _log.TextLength;
         _log.ScrollToCaret();
     }

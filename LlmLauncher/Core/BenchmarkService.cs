@@ -371,10 +371,12 @@ public sealed class BenchmarkService
     /// 遇到下一个 req# 行停止。</summary>
     private static string? JoinDoneFor(List<string> lines, string n)
     {
-        var head = new Regex("req#" + n + " done");
+        // Contains 与原不锚定 IsMatch 等价；「req#1 done」不会误中「req#11 done」
+        // （后者 req#1 后面跟的是「1」不是空格）。避免等待轮询里每 100ms 重复编译 Regex。
+        var head = "req#" + n + " done";
         for (var i = 0; i < lines.Count; i++)
         {
-            if (!head.IsMatch(lines[i])) continue;
+            if (!lines[i].Contains(head, StringComparison.Ordinal)) continue;
             var sb = new StringBuilder(lines[i]);
             for (var j = i + 1; j < lines.Count && j <= i + DoneTailLines; j++)
             {

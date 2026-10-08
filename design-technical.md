@@ -1060,17 +1060,22 @@ KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，测的就是缓存命�
 1. `RunOnce` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
 2. 客户端读完 SSE 流后轮询（100ms × 上限 3s）等 `req#N done` 行——引擎打这行可能晚于客户端读完流；
 3. 控制台窄行折行：续行以 `|` 或含 `tok/s|accepted|cache` 键拼回，最多拼 3 个物理行；
-4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`；已用白皮书 §9.5 原始行逐一验证）：
+4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`）：
+
+> ⚠ **不能 `^` 锚定**（2026-10-08 实测踩坑）：真实行带时间戳 + `INFO  ` 前缀
+> （`2026-10-08 09:55:13.353  INFO  req#1 done | …`），早期版本锚了 `^` → req# 行全部匹配不上，
+> 读数静默退回响应 timings（cache%/投机接受/结束原因全丢）。另：**TTFT ≥1s 时单位是 s 不是 ms**
+> （`TTFT 1.6s`），需按单位归一到 ms。正则已用白皮书原始行 + 本机引擎实测行逐一验证。
 
 ```csharp
-// req#1 done | openai-chat | output limit | prompt 1,133 | output 1,000 | cache 0 (0.0%) |
-//   TTFT 396 ms | total 2.2s | prefill 2,870.0 tok/s | decode 571.9 tok/s | mtp accepted 12/13 (91.5%)
-RxReqStart   = ^req#(\d+) started
+// 2026-10-08 09:55:13.353  INFO  req#1 done | openai-chat | output limit | prompt 1,141 | output 200 | cache 0 (0.0%) |
+//   TTFT 1.6s | total 3.6s | prefill 715.8 tok/s | decode 101.5 tok/s | mtp accepted 173/176 (98.3%)
+RxReqStart   = req#(\d+) started              // 不锚 ^：时间戳+INFO 前缀
 RxDoneReason = done \| [^|]+ \| ([^|]+) \|
 RxDonePrompt = \| prompt ([\d,]+)
 RxDoneOutput = \| output ([\d,]+)
 RxDoneCache  = \| cache [\d,]+ \(([\d.]+)%\)
-RxDoneTtft   = \| TTFT ([\d,.]+) ms
+RxDoneTtft   = \| TTFT ([\d,.]+) ?(ms|s)\b   // 单位自适应：s → ×1000 归一到 ms
 RxDonePrefill= \| prefill ([\d,.]+) tok/s
 RxDoneDecode = \| decode ([\d,.]+) tok/s
 RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
@@ -1087,16 +1092,20 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
   + 长度阶梯（pp128/4k/16k/64k 勾选）+ 短出 128；L3 全面测 = 再加并发 ×2/4/8 + 超窗（KV 池 ×1.25/×2.5/×5，
   统计 SELECT 行）+ 复用测试（随机四位数长题面问两针，判据 cache ≥90% 且第二轮 TTFT 塌缩过半，针答打分）。
 - **每场景**：预热 1 轮丢弃（JIT/显存分配/GPU 升频）→ 正式 N 轮（config `rounds`，默认 3）→
-  中位/最优/p95 聚合；曲线与投机接受取中位轮。并发轮 = N 条并行请求（`UseEngineLine=false`），
-  decode 报合计吞吐、prefill 位列单路中位。
-- **语料**（`CorpusGen`）：数数字 = `1 2 3 … N` + 续数指令（N 按目标 token 标定，1..300 ≈ 1100 token）；
-  随机四位数 = 种子随机列表 + 复述指令（不可预测输出 ⇒ 投机头最差情形，返回数字列表供复用测试打分）；
-  散文 = 固定题面（~100 token）。真实题面 token 以引擎自报为准。
+  中位/最优/p95 聚合；曲线与投机接受取中位轮。**decode 只统计「跑满」轮**（完成 ≥98% max 或
+  finish=output limit）：早停轮的几个 token 瞬时速度是噪声——全部早停 → decode 置 -1（界面显示「-」）
+  并在备注给出 finish 原因；部分早停 → 只统计跑满轮并备注丢弃数。TTFT/prefill 不受早停影响用全部轮。
+  并发轮 = N 条并行请求（`UseEngineLine=false`），decode 报合计吞吐、prefill 位列单路中位。
+- **语料**（`CorpusGen`）：数数字 = `1 2 3 … N` + **带终点的续数指令**（「一直数到 N+10000 为止」——
+  无界的「接着往下数」会被部分模型（实测 Swift-RCO IQ3_S，贪心）理解成一问一答，输出「301」就 EOS，
+  4/1000 未跑满 decode 全废；带终点后同模型同参数跑满、finish=length）；随机四位数 = 种子随机列表 +
+  复述指令（不可预测输出 ⇒ 投机头最差情形，返回数字列表供复用测试打分）；散文 = 固定题面（~100 token）。
+  真实题面 token 以引擎自报为准。
 - **GPU 采样**：`nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm
   --format=csv -l 1` 后台进程，收尾杀掉并汇总峰值（显存/温度/功耗）与平均利用率；启动失败记日志不中断。
 - **历史 CSV**：跑完把汇总行追加 `<AppRoot>\bench-history.csv`（UTF-8 BOM；列含时间/引擎/模型/场景/
-  题面/出tok/并发/轮数/TTFT中位/prefill中位/decode 中位·最优·p95/投机接受/cache%/备注）——换引擎版本或
-  改参数后跑一轮即可对比；**速度数连同口径一起入行**。
+  题面/**出tok=实际完成中位**/并发/轮数/TTFT中位/prefill中位/decode 中位·最优·p95/投机接受/cache%/备注）——
+  换引擎版本或改参数后跑一轮即可对比；**速度数连同口径一起入行**。
 
 ---
 

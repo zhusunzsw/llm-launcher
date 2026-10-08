@@ -61,6 +61,8 @@ public sealed class BenchScenarioResult
     public IReadOnlyList<(double AtTok, double TokS)> Curve { get; set; }
         = Array.Empty<(double, double)>();
     public int SelectLines { get; set; } = -1;       // 换页场景：kvmem SELECT 行数（-1 = 未统计）
+    /// <summary>实际完成 token 中位（区别于 OutTokens 上限；早停时会远小于上限）。</summary>
+    public int CompletionMed { get; set; } = -1;
 
     // 复用测试专用
     public double TtftRound2 { get; set; } = -1;
@@ -234,24 +236,31 @@ public sealed class BenchmarkRunner
         if (rounds.Count == 0)
             return errors.Count > 0 ? Failed(sc.Name, string.Join("；", errors.Take(3))) : Cancelled(sc);
 
+        // decode 只对「跑满」的轮有意义：提前停止的轮 decode 未进入稳态，几个 token 的
+        // 瞬时速度是噪声。TTFT/prefill 不受早停影响，仍用全部轮。
+        var fullRounds = rounds.Where(x => x.RanFull).ToList();
+        var decodeSrc = fullRounds.Count > 0 ? fullRounds : rounds;
+        var decodeValid = fullRounds.Count > 0;
+
         var result = new BenchScenarioResult
         {
             Name = sc.Name,
             Corpus = CorpusGen.Display(sc.Corpus),
             OutTokens = sc.OutTokens,
+            CompletionMed = (int)Median(rounds.Select(x => (double)x.CompletionTokens).ToList()),
             Concurrency = sc.Concurrency,
             Rounds = rounds.Count,
             PromptTokens = (int)Median(rounds.Select(x => (double)x.PromptTokens).ToList()),
             TtftMed = Median(rounds.Select(x => x.TtftMs).ToList()),
             TtftP95 = P95(rounds.Select(x => x.TtftMs).ToList()),
             PrefillMed = Median(rounds.Select(x => x.PrefillTokS).ToList()),
-            DecodeMed = Median(rounds.Select(x => x.DecodeTokS).ToList()),
-            DecodeBest = rounds.Max(x => x.DecodeTokS),
-            DecodeP95 = P95(rounds.Select(x => x.DecodeTokS).ToList()),
-            SpecAccepted = PickMedianRound(rounds).SpecAccepted,
-            CachePct = PickMedianRound(rounds).CachePct,
-            Source = PickMedianRound(rounds).Source,
-            Curve = PickMedianRound(rounds).Curve,
+            DecodeMed = decodeValid ? Median(fullRounds.Select(x => x.DecodeTokS).ToList()) : -1,
+            DecodeBest = decodeValid ? fullRounds.Max(x => x.DecodeTokS) : -1,
+            DecodeP95 = decodeValid ? P95(fullRounds.Select(x => x.DecodeTokS).ToList()) : -1,
+            SpecAccepted = PickMedianRound(decodeSrc).SpecAccepted,
+            CachePct = PickMedianRound(decodeSrc).CachePct,
+            Source = PickMedianRound(decodeSrc).Source,
+            Curve = PickMedianRound(decodeSrc).Curve,
             SelectLines = sc.Paging ? _svc.CountSelectLines(selectWatermark) : -1,
         };
 
@@ -261,10 +270,21 @@ public sealed class BenchmarkRunner
             notes.Add("decode = 多路合计吞吐；prefill 列显示单路中位（粗估）；req# 行不可用（多请求穿插），读数走响应/估算");
             notes.Add("受引擎 --max-concurrency 限制时表现为串行排队（合计≈单路）");
         }
-        if (rounds.Any(x => !x.RanFull))
-            notes.Add($"⚠ 未跑满（{rounds.Min(x => x.CompletionTokens)}/{sc.OutTokens}），decode 读数仅供参考");
+        if (!decodeValid)
+        {
+            var medRound = PickMedianRound(rounds);
+            notes.Add($"⚠ decode 读数无效：{rounds.Count} 轮全部提前停止（实际输出 {rounds.Min(x => x.CompletionTokens)}/{sc.OutTokens}"
+                + (medRound.FinishReason.Length > 0 ? $"，finish={medRound.FinishReason}" : "")
+                + "）——多见于模型把语料理解成一问一答（输出几个 token 就 EOS）；TTFT/prefill 仍有效");
+        }
+        else if (fullRounds.Count < rounds.Count)
+        {
+            notes.Add($"⚠ 丢弃 {rounds.Count - fullRounds.Count} 个未跑满轮（decode 只统计跑满轮；TTFT/prefill 用全部轮）");
+        }
+        if (decodeValid && fullRounds.Any(x => x.CompletionTokens < sc.OutTokens))
+            notes.Add($"⚠ 跑满轮实际输出 {fullRounds.Min(x => x.CompletionTokens)}/{sc.OutTokens}，decode 读数仅供参考");
         if (rounds.Any(x => x.CachePct >= 5))
-            notes.Add($"⚠ 前缀缓存命中 ≥5%（prefill 非冷启动）");
+            notes.Add("⚠ 前缀缓存命中 ≥5%（prefill 非冷启动）");
         if (sc.Paging)
             notes.Add(result.SelectLines > 0
                 ? $"kvmem SELECT 行 {result.SelectLines}（超窗换页在跑）"
@@ -301,7 +321,6 @@ public sealed class BenchmarkRunner
     private SingleBenchResult? RunConcurrentRound(Scenario sc, int roundNo)
     {
         var n = sc.Concurrency;
-        var prompt = BuildPrompt(sc);
         var sw = Stopwatch.StartNew();
         var tasks = new List<Task<SingleBenchResult>>();
         for (var i = 0; i < n; i++)
@@ -371,6 +390,7 @@ public sealed class BenchmarkRunner
             Corpus = "随机四位数",
             PromptTokens = r1.PromptTokens,
             OutTokens = 64,
+            CompletionMed = r2.CompletionTokens,
             Rounds = 1,
             TtftMed = r1.TtftMs,
             PrefillMed = r1.PrefillTokS,
@@ -496,11 +516,12 @@ public sealed class BenchmarkRunner
             using var w = new StreamWriter(path, append: true, new UTF8Encoding(true));
             if (newFile)
                 w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,备注");
+            // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）
             foreach (var r in rows)
                 w.WriteLine(string.Join(",",
                     Csv(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")),
                     Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
-                    Num(r.PromptTokens), Num(r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
+                    Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
                     F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
                     Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Csv(r.Notes)));
 

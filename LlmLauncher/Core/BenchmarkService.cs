@@ -341,11 +341,14 @@ public sealed class BenchmarkService
         }
     }
 
-    /// <summary>找 req#N done 行。控制台窄行会把一长行折成多个物理行（续行以缩进 + | 开头），
-    /// 把后续续行拼回一行再解析；遇到下一个 req# 行停止。</summary>
+    /// <summary>找 req#N done 行。行首带时间戳 + "INFO  " 前缀（实测：
+    /// `2026-10-08 09:55:13.353  INFO  req#1 done | …`），所以不能 ^ 锚定；
+    /// 「req#1 done」也不会误匹配「req#11 done」（req#1 后必须紧跟空格+d）。
+    /// 控制台窄行会把一长行折成多个物理行（续行以缩进 + | 开头），拼回后再解析；
+    /// 遇到下一个 req# 行停止。</summary>
     private static string? JoinDoneFor(List<string> lines, string n)
     {
-        var head = new Regex("^req#" + n + @" done");
+        var head = new Regex("req#" + n + " done");
         for (var i = 0; i < lines.Count; i++)
         {
             if (!head.IsMatch(lines[i])) continue;
@@ -377,12 +380,14 @@ public sealed class BenchmarkService
         public string SpecAccepted { get; set; } = "";
     }
 
-    // req#1 started | openai-chat stream | 1 message | max output 131,072 | thinking xhigh
-    private static readonly Regex RxReqStart  = new(@"^req#(\d+) started", RegexOptions.Compiled);
-    // req#1 done | openai-chat | output limit | prompt 1,133 | output 1,000 | cache 0 (0.0%) |
-    //   TTFT 396 ms | total 2.2s | prefill 2,870.0 tok/s | decode 571.9 tok/s | mtp accepted 12/13 (91.5%)
-    // （数字可能带千分位逗号；done 行可被控制台折行，由 JoinDoneFor 拼回后再解析）
-    private static readonly Regex RxReqHead   = new(@"^req#\d+ ", RegexOptions.Compiled);
+    // 实测行格式（时间戳 + INFO 前缀；TTFT ≥1s 时单位是 s 不是 ms）：
+    // 2026-10-08 09:51:01.276  INFO  req#1 started | openai-chat non-stream | 1 message | max output 200 | thinking off
+    // 2026-10-08 09:55:13.353  INFO  req#1 done | openai-chat | output limit | prompt 1,141 | output 200 | cache 0 (0.0%) |
+    //   TTFT 1.6s | total 3.6s | prefill 715.8 tok/s | decode 101.5 tok/s | mtp accepted 173/176 (98.3%)
+    // （数字可能带千分位逗号；done 行可被控制台折行，由 JoinDoneFor 拼回后再解析。
+    //  匹配一律不 ^ 锚定——早期版本锚了 ^，被时间戳+INFO 前缀全部打空，读数静默退回响应 timings。）
+    private static readonly Regex RxReqStart  = new(@"req#(\d+) started", RegexOptions.Compiled);
+    private static readonly Regex RxReqHead   = new(@"req#\d+ (?:done|started)", RegexOptions.Compiled);
     private static readonly Regex RxTailHint  = new(@"tok/s|accepted|cache", RegexOptions.Compiled);
     private static readonly Regex RxSelect    = new(@"kvmem_score:\s*SELECT", RegexOptions.Compiled);
     private static readonly Regex RxCapacity  = new(@"capacity\s*\|\s*KV ([\d,]+) tokens", RegexOptions.Compiled);
@@ -390,7 +395,8 @@ public sealed class BenchmarkService
     private static readonly Regex RxDonePrompt  = new(@"\| prompt ([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxDoneOutput  = new(@"\| output ([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxDoneCache   = new(@"\| cache [\d,]+ \(([\d.]+)%\)", RegexOptions.Compiled);
-    private static readonly Regex RxDoneTtft    = new(@"\| TTFT ([\d,.]+) ms", RegexOptions.Compiled);
+    /// <summary>TTFT 单位自适应：<1s 打「632 ms」、≥1s 打「1.6s」（s → ×1000 归一到 ms）。</summary>
+    private static readonly Regex RxDoneTtft    = new(@"\| TTFT ([\d,.]+) ?(ms|s)\b", RegexOptions.Compiled);
     private static readonly Regex RxDonePrefill = new(@"\| prefill ([\d,.]+) tok/s", RegexOptions.Compiled);
     private static readonly Regex RxDoneDecode  = new(@"\| decode ([\d,.]+) tok/s", RegexOptions.Compiled);
     private static readonly Regex RxDoneAccept  = new(@"accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?", RegexOptions.Compiled);
@@ -402,7 +408,14 @@ public sealed class BenchmarkService
                 ? double.Parse(m.Groups[1].Value.Replace(",", ""), CultureInfo.InvariantCulture)
                 : (double?)null;
 
-        var ttft = Num(RxDoneTtft, line);
+        // TTFT 带单位（ms / s）：归一到 ms
+        static double? Ttft(string s) =>
+            RxDoneTtft.Match(s) is { Success: true } m
+                ? double.Parse(m.Groups[1].Value.Replace(",", ""), CultureInfo.InvariantCulture)
+                  * (m.Groups[2].Value == "s" ? 1000 : 1)
+                : (double?)null;
+
+        var ttft = Ttft(line);
         var pre  = Num(RxDonePrefill, line);
         var dec  = Num(RxDoneDecode, line);
         if (ttft == null && pre == null && dec == null) return null;   // 形不对：不是有效 done 行

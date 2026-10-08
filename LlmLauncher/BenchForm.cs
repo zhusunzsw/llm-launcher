@@ -271,7 +271,7 @@ public sealed class BenchForm : Form
         Col("场景", 140, DataGridViewContentAlignment.MiddleLeft);
         Col("语料", 62, DataGridViewContentAlignment.MiddleLeft);
         Col("题面tok", 56);
-        Col("出tok", 46);
+        Col("出tok", 46);   // 实际完成中位（非上限）
         Col("并发", 38);
         Col("轮数", 38);
         Col("TTFT中位ms", 72);
@@ -409,7 +409,8 @@ public sealed class BenchForm : Form
             r.Name,
             r.Corpus,
             F(r.PromptTokens, "N0"),
-            F(r.OutTokens, "N0"),
+            // 实际完成中位（早停时远小于上限，一眼看出未跑满），无数据时退回上限
+            F(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens, "N0"),
             r.Concurrency > 1 ? "×" + r.Concurrency : "1",
             r.Rounds > 0 ? r.Rounds.ToString() : "-",
             F(r.TtftMed, "N0"),

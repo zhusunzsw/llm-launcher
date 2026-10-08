@@ -55,6 +55,9 @@ public sealed class BenchForm : Form
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
     private bool _kvFromEngine;
 
+    /// <summary>测速结束时的通知（标题, 正文）。主窗接上自己的托盘图标来弹；没人接就静默跳过。</summary>
+    public event Action<string, string>? Notify;
+
     // 过程日志行数封顶（同主窗 LogBox 策略）：L3 全面测 30 分钟+，日志无上限会把
     // RichTextBox 越堆越卡（AppendText + ScrollToCaret 随文本量变慢）
     private const int MaxLogLines = 2000;
@@ -445,6 +448,11 @@ public sealed class BenchForm : Form
         var fail = rows.Count(r => r.Failed);
         // GPU 摘要只在日志「全部结束」行完整呈现一次；状态栏只留短结论，不再重复
         SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
+
+        // L3 是 30 分钟以上的长跑，用户十有八九已经切走或最小化 —— 结束时给一个不必盯着看也知道的通知。
+        // 主窗已有托盘图标（MainForm.SetupTray），这里只借它弹气泡，不新建 NotifyIcon、不引 P/Invoke。
+        Notify?.Invoke("测速结束", $"「{_modelDisplay}」{ok} 个场景有效"
+            + (fail > 0 ? $"，{fail} 个失败" : string.Empty));
     }
 
     private void OnHistClick(object? s, EventArgs e)
@@ -471,6 +479,11 @@ public sealed class BenchForm : Form
     private void AddRow(BenchScenarioResult r)
     {
         _results.Add(r);
+
+        // 进度：L3 全面测半小时以上，「第 N/M 个场景」是判断还要等多久的唯一依据
+        var total = _runner?.ScenarioTotal ?? 0;
+        if (total > 0) SetStatus($"测速中… 第 {_results.Count}/{total} 个场景", CWarn);
+
         var idx = _grid.Rows.Add(
             r.Name,
             F(r.PromptTokens, "N0"),

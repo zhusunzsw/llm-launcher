@@ -116,8 +116,21 @@ public partial class MainForm : Form
         _trayIcon.DoubleClick += (_, _) => ShowFromTray();
     }
 
-    private void ShowFromTray()
+    /// <summary>借用已存在的托盘图标弹一条气泡。超时后自动消失；托盘被关了（真退出路径）就跳过。</summary>
+    private void ShowBalloon(string title, string body)
     {
+        if (_trayIcon == null || IsDisposed) return;
+        try
+        {
+            _trayIcon.BalloonTipTitle = title;
+            _trayIcon.BalloonTipText  = body;
+            _trayIcon.BalloonTipIcon  = ToolTipIcon.Info;
+            _trayIcon.ShowBalloonTip(5000);
+        }
+        catch { /* 气泡失败不该影响结果 —— 结果在表格与 CSV 里 */ }
+    }
+
+    private void ShowFromTray()    {
         if (IsDisposed) return;
         Show();
         WindowState = FormWindowState.Normal;
@@ -465,6 +478,7 @@ public partial class MainForm : Form
         // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
         _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.Name, snap.Display,
             snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+        _benchForm.Notify += (title, body) => Ui(() => ShowBalloon(title, body));
         _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");

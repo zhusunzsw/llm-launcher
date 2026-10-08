@@ -120,6 +120,13 @@ public sealed class BenchmarkRunner
 
     private readonly List<BenchScenarioResult> _results = new();
 
+    /// <summary>场景总数（<see cref="Run"/> 开始后才有值；0 = 还没开跑）。
+    /// L3 全面测跑半小时以上，UI 需要「第 N/M 个」才说得清还剩多久 —— 原先只打一行日志、算式在 runner 内部。</summary>
+    public int ScenarioTotal { get; private set; }
+
+    /// <summary>已完成场景数（含失败/取消，成功与否则由 UI 分列）。</summary>
+    public int ScenarioDoneCount { get; private set; }
+
     // ================= 场景编排 =================
 
     private sealed class Scenario
@@ -138,6 +145,8 @@ public sealed class BenchmarkRunner
         _opt = opt;
         var swAll = Stopwatch.StartNew();
         var scenarios = BuildScenarios(opt);
+        ScenarioTotal     = scenarios.Count;
+        ScenarioDoneCount = 0;
         Log($"基准矩阵：{scenarios.Count} 个场景 × 预热 1 轮丢弃 + 正式 {opt.Rounds} 轮 · "
           + $"KV 池 {opt.KvPoolTokens:N0} tok · 语料种子 {_seed}");
         if (opt.GpuSample) StartGpuSampler();
@@ -152,6 +161,7 @@ public sealed class BenchmarkRunner
                 try { r = sc.Reuse ? RunReuseTest() : RunScenario(sc); }
                 catch (Exception ex) { r = Failed(sc.Name, ex.Message); }
                 results.Add(r);
+                ScenarioDoneCount = results.Count;
                 ScenarioDone?.Invoke(r);
             }
             FlushHistory();   // 正常结束与中途停止都落一次（取消不再吞掉已完成场景）

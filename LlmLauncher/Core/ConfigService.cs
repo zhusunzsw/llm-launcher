@@ -199,6 +199,10 @@ public sealed class ConfigService
 
             if (models.Count > 0) root["模型"] = models; else root.Remove("模型");
 
+            // 写回前留一份备份：JsonNode 整树重写会丢掉 config.json 里的 // 注释（见上面方法注释），
+            // 用户手写的参数说明只能从这里找回。覆盖式单份 —— 只保证「上一次的配置」还在。
+            try { File.Copy(ConfigPath, ConfigPath + ".bak", overwrite: true); } catch { /* 备份失败不阻断保存 */ }
+
             File.WriteAllText(ConfigPath, root.ToJsonString(new JsonSerializerOptions
             {
                 WriteIndented = true,

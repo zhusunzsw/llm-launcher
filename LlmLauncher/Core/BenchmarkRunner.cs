@@ -104,6 +104,20 @@ public sealed class BenchmarkRunner
     public void Stop() => _cts.Cancel();
     public CancellationToken CancelToken => _cts.Token;
 
+    private bool _historyWritten;   // 本轮是否已落过 CSV：取消时落一次，免得正常收尾又落一次整表
+
+    /// <summary>把**已完成**的场景落进历史 CSV，并保证一轮只落一次。
+    /// 取消路径原先直接跳过写盘（`if (!_cts.IsCancellationRequested)`），L3 全面测跑半小时被点停止
+    /// 就整批结果蒸发 —— 已跑完的场景一个都不留。改为取消时也落盘：语义上「已经量到的数」没有理由丢。</summary>
+    public void FlushHistory()
+    {
+        if (_historyWritten) return;
+        AppendHistoryCsv(_results);
+        _historyWritten = true;
+    }
+
+    private readonly List<BenchScenarioResult> _results = new();
+
     // ================= 场景编排 =================
 
     private sealed class Scenario
@@ -126,7 +140,7 @@ public sealed class BenchmarkRunner
           + $"KV 池 {opt.KvPoolTokens:N0} tok · 语料种子 {_seed}");
         if (opt.GpuSample) StartGpuSampler();
 
-        var results = new List<BenchScenarioResult>();
+        var results = _results;   // 字段持有：取消路径要靠它落盘已完成的部分
         try
         {
             foreach (var sc in scenarios)
@@ -138,7 +152,7 @@ public sealed class BenchmarkRunner
                 results.Add(r);
                 ScenarioDone?.Invoke(r);
             }
-            if (!_cts.IsCancellationRequested) AppendHistoryCsv(results);
+            FlushHistory();   // 正常结束与中途停止都落一次（取消不再吞掉已完成场景）
         }
         finally
         {
@@ -512,6 +526,12 @@ public sealed class BenchmarkRunner
 
     private void AppendHistoryCsv(List<BenchScenarioResult> rows)
     {
+        // 取消行（Rounds=0、全指标 -1）没有可比的数，落进历史只会变成一排空壳污染回归对比：
+        // 取消路径现在会落盘，所以这道过滤是必需的（不是可选清理）。
+        var real = rows.Where(r => !r.Cancelled).ToList();
+        if (real.Count != rows.Count)
+            Log($"[历史] 跳过 {rows.Count - real.Count} 个未跑完（已取消）的场景行");
+        rows = real;
         if (rows.Count == 0 || string.IsNullOrWhiteSpace(_opt.AppRoot)) return;
         try
         {

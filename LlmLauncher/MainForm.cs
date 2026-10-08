@@ -25,6 +25,11 @@ public partial class MainForm : Form
     private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
     private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
 
+    /// <summary>测速口径 = **启动那一刻**的引擎/模型/host/port 快照（null = 启动时没解析出 host/port，无法测速）。
+    /// 不能在点「测速」时现读 _selEngine/_selModel：运行期两个下拉不禁用，改选后新建测速窗会把 B 的模型名
+    /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。</summary>
+    private (string Name, string Display, string ModelDisplay, string Host, int Port)? _benchSnapshot;
+
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
     private Engine? _selEngine;
@@ -253,7 +258,10 @@ public partial class MainForm : Form
 
         // 「将执行」是点「启动服务」前唯一必须核对的一行 —— 放首屏，
         // 否则会被下面的参数明细挤到 168px 框的可视区之外（实测只看得见 1/7 内容）。
-        sb.AppendLine("将执行: " + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
+        // 运行中改选后必须点明：这行描述的是**下次启动**，不是正在跑的那个（下拉运行期不禁用）。
+        var stale = _launch.IsRunning && _benchSnapshot is { } snap && snap.ModelDisplay != _selModel.Display;
+        sb.AppendLine("将执行" + (stale ? "（重启后生效，当前运行的是另一个模型）" : string.Empty) + ": "
+                      + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
         sb.AppendLine();
 
         sb.AppendLine("模型: " + _selModel.Display);
@@ -343,6 +351,15 @@ public partial class MainForm : Form
         if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
         {
             _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
+
+            // 测速口径定格在**启动这一瞬**：此后用户改下拉不再影响已跑起来的服务，
+            // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
+            var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
+            var hp   = FindHostPort(args);
+            // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
+            _benchSnapshot = hp == null ? null
+                : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port);
+
             SetRunning();
             SetStatus("运行中", COk);
         }
@@ -379,7 +396,7 @@ public partial class MainForm : Form
     private void OnBenchClick(object? s, EventArgs e)
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
-        if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+        if (_benchSnapshot == null) { SetStatus("启动参数里没有 --host/--port，无法测速", CWarn); return; }
         if (_benchForm is { IsDisposed: false } && _benchFormGen == _benchRunGen)
         { _benchForm.Show(); _benchForm.Activate(); return; }
 
@@ -388,15 +405,13 @@ public partial class MainForm : Form
         if (_benchForm is { IsDisposed: false }) _benchForm.CloseForRecreate();
         _benchForm = null;
 
-        // 正在运行的服务就是按当前选择启动的：从最终参数列表（参数文件覆盖引擎默认）解析 --host/--port
-        var args = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
-        var hp = FindHostPort(args);
-        if (hp == null) { SetStatus("参数里没找到 --host/--port，无法测速", CWarn); return; }
+        // 口径一律取启动快照，不现读当前下拉 —— 运行期改选只影响下一次启动，不污染本次数据行
+        var snap = _benchSnapshot.Value;
 
         // LogBox.Lines：把引擎启动期日志（含 capacity 行）的快照带过去——测速窗后开，
         // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
-        _benchForm = new BenchForm(_launch, hp.Value.Host, hp.Value.Port, _selEngine.Name, _selEngine.Display,
-            _selModel.Display, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+        _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.Name, snap.Display,
+            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
         _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");
@@ -568,6 +583,7 @@ public partial class MainForm : Form
 
     private void OnEngineExited(int code) => Ui(() =>
     {
+        _benchSnapshot = null;   // 进程已退出：口径快照随之作废（下次启动重新定格）
         SetRunning();
         // 非 0 退出是失败信号，和「启动失败」用同一种红；0 正常退出回落成灰
         if (code != 0) StatusDot.ForeColor = CErr;

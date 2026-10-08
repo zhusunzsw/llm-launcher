@@ -470,7 +470,9 @@ public partial class MainForm : Form
     }
 
     /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。
-    /// 只做一次 try-listen 再立刻释放，不干扰真正要 bind 的子进程（时序上先于 Start）。</summary>
+    /// 只做一次 try-listen 再立刻释放，不干扰真正要 bind 的子进程（时序上先于 Start）。
+    /// ExclusiveAddressUse 必须显式置 true：Windows 上默认的 SO_REUSEADDR 语义允许在**已有监听**的
+    /// 端口上再 bind 成功（占端口惯用做法），那样预检会把占用中的端口误报为空闲。</summary>
     private static bool IsPortFree(string host, int port)
     {
         try
@@ -478,7 +480,7 @@ public partial class MainForm : Form
             var addr = System.Net.IPAddress.TryParse(host, out var ip)
                 ? ip
                 : System.Net.IPAddress.Loopback;
-            var l = new System.Net.Sockets.TcpListener(addr, port);
+            var l = new System.Net.Sockets.TcpListener(addr, port) { ExclusiveAddressUse = true };
             l.Start();
             l.Stop();
             return true;
@@ -501,7 +503,11 @@ public partial class MainForm : Form
                 try
                 {
                     var t = c.ConnectAsync(addr, port);
-                    ok = await Task.WhenAny(t, Task.Delay(600)) == t && !t.IsFaulted;
+                    if (await Task.WhenAny(t, Task.Delay(600)) == t)
+                    {
+                        await t;   // 必须 await：否则被拒的连接会把异常留成 unobserved
+                        ok = true;
+                    }
                 }
                 catch { ok = false; }
             }

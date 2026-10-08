@@ -69,7 +69,24 @@ public sealed class BenchForm : Form
     private readonly Button _runBtn   = MakeBtn("开始", 96, StartBg, TextC, StartBd);
     private readonly Button _stopBtn  = MakeBtn("停止", 70, Surface, RedC, StopBd);
     private readonly Button _histBtn  = MakeBtn("打开历史CSV", 108, Surface, TextC, BorderC);
-    private readonly Label _statusLbl = new() { AutoSize = true, ForeColor = DimC };
+    private readonly Label _statusLbl = new() { AutoSize = true, AutoEllipsis = true, ForeColor = DimC };
+
+    // 选项区标签：x/y 由 LayoutOptionRows() 在 OnLoad 里按实测宽度流式排（原因见该方法注释）
+    private readonly Label _lblLevel  = new() { Text = "级别", AutoSize = true, ForeColor = DimC };
+    private readonly Label _lblRounds = new() { Text = "轮数", AutoSize = true, ForeColor = DimC };
+    private readonly Label _lblCorpus = new() { Text = "语料", AutoSize = true, ForeColor = DimC };
+    private readonly Label _lblLadder = new() { Text = "长度阶梯", AutoSize = true, ForeColor = DimC };
+    private readonly Label _lblConc   = new() { Text = "并发", AutoSize = true, ForeColor = DimC };
+    private readonly Label _lvlHint = new()
+    {
+        AutoSize = true, ForeColor = DimC, Font = SmallFont,
+        Text = "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）",
+    };
+    private readonly Label _concHint = new()
+    {
+        AutoSize = true, ForeColor = DimC, Font = SmallFont,
+        Text = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队",
+    };
 
     private readonly CheckBox _ckCount = new() { Text = "数数字", AutoSize = true, Checked = true };
     private readonly CheckBox _ckRand  = new() { Text = "随机四位数", AutoSize = true, Checked = true };
@@ -120,7 +137,7 @@ public sealed class BenchForm : Form
         BackColor = FormBg;
         ForeColor = TextC;
         ClientSize = new Size(1080, 760);
-        MinimumSize = new Size(940, 660);
+        MinimumSize = new Size(880, 540);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
 
@@ -153,49 +170,12 @@ public sealed class BenchForm : Form
     {
         var top = new Panel { Dock = DockStyle.Top, Height = 140, BackColor = FormBg };
 
-        // 第 1 行：级别 + 轮数 + 说明
-        var l1 = Label("级别", 16, 15);
-        _rbFast.Location = new Point(56, 11);
-        _rbStd.Location = new Point(118, 11);
-        _rbFull.Location = new Point(196, 11);
+        // 第 1~3 行：这里只挂控件，x 全交给 OnLoad 的 LayoutOptionRows() 按实测宽度流式排。
+        // 绝不写死坐标——历史 bug：坐标是按 96dpi 手排的，125%/150% 屏上 AutoSize 宽度随字体涨
+        // 25%~50%，写死的 x 不涨 → 8px 间距被吃光，勾选框互相盖住（「散文」只剩一条缝）。
         _rbStd.Checked = true;
-        var l2 = Label("轮数", 286, 15);
-        _rounds.Location = new Point(324, 11);
         StyleNum(_rounds);
-        var levelHint = new Label
-        {
-            AutoSize = true, ForeColor = DimC, Font = SmallFont, Location = new Point(400, 15),
-            Text = "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）",
-        };
-
-        // 第 2 行：语料 + 长度阶梯 + 短出
-        var l3 = Label("语料", 16, 47);
-        // 坐标按实测 AutoSize 宽度排（9pt YaHei UI），控件间固定 8px 间距，杜绝重叠
-        _ckCount.Location = new Point(56, 43);      // 数数字 61w → 至 117
-        _ckRand.Location = new Point(125, 43);      // 随机四位数 85w → 至 210
-        _ckProse.Location = new Point(218, 43);     // 散文 48w → 至 266
-        _ckCustom.Location = new Point(274, 43);    // 自定义 61w → 至 335
         if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
-        var l4 = Label("长度阶梯", 343, 47);        // 54w → 至 397
-        _ck128.Location = new Point(405, 43);       // 61w → 至 466
-        _ck4k.Location = new Point(474, 43);        // 53w → 至 527
-        _ck16k.Location = new Point(535, 43);       // 61w → 至 596
-        _ck64k.Location = new Point(604, 43);       // 61w → 至 665
-        _ckShort.Location = new Point(673, 43);     // 短出128 70w → 至 743 (<760)
-
-        // 第 3 行：并发 + 专项开关
-        var l5 = Label("并发", 16, 79);
-        _ckCc2.Location = new Point(56, 75);
-        _ckCc4.Location = new Point(110, 75);
-        _ckCc8.Location = new Point(164, 75);
-        _ckReuse.Location = new Point(240, 75);
-        _ckPaging.Location = new Point(328, 75);
-        _ckGpu.Location = new Point(412, 75);
-        var ccHint = new Label
-        {
-            AutoSize = true, ForeColor = DimC, Font = SmallFont, Location = new Point(496, 79),
-            Text = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队",
-        };
 
         // 第 4 行：按钮 + 状态（面板高 140：三按钮统一 28 高 @ y=106，底边 134 + 6px 余量）
         _runBtn.Size = new Size(96, 28); _runBtn.Location = new Point(16, 106);
@@ -203,9 +183,9 @@ public sealed class BenchForm : Form
         _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(198, 106);
         _statusLbl.Location = new Point(330, 110);
 
-        foreach (var c in new Control[] { l1, _rbFast, _rbStd, _rbFull, l2, _rounds, levelHint,
-                 l3, _ckCount, _ckRand, _ckProse, _ckCustom, l4, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
-                 l5, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu, ccHint,
+        foreach (var c in new Control[] { _lblLevel, _rbFast, _rbStd, _rbFull, _lblRounds, _rounds, _lvlHint,
+                 _lblCorpus, _ckCount, _ckRand, _ckProse, _ckCustom, _lblLadder, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
+                 _lblConc, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu, _concHint,
                  _runBtn, _stopBtn, _histBtn, _statusLbl })
         {
             if (c is RadioButton or CheckBox) { c.ForeColor = TextC; c.BackColor = FormBg; }
@@ -214,7 +194,8 @@ public sealed class BenchForm : Form
 
         // 过程日志：标题独立 Top 停靠条（同主窗 LogHead 结构）。
         // 不能用浮动 Label + Fill 内衬：Fill 面板先加入 = z 序最前，会把浮动标题整个盖住。
-        var logPanel = new Panel { Dock = DockStyle.Top, Height = 120, BackColor = FormBg };
+        // Fill：日志拿中间全部剩余高度（结果表只占「表头 + 6 行」，其余都归日志）。
+        var logPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
         var logHead = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = FormBg };
         var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 7) };
         logHead.Controls.Add(logTitle);
@@ -237,16 +218,17 @@ public sealed class BenchForm : Form
         curveWrap.Controls.Add(curveHead);     // Top 后加
         curveWrap.Controls.Add(curveSep);      // Top 最末 = 区顶 1px 分隔线
 
-        // 结果表：外包一层，区顶同样加 1px 分隔线
-        var gridWrap = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
+        // 结果表：外包一层，区顶同样加 1px 分隔线。高度 = 表头 + 6 行（OnLoad 实测后定，见 LayoutGridArea）
+        var gridWrap = new Panel { Dock = DockStyle.Top, Height = 143, BackColor = FormBg };
         var gridSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
         gridWrap.Controls.Add(_grid);      // Fill 先加
         gridWrap.Controls.Add(gridSep);    // Top 后加
 
-        // Dock 逆 z 序：Fill 先加
+        // Dock 逆 z 序（最后加入的最先停靠）：top、gridWrap 依次吃顶部，curveWrap 吃底部，
+        // logPanel(Fill) 拿中间全部剩余 —— 日志是空间优先方。
+        Controls.Add(logPanel);
         Controls.Add(gridWrap);
         Controls.Add(curveWrap);
-        Controls.Add(logPanel);
         Controls.Add(top);
 
         _stopBtn.ForeColor = DimC;   // 未运行时灰
@@ -267,7 +249,8 @@ public sealed class BenchForm : Form
         _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _grid.MultiSelect = false;
         _grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-        _grid.RowTemplate.Height = 26;
+        _grid.ScrollBars = ScrollBars.Both;   // 行多竖向滚、窗口窄了横向滚（用户要求上下左右都能滚）
+        _grid.RowTemplate.Height = 20;        // 26→20：结果行压扁，省下的高度全给过程日志
         _grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
         {
             BackColor = Surface, ForeColor = DimC, SelectionBackColor = Surface, SelectionForeColor = DimC,
@@ -300,8 +283,10 @@ public sealed class BenchForm : Form
         Col("decodeP95", 66);
         Col("投机接受", 100);
         Col("cache%", 48);
+        // 备注列固定宽（原来 Fill：把剩余宽度全吸收，总宽永远等于视口 → 横向滚动条永远不出现）。
+        // 全文靠 Tooltip 看，这里 240 够放常见备注。
         _grid.Columns.Add("备注", "备注");
-        _grid.Columns[^1].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+        _grid.Columns[^1].Width = 240;
         _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
         _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
 
@@ -319,8 +304,57 @@ public sealed class BenchForm : Form
         _grid.CellMouseLeave += (_, _) => _tip.SetToolTip(_grid, null);
     }
 
-    private static Label Label(string text, int x, int y) =>
-        new() { Text = text, AutoSize = true, ForeColor = DimC, Location = new Point(x, y) };
+    // ================= 布局（OnLoad 里按实测尺寸排，不写死缩放坐标） =================
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        FitToWorkArea();
+        LayoutGridArea();
+        LayoutOptionRows();
+        // 状态文案满时截断成省略号，别顶出面板右边缘（原 AutoSize 无上限，长文案一路往右顶）
+        _statusLbl.MaximumSize = new Size((int)Math.Round(560 * DeviceDpi / 96f), 0);
+    }
+
+    /// <summary>把窗口夹进当前显示器工作区：1080x760 是 96dpi 逻辑值，高缩放小屏（1080p@150%
+    /// 工作区仅约 1280x672）放不下，整窗被屏幕边/任务栏裁掉，底部曲线区先遭殃。</summary>
+    private void FitToWorkArea()
+    {
+        var wa = Screen.FromPoint(Location).WorkingArea;
+        var w = Math.Clamp(ClientSize.Width, MinimumSize.Width, Math.Max(MinimumSize.Width, wa.Width - 16));
+        var h = Math.Clamp(ClientSize.Height, MinimumSize.Height, Math.Max(MinimumSize.Height, wa.Height - 16));
+        if (w != ClientSize.Width || h != ClientSize.Height) ClientSize = new Size(w, h);
+    }
+
+    /// <summary>结果表固定为「表头 + 6 行」高（表头高与行高随 DPI 变，必须实测后再定，用户要求
+    /// 一次能看全 6 行）。省下的高度全部还给过程日志（日志 Dock.Fill）。</summary>
+    private void LayoutGridArea()
+    {
+        _grid.CreateControl();                 // 先建句柄：确保表头高已按实际 DPI 定下来再读
+        var sixRows = _grid.ColumnHeadersHeight + 6 * _grid.RowTemplate.Height + 1;
+        if (_grid.Parent is { } wrap)
+            wrap.Height = Math.Max(sixRows, (int)Math.Round(143 * DeviceDpi / 96f));  // 143 = 96dpi 下「表头+6行」
+    }
+
+    /// <summary>选项区三行只固定 y，x = 上一控件右边缘 + 间距（间距随 DPI 缩放）。宽度取控件自己的
+    /// AutoSize 实测值，所以任意 DPI 下都不会重叠。</summary>
+    private void LayoutOptionRows()
+    {
+        var sf = DeviceDpi / 96f;
+
+        void Row(params (Control C, int Y)[] items)
+        {
+            var x = (int)Math.Round(16 * sf);
+            var gap = (int)Math.Round(8 * sf);
+            foreach (var (c, y) in items) { c.Location = new Point(x, y); x = c.Right + gap; }
+        }
+
+        Row((_lblLevel, 15), (_rbFast, 11), (_rbStd, 11), (_rbFull, 11), (_lblRounds, 15), (_rounds, 11), (_lvlHint, 15));
+        Row((_lblCorpus, 47), (_ckCount, 43), (_ckRand, 43), (_ckProse, 43), (_ckCustom, 43), (_lblLadder, 47),
+            (_ck128, 43), (_ck4k, 43), (_ck16k, 43), (_ck64k, 43), (_ckShort, 43));
+        Row((_lblConc, 79), (_ckCc2, 75), (_ckCc4, 75), (_ckCc8, 75), (_ckReuse, 75), (_ckPaging, 75),
+            (_ckGpu, 75), (_concHint, 79));
+    }
 
     private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd) => new()
     {

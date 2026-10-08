@@ -72,11 +72,24 @@ public sealed class BenchRequest
 /// 约定在后台线程跑。</summary>
 public sealed class BenchmarkService
 {
+    // 连接复用（静态单实例）：每请求 new HttpClient → 每条请求一次 TCP 握手 + 引擎侧 TIME_WAIT 堆积
+    // （L3 全面测几百个请求）。超时不设在 HttpClient.Timeout 上——那是全局的，且 ResponseHeadersRead
+    // 语义下对「读流中途卡死」覆盖不明确；改由每次请求的 linked CTS CancelAfter 控制（见 RunOnce）。
+    private static readonly HttpClient Http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+    })
+    { Timeout = Timeout.InfiniteTimeSpan };
+
     // ================= 单请求 =================
 
     public SingleBenchResult RunOnce(BenchRequest rq)
     {
         var sw = Stopwatch.StartNew();
+        // 超时 + 取消合成一个 token（声明在 try 外：catch 过滤器要靠它区分「用户取消」与「超时」）。
+        // 读流期间靠注册的 Dispose 回调掩断——HttpClient.Timeout 覆盖不了这条路径。
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(rq.Cancel);
+        cts.CancelAfter(TimeSpan.FromSeconds(rq.TimeoutSeconds));
         try
         {
             // 随机盐放最前：KV 前缀复用会让第二轮起 TTFT 掉到毫秒级，测的是缓存命中不是 prefill
@@ -96,12 +109,11 @@ public sealed class BenchmarkService
             // 发请求前记水位：水位之后出现的 req# started/done 行才是本次请求的
             var watermark = rq.UseEngineLine ? CurrentSeq() : 0L;
 
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(rq.TimeoutSeconds) };
             using var reqMsg = new HttpRequestMessage(HttpMethod.Post, $"http://{rq.Host}:{rq.Port}/v1/chat/completions")
             {
                 Content = new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json"),
             };
-            using var resp = http.Send(reqMsg, HttpCompletionOption.ResponseHeadersRead);
+            using var resp = Http.Send(reqMsg, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!resp.IsSuccessStatusCode)
             {
                 var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
@@ -109,8 +121,8 @@ public sealed class BenchmarkService
             }
 
             var respStream = resp.Content.ReadAsStream();
-            // 取消 → Dispose 流：ReadLine 立刻抛 IOException，长预填也能及时收手
-            using var reg = rq.Cancel.Register(() => { try { respStream.Dispose(); } catch { } });
+            // 取消/超时 → Dispose 流：ReadLine 立刻抛 IOException，长预填也能及时收手
+            using var reg = cts.Token.Register(() => { try { respStream.Dispose(); } catch { } });
 
             var ttft = -1.0;
             var pTok = 0;
@@ -123,7 +135,7 @@ public sealed class BenchmarkService
 
             using var reader = new StreamReader(respStream, Encoding.UTF8);
             string? line;
-            while (!rq.Cancel.IsCancellationRequested && (line = reader.ReadLine()) != null)
+            while (!cts.Token.IsCancellationRequested && (line = reader.ReadLine()) != null)
             {
                 if (!line.StartsWith("data:")) continue;
                 var data = line.Substring(5).Trim();
@@ -181,6 +193,13 @@ public sealed class BenchmarkService
 
             var total = sw.Elapsed.TotalMilliseconds;
 
+            // 掐在两行之间的窄竞态：token 恰在 ReadLine 返回之后、循环条件判定之前触发——
+            // 不判的话会拿着半截数据当成功结果返回
+            if (cts.IsCancellationRequested)
+                return rq.Cancel.IsCancellationRequested
+                    ? new SingleBenchResult { Ok = false, Cancelled = true, Error = "已取消", MaxTokens = rq.MaxTokens }
+                    : new SingleBenchResult { Ok = false, Error = $"请求超时（>{rq.TimeoutSeconds}s）", MaxTokens = rq.MaxTokens };
+
             // NInfer 权威读数在控制台 req#N done 行（llama.cpp 不打这种行 → 不等待、零开销）
             var done = rq.UseEngineLine ? WaitEngineDone(watermark) : null;
 
@@ -217,6 +236,10 @@ public sealed class BenchmarkService
         catch (Exception) when (rq.Cancel.IsCancellationRequested)
         {
             return new SingleBenchResult { Ok = false, Cancelled = true, Error = "已取消", MaxTokens = rq.MaxTokens };
+        }
+        catch (Exception) when (cts.IsCancellationRequested)   // 用户没取消但 token 触发 = 超时
+        {
+            return new SingleBenchResult { Ok = false, Error = $"请求超时（>{rq.TimeoutSeconds}s）", MaxTokens = rq.MaxTokens };
         }
         catch (Exception ex)
         {

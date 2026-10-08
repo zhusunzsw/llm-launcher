@@ -163,17 +163,18 @@ public sealed class BenchForm : Form
 
         // 第 2 行：语料 + 长度阶梯 + 短出
         var l3 = Label("语料", 16, 47);
-        _ckCount.Location = new Point(56, 43);
-        _ckRand.Location = new Point(120, 43);
-        _ckProse.Location = new Point(208, 43);
-        _ckCustom.Location = new Point(260, 43);
+        // 坐标按实测 AutoSize 宽度排（9pt YaHei UI），控件间固定 8px 间距，杜绝重叠
+        _ckCount.Location = new Point(56, 43);      // 数数字 61w → 至 117
+        _ckRand.Location = new Point(125, 43);      // 随机四位数 85w → 至 210
+        _ckProse.Location = new Point(218, 43);     // 散文 48w → 至 266
+        _ckCustom.Location = new Point(274, 43);    // 自定义 61w → 至 335
         if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
-        var l4 = Label("长度阶梯", 328, 47);
-        _ck128.Location = new Point(388, 43);
-        _ck4k.Location = new Point(451, 43);
-        _ck16k.Location = new Point(503, 43);
-        _ck64k.Location = new Point(555, 43);
-        _ckShort.Location = new Point(607, 43);
+        var l4 = Label("长度阶梯", 343, 47);        // 54w → 至 397
+        _ck128.Location = new Point(405, 43);       // 61w → 至 466
+        _ck4k.Location = new Point(474, 43);        // 53w → 至 527
+        _ck16k.Location = new Point(535, 43);       // 61w → 至 596
+        _ck64k.Location = new Point(604, 43);       // 61w → 至 665
+        _ckShort.Location = new Point(673, 43);     // 短出128 70w → 至 743 (<760)
 
         // 第 3 行：并发 + 专项开关
         var l5 = Label("并发", 16, 79);
@@ -297,13 +298,18 @@ public sealed class BenchForm : Form
         _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
         _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
 
-        // 备注列全文用 Tooltip 展示（⚠ 警告文本最长 40+ 字符，列宽放不下）
+        // 备注列全文用 Tooltip 展示（⚠ 警告文本最长 40+ 字符，列宽放不下）。
+        // 每次进入单元格都显式 SetToolTip（非备注列传 null 清空）：
+        // 若只在「备注」时设、其它时候不清，旧提示会残留到超时（默认 500ms），
+        // 快速在多个备注行之间移动时会出现提示框残留/叠影，看似重复。
         _grid.CellMouseEnter += (_, e) =>
         {
-            if (e.RowIndex >= 0 && _grid.Columns[e.ColumnIndex].Name == "备注")
-                _tip.SetToolTip(_grid, _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString() ?? "");
+            var val = (e.RowIndex >= 0 && _grid.Columns[e.ColumnIndex].Name == "备注")
+                ? _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value?.ToString()
+                : null;
+            _tip.SetToolTip(_grid, val);
         };
-        _grid.CellMouseLeave += (_, _) => _tip.SetToolTip(_grid, "");
+        _grid.CellMouseLeave += (_, _) => _tip.SetToolTip(_grid, null);
     }
 
     private static Label Label(string text, int x, int y) =>

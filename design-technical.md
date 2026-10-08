@@ -79,9 +79,14 @@ LlmLauncher/
 │   ├── LauncherService.cs        # 命令构建 + Process + 日志 + 停止
 │   ├── BenchmarkService.cs       # 单请求测速引擎 + 引擎行收集/req# 行解析（见 §8.5）
 │   ├── BenchmarkRunner.cs        # 场景编排：预热多轮/三语料/阶梯/并发/复用/换页/GPU/CSV（见 §8.5）
-│   └── CorpusGen.cs              # 三语料生成（数数字/随机四位数/散文）
-└── bench-history.csv             # 测速历史（运行时生成于 AppRoot，UTF-8 BOM）
+│   ├── CorpusGen.cs              # 三语料生成（数数字/随机四位数/散文）
+│   ├── UiState.cs                # 界面状态（上次引擎/模型选择）读写 ui-state.json
+│   └── LogFile.cs                # 引擎输出落盘：logs/engine-<时间戳>.log，只留最近 10 个
+└── bench-history.csv             # 测速历史（运行时生成于 AppRoot，UTF-8 BOM；按 historyRuns 裁到最近 N 次）
 ```
+
+运行时旁生文件（都在 AppRoot = config.json 所在目录，均不进仓库）：`ui-state.json`（界面状态）、
+`config.json.bak`（`SaveModelEnv` 写回前备份，`JsonNode` 重写会丢注释）、`logs/`（引擎输出副本，留 10 个）。
 
 > `Tests/` 已于 2026-09-24 按用户要求移除；`README.md` 未落地（文档即 design.md / design-technical.md）。
 
@@ -255,13 +260,19 @@ public sealed class Param
 >   "model": "",                 // 空 = 不发该字段（llama-server 不匹配会 404）
 >   "reasoningEffort": "none",   // 空 = 不发；none 防思考吃掉 max_tokens
 >   "rounds": 3,                 // 每场景正式轮数（预热 1 轮自动丢弃）
->   "timeoutSeconds": 300
+>   "timeoutSeconds": 300,
+>   "historyRuns": 10            // bench-history.csv 只保留最近多少次运行（0 = 不裁）
 > }
 > ```
 > 口径对齐 NInfer 复现白皮书 §8.5「短测」：数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+
 > 1000 token 出 + `temperature=0`（代码固定）+ 关思考。散文/思考题面实测会把 decode 拉低 3~6 倍
 > （投机接受率 91.5% vs 28.8%），测不出引擎真实速度。其余场景选项（语料/阶梯/并发/专项）在测速窗勾选，
 > 不进 config。读数来源与解析见 §8.5。
+>
+> **历史裁剪（2026-10-08 新增 `historyRuns`）**：`BenchmarkRunner.TrimHistoryFile` 按「同一时间戳 =
+> 同一次运行（一次运行写多行场景）」取末 N 组，并在每次落盘后重写整个文件——重写同时归一化老行的
+> 时间列、清掉列错位修复留下的空行/残行。写入侧一次运行只取一次 `DateTime.Now`（原先逐行取，跨秒
+> 即被切成两次运行）。
 
 ### 4.2 `ConfigService.cs`
 > 用 `System.Text.Json` 的强类型反序列化（中文键名直接映射），**不要手工走 `JsonDocument`**：旧版正是在这里写出了
@@ -301,6 +312,8 @@ public sealed class BenchmarkConfig
     [JsonPropertyName("reasoningEffort")] public string ReasoningEffort { get; set; } = "none";
     [JsonPropertyName("rounds")]          public int Rounds { get; set; } = 3;
     [JsonPropertyName("timeoutSeconds")]  public int TimeoutSeconds { get; set; } = 300;
+    /// <summary>bench-history.csv 只保留最近多少次运行（0 = 不裁）。</summary>
+    [JsonPropertyName("historyRuns")]     public int HistoryRuns { get; set; } = 10;
 }
 
 public sealed class EngineConfig
@@ -1112,6 +1125,9 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
   **语料种子**/备注；种子+场景长度可复现随机数语料）——换引擎版本或改参数后跑一轮即可对比；
   **速度数连同口径一起入行**。2026-10-08 修复：b36246a 起数据行漏写题面tok（整行相对表头左移一格），
   已补列并把存量 24 行错位数据脚本右移修复（题面列留空——该值当时未落盘）。
+  **落盘后按 `测速.historyRuns`（默认 10）裁剪**：同一时间戳 = 同一次运行，取末 N 组，其余删除；
+  重写时同步归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`，避免 Excel 排序失真）
+  并丢弃时间列为空的脏行/残行。写入侧一次运行只调一次 `DateTime.Now`（原先逐行取，跨秒即被当成两次运行）。
 
 ---
 

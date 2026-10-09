@@ -30,7 +30,7 @@ public partial class MainForm : Form
     /// <summary>测速口径 = **启动那一刻**的引擎/模型/host/port 快照（null = 启动时没解析出 host/port，无法测速）。
     /// 不能在点「测速」时现读 _selEngine/_selModel：运行期两个下拉不禁用，改选后新建测速窗会把 B 的模型名
     /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。</summary>
-    private (string Name, string Display, string ModelDisplay, string Host, int Port)? _benchSnapshot;
+    private (string Name, string Display, string ModelDisplay, string Host, int Port, string? ApiKey)? _benchSnapshot;
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
@@ -421,7 +421,8 @@ public partial class MainForm : Form
             // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
             // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
             _benchSnapshot = hp == null ? null
-                : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port);
+                : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
+                   FindApiKey(args));
 
             SetRunning();
             SetStatus("运行中", COk);
@@ -477,7 +478,7 @@ public partial class MainForm : Form
         // LogBox.Lines：把引擎启动期日志（含 capacity 行）的快照带过去——测速窗后开，
         // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
         _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.Name, snap.Display,
-            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines);
+            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines, snap.ApiKey);
         _benchForm.Notify += (title, body) => Ui(() => ShowBalloon(title, body));
         _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
@@ -495,6 +496,21 @@ public partial class MainForm : Form
             else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
         }
         return host != null && port > 0 ? (host, port) : null;
+    }
+
+    /// <summary>从最终参数列表解析 <c>--api-key</c>，供测速请求带 Authorization 头。
+    /// 引擎允许重复该 flag（多个 key 累加）与逗号分隔多 key（KVMem README「API keys are additive」），
+    /// 客户端任选其一即可 —— 取最后一次出现的第一个 key。
+    /// ponytail: 不解析 <c>--api-key-file</c>（读文件取 key）；现网模型 txt 只用 --api-key，
+    /// 真有人用文件写法时在此处补 File.ReadAllLines 取首个非注释行即可。</summary>
+    private static string? FindApiKey(IReadOnlyList<string> args)
+    {
+        string? key = null;
+        for (var i = 0; i + 1 < args.Count; i++)
+            if (args[i] == "--api-key")
+                key = args[i + 1].Split(',')[0].Trim();
+
+        return string.IsNullOrEmpty(key) ? null : key;
     }
 
     /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。

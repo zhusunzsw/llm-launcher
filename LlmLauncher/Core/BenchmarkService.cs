@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -49,6 +50,9 @@ public sealed class BenchRequest
     public required string Host { get; init; }
     public required int Port { get; init; }
     public string Model { get; init; } = "";              // 空 = 不发（llama-server 不匹配会 404）
+    /// <summary>启动参数里的 <c>--api-key</c>：非空则请求带 <c>Authorization: Bearer</c>。
+    /// 引擎开了鉴权而这里不发 → 所有测速请求 401，读数全空。</summary>
+    public string? ApiKey { get; init; }
     public string Prompt { get; init; } = "";
     /// <summary>多轮消息（复用测试）：非空时忽略 Prompt；RunOnce 内部 DeepClone，可跨轮复用。</summary>
     public JsonArray? Messages { get; init; }
@@ -113,6 +117,9 @@ public sealed class BenchmarkService
             {
                 Content = new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json"),
             };
+            // 引擎开了 --api-key 时，无头请求一律 401（KVMem README：clients send Authorization: Bearer）
+            if (!string.IsNullOrEmpty(rq.ApiKey))
+                reqMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", rq.ApiKey);
             using var resp = Http.Send(reqMsg, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!resp.IsSuccessStatusCode)
             {

@@ -43,6 +43,7 @@ public sealed class BenchForm : Form
     private readonly string _engineDisplay;
     private readonly string _engineName;             // 判 llama 系（发 stream_options）
     private readonly string _modelDisplay;
+    private readonly string? _apiKey;               // 启动参数里的 --api-key；null = 引擎未开鉴权
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
     private readonly string _appRoot;                // bench-history.csv 落点
     private readonly BenchmarkService _svc = new();  // 引擎行收集器（窗体持有，跨次运行复用）
@@ -120,12 +121,14 @@ public sealed class BenchForm : Form
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
     public BenchForm(LauncherService launch, string host, int port, string engineName, string engineDisplay,
-                     string modelDisplay, BenchmarkConfig cfg, string appRoot, string[] existingLog)
+                     string modelDisplay, BenchmarkConfig cfg, string appRoot, string[] existingLog,
+                     string? apiKey = null)
     {
         _launch = launch;
         _host = host; _port = port;
         _engineName = engineName; _engineDisplay = engineDisplay;
         _modelDisplay = modelDisplay;
+        _apiKey = apiKey;
         _cfg = cfg; _appRoot = appRoot;
 
         // 引擎历史行先喂给收集器（capacity 行在启动期就打过了，窗体后开拿不到实时行）
@@ -432,7 +435,7 @@ public sealed class BenchForm : Form
         AppendLog($"[开始] {_engineDisplay} · {_modelDisplay} · 级别 {o.Level} · max_tokens {o.MaxTokens} · "
                 + $"reasoning_effort {(o.ReasoningEffort.Length == 0 ? "不发" : o.ReasoningEffort)} · 超时 {o.TimeoutSeconds}s");
 
-        _runner = new BenchmarkRunner(_svc, _host, _port, _cfg.Model ?? "");
+        _runner = new BenchmarkRunner(_svc, _host, _port, _cfg.Model ?? "", _apiKey);
         _runner.LogLine += l => Ui(() => AppendLog(l));
         _runner.ScenarioDone += r => Ui(() => AddRow(r));
         _runner.AllDone += rows => Ui(() => FinishRun(rows));

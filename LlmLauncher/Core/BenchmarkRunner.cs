@@ -81,6 +81,7 @@ public sealed class BenchmarkRunner
     private readonly string _host;
     private readonly int _port;
     private readonly string _model;
+    private readonly string? _apiKey;                    // 启动参数里的 --api-key；空 = 不发 Authorization
     private readonly int _seed = Random.Shared.Next();   // 随机数语料的种子（本次运行内可复现）
 
     private readonly CancellationTokenSource _cts = new();
@@ -98,9 +99,9 @@ public sealed class BenchmarkRunner
     /// <summary>GPU 采样汇总（跑完才有内容；不可用为空）。</summary>
     public string GpuSummary { get; private set; } = "";
 
-    public BenchmarkRunner(BenchmarkService svc, string host, int port, string model)
+    public BenchmarkRunner(BenchmarkService svc, string host, int port, string model, string? apiKey = null)
     {
-        _svc = svc; _host = host; _port = port; _model = model;
+        _svc = svc; _host = host; _port = port; _model = model; _apiKey = apiKey;
     }
 
     public void Stop() => _cts.Cancel();
@@ -325,6 +326,7 @@ public sealed class BenchmarkRunner
             Host = _host,
             Port = _port,
             Model = _model,
+            ApiKey = _apiKey,
             Prompt = messages == null ? BuildPrompt(sc) : "",
             Messages = messages,
             MaxTokens = outTokens,

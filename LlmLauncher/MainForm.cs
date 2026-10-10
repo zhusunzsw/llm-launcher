@@ -24,6 +24,7 @@ public partial class MainForm : Form
     private readonly UiState         _ui;                 // 上次的引擎/模型选择（跨重启）
     private readonly LogFile         _logFile = new();    // 引擎输出的磁盘副本（UI 只留 2000 行）
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
+    private MonitorForm? _monitorForm;         // 性能面板（同上：非模态单实例，与引擎生命周期无关）
     private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
     private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
 
@@ -94,6 +95,7 @@ public partial class MainForm : Form
         _launch.Exited  += OnEngineExited;
 
         BenchBtn.Click += OnBenchClick;
+        MonitorBtn.Click += OnMonitorClick;
 
         SetupTray();
         SetRunning();
@@ -483,6 +485,20 @@ public partial class MainForm : Form
         _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");
+    }
+
+    // ---------------- 性能监控（独立窗口：电脑性能 + 实时 tok/s / draft 命中）----------------
+    private void OnMonitorClick(object? s, EventArgs e)
+    {
+        // 与「测速」不同：面板不依赖服务，未启动时也照常看 CPU/内存/GPU（那正是它的一半用途）
+        if (_monitorForm is { IsDisposed: false }) { _monitorForm.Show(); _monitorForm.Activate(); return; }
+
+        // 引擎族决定解析哪一族实时格式串（gguf = llama.cpp 系 / ninfer = NInfer）；
+        // 未启动时按当前下拉选中的引擎给，够用——面板起来后引擎重启也不换族（用户重开面板即可）。
+        var fmt = _selEngine?.ModelFormat ?? string.Empty;
+        _monitorForm = new MonitorForm(_launch, fmt, _selEngine?.Display ?? "未选择引擎", LogBox.Lines);
+        _monitorForm.Show(this);
+        SetStatus("性能面板已打开");
     }
 
     /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>

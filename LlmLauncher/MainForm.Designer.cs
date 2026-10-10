@@ -15,6 +15,7 @@ partial class MainForm
     private Button        StartBtn;
     private Button        StopBtn;
     private Button        BenchBtn;
+    private Button        MonitorBtn;
     private RichTextBox   LogBox;
     private Label         StatusLbl;
     private ToolTip       StatusTip;
@@ -131,10 +132,10 @@ partial class MainForm
         BottomPanel = new Panel { Dock = DockStyle.Bottom, Size = new Size(1020, 56), BackColor = FormBg };
         StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(16, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
         // AutoSize 关掉才能截断：AutoSize 的 Label 会顶宽到文字全长，把右侧按钮顶出可视区（原实现无上限）。
-        // 宽度 = 最左按钮(BenchBtn x=732) - 16 间隙 - 左起点 38；AutoEllipsis 只画省略号，全文交给 ToolTip。
+        // 宽度 = 最左按钮(BenchBtn x=654) - 16 间隙 - 左起点 38；AutoEllipsis 只画省略号，全文交给 ToolTip。
         StatusLbl = new Label {
             Text = "已停止", AutoSize = false, AutoEllipsis = true,
-            Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 16 - 38, 18),
+            Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70 - 16 - 38, 18),
             ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
         };
         StatusTip = new ToolTip();
@@ -156,8 +157,11 @@ partial class MainForm
         StopBtn.FlatAppearance.BorderColor = StopBd;
         StopBtn.FlatAppearance.BorderSize = 1;
         BenchBtn = MakeGhostButton("测速", 70);
-        BenchBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70, 14);   // 「停止」左侧
+        BenchBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70, 14);   // 「监控」左侧
         BenchBtn.Anchor = AnchorStyles.Right;
+        MonitorBtn = MakeGhostButton("监控", 70);
+        MonitorBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70, 14);          // 「停止」左侧
+        MonitorBtn.Anchor = AnchorStyles.Right;
 
         // ────────── 组装 ──────────
         SelectPanel.Controls.Add(EngineLbl);
@@ -183,6 +187,7 @@ partial class MainForm
         BottomPanel.Controls.Add(StartBtn);
         BottomPanel.Controls.Add(StopBtn);
         BottomPanel.Controls.Add(BenchBtn);
+        BottomPanel.Controls.Add(MonitorBtn);
 
         // Dock 解析按逆 z 序：Fill 先加，Bottom 次之，Top 自上而下依次后加
         this.Controls.Add(LogPanel);

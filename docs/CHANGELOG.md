@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-10-10 — 修复：Tab 顺序与视觉相反；新增 Ctrl+F / F3 快捷键
+
+- **症状**：键盘用户第一次按 Tab 落在**日志区**（页面中段），再往上跳到底部按钮、命令卡，
+  最后才轮到最上面的引擎/模型下拉 —— 与视觉顺序正好相反。
+- **根因**：`Controls.Add` 的加入顺序同时决定自动 `TabIndex`，而停靠面板**必须**按逆 z 序加入
+  （`LogPanel` → `BottomPanel` → `CmdPanel` → `SelectPanel`，见布局铁律），自动编号因此天然是反的。
+  全工程四个 Designer 里 `TabIndex` 字面量出现 **0 次**。`LogPanel` 内同样是 `LogBox` 先加、排在其 `LogHead` 之前。
+- **改动**：四个面板与 `LogHead`/`LogBox` 显式指定 `TabIndex` 对齐视觉自上而下；
+  `KeyPreview = true` + `OnMainKeyDown` 提供 `Ctrl+F`（聚焦查找框）/`F3`（找下一个）。
+- **实测**：改前 Tab 序列从 `RichTextBox(LogBox)` 起步；改后从引擎下拉开始、自上而下走完。
+  `AcceptButton`/`CancelButton` 仍为 null（主窗无「默认按钮」语义，属有意保留）。
+
 ## 2026-10-10 — 新增：日志查找、导出与日志目录入口
 
 - **症状**：日志封顶 2000 行，靠肉眼找 `error` 不现实；`LogFile` 轮转保留的 10 个 `engine-*.log`

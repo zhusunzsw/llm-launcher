@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`
-> 校对：aac1afb
+> 校对：ff8dba1
 
 ## 0. 一句话
 

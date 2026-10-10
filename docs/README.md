@@ -20,12 +20,12 @@
 | 文件 | 内容 | 覆盖源码 |
 |---|---|---|
 | [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
-| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `config.json.bak` 语义 | `3.功能实现/ConfigService.cs` |
-| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/ParamService.cs` |
-| [`modules/discovery.md`](modules/discovery.md) | `2.全局变量/` 实体字段表 + 引擎/模型枚举与对应规则 | `2.全局变量/`、`3.功能实现/EngineService.cs`、`3.功能实现/ModelService.cs` |
-| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、命令构建、启动代数与停止语义 | `3.功能实现/ParamService.cs`、`3.功能实现/LauncherService.cs` |
-| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/BenchmarkService.cs`、`3.功能实现/BenchmarkRunner.cs`、`3.功能实现/CorpusGen.cs` |
-| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `3.功能实现/SystemSampler.cs`、`3.功能实现/LiveGenParser.cs` |
+| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `config.json.bak` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs` |
+| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs` |
+| [`modules/discovery.md`](modules/discovery.md) | `2.全局变量/` 实体字段表 + 引擎/模型枚举与对应规则 | `2.全局变量/`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
+| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、命令构建、启动代数与停止语义 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LauncherService.cs` |
+| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
+| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs` |
 | [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `1.窗体界面/BenchForm.cs`、`1.窗体界面/MonitorForm.cs`、`1.窗体界面/EnvDialog.cs` |
 | [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项（含未决项） | 全局 |
@@ -37,9 +37,9 @@
 ### R1 文档不复制源码
 引用一律写成 `路径/文件.cs:符号名`。
 
-- ✅ `LlmLauncher/3.功能实现/LauncherService.cs:Start`
+- ✅ `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start`
 - ❌ 贴一整段 `Start` 的实现
-- ❌ `LlmLauncher/3.功能实现/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
+- ❌ `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
 
 检查（`grep -v ❌` 是为了放过本页上面那条反例）：
 ```bash
@@ -93,12 +93,14 @@ done
 
 **检查二：引用有效性**
 ```bash
-grep -rhoE 'LlmLauncher/[A-Za-z/]+\.cs:[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
+grep -rhoE 'LlmLauncher/[^ `））、，]+\.cs:[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
 while IFS=: read -r p s; do
   [ -f "$p" ] || { echo "缺文件: $p"; continue; }
   grep -q "\b$s\b" "$p" || echo "缺符号: $p:$s"
 done
 ```
+> 路径字符类必须放行中文与数字 —— 目录名形如 `3.功能实现/1.配置与状态/`，
+> 旧的 `[A-Za-z/]` 会静默漏掉全部这类引用（漏检 = 检查形同不存在）。
 
 > 不引入文档站工具链（Docusaurus / Vale / markdownlint）。上面两段覆盖了可自动化的部分，零新依赖；等文档过 50 个文件再考虑。
 

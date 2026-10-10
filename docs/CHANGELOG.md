@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-10-10 — 3.功能实现/ 按模块再分五层
+
+- `ff8dba1` 12 个服务纯 `git mv` 分入五个模块子目录，**0 行代码改动**：
+  `1.配置与状态/`（ConfigService · UiState）、`2.引擎与模型/`（EngineService · ModelService · ParamService）、
+  `3.启动与日志/`（LauncherService · LogFile）、`4.测速基准/`（BenchmarkService · BenchmarkRunner · CorpusGen）、
+  `5.性能监控/`（SystemSampler · LiveGenParser）。
+- 分组口径不是新发明的：直接对齐 `docs/modules/` 已有的四个主题文档（discovery / launch / bench /
+  monitor）+ 配置状态，**代码树与文档边界一一对应**，改某功能时看哪个目录、读哪篇文档不用再翻译一次。
+- 检查二的正则字符类同步修好：旧的 `LlmLauncher/[A-Za-z/]+\.cs` 匹配不到中文目录，会把这类引用
+  **静默漏检**（漏检的检查等于不存在）；改为 `[^ `））、，]+` 后能真正覆盖。
+
 ## 2026-10-10 — 源码目录重排（窗体 / 全局变量 / 功能实现）
 
 - `aac1afb` 21 个源文件纯 `git mv` 分入三个中文目录，**0 行代码改动**：

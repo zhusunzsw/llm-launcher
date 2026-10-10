@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：aac1afb
+> 校对：ff8dba1
 
 ## 0. 目标与边界
 
@@ -61,28 +61,33 @@ llm-launcher/                    # 仓库根
 │   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
 │   │                            #   BenchForm.cs / MonitorForm.cs / EnvDialog.cs（后三者纯代码建窗）
 │   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
-│   ├── 3.功能实现/              # 见下表
+│   ├── 3.功能实现/              # 五个模块子目录，见下表
+│   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
+│   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
+│   │   ├── 3.启动与日志/        # LauncherService.cs · LogFile.cs
+│   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
+│   │   └── 5.性能监控/          # SystemSampler.cs · LiveGenParser.cs
 │   └── bench-history.csv        # 测速历史（运行时生成，git 忽略）
 ├── docs/                        # 本目录（文档主体）
 └── AGENTS.md                    # 入口
 ```
 
-**`3.功能实现/` 文件一览**：
+**`3.功能实现/` 文件一览**（分组对齐 `docs/modules/` 的四个主题文档 + 配置状态）：
 
 | 文件 | 职责 | 详见 |
 |---|---|---|
-| `ConfigService.cs` | 配置读取 + AppRoot 定位 | [`reference/config.md`](reference/config.md) |
-| `EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
-| `ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
-| `ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
-| `LauncherService.cs` | 命令构建 + Process + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
-| `BenchmarkService.cs` | 单请求测速 + 引擎行收集 / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
-| `BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
-| `CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
-| `UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
-| `LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
-| `SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
-| `LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft | [`modules/monitor.md`](modules/monitor.md) |
+| `1.配置与状态/ConfigService.cs` | 配置读取 + AppRoot 定位 | [`reference/config.md`](reference/config.md) |
+| `1.配置与状态/UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
+| `2.引擎与模型/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
+| `2.引擎与模型/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
+| `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
+| `3.启动与日志/LauncherService.cs` | 命令构建 + Process + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
+| `4.测速基准/BenchmarkService.cs` | 单请求测速 + 引擎行收集 / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
+| `4.测速基准/BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
+| `4.测速基准/CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
+| `5.性能监控/SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
+| `5.性能监控/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft | [`modules/monitor.md`](modules/monitor.md) |
 
 **exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
 同名 exe 重名问题真实存在（历史上 `engines/ninfer/` 下曾有两个 `ninfer-serve.exe`），

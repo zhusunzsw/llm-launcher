@@ -918,9 +918,10 @@ public partial class MainForm : Form
 
         // 配置类引擎（strata）：模型文件本身就是参数文件，直接开它 —— 没有「新建同名 .txt」这一说
         // （那个 .txt 对这个引擎毫无意义：引擎参数在 json 的 args 里，见 Engine.ModelIsConfigFile）。
+        // 走系统默认程序（用户要求：没有关联就让它弹「你要如何打开这个文件？」自己选，不指定软件）。
         if (_selEngine is { ModelIsConfigFile: true })
         {
-            OpenInNotepad(_selModel.Path);
+            OpenFile(_selModel.Path, "参数文件");
             return;
         }
 
@@ -941,7 +942,8 @@ public partial class MainForm : Form
         OpenFile(_selModel.ParamPath, "参数文件");
     }
 
-    /// <summary>用系统默认程序打开一个文件；失败只提示不抛。<paramref name="what"/> 只用于状态栏措辞。</summary>
+    /// <summary>用系统默认程序打开一个文件；失败只提示不抛。<paramref name="what"/> 只用于状态栏措辞。
+    /// 没有文件关联时由 Windows 自己弹「你要如何打开这个文件？」—— 选什么由用户定，这里不指定软件。</summary>
     private void OpenFile(string path, string what)
     {
         try
@@ -952,23 +954,6 @@ public partial class MainForm : Form
         catch (Exception ex)
         {
             SetStatus($"打开{what}失败：" + ex.Message, CErr);
-            MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
-    /// <summary>用记事本打开文件。**不走 <see cref="OpenFile"/> 的 shell 关联** —— 本机 `.strata` / `.json`
-    /// 都没有文件关联，<c>UseShellExecute</c> 会弹 Windows 的「你要如何打开这个文件？」选择框，
-    /// 正是用户要避开的那个框。记事本每台 Windows 都有，直接点名最省事。</summary>
-    private void OpenInNotepad(string path)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute = true });
-            SetStatus("已打开参数文件：" + Path.GetFileName(path));
-        }
-        catch (Exception ex)
-        {
-            SetStatus("打开参数文件失败：" + ex.Message, CErr);
             MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }

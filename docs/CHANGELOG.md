@@ -6,6 +6,22 @@
 
 ---
 
+## 2026-10-11 — 更正：「打开参数文件」改回走系统默认程序，不点名记事本
+
+- **来源**：用户原话「让他弹这个框就行，你不要指定打开软件」。
+- **上一版的错误**：我在上一条里把「点名 `notepad.exe`」当成了必要措施，理由是 `.strata` / `.json` 没有
+  文件关联、`UseShellExecute` 会弹「你要如何打开这个文件？」。**弹框本身不是问题** —— 用户要的正是
+  「没关联就弹框让我自己选」。我擅自替用户决定了编辑器，属于越界。
+- **改动**：删掉 `OpenInNotepad`，配置类引擎与其他引擎统一走 `OpenFile`（`UseShellExecute = true`）。
+  `Engine.ModelIsConfigFile` 仍然保留 —— 它解决的是「strata 不该提示新建 .txt」这个真问题。
+- **用户已自行关联**：`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.strata\UserChoice`
+  = `Applications\notepad++.exe`（`.json` 同）；可执行文件 `C:\Program Files (x86)\Notepad++\notepad++.exe` 存在。
+- **实测**：`dotnet build` 0 错误 0 警告；反射驱动真实 `MainForm`（选 Strata → 选模型 → 调 `OnOpenParamClick`）
+  → Notepad++ 进程标题 `C:\Local_Llm\models\strata\swift-iq2_xs.strata - Notepad++`，状态栏
+  「已打开参数文件：swift-iq2_xs.strata」，**无任何对话框**。
+
+---
+
 ## 2026-10-11 — 配置类引擎的「打开参数文件」直接开模型本体（strata）
 
 - **来源**：用户原话「在选择 strata 引擎时，点击打开参数文件，帮我直接定位到实际对应的 config 参数，不要弹新建 txt 的框」。

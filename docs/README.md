@@ -1,0 +1,105 @@
+# 文档索引（docs/）
+
+> 读者：所有人。**改任何文档之前先读这一页。**
+> 覆盖源码：本文不描述实现，只描述文档本身的组织与规则。
+> 校对：随 `AGENTS.md` 一同更新。
+
+## 这是什么
+
+本目录是 `llm-launcher` 的文档主体。顶层只有 [`AGENTS.md`](../AGENTS.md) 一个入口文件，其余全部在这里，按**读者**分四层：
+
+| 层 | 目录 | 谁读 | 何时读 |
+|---|---|---|---|
+| 入口 | [`AGENTS.md`](../AGENTS.md) | AI 新对话 / 新接手的人 | 每次 |
+| 规格 | `docs/reference/` | 要改配置、调参数的人 | 按需查阅 |
+| 模块 | `docs/modules/`、`docs/ui/` | 要改某个功能的人 | 按需 |
+| 归档 | `docs/history/`、[`CHANGELOG.md`](CHANGELOG.md) | 考古 / 追责 | 极少 |
+
+## 文档清单
+
+| 文件 | 内容 | 覆盖源码 |
+|---|---|---|
+| [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
+| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `config.json.bak` 语义 | `Core/ConfigService.cs` |
+| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `Core/ParamService.cs` |
+| [`modules/discovery.md`](modules/discovery.md) | `Data/` 实体字段表 + 引擎/模型枚举与对应规则 | `Data/`、`Core/EngineService.cs`、`Core/ModelService.cs` |
+| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、命令构建、启动代数与停止语义 | `Core/ParamService.cs`、`Core/LauncherService.cs` |
+| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、场景编排、CSV 17 列与历史裁剪 | `Core/BenchmarkService.cs`、`Core/BenchmarkRunner.cs`、`Core/CorpusGen.cs` |
+| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `Core/SystemSampler.cs`、`Core/LiveGenParser.cs` |
+| [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `MainForm.cs`、`MainForm.Designer.cs` |
+| [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `BenchForm.cs`、`MonitorForm.cs`、`EnvDialog.cs` |
+| [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项（含未决项） | 全局 |
+| [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
+| [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
+
+## 文档规则（违反即视为缺陷）
+
+### R1 文档不复制源码
+引用一律写成 `路径/文件.cs:符号名`。
+
+- ✅ `LlmLauncher/Core/LauncherService.cs:Start`
+- ❌ 贴一整段 `Start` 的实现
+- ❌ `LlmLauncher/Core/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
+
+检查：
+```bash
+grep -rnE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' docs/ AGENTS.md
+```
+须无输出。
+
+### R2 代码块白名单
+只允许四类：
+1. 命令 / 路径
+2. `config.json` 样例
+3. 引擎原始输出行（线格式，源码里没有）
+4. 显式标注「接口草图，非源码副本」的签名块
+
+### R3 围栏块 ≤ 20 行
+超过即违规。检查：
+```bash
+awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' docs/*.md docs/*/*.md
+```
+
+### R4 单一来源
+一个事实只写在一个文件，其他文件只放链接。发现重复时**合并**，不要两边各留一份。
+
+### R5 防漂头
+每个 `docs/` 文件顶部三行：
+```
+> 读者：…
+> 覆盖源码：…
+> 校对：<7位 commit>
+```
+`校对` 是**上次核对源码时的 commit**，不是本文档最后一次修改的 commit。
+
+### R6 新增功能 → 文档与代码同一个 commit
+沿用 [`AGENTS.md`](../AGENTS.md) 硬性规定 1。
+
+### R7 `AGENTS.md` 上限 100 行
+任何带日期的叙述一律进 [`CHANGELOG.md`](CHANGELOG.md)。检查：`wc -l AGENTS.md`。
+
+## 防漂检查（交付前跑，0 输出 = 通过）
+
+**检查一：哪些文档覆盖的源码在它上次校对之后被改过**
+```bash
+for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
+  [ -f "$f" ] || continue
+  c=$(sed -n 's/^> 校对：\([0-9a-f]\{7\}\).*/\1/p' "$f" | head -1)
+  [ -n "$c" ] || continue
+  hit=$(git diff --name-only "$c"..HEAD -- LlmLauncher/)
+  [ -n "$hit" ] && printf '%s (校对于 %s) 受影响:\n%s\n' "$f" "$c" "$hit"
+done
+```
+
+**检查二：引用有效性**
+```bash
+grep -rhoE 'LlmLauncher/[A-Za-z/]+\.cs:[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
+while IFS=: read -r p s; do
+  [ -f "$p" ] || { echo "缺文件: $p"; continue; }
+  grep -q "\b$s\b" "$p" || echo "缺符号: $p:$s"
+done
+```
+
+> 不引入文档站工具链（Docusaurus / Vale / markdownlint）。上面两段覆盖了可自动化的部分，零新依赖；等文档过 50 个文件再考虑。
+
+> AI生成

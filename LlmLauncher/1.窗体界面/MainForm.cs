@@ -179,12 +179,25 @@ public partial class MainForm : Form
         // 从托盘菜单「退出」点过来（_trayExit）则直接走真退出流程。
         if (!_trayExit && e.CloseReason == CloseReason.UserClosing)
         {
-            var r = MessageBox.Show(
-                "缩小到托盘（引擎继续运行），还是退出程序？", "大模型启动器",
-                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-            if (r == DialogResult.Cancel) { e.Cancel = true; return; }
-            if (r == DialogResult.Yes)    { e.Cancel = true; Hide(); return; }   // 缩小到托盘
-            // No = 退出 → 继续往下走
+            // 三个动作各配一个说人话的按钮（MessageBox 的「是/否/取消」对不上语义，所以用 TaskDialog）。
+            var btnTray = new TaskDialogButton("最小化");
+            var btnExit = new TaskDialogButton("退出");
+            var btnNone = new TaskDialogButton("取消");
+            var page = new TaskDialogPage
+            {
+                Caption = "本地大模型启动器",
+                Heading = "关闭窗口",
+                Text    = "缩小到托盘（引擎继续运行），还是退出程序？",
+                Icon    = TaskDialogIcon.Information,
+                // ESC 和右上角 × 由 AllowCancel 接管，返回的是静态 TaskDialogButton.Cancel（不是上面那个
+                // 「取消」按钮），所以下面必须一并按取消处理，否则 ESC 会静默什么都不做。
+                AllowCancel = true,
+                Buttons = { btnTray, btnExit, btnNone },
+            };
+            var r = TaskDialog.ShowDialog(this, page, TaskDialogStartupLocation.CenterOwner);
+            if (r == btnNone || r == TaskDialogButton.Cancel) { e.Cancel = true; return; }
+            if (r == btnTray) { e.Cancel = true; Hide(); return; }   // 最小化到托盘
+            // 「退出」→ 继续往下走
         }
 
         if (!_launch.IsRunning) return;

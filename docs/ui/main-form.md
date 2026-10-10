@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：a334f0e
+> 校对：4c2602e
 
 ## 0. 一句话
 
@@ -160,7 +160,17 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
    （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
 
-`ClassifyLog`：含「错误/失败/error/exception」→ 红；「警告/warn」→ 黄；「就绪/完成/ready」→ 绿；其余灰。
+`ClassifyLog` 分两级判定：
+
+1. **引擎级别标记优先**：行首 40 字符内扫「空格 + 单字母 + 空格 + 小写子系统名」，
+   `E` → 红、`W` → 黄。llama.cpp 在时间戳后打的就是这种单字母级别（`E srv` / `W common`），
+   纯关键词表**匹配不到**它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告曾被着成普通灰。
+2. **关键词**：含「错误/失败/error/exception」→ 红；「警告/warn」→ 黄；
+   「就绪/完成/` ready`」→ 绿；其余灰。
+
+> `ready` 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
+> 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
+> 修后全量日志统计：绿 86 → 28、黄 12、红 5。
 
 ### 6.1 查找 / 导出 / 日志目录 / 快捷键
 

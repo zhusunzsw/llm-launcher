@@ -1,0 +1,145 @@
+# 架构与方案
+
+> 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
+> 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
+> 校对：11c39d4
+
+## 0. 目标与边界
+
+**目标（图形化界面，手动选择 + 启动）**：
+1. 读取 `engines/` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动，可任意增删）；
+2. 读取 `models/` 中的**多个模型** → 界面下拉手动选择（两种格式：`.gguf` / `.ninfer`）；
+3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
+4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
+
+**引擎（配置驱动）**：`llama_cpp`（`llama-server.exe`，`.gguf`）、`llama-kvmem_cpp`（`llama-kvmem-server.exe`，`.gguf`）、
+`NInfer`（`ninfer-serve` 系 exe，`.ninfer`）。三者都用同名 `.txt` 作参数文件。
+
+**参数取值规则（关键）**：**同名 `.txt` 与引擎默认参数是「二选一」，不是叠加** ——
+有 `.txt` 就**只用** `.txt`（已按其规则规范化），没有就**只用** `config.json` 里的默认参数。
+这与 `llamacpp-start.bat` 的实际行为一致；叠加会重复传 `--host/--port`。
+
+**不做**：其他引擎（接口已预留）；多实例并发；自动下载；直接启动模式（bat 的命令行指定模型）；桌面壳之外；
+以及参考项目 `llama-monitor` 的 tee 代理 / live-gen 实时落盘 / 复活狗 / 上下文占用率（只取「电脑性能 + 面板读数」形态）。
+
+**设计原则**：
+- 引擎 = 可执行文件（按 `exe名` 识别，**不依赖目录名**）；
+- 模型 = 文件，不同引擎对应不同格式；
+- 参数文件 = **只读**（原文件永不改写，只在内存里规范化）；
+- **best-effort**：配置缺失 / 参数文件缺失 / 读失败都**不 crash**，降级 + 提示；
+- **引擎 ↔ 模型匹配**：选引擎后，模型列表只显示该引擎支持的格式。
+
+## 1. 分层
+
+```
+┌──────────────────────────────────────────────┐
+│  WinForm UI (MainForm / BenchForm / MonitorForm / EnvDialog)
+└───────────────┬──────────────────────────────┘
+                │ 事件 / 调用
+┌───────────────▼──────────────────────────────┐
+│  服务层 Core（纯逻辑，不引用 System.Windows.Forms）
+└───┬────────────────────────────────┬─────────┘
+    │ 读文件 / 起进程                 │
+┌───▼──────────────┐          ┌──────▼────────────┐
+│ engines/ models/ │          │ 子进程 llama-server │
+│ (git 忽略)        │          │ / ninfer-serve      │
+└──────────────────┘          └─────────────────────┘
+```
+
+**UI 只做「选 + 显示」，全部逻辑在 `Core/`**；`Core/` 不引用 `System.Windows.Forms`。本版本只做**文件系统 + 进程**（无网络）。
+
+## 2. 工程结构
+
+```
+llm-launcher/                    # 仓库根
+├── engines/                     # git 忽略 · 引擎都放这里（目录名随版本变）
+├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
+├── LlmLauncher/                 # 本工程（进 git）
+│   ├── LlmLauncher.csproj
+│   ├── Program.cs
+│   ├── config.json              # 唯一一份，不复制到输出目录
+│   ├── MainForm.cs / MainForm.Designer.cs / MainForm.resx
+│   ├── BenchForm.cs / MonitorForm.cs / EnvDialog.cs    # 纯代码建窗，无 Designer
+│   ├── Data/                    # Engine.cs · Model.cs · Param.cs
+│   ├── Core/                    # 见下表
+│   └── bench-history.csv        # 测速历史（运行时生成，git 忽略）
+├── docs/                        # 本目录（文档主体）
+└── AGENTS.md                    # 入口
+```
+
+**`Core/` 文件一览**：
+
+| 文件 | 职责 | 详见 |
+|---|---|---|
+| `ConfigService.cs` | 配置读取 + AppRoot 定位 | [`reference/config.md`](reference/config.md) |
+| `EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
+| `ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
+| `ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
+| `LauncherService.cs` | 命令构建 + Process + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
+| `BenchmarkService.cs` | 单请求测速 + 引擎行收集 / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
+| `BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
+| `CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
+| `UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
+| `LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
+| `SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
+| `LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft | [`modules/monitor.md`](modules/monitor.md) |
+
+**exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
+同名 exe 重名问题真实存在（历史上 `engines/ninfer/` 下曾有两个 `ninfer-serve.exe`），
+所以各引擎的 `exe路径` 显式钉到具体目录。
+
+## 3. 技术栈与运行环境
+
+| 层 | 选型 | 说明 |
+|---|---|---|
+| 语言/框架 | C#，.NET 10（10.0.401），WinForms | TFM `net10.0-windows`（`UseWindowsForms=true` 必须带 `-windows`，否则 NETSDK1136） |
+| 架构 | x64 | 引擎为 `.exe`，避免 AnyCPU 32 位问题 |
+| UI | WinForms 标准控件 | 无第三方控件库 |
+| 配置 | `System.Text.Json` | 强类型反序列化 |
+| 参数 | `File.ReadAllText`（UTF-8） | 只读 `.txt`；**绝不写回** |
+| 进程 | `System.Diagnostics.Process` | 启动 / 停 / 流式日志 |
+| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；**唯一的 NuGet 包**（2026-10-10 经用户放行引入） |
+| 测试 | **（已移除）** | 原为「零包引用控制台程序」；`Tests/` 已于 2026-09-24 移除 |
+
+**依赖极简**：.NET 标准库 + WinForms + 1 个 NuGet 包。原「零 NuGet」卖点在 2026-10-10 按用户明确放行打破 ——
+进程内读传感器比每秒 spawn `nvidia-smi` 好（后者会闪黑窗）。详见 [`decisions.md`](decisions.md)。
+
+**编码与行尾**：全程 UTF-8。真实 `.txt` 是 **CRLF 且行尾可能带空格**，解析时每个 token 先 `Trim()`。
+
+**`ImplicitUsings` 已关闭** → 每个 `.cs` 文件顶部都要显式写 `using`。
+
+## 4. 端到端启动流程
+
+1. UI 点**启动** → 校验选中项 → 用 `BuildArgs` 生成**真实命令**并弹确认框。
+2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。
+3. `Process` 启动（重定向输出，日志进环形缓冲；先记一行 `[cmd]`）。
+4. 前端**流式**接收日志；启动中禁用启动按钮。
+5. 按启动代数探活 host:port（最多 30s，**只改状态行；探活失败不算启动失败**）。
+6. 点**停止** → `taskkill /F /T`（后台执行，UI 不卡）→ 兜底 `Kill(entireProcessTree: true)` → 恢复按钮。
+7. 进程自行退出 → 日志写退出码 → 恢复按钮。
+8. 失败（exe/模型缺失、参数错、已在运行）→ 明确提示，UI 状态恢复，**不 crash、不阻塞**。
+9. 关闭窗口时若引擎仍在跑 → 弹框确认 → 停止再退出（不留占显存的孤儿进程）。
+
+> 线程：日志与退出事件来自**后台线程**，必须 `Invoke`/`BeginInvoke` 回 UI 线程。
+
+## 5. 运行时旁生文件
+
+都在 **AppRoot**（`config.json` 所在目录，即 `LlmLauncher/`），**均不进仓库**：
+
+| 文件 | 内容 |
+|---|---|
+| `ui-state.json` | 界面状态（上次引擎/模型选择）；丢了无害 |
+| `config.json.bak` | `SaveModelEnv` 写回前的覆盖式备份（`JsonNode` 整树重写必然丢 `//` 注释） |
+| `logs/engine-<时间戳>.log` | 引擎输出副本，只留最近 10 个 |
+| `bench-history.csv` | 测速历史（UTF-8 BOM，Excel 友好；按 `historyRuns` 裁到最近 N 次） |
+
+## 6. 范围清单（做 / 不做）
+
+**做**：WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/监控/日志/状态）；枚举引擎与模型；
+引擎↔模型按格式对应；读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
+确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；每模型环境变量（编辑 + 启动注入）；
+独立测速窗（三级基准矩阵 + 逐段速度曲线 + 历史 CSV）；独立性能监控窗；空态与错误友好提示；`config.json`。
+
+**不做**：其他引擎（接口预留）；多实例并发；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。
+
+> AI生成

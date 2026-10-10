@@ -2,7 +2,7 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：HEAD（新增 Engine.ModelIsConfigFile；本页 §1 字段表已同步）
+> 校对：88a0f2d（新增 Engine.ModelIsConfigFile；本页 §1 字段表已同步）
 
 ## 0. 一句话
 

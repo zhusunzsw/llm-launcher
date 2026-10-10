@@ -6,6 +6,28 @@
 
 ---
 
+## 2026-10-11 — LiveGenParser 加 Strata 规则（监控窗实时 tok/s 亮起来）
+
+- **来源**：用户原话「改 LiveGenParser.cs（加 strata 规则）吧」。
+- **根因**：上一轮我已更正「`STRATA_REQUEST_LINES=1` 能救实时读数」是错的 —— 行本来就到得了启动器，
+  缺的是解析规则。`LiveGenParser` 只认 llama.cpp 的 `n_gen=..., tg_3s=...` 与 NInfer 的 `| decode X tok/s`。
+- **改动（仅 `LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`）**：在 `FeedLlama` 里并列加两条 Strata 正则
+  （Strata 属 llama 族，格式串与 llama.cpp 无交集，故并列不冲突）：
+  - 进度行 → 实时 tok/s（标 `Live`）：`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`。
+    phase 段用 `.*?` 吸收（`writing a tool call: <名>` 含冒号）。
+  - 请求末行 → prefill（标 `LastRequest`）：`[strata] request prompt 58 cached 0 ... prefill 10.6 tok/s`，
+    需 `STRATA_REQUEST_LINES=1` 才打；token 数取 `prompt − cached`。
+- **故意不匹配的**：`[strata] done: 120 tokens in 10 s (20.0 tok/s)` —— 无 `of max` 结构，是全程均值
+  而非瞬时窗口，命中会覆盖掉最后一条实时读数。
+- **取不到的**：Strata 的 draft 命中率只在 HTTP 响应 `timings.draft_n/draft_n_accepted` 里，
+  控制台行不含 → 面板该瓷砖恒为 `—`（引擎不吐，不是解析失败）。
+- **实测**：`dotnet build` 0 错误 0 警告；`LiveGenParser` 静态自检新增 7 条 Strata 断言全过；
+  起真引擎（`--port 8099`）发一次 chat 请求，把抓到的 11 条真实 `[strata]` stdout 行喂进解析器 ——
+  `thinking`/`answering` 各条 → `Live`（17.3 / 16.2 / 13.7 / 15.0 / 16.7 tok/s），
+  非读数行（starting/mapping/filling/almost ready/reading the prompt）与 `done` 行均不误命中。
+
+---
+
 ## 2026-10-11 — 接入 Strata 引擎（纯配置，零 C# 改动）
 
 - **来源**：用户原话「我想在我的启动器中使用这个引擎 `C:\Local_Llm\engines\strata`，你看看需要怎么修改配置」。

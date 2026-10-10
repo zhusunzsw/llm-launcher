@@ -8,13 +8,19 @@ namespace LlmLauncher.Core;
 /// <summary>引擎实时读数（面板用）：实时 tok/s 与投机解码命中率。
 /// 喂的是 LauncherService 的 LogLine 原始行（带 `0.29.965.203 I ` 时间戳+级别前缀），
 /// 所以**所有正则一律不 ^ 锚定** —— 早期锚 ^ 被前缀打空、读数静默退回，是 BenchmarkService 踩过的坑。
-/// 数据源按引擎族分（gguf = llama.cpp 系，ninfer = NInfer）：
+/// 数据源按引擎族分（ninfer = NInfer；其余 = llama.cpp 系，**Strata 也走这一支**）：
 ///   llama.cpp 实时：`n_gen = 217, tg = 71.91 t/s, tg_3s = 72.25 t/s`（约 3s 一行，tg_3s 是近 3 秒窗口，比自算差分准）
 ///   llama.cpp draft：`draft acceptance = 0.99 (101 accepted / 102 generated), mean len = 3.5`
+///   Strata   实时：`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`（约 1s 一行；phase 另有
+///                   `answering` / `writing a tool call: <名>` / `tool call complete`）
+///   Strata   prefill：只在请求末行里（`[strata] request ... prefill 10.6 tok/s decode 15.9 tok/s`），
+///                   且该行要 `STRATA_REQUEST_LINES=1` 才打 → 标「上一请求」
 ///   NInfer   实时：`throughput | 5.0s | decode 38.6 tok/s (193 tok) | ...`（约 5s 一行）
 ///   NInfer   draft：只在请求结束的 `req#N done` 行里（`mtp accepted 381/944 (40.4%)` /
 ///                   `mixed speculation accepted 4,057/9,096 (44.6%)`），实时行里没有 → 标为「上一请求」。
-/// 注意：`/metrics` 的 counter 在请求结束前不更新（实测），**不能**做实时读数，故不在此接入。</summary>
+/// 注意：`/metrics` 的 counter 在请求结束前不更新（实测），**不能**做实时读数，故不在此接入。
+/// Strata 的 draft 命中率**取不到**：它只在 HTTP 响应的 `timings.draft_n/draft_n_accepted` 里，
+/// 控制台行（server.py 的 stdout）不含这两个数 → 面板该瓷砖对 Strata 恒为 `—`，不是解析失败。</summary>
 public sealed class LiveGenParser
 {
     // ── llama.cpp 系 ──
@@ -31,6 +37,21 @@ public sealed class LiveGenParser
     private static readonly Regex RxNInferPrefill = new(@"\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)", RegexOptions.Compiled);
     private static readonly Regex RxNInferMtp    = new(@"mtp accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxNInferMixed  = new(@"mixed speculation accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
+
+    // ── Strata ──（引擎族判据把它算进 llama 系，但格式串与 llama.cpp 无交集，故并列而不冲突）
+    // server.py 自己的 stdout 每约 1s 打一行进度（`_progress`，`serve/server.py:3402`）：
+    //   `[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`
+    // phase 取 `thinking` / `answering` / `writing a tool call: <名>` / `tool call complete`，
+    // 后者含冒号，所以 phase 段用 `.*?` 吸收，只钉住尾部无歧义的 `N of max M tokens, X tok/s`。
+    private static readonly Regex RxStrataTokS = new(
+        @"\[strata\]\s.*?\d[\d,]*\s+of max\s+\d[\d,]*\s+tokens,\s+([\d.]+)\s+tok/s", RegexOptions.Compiled);
+
+    // 请求末行（`serve/server.py:406`，需 `STRATA_REQUEST_LINES=1` 才打）：
+    //   `[strata] request prompt 58 cached 0 output 32 prompt_read 5472 ms total 7488 ms prefill 10.6 tok/s decode 15.9 tok/s`
+    // 引擎自己的 prefill 速率只在这里出现一次 → 标 LastRequest（decode 那一项不取：见 FeedLlama 的注释）。
+    private static readonly Regex RxStrataRequest = new(
+        @"\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+[\d.]+\s+ms\s+total\s+[\d.]+\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s",
+        RegexOptions.Compiled);
 
     /// <summary>本次读数来自实时行还是「上一请求结束」的汇总行。</summary>
     public enum Freshness { None, Live, LastRequest }
@@ -111,6 +132,32 @@ public sealed class LiveGenParser
             DraftGenerated = L(m.Groups[2].Value);
             DraftPct = Ratio(DraftAccepted, DraftGenerated);
             DraftFreshness = Freshness.Live;
+        }
+
+        // ── Strata（同属 llama 系，但格式串独立）──
+        // 进度行约 1s 一条，是真正的实时窗口 → Live。与 llama.cpp 的 tg_3s 同义（引擎自算的速率）。
+        m = RxStrataTokS.Match(line);
+        if (m.Success && D(m.Groups[1].Value) is { } st && st > 0)
+        {
+            TokSPerSec = st;
+            TokSFreshness = Freshness.Live;
+            TokSAt = DateTime.Now;
+        }
+
+        // 引擎自己的 prefill 速率只在请求末行出现一次（且要 STRATA_REQUEST_LINES=1）→ LastRequest。
+        // 不取该行的 decode：实时进度行已经在给同一件事，且标成 LastRequest 会让面板在请求结束那刻
+        // 从绿色读数跳成「空闲」，丢掉本可继续显示的实时值。
+        m = RxStrataRequest.Match(line);
+        if (m.Success && D(m.Groups[3].Value) is { } spf)
+        {
+            PrefillTokSPerSec = spf;
+            // 第 1 组是 prompt 总 token 数、第 2 组是缓存命中数 —— 本次真正读入的是两者之差，
+            // 与 llama.cpp 的 prompt tokens 口径一致（命中部分没被重新处理）。
+            var total = L(m.Groups[1].Value);
+            var cached = L(m.Groups[2].Value);
+            PrefillTokens = total is { } tt && cached is { } cc ? Math.Max(0, tt - cc) : total;
+            PrefillFreshness = Freshness.LastRequest;
+            PrefillAt = DateTime.Now;
         }
     }
 
@@ -200,6 +247,40 @@ public sealed class LiveGenParser
         p = new LiveGenParser(false);
         p.Feed("INFO  throughput | 5.0s | running 0 | batch 1.00 | host 5.2% (262 ms)");
         Check("ninfer 空闲无读数", p.TokSPerSec == null && p.DraftPct == null);
+
+        // ── Strata（走 llama 族分支，但格式串是它自己的）──
+        // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
+        p = new LiveGenParser(true);
+        p.Feed("2026-10-11 00:01:23,456 [strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s");
+        Check("strata 进度 tok/s", p.TokSPerSec is { } sv && Math.Abs(sv - 15.7) < 0.001);
+        Check("strata 进度应标 Live", p.TokSFreshness == Freshness.Live);
+
+        // phase 含冒号的那两种（工具调用）也必须命中 —— 这是 `.*?` 吸收 phase 段的理由
+        p = new LiveGenParser(true);
+        p.Feed("2026-10-11 00:01:24,456 [strata] writing a tool call: read_file 41 of max 48 tokens, 14.0 tok/s, 5 s");
+        Check("strata 工具调用 tok/s", p.TokSPerSec is { } sv2 && Math.Abs(sv2 - 14.0) < 0.001);
+
+        // token 数带千分位逗号（长回复时 server.py 用 `%d`，但缓存/总数走格式化路径时可能带逗号）
+        p = new LiveGenParser(true);
+        p.Feed("[strata] answering: 1,234 of max 4,096 tokens, 9.5 tok/s, 12 s");
+        Check("strata 带逗号 tok/s", p.TokSPerSec is { } sv3 && Math.Abs(sv3 - 9.5) < 0.001);
+
+        // 请求末行 → prefill 标 LastRequest，token 数 = 总数 - 缓存命中
+        p = new LiveGenParser(true);
+        p.Feed("[strata] request prompt 58 cached 0 output 32 prompt_read 5472 ms total 7488 ms prefill 10.6 tok/s decode 15.9 tok/s");
+        Check("strata prefill", p.PrefillTokSPerSec is { } sp && Math.Abs(sp - 10.6) < 0.001);
+        Check("strata prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
+        Check("strata prefill token 数（总-缓存）", p.PrefillTokens == 58);
+        Check("strata 末行不覆盖实时 tok/s", p.TokSPerSec == null);
+
+        p = new LiveGenParser(true);
+        p.Feed("[strata] request prompt 1,024 cached 512 output 8 prompt_read 900 ms total 1200 ms prefill 240.5 tok/s decode 12.0 tok/s");
+        Check("strata 末行带缓存时 token 数", p.PrefillTokens == 512);
+
+        // 非读数行不得误命中（phase 文本里没有 `of max ... tokens, X tok/s` 结构）
+        p = new LiveGenParser(true);
+        p.Feed("[strata] model unloaded after 600 s idle; the next request starts the engine again");
+        Check("strata 非读数行无 tok/s", p.TokSPerSec == null && p.PrefillTokSPerSec == null);
 
         if (errs.Count > 0)
             throw new InvalidOperationException("LiveGenParser 自检失败：" + string.Join("；", errs));

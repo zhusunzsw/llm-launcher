@@ -46,6 +46,16 @@ public readonly record struct Snapshot(
 按 `Engine.IsLlamaFamily` 分两族（`ninfer` → NInfer 规则，其余 → llama.cpp 规则）；
 ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlamaFamily` 一份**。
 
+> **Strata 走 llama 族这一支**（`模型格式 = strata` ≠ `ninfer`）。但它的格式串与 llama.cpp 无交集，
+> 所以是在 `FeedLlama` 里**并列加一组规则**，不是塞进既有正则。Strata 的读数来自 `serve/server.py`
+> **自己的 stdout**（引擎子进程的 stdout 被 `_pump` 吞掉、stderr 写进 cfg 的 `log` 文件，都到不了启动器）。
+> 两种行：进度行约 **1s** 一条（`[strata] <phase>: N of max M tokens, X tok/s, K s`，phase ∈
+> `thinking` / `answering` / `writing a tool call: <名>` / `tool call complete` → 实时 tok/s，标 `Live`）；
+> 请求末行（`[strata] request ... prefill X tok/s decode Y tok/s`，**要 `STRATA_REQUEST_LINES=1` 才打**
+> → prefill，标 `LastRequest`）。
+> **Strata 的 draft 命中率取不到** —— 只在 HTTP 响应的 `timings.draft_n/draft_n_accepted` 里，
+> 控制台行不含 → 面板该瓷砖对 Strata 恒为 `—`，这是引擎不吐而非解析失败。
+
 | 属性 | 含义 |
 |---|---|
 | `TokSPerSec` / `TokSFreshness` / `TokSAt` | 实时生成速度（tok/s）+ 新鲜度 + 时刻 |
@@ -53,9 +63,11 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 | `DraftPct` / `DraftAccepted` / `DraftGenerated` / `DraftFreshness` | 投机接受率与计数 |
 
 **新鲜度**（`Freshness`）：
-- `Live` = 引擎**周期性**打印的实时窗口（llama 的 `n_gen=… tg=… t/s, tg_3s=…` 每次 decode 刷新）；
+- `Live` = 引擎**周期性**打印的实时窗口（llama 的 `n_gen=… tg=… t/s, tg_3s=…` 每次 decode 刷新；
+  Strata 的 `thinking/answering` 进度行约 1s 一条）；
 - `LastRequest` = **只在该请求结束时打印一次**（llama.cpp 的 prefill 只在请求结束行出现 ——
-  实测 9k token 长 prompt 全程无中间进度行；NInfer 的 prefill / draft 也是请求末一行）；
+  实测 9k token 长 prompt 全程无中间进度行；NInfer 的 prefill / draft 也是请求末一行；
+  Strata 的 `prefill` 同理）；
 - `None` = 本族不产这个读数。
 
 **正则**（全部 `RegexOptions.Compiled`，**一律不 `^` 锚定**）：
@@ -66,10 +78,17 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 | llama | draft 接受 | `draft acceptance\s*=\s*([\d.]+)\s*\(\s*([\d,]+)\s*accepted\s*/\s*([\d,]+)\s*generated\s*\)` |
 | llama | draft 计数 | `accepted\s+(\d+)/(\d+)\s+draft tokens` |
 | llama | prefill | `prompt eval time\s*=\s*[\d.]+\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)` |
+| Strata | 实时 tok/s | `\[strata\]\s.*?\d[\d,]*\s+of max\s+\d[\d,]*\s+tokens,\s+([\d.]+)\s+tok/s` |
+| Strata | prefill | `\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+[\d.]+\s+ms\s+total\s+[\d.]+\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s` |
 | NInfer | decode | `\|\s*decode\s+([\d.]+)\s*tok/s` |
 | NInfer | prefill | `\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)` |
 | NInfer | mtp 接受 | `mtp accepted\s+([\d,]+)/([\d,]+)` |
 | NInfer | mixed 接受 | `mixed speculation accepted\s+([\d,]+)/([\d,]+)` |
+
+> Strata 的 phase 段用 `.*?` 吸收（`writing a tool call: <名>` 含冒号，钉不死），只锚尾部
+> 无歧义的 `N of max M tokens, X tok/s`。`done:` 行（`[strata] done: 120 tokens in 10 s (20.0 tok/s)`）
+> **故意不匹配** —— 它没有 `of max` 结构，是全程均值而非瞬时窗口，命中会覆盖掉最后一条实时读数。
+> Strata 的 prefill token 数取 `prompt − cached`（缓存命中部分没被重新处理，与 llama.cpp 口径一致）。
 
 > ⚠️ **不 `^` 锚定**：引擎行带时间戳 + 级别前缀（`2026-10-08 09:55:13.353  INFO  …`），
 > 锚定会**静默失配**。数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`。

@@ -85,17 +85,18 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 - `模型格式 = strata` ⇒ `IsLlamaFamily = true`（非 ninfer）⇒ 测速窗会发 `stream_options.include_usage`
   （strata 忽略未知键，不报错）并读响应里的 `usage` 与 `timings`（两者都发，字段名与 llama.cpp 相同）
   → 测速可用，读数来源显示「响应 timings」。
-- **实时 tok/s 读不到（解析器缺规则，不是行没到）**：`server.py` 把引擎子进程的 stdout 吞掉路由给请求槽、
-  stderr 写进 cfg 的 `log` 文件 —— 所以引擎自己的 `n_gen = ..., tg_3s = ...` 行确实到不了启动器。
-  **但 `server.py` 自己的 stdout 会实时打进度行**（`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`
-  / `[strata] answering: ... tok/s`），这些**是**启动器日志里能看到的（实测抓到）。
-  监控窗仍读不出来，是因为 `LiveGenParser` 只认 llama.cpp 的 `n_gen=..., tg_3s=...` 与 NInfer 的
-  `| decode X tok/s`，strata 的 `[strata] <phase>: N of max M tokens, X tok/s` 两条都不匹配（实测喂进去
-  tok/s = null，两族皆然）。要让它亮起来得**给 `LiveGenParser` 加一条 strata 正则**，不是改配置。
-- ⚠️ **`STRATA_REQUEST_LINES=1` 不能解决这件事**（此前本文写反了，已更正）：该环境变量经启动器
-  `EnvBtn` 注入是**通的**（实测穿过 `.bat` 到达 python），`[strata] request prompt ... prefill X tok/s
-  decode Y tok/s` 行也确实会打出来 —— 但**同样不匹配 `LiveGenParser` 的任何正则**（实测 tok/s = null）。
-  它只对「用 `grep`/肉眼看日志」有意义。
+- **实时 tok/s 可用**（`LiveGenParser` 已加 Strata 规则）：`server.py` 把引擎子进程的 stdout 吞掉路由给
+  请求槽、stderr 写进 cfg 的 `log` 文件，所以引擎自己的 `n_gen = ..., tg_3s = ...` 行到不了启动器 ——
+  但 **`server.py` 自己的 stdout 会实时打进度行**（约 1s 一条）：
+  `[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s` / `[strata] answering: ...`，
+  这些**是**启动器日志里能看到的，`LiveGenParser` 已按此格式加正则 → 监控窗实时 tok/s 正常显示。
+  prefill 取请求末行 `[strata] request ... prefill X tok/s`（需 `STRATA_REQUEST_LINES=1`），标「上一请求」。
+  **Strata 的 draft 命中率恒为 `—`**：该数只在 HTTP 响应 `timings.draft_n/draft_n_accepted` 里，
+  控制台行不含 → 引擎不吐，不是解析失败。
+- ⚠️ **`STRATA_REQUEST_LINES=1` 不是实时 tok/s 的前提**（曾误记为「加它才亮」，已更正）：
+  该环境变量只多打一条**每请求一行**的汇总
+  （`[strata] request prompt ... prefill X tok/s decode Y tok/s`），实时进度行**本来就有**。
+  它现在的唯一用途是给面板提供 prefill 读数（否则 prefill 瓷砖为空）。
 - **只有 swift 那份配置可跑**：`coder-iq1_m` 的 `--native` 指向 `Strata-data\models\coder-IQ1_M\`，
   该目录本机不存在。
 

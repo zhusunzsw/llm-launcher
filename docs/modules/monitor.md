@@ -1,8 +1,8 @@
 # 模块：性能监控采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`
-> 校对：ff8dba1
+> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
+> 校对：4570ac3
 
 ## 0. 一句话
 

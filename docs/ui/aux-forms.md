@@ -1,18 +1,20 @@
 # UI：附属窗口（测速 / 监控 / 环境变量）
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`
-> 校对：ff8dba1
+> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
+> 校对：4570ac3
 
 ## 0. 一句话
 
-三个非模态/模态附属窗，**全部纯代码建窗体**（不写 Designer，同 `EnvDialog` 先例）。
+三个非模态/模态附属窗，**与主窗同构：功能层 `.cs` + 界面层 `.Designer.cs`**（同 `MainForm` 范式）。
 
 ## 1. 共同规矩
 
 | 规矩 | 做法 |
 |---|---|
-| 建窗体 | 纯代码，不用 Designer；静态复用字体（`UiFont` / `BoldFont` / `MonoFont` / `SmallFont`）避免 GDI 句柄累积 |
+| 建窗体 | 功能层 `.cs` 只留行为，界面层 `.Designer.cs` 放色板/字体/控件字段/工厂/`InitializeComponent`；静态复用字体（`UiFont` / `BoldFont` / `MonoFont` / `SmallFont`）避免 GDI 句柄累积 |
+| 构造函数 | 第一句 `InitializeComponent()`，之后只做依赖注入与事件接线（同 `MainForm`） |
+| 只读字段 | 控件字段**不能 `readonly`** —— `InitializeComponent` 不是构造函数，赋只读字段编译报 CS0191 |
 | 配色 | 同一套色板：`FormBg #101318` / `Surface #171b22` / `Well #12151c` / `BorderC #2a303b` / `TextC #d6dbe3` / `DimC #8b94a3` / `GreenC #3fb950` / `RedC #f85149` |
 | 布局 | `Fill` 先加（z 序最前）；区块标题用独立 `Top` 停靠条 |
 | 后台回调 | 一律 `Ui(() => ...)` 回 UI 线程；窗体 `IsDisposed` 后成为 no-op |
@@ -31,7 +33,7 @@
 模型显示名、`BenchmarkConfig`、`AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照
 （喂收行器 + 解析 `capacity | KV N tokens` 得 KV 池，**找不到用默认 16384 并在就绪日志里说明**）、`ApiKey`。
 
-窗体 `ClientSize = 1080×760`、`MinimumSize = 940×660`。
+窗体 `ClientSize = 1080×760`、`MinimumSize = 880×540`（`OnLoad` 里按当前显示器工作区夹取）。
 
 | 区 | 控件 | 说明 |
 |---|---|---|

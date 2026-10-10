@@ -6,6 +6,23 @@
 
 ---
 
+## 2026-10-10 — 三个附属窗按 MainForm 范式拆出 Designer
+
+- `23c9468` BenchForm、`af5a626` MonitorForm、`4570ac3` EnvDialog：各拆成「功能层 `.cs` + 界面层
+  `.Designer.cs`」，与 `MainForm` 同构。**纯结构拆分，零行为改动**，三次提交各自独立可回滚。
+- 拆出去的：主题色/字体常量、控件字段、控件工厂（`MakeBtn` / `StyleNum` / `MakeTile` / `Add`）、
+  `TileBox` / `Bar` 自绘控件、`InitializeComponent`、`BuildGrid`。
+  留在功能层的：事件接线、测速流程、日志裁切、结果表填充、曲线绘制、每秒采样刷新、`Parse` / `Edit`。
+- 构造范式统一为「第一句 `InitializeComponent()`，之后只做依赖注入与事件接线」；随模型/引擎变的
+  `Text` 仍留在功能层构造里设。
+- 踩坑：控件字段**不能 `readonly`** —— `InitializeComponent` 不是构造函数，赋只读字段报 CS0191
+  （`MonitorForm._statusLbl` / `_subLbl` 已去掉 `readonly`）。
+- 布局自适应逻辑（`OnLoad` 的 `FitToWorkArea` / `LayoutGridArea` / `LayoutOptionRows`）留在功能层：
+  它读 `DeviceDpi` 与实测控件宽度，不是静态界面定义。
+- 文档同步：`ui/aux-forms.md` 的「全部纯代码建窗体」作废，改为「功能层 + 界面层」并补上只读字段坑；
+  `architecture.md` 工程结构树、`modules/bench.md`、`modules/monitor.md`、`README.md` 清单同步补
+  `.Designer.cs`；全部在册文档校对戳推进到 `4570ac3`。
+
 ## 2026-10-10 — 3.功能实现/ 按模块再分五层
 
 - `ff8dba1` 12 个服务纯 `git mv` 分入五个模块子目录，**0 行代码改动**：

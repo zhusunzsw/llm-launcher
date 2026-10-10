@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：ff8dba1
+> 校对：4570ac3
 
 ## 0. 目标与边界
 
@@ -59,7 +59,7 @@ llm-launcher/                    # 仓库根
 │   ├── Program.cs
 │   ├── config.json              # 唯一一份，不复制到输出目录
 │   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
-│   │                            #   BenchForm.cs / MonitorForm.cs / EnvDialog.cs（后三者纯代码建窗）
+│   │                            #   BenchForm / MonitorForm / EnvDialog 各自的 .cs + .Designer.cs（功能与界面分层）
 │   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs

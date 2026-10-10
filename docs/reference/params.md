@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`
-> 校对：ff8dba1
+> 校对：4570ac3
 
 ## 0. 一句话
 

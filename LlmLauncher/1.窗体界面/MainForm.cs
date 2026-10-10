@@ -132,7 +132,12 @@ public partial class MainForm : Form
         catch { /* 气泡失败不该影响结果 —— 结果在表格与 CSV 里 */ }
     }
 
-    private void ShowFromTray()    {
+    /// <summary>
+    /// 从托盘/最小化拿回主窗。**单实例唤醒也走这里**（第二个实例被拒时叫醒本实例，见 Program.cs），
+    /// 所以必须是 public —— 否则用户双击图标会「没反应」。
+    /// </summary>
+    public void ShowFromTray()
+    {
         if (IsDisposed) return;
         Show();
         WindowState = FormWindowState.Normal;

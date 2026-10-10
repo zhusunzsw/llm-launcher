@@ -26,9 +26,13 @@
   缺一个测速窗就整窗不可用。
 - **测速可用、实时 tok/s 不可用**：`模型格式 = strata` ⇒ `IsLlamaFamily = true` ⇒ 测速窗会发
   `stream_options.include_usage`（strata 忽略未知键，不报错）并读响应里的 `usage` 与 `timings`
-  （字段名与 llama.cpp 相同）→ 来源显示「响应 timings」。但 `server.py` 吞掉引擎子进程的 stdout、
-  stderr 写进 cfg 的 `log` 文件，引擎自己的 `n_gen = ..., tg_3s = ...` 行到不了启动器，
-  监控窗实时读数因此为空（不影响测速窗）。需要时给该模型节点加 `STRATA_REQUEST_LINES=1`。
+  （字段名与 llama.cpp 相同）→ 来源显示「响应 timings」。
+  监控窗实时读数为空，原因是 `LiveGenParser` 缺规则而非行没到：引擎子进程的 stdout 确实被吞、
+  但 `server.py` 自己的 stdout 会实时打 `[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`
+  （实测启动器能抓到），只是它既不匹配 llama.cpp 的 `n_gen=..., tg_3s=...`，也不匹配 NInfer 的
+  `| decode X tok/s`。要亮起来得给 `LiveGenParser` 加一条 strata 正则。
+  **`STRATA_REQUEST_LINES=1` 不解决此事**（初稿写反，同日更正）：该环境变量经启动器 `EnvBtn`
+  注入是通的，`[strata] request prompt ... decode Y tok/s` 行也确实会打，但同样不匹配任何现有正则。
 - **实测（本机）**：
   ① 构建 `dotnet build LlmLauncher/LlmLauncher.csproj` → 0 错误 0 警告（改动前后各一次）；
   ② 转发链探针 —— 用启动器真实参数顺序跑 `.bat`，`EXIT=0` 且 `server.py` 正常解析参数；

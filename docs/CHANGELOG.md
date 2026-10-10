@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-10-10 — 新增：单实例保护（第二次启动唤回已有窗口）
+
+- **症状**：没有这层保护时，两个实例能各自起一个引擎抢同一个 host:port（实测 37 毫秒即 bind 失败），
+  也会并发写 `bench-history.csv` / `ui-state.json` / `config.json.bak`。
+- **改动**：`Program.cs` 在 `Application.Run` 前建 `Local\` 命名的 `Mutex` + `EventWaitHandle`；
+  第二个实例 `Set()` 事件后**立即退出（退出码 0）**，首个实例的后台线程收到后 `BeginInvoke(ShowFromTray)`。
+  名字按 **exe 路径的 SHA256 前 16 位**取 —— 同一个 exe 只许跑一个，另建副本互不影响。
+  `MainForm.ShowFromTray()` 由 `private` 改 `public`（唤醒复用；否则双击图标「没反应」）。
+- **顺带修掉一个真 bug**：`SetCompatibleTextRenderingDefault(false)` 原本排在 `SetColorMode(Dark)` **之后**，
+  导致第二个实例在这行抛 `InvalidOperationException`（「只能在创建第一个 IWin32Window 之前调用」）
+  并带 `0xE0434352` 退出。改回模板默认顺序（`SetCompatibleTextRenderingDefault` 在前）后消失。
+  **只有第二个实例复现，单实例启动一直正常** —— 这也是它此前没被发现的原因。
+- **验证**：构建 0 警告 0 错误；实例2 退出码 `0`、实例1 存活、进程数恒为 1；
+  最小化实例1 后起实例2 → 主窗被唤回（`IsIconic` 由 `true` 变 `false`）。
+- **影响面**：只动 `Program.cs` + `MainForm.ShowFromTray` 可见性，不改任何既有交互。
+
+---
+
 ## 2026-10-10 — 确认：CPU 温度/功耗在管理员下可显示（唯一未决项关闭）
 
 - **结论**：用户提权实测确认，以管理员运行时可正常读出 CPU 温度与功耗

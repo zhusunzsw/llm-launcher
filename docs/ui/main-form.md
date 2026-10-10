@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：716baba
+> 校对：dc957e3
 
 ## 0. 一句话
 
@@ -166,14 +166,33 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 `ShowBalloon(title, body)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件用；
 托盘被关了（真退出路径）就跳过。
 
-## 8. UI 状态记忆（`UiState`）
+## 8. 单实例保护（`Program.cs`）
+
+`Program.cs` 在 `Application.Run` 之前建两个 `Local\` 命名内核对象：
+`Mutex("…SingleInstance." + id)` 判首个实例，`EventWaitHandle("…Activate." + id)` 用来叫醒它。
+`id` = exe 路径（小写）的 SHA256 前 16 位十六进制 —— **同一个 exe 只许跑一个**，
+仓库里另建一份副本（各自的 `config.json`、指向不同引擎/端口）互不影响。
+
+| 情况 | 行为 |
+|---|---|
+| 首个实例 | `isFirst = true` → 起后台线程 `activate.WaitOne()` → `form.BeginInvoke(ShowFromTray)`，然后 `Application.Run` |
+| 第二个实例 | `activate.Set()` 后**立即 return（退出码 0）**，不弹「已有实例」提示 —— 双击图标想要的就是把窗口拿出来 |
+
+被唤醒的实例若主窗缩在托盘或最小化，`ShowFromTray()`（`public`，见 §7）负责 `Show` + `Normal` + `Activate`。
+`form.IsHandleCreated` 为假 = 自己还在启动中，这次唤醒丢弃即可。
+
+> **调用顺序铁律**：`SetCompatibleTextRenderingDefault(false)` 必须在 `SetColorMode(Dark)` **之前**。
+> 顺序反过来时第二个实例会在 `SetCompatibleTextRenderingDefault` 抛 `InvalidOperationException`
+> （「只能在创建第一个 IWin32Window 之前调用」）并带 `0xE0434352` 退出 —— 只有第二个实例复现，单实例启动正常。
+
+## 9. UI 状态记忆（`UiState`）
 
 - 构造时 `UiState.Load(_cfg.AppRoot)` 恢复上次选的引擎/模型。
 - 选择变化时 `_ui.Save(_cfg.AppRoot)`，**只在真的选中模型时才写**
   （重扫/清空下拉会途经 `_selModel == null`，那时写盘等于把记忆擦掉）。
 - `_ui.Model` 存 `ConfigService.ModelKey(ModelDir, modelPath)`（相对路径，`/` 分隔）。
 
-## 9. 排查清单
+## 10. 排查清单
 
 | 现象 | 查什么 |
 |---|---|
@@ -184,5 +203,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
+| 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
+| 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |
 
 > AI生成

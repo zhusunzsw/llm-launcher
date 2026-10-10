@@ -1,15 +1,15 @@
 # 模块：引擎与模型枚举
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
-> 覆盖源码：`LlmLauncher/Core/EngineService.cs`、`LlmLauncher/Core/ModelService.cs`、`LlmLauncher/Data/Engine.cs`、`LlmLauncher/Data/Model.cs`
-> 校对：2ebb091
+> 覆盖源码：`LlmLauncher/3.功能实现/EngineService.cs`、`LlmLauncher/3.功能实现/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
+> 校对：aac1afb
 
 ## 0. 一句话
 
 `config.json` 的「引擎」节点 → 补全 exe 路径 → `Engine` 列表；选中的 `Engine` → 递归扫模型根 → 按格式过滤 → `Model` 列表。
 **引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer`），不是靠名字。
 
-## 1. `Data/Engine.cs`
+## 1. `2.全局变量/Engine.cs`
 
 由「引擎」节 + `EngineService` 搜索补全后的实体：
 
@@ -23,7 +23,7 @@
 | `ModelArgFlag` | 传模型的 flag：`-m`；**空串 = 位置参数** |
 | `DefaultArgs` | 默认参数，**无同名 `.txt` 时**才用 |
 
-## 2. `Data/Model.cs`
+## 2. `2.全局变量/Model.cs`
 
 | 成员 | 含义 |
 |---|---|

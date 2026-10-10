@@ -6,7 +6,22 @@
 
 ---
 
-## 2026-10-10 — 文档拆分（本次）
+## 2026-10-10 — 源码目录重排（窗体 / 全局变量 / 功能实现）
+
+- `aac1afb` 21 个源文件纯 `git mv` 分入三个中文目录，**0 行代码改动**：
+  `1.窗体界面/`（MainForm.cs · MainForm.Designer.cs · MainForm.resx · BenchForm.cs · MonitorForm.cs · EnvDialog.cs）、
+  `2.全局变量/`（原 `Data/` 的 Engine.cs · Model.cs · Param.cs）、
+  `3.功能实现/`（原 `Core/` 的 12 个服务）。
+- 为什么能零改动：SDK 风格工程按 `**/*.cs` 通配，目录名与 namespace 无绑定；`Program.cs` 与窗体
+  全用 `using LlmLauncher.Core/Data`，无一处按路径字符串加载源码目录。
+- namespace 保持不变（`LlmLauncher` / `LlmLauncher.Core` / `LlmLauncher.Data`）—— 改 namespace 只会
+  拖出 21 处声明 + 7 处 using 的纯噪音，且与目录名无绑定关系。
+- `LlmLauncher/` 根只留 `Program.cs` 与运行时文件（`config.json` / `ui-state.json` /
+  `bench-history.csv` / `logs/`）：这些是 `ConfigService.AppRoot` 的定位基准，不能跟源码进子目录。
+- 文档同步：10 篇 live 文档的源码路径改为新目录，`校对` 全部指向 `aac1afb`；
+  `docs/history/tests-and-order.md` 保持冻结不动（历史记录，仍写旧路径是正确的）。
+
+## 2026-10-10 — 文档拆分
 
 - `543fc39` 抽出本文件；`AGENTS.md` 重写为入口（55 行，含文档地图 / 硬性规定 / 当前状态 / 已知坑）；
   新建 `docs/README.md`（索引 + 规则 R1–R8 + 两段防漂检查脚本，零新依赖）。

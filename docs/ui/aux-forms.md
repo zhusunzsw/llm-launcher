@@ -1,8 +1,8 @@
 # UI：附属窗口（测速 / 监控 / 环境变量）
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher/BenchForm.cs`、`LlmLauncher/MonitorForm.cs`、`LlmLauncher/EnvDialog.cs`
-> 校对：2ebb091
+> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`
+> 校对：aac1afb
 
 ## 0. 一句话
 
@@ -78,7 +78,7 @@
 | 解析 | `EnvDialog.Parse(text)`：后行覆盖同名；**出现没有 `=` 或变量名为空的行 → 整体返回 `null`**（宁可拒绝也不猜） |
 | 打开 | `EnvDialog.Edit(owner, modelDisplay, current)`：保存 → 字典，取消 → `null` |
 
-`EnvDialog.cs` **零深色适配代码** —— `SetColorMode(Dark)` 自动接管未显式设色的对话框。
+`1.窗体界面/EnvDialog.cs` **零深色适配代码** —— `SetColorMode(Dark)` 自动接管未显式设色的对话框。
 
 ## 5. 排查清单
 

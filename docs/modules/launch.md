@@ -1,8 +1,8 @@
 # 模块：启动链
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher/Core/LauncherService.cs`、`LlmLauncher/Core/LogFile.cs`、`LlmLauncher/Core/ParamService.cs`
-> 校对：2ebb091
+> 覆盖源码：`LlmLauncher/3.功能实现/LauncherService.cs`、`LlmLauncher/3.功能实现/LogFile.cs`、`LlmLauncher/3.功能实现/ParamService.cs`
+> 校对：aac1afb
 
 ## 0. 一句话
 

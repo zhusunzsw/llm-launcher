@@ -1,8 +1,8 @@
 # 模块：测速窗与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher/Core/BenchmarkService.cs`、`LlmLauncher/Core/BenchmarkRunner.cs`、`LlmLauncher/Core/CorpusGen.cs`、`LlmLauncher/BenchForm.cs`
-> 校对：2ebb091
+> 覆盖源码：`LlmLauncher/3.功能实现/BenchmarkService.cs`、`LlmLauncher/3.功能实现/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`
+> 校对：aac1afb
 
 ## 0. 一句话
 

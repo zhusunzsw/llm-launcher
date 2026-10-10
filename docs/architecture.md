@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：2ebb091
+> 校对：aac1afb
 
 ## 0. 目标与边界
 
@@ -46,7 +46,7 @@
 └──────────────────┘          └─────────────────────┘
 ```
 
-**UI 只做「选 + 显示」，全部逻辑在 `Core/`**；`Core/` 不引用 `System.Windows.Forms`。本版本只做**文件系统 + 进程**（无网络）。
+**UI 只做「选 + 显示」，全部逻辑在 `3.功能实现/`**；`3.功能实现/` 不引用 `System.Windows.Forms`。本版本只做**文件系统 + 进程**（无网络）。
 
 ## 2. 工程结构
 
@@ -58,16 +58,16 @@ llm-launcher/                    # 仓库根
 │   ├── LlmLauncher.csproj
 │   ├── Program.cs
 │   ├── config.json              # 唯一一份，不复制到输出目录
-│   ├── MainForm.cs / MainForm.Designer.cs / MainForm.resx
-│   ├── BenchForm.cs / MonitorForm.cs / EnvDialog.cs    # 纯代码建窗，无 Designer
-│   ├── Data/                    # Engine.cs · Model.cs · Param.cs
-│   ├── Core/                    # 见下表
+│   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
+│   │                            #   BenchForm.cs / MonitorForm.cs / EnvDialog.cs（后三者纯代码建窗）
+│   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
+│   ├── 3.功能实现/              # 见下表
 │   └── bench-history.csv        # 测速历史（运行时生成，git 忽略）
 ├── docs/                        # 本目录（文档主体）
 └── AGENTS.md                    # 入口
 ```
 
-**`Core/` 文件一览**：
+**`3.功能实现/` 文件一览**：
 
 | 文件 | 职责 | 详见 |
 |---|---|---|

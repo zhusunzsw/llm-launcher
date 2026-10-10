@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher/MainForm.cs`、`LlmLauncher/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：2ebb091
+> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
+> 校对：aac1afb
 
 ## 0. 一句话
 
@@ -21,7 +21,7 @@
 
 **深色模式**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用，一次收干净原生浅色 ——
 ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDialog` 这类未显式设色的对话框整窗自动变深色
-（**故 `EnvDialog.cs` 零改动**）。
+（**故 `1.窗体界面/EnvDialog.cs` 零改动**）。
 
 > **代价**：系统会接管 Flat 按钮显式设置的 `FlatAppearance.BorderColor`（全部落到 `#9b9b9b`），
 > 所以「按 token 精确描边」与「一次收干净原生浅色」二者只能取一 —— 本项目取后者；
@@ -29,7 +29,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 ## 2. 四区结构
 
-界面由 4 个停靠面板拼成（`MainForm.Designer.cs`）：
+界面由 4 个停靠面板拼成（`1.窗体界面/MainForm.Designer.cs`）：
 
 | 面板 | Dock | 高度 | 内容 |
 |---|---|---|---|

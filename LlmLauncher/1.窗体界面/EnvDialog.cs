@@ -1,45 +1,23 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
 namespace LlmLauncher;
 
 /// <summary>模型环境变量编辑器：每行一条「变量名=值」，等效于调起引擎前 set 变量名=值。
-/// 空行与 # 开头行忽略；容忍行首的 set 前缀（可直接粘贴终端命令）。</summary>
-public sealed class EnvDialog : Form
+/// 空行与 # 开头行忽略；容忍行首的 set 前缀（可直接粘贴终端命令）。
+/// 界面（控件与布局）全在 EnvDialog.Designer.cs，本文件只管解析/校验/对外入口。</summary>
+public sealed partial class EnvDialog : Form
 {
-    private readonly TextBox _box = new()
-    {
-        Multiline = true, Dock = DockStyle.Fill,
-        ScrollBars = ScrollBars.Both, WordWrap = false,
-        Font = new Font("Consolas", 10F),
-    };
-
     private EnvDialog(string modelDisplay, IEnumerable<KeyValuePair<string, string>> current)
     {
-        Text = "环境变量 — " + modelDisplay;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterParent;
-        ShowInTaskbar = false;
-        ClientSize = new Size(620, 400);
+        InitializeComponent();
 
-        var hint = new Label
-        {
-            Dock = DockStyle.Top, Height = 30,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(12, 8, 0, 0),
-            Text = "每行一条：变量名=值（等效于调起前 set）。空行与 # 开头行忽略。",
-        };
+        Text = "环境变量 — " + modelDisplay;   // 随注入的模型变，不能放 Designer
 
-        var buttons = new Panel { Dock = DockStyle.Bottom, Height = 46 };
-        var ok     = new Button { Text = "保存", Width = 88, Height = 30 };
-        var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, Width = 76, Height = 30 };
-        ok.Location     = new Point(ClientSize.Width - 12 - 88, 8);
-        cancel.Location = new Point(ok.Left - 8 - 76, 8);
-        ok.Click += (_, _) =>
+        // 格式校验挡在这里：有坏行就不许关（DialogResult 不置 OK，用户回去改）
+        _ok.Click += (_, _) =>
         {
             if (Parse(_box.Text) == null)
             {
@@ -50,14 +28,6 @@ public sealed class EnvDialog : Form
             DialogResult = DialogResult.OK;
             Close();
         };
-        buttons.Controls.Add(ok);
-        buttons.Controls.Add(cancel);
-
-        Controls.Add(_box);       // Fill 先加
-        Controls.Add(buttons);    // Bottom
-        Controls.Add(hint);       // Top
-        AcceptButton = ok;
-        CancelButton = cancel;
 
         _box.Text = string.Join(Environment.NewLine,
             current.Where(kv => !string.IsNullOrWhiteSpace(kv.Key))

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：88a0f2d（打开参数文件按 ModelIsConfigFile 分支；本页 §5.6 已同步）
+> 校对：656e145（打开参数文件不指定编辑器，交回系统默认程序；本页 §5.6 已同步）
 
 ## 0. 一句话
 

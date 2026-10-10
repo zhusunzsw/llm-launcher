@@ -44,7 +44,7 @@
 ## 当前状态
 - 全部功能已实现并交付。
 - 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 唯一未决项：CPU 温度在管理员权限下能否显示（本机 PawnIO 2.0.1.0 + LHM 0.9.6），需提权实测。
+- 无未决项：CPU 温度/功耗在管理员权限下**已实测可显示**（本机 PawnIO 2.0.1.0 + LHM 0.9.6，2026-10-10 用户实测）。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `config.json.bak` / `logs/` / `bench-history.csv`。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
 

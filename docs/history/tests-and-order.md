@@ -83,6 +83,6 @@ dotnet run --project LlmLauncher/Tests/Tests.csproj
 - **性能监控窗**（硬件采样 + 实时 tok/s / prefill / draft + 进度条 + 存活时间）—— 2026-10-10，
   同时打破零 NuGet（引 `LibreHardwareMonitorLib` 0.9.6）。
 
-当前唯一未决项是 **CPU 温度在管理员权限下能否显示**（见 [`../decisions.md`](../decisions.md)）。
+当时唯一未决项 **CPU 温度在管理员权限下能否显示** 已于 2026-10-10 实测确认可显示（见 [`../decisions.md`](../decisions.md)）。
 
 > AI生成

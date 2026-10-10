@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-10-10 — 确认：CPU 温度/功耗在管理员下可显示（唯一未决项关闭）
+
+- **结论**：用户提权实测确认，以管理员运行时可正常读出 CPU 温度与功耗
+  （本机 PawnIO 2.0.1.0 + `LibreHardwareMonitorLib` 0.9.6）。**项目至此无未决项。**
+- **不再需要**：更新 PawnIO 驱动、改 `SystemSampler` 的 PawnIO 通道、给面板加「读不到温度」的额外降级路径。
+- **保留不变**：`> 0` 守卫仍必须留 —— 它防的是「PawnIO 通道不通时 LHM 返回 0 而非 null」，
+  与本次实测结论无关（非管理员运行时通道依然不通，仍需显示 `—` 而不是 `0 °C`）。
+- **同步**：`AGENTS.md` 当前状态、[`decisions.md`](decisions.md) 已定项 10 与 §4、
+  [`modules/monitor.md`](modules/monitor.md) 的 `>0` 守卫说明、[`history/tests-and-order.md`](history/tests-and-order.md)。
+
+---
+
 ## 2026-10-10 — 新增：端口被占用时给出可执行的替代方案
 
 - **症状**：参数文件写的端口被占用时，确认框只多一行「⚠ 端口 8080 已被占用」，**不拦也不给替代**。

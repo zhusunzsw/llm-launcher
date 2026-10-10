@@ -37,7 +37,8 @@ public readonly record struct Snapshot(
 **读不到的项一律 `null`，绝不用 0 顶替**。`Read()` 不阻塞（采样线程没跟上时给的是上一帧）。
 
 > **CPU 温度 / 功耗额外加 `> 0` 守卫**：PawnIO 不通时 LHM 返回 **0 而非 null**。
-> 这是本项目「null 不用 0 顶替」规则的唯一例外补丁，也是唯一未决项（需提权实测）。
+> 这是本项目「null 不用 0 顶替」规则的唯一例外补丁。提权实测已确认 PawnIO 通道可通
+> （2026-10-10，见 [`../decisions.md`](../decisions.md)）。
 
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 

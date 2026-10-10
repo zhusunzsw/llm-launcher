@@ -37,8 +37,8 @@ bench-history.csv
 # ---- 运行时产物（界面状态：上次选的引擎/模型）----
 ui-state.json
 
-# ---- 运行时产物（config.json 写回前备份）----
-config.json.bak
+# ---- 运行时产物（config.json 写回前备份；含手工留的时间戳副本）----
+config.json.bak*
 
 # ---- 运行时产物（引擎输出落盘副本，每次启动一个文件，只留最近 10 个）----
 logs/

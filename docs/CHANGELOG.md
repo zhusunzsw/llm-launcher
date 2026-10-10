@@ -6,6 +6,37 @@
 
 ---
 
+## 2026-10-10 — 文档拆分（本次）
+
+- `543fc39` 抽出本文件；`AGENTS.md` 重写为入口（55 行，含文档地图 / 硬性规定 / 当前状态 / 已知坑）；
+  新建 `docs/README.md`（索引 + 规则 R1–R8 + 两段防漂检查脚本，零新依赖）。
+- `8d867d6` 新建 `docs/architecture.md`（目标与边界、分层、工程结构、技术栈、端到端流程、范围清单）。
+- `5a8b31f` 新建 `docs/reference/config.md`、`docs/reference/params.md`。
+- `6695dd8` 新建 `docs/modules/{discovery,launch,bench,monitor}.md` 与 `docs/ui/{main-form,aux-forms}.md`；
+  同时从 `design-technical.md` 删除 5 段源码副本（`Data/` 三实体 + `EngineService` + `ModelService`）。
+- `800b8db` 再删 6 段源码副本（`ConfigService` / `ParamService` / `LauncherService` / `SystemSampler` /
+  `LiveGenParser` / `MainForm`），全部换成指向 `docs/` 的一行指针。
+- `2ebb091` 新建 `docs/decisions.md`（错误处理 + 风险表单一来源 + 已定项）与
+  `docs/history/tests-and-order.md`（已失效的 `Tests/` 计划与 11 步实现顺序，冻结）；
+  源码里 8 处 `§` 引用改为指向 `docs/` 路径（其中 3 处是**外部白皮书**引用，已标注「未入库」）。
+- 本次：删除 `design.md` 与 `design-technical.md`（不留 stub）；`.gitignore` 补 `config.json.bak*` 通配。
+- `7986cb2` **独立提交**：`config.json` 引擎表补全（`llama_cpp` 拆 CUDA/CPU、新增 `Kvmem_NInfer_SSS`、
+  钉死各 `exe路径`、补齐默认参数与 `NINFER_*` 环境变量）。该改动在拆分开始前已在工作区未提交，
+  拆分第 1 步的 `git add -A` 误将其卷入 docs 提交，事后已拆出为独立提交。
+
+**拆分理由**：臃肿来自**内容形态**而非归类方式。原文 2913 行里 1528 行（49% 字节）是对 `LlmLauncher/**/*.cs`
+的整段照抄，其中 `MainForm.cs` 块与真实源码相似度仅 0.808（已缺 168 行）—— 副本必然漂移。
+所以先减重（删副本改指针）→ 再按读者分层（入口 / 规格 / 模块 / 归档）→ 最后上防漂规则 R1–R8。
+
+> ⚠️ **教训（删块脚本）**：批量删除围栏代码块时**必须每次现场重新扫描 fence 边界**。
+> 首次脚本用「反向切片替换」算好行号后，第二次调用时行号已漂移，抛 `KeyError: 2036` 且部分替换残留。
+>
+> ⚠️ **教训（提交范围）**：**不要用 `git add -A` 提交文档改动** —— 工作区里可能躺着与本次无关的
+> 未提交改动（本次是 `config.json` 与一个运行时 `config.json.bak-<时间戳>`）。应逐个点名 `git add <路径>`。
+
+---
+
+
 ## 2026-10-10 — 性能监控窗
 
 （参考 `denjhang/llama-monitor`，但**不移植 Python**：只取「常驻采样 + 面板」形态）

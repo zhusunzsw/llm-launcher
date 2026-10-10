@@ -10,6 +10,7 @@
 1. 读取 `引擎目录` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动，可任意增删）；
 2. 读取 `模型目录` 中的**多个模型** → 界面下拉手动选择（三种格式：`.gguf` / `.ninfer` / `.strata`）；
 3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
+   **配置类引擎**（`Engine.ModelIsConfigFile`，如 Strata）没有同名 `.txt`，参数就在模型文件（JSON）的 `args` 里；
 4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
 
 **引擎（配置驱动）**：`llama_cpp`（`llama-server.exe`，`.gguf`）、`llama-kvmem_cpp`（`llama-kvmem-server.exe`，`.gguf`）、

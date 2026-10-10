@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：b338eea
+> 校对：716baba
 
 ## 0. 一句话
 
@@ -20,6 +20,9 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。
 2. 加 `model.Path`（模型**永远由 UI 选中项决定**，只加这一次）。
 3. **二选一**：`param != null && param.HasFile` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。
+4. `portOverride` 非 null（第 4 个可选参数，默认 null）→ **替换**最后一个 `--port` 的值；
+   参数里没有 `--port` 才追加一对。**替换而非追加**：追加会留下两个 `--port`，最终哪个生效取决于
+   引擎的解析实现，不是可依赖的契约。用于「端口被占用 → 换一个空闲端口启动」。
 
 **NInfer 不加 `--model-id`**：引擎读 `.ninfer` 内置 `model_id`；仅当 `.txt` 显式写了才覆盖。
 （`--help` 原文：`--model-id overrides the artifact identity.model_id reported by the server`。）

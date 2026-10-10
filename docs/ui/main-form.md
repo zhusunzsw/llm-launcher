@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：b338eea
+> 校对：716baba
 
 ## 0. 一句话
 
@@ -101,8 +101,16 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
-不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时不拦**，只把结论写进同一个确认框 ——
-否则用户只能从引擎日志的 bind 失败里反推。
+不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
+让用户自己从引擎日志的 bind 失败里反推（实测 `logs/engine-20261010-155557.log` 启动 **37 毫秒**即
+`couldn't bind HTTP server socket ... port: 8080` 退出；11 个参数文件里 9 个用 8080）：
+
+1. `FindFreePort(host, port)` 从 `port+1` 起试到 `+50`，找到一个**确实空闲**的端口（找不到返回 null）。
+2. `OccupierOf(port)` 用系统自带 `netstat -ano -p TCP` 解析出占用者「进程名 (PID N)」，失败静默返回 null。
+   **状态在第 4 列、PID 在第 5 列** —— 不能拿行尾判状态（行尾是 PID）。
+3. 弹「端口被占用（谁占着）→ 是否改用空闲端口 N 启动？」，**是** → 记 `portOverride` 并用它重算命令行
+   （`BuildArgs(..., portOverride)`）；**否** → 仍按原端口启动（用户可能故意要先起来）。
+   只改这一次，**不写回 `.txt`**（参数文件只读）。
 
 **探活**（`ProbeReadyAsync`）：最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
 （两个引擎的健康端点未实测，进程可能只是还在加载权重）。代数比对保证期间又启动了一代/已停止时，

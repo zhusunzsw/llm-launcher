@@ -6,6 +6,30 @@
 
 ---
 
+## 2026-10-10 — 新增：端口被占用时给出可执行的替代方案
+
+- **症状**：参数文件写的端口被占用时，确认框只多一行「⚠ 端口 8080 已被占用」，**不拦也不给替代**。
+  用户只能启动后从引擎日志反推（实测 `logs/engine-20261010-155557.log` 启动 **37 毫秒**即
+  `couldn't bind HTTP server socket ... port: 8080` 退出）。11 个参数文件里 9 个用 8080，是最高频故障。
+- **改动**：
+  - `LauncherService.BuildArgs` / `Preview` / `Start` 增加可选参数 `int? portOverride`（默认 null）：
+    **替换**最后一个 `--port` 的值，没有该 flag 才追加。**替换而非追加** —— 追加会留下两个 `--port`，
+    最终哪个生效取决于引擎的解析实现，不是可依赖的契约。
+  - `MainForm.FindFreePort(host, from)`：从 `from+1` 起试到 `+50`，返回确实空闲的端口；找不到返回
+    null（提示里就不提替代端口，绝不编一个可能也不空闲的号）。
+  - `MainForm.OccupierOf(port)`：`netstat -ano -p TCP` 解析出「进程名 (PID N)」。**状态在第 4 列、
+    PID 在第 5 列** —— 不能拿行尾判状态（行尾是 PID）。失败静默返回 null（只丢占用者，不丢换端口）。
+  - 占用时弹「端口 N 已被占用（进程名 (PID)）→ 是否改用空闲端口 M 启动？」：**是** → 记 `portOverride`
+    并用它重算命令行（确认框与实际启动同源）；**否** → 仍按原端口启动。只改这一次，**不写回 `.txt`**。
+- **验证**：反射驱动真实产物 9 项全过 —— override 替换且 `--port` 只出现 1 次、无 `--port` 时追加、
+  重复 `--port` 只改最后一个、`Preview` 同源；`IsPortFree`/`FindFreePort` 对真实占用端口行为正确；
+  `OccupierOf` 对当前 LISTENING 端口认出正确 PID、对 TIME_WAIT 端口返回 null 不误报。
+  端到端：`Start(..., portOverride: 9911)` → `[cmd]` 行与子进程**实际收到**的参数都是 9911，无 8080。
+- **影响面**：`LauncherService.cs`（BuildArgs/Preview/Start 各加一个可选参数，旧调用点行为不变）、
+  `MainForm.cs`（OnStartClick 端口分支 + 两个新静态方法）。
+
+---
+
 ## 2026-10-10 — 修复：主动停止被误判为引擎失败
 
 - **症状**：每次按「停止」，状态点转红 +「引擎已退出（代码 1），详见日志」，红点留到下次启动。

@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：4570ac3
+> 校对：995b612
 
 ## 0. 一句话
 
@@ -197,6 +197,12 @@ public static class CorpusGen
 每次落盘后重写整个文件（文件很小），顺带：
 - 归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`）—— 同列两种写法会让 Excel 排序把它们分成两组；
 - 丢弃脏行/残行 —— **真特征是「时间列为空」**，不是「没有逗号」（列错位残留行逗号一个不少）。
+
+> **裁剪必须在写入器释放之后调用**：`AppendHistoryCsv` 原先用 `using var w = …` 把写入器留在方法作用域里，
+> 却在同一作用域内调 `TrimHistoryFile`；后者 `File.WriteAllLines` 同一路径撞上未释放的句柄，抛
+> `IOException` 后被自身 `catch { }` 吞掉 —— 裁剪、归一化、丢脏行**三项一起静默失效**，文件无上限增长。
+> 现改为 `using (…) { … }` 块，裁剪移到块外；`TrimHistoryFile` 返回失败原因（空串 = 成功），
+> 调用点把非空原因记进日志，不再无声。
 
 写入侧一次运行只调一次 `DateTime.Now`（原先逐行取，跨秒即被切成两次运行）。
 

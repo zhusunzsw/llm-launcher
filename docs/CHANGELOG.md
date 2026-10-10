@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-10-10 — 修复：测速历史裁剪从未生效（写入器未释放就重写同一文件）
+
+- **症状**：`bench-history.csv` 已达 75 行 / 14 次运行，而配置 `historyRuns` 默认 10；老格式时间戳
+  （`2026/10/9 15:17`）残留 56 行；空时间戳脏行仍在。即 `TrimHistoryFile` 承诺的**裁剪、时间归一、
+  丢脏行三项全部没发生**，且文件无上限增长。
+- **根因**：`AppendHistoryCsv` 用 `using var w = new StreamWriter(path, …)` 把写入器留在方法作用域，
+  却在**同一作用域内**调 `TrimHistoryFile`；后者 `File.WriteAllLines(path, …)` 撞上未释放的句柄抛
+  `IOException`（`The process cannot access the file … because it is being used by another process.`），
+  被 `TrimHistoryFile` 自身的 `catch { }` 吞掉。已用 PowerShell 与反射调用真实产物两条路径复现。
+- **修复**：写入器收进 `using (…) { … }` 块，裁剪移到块外；`TrimHistoryFile` 由 `void` 改为返回失败
+  原因（空串 = 成功），调用点把非空原因写进日志 —— 同类静默失效不再无声。
+- **验证**：对真实文件副本调用修复后产物 —— 数据行 75 → 51、唯一运行 13 → 10、脏行清除、
+  老格式 56 → 0；旧顺序对照仍返回「文件正由另一进程使用」。
+- **影响面**：仅 `LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`；存量 `bench-history.csv`
+  在下次测速落盘时自动被这次重写修正。
+
+---
+
 ## 2026-10-10 — 引擎与模型移出仓库，仓库只留启动器本身
 
 - **背景（用户要求）**：仓库里混着 192G `engines/` 与 98G `models/`，「工作区里应当只有启动器这个项目本身」。

@@ -9,4 +9,9 @@
     <RootNamespace>LlmLauncher</RootNamespace>
     <AssemblyName>LlmLauncher</AssemblyName>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 性能面板的数据源：进程内读 CPU/内存/GPU 传感器，不每秒 spawn nvidia-smi（后者会闪黑窗）。 -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.5" />
+  </ItemGroup>
 </Project>

@@ -3,20 +3,26 @@
 > **定位**：本文件是代码规格（逐文件 + 实现顺序），照它写即可；方案层面见 `design.md`。
 > **诚实声明**：本版已按**仓库真实文件**（真实模型树 / 真实引擎 exe / 真实 `.bat` / 引擎 `--help` 实测）逐条校对。
 > **已验证**：§3–§8 与 §13 `TestRunner` 的代码块已从本文逐块抽出、在本机 `net10.0-windows` 下 `dotnet build` 编译通过（0 警告 0 错误）；
-> §2 的 csproj/工程结构与零 NuGet 测试 runner 也已实测（父工程输出不含 `Tests/` 产物、`InternalsVisibleTo` 生效、`dotnet run --project LlmLauncher/Tests/Tests.csproj` 退出码 0；`config.json` 后改为唯一一份、不复制到输出目录）。
-> **未验证**：§9 `MainForm.cs` 依赖 Designer 生成的控件字段，未单独编译；§13 用例清单里引用的测试类尚未实现。
+> §2 的 csproj/工程结构与零 NuGet 测试 runner 也已实测（父工程输出不含 `Tests/` 产物、`InternalsVisibleTo` 生效、`dotnet run --project LlmLauncher/Tests/Tests.csproj` 退出码 0；`config.json` 后改为唯一一份、不复制到输出目录）。**该 runner 与 `InternalsVisibleTo` 已随 `Tests/` 工程于 2026-09-24 移除；2026-10-10 起主工程也不再是零 NuGet。**
+> **未验证**：§9 `MainForm.cs` 依赖 Designer 生成的控件字段，未单独编译；§13 用例清单里引用的测试类尚未实现（**该工程已移除，本节纯属历史**）。
 > **同步状态（2026-09-25 优化批次）**：§8.2 / §9.2 的代码块已按仓库真实文件（`Core/LauncherService.cs`、`MainForm.cs`）整体重灌并逐字节校验一致；§3.1 / §3.2 / §5 / §6 已删掉实现里不存在的成员（`HasBinary` / `BinaryAmbiguous` / `Model.Format` / `Model.EngineName` / `ResolveBinary` 的 `out bool`）。
 > 因此 §15 / §16 里的「行号区间」是编写时版本，会随本文行数变化而偏移 —— 定位请以函数名或 § 标题为准。
 > **同步状态（2026-10-07 UI 批次）**：§9.2 代码块再次按 `MainForm.cs` **整体重灌**（顺带补齐此前「每模型环境变量」功能遗留的漂移）；§9.1 补记全局深色模式的取舍。
 > **同步状态（2026-10-08 优化批次）**：§9.2 按 `MainForm.cs` 整体重灌（旧块缺托盘/测速接线/启动代数三块）；
 > §8.5 补 HttpClient 单例与历史 CSV 17 列（题面tok + 语料种子）；§9.3 补测速窗重建与过程日志裁切。
+> **同步状态（2026-10-10 监控批次）**：新增 §8.6（`SystemSampler` 硬件采样，含 PawnIO 版本门限与实测表）、
+> §8.7（`LiveGenParser` 实时 tok/s / prefill / draft）、§9.4（`MonitorForm` 12 块瓷砖 + 进度条 + 陈旧读数守卫）；
+> §1 依赖表与 §2 文件清单/csproj 同步（引入 `LibreHardwareMonitorLib` 0.9.6，**不再是零 NuGet**，
+> 并删掉已随 `Tests/` 一起失效的 `<Compile Remove="Tests/**" />` 等三条）。
 > 另：单测工程 `Tests/` 已于 2026-09-24 按用户要求移除（§13 开头已注明）；本文其余仍以现在时提到它的地方属历史记录，不再代表当前工程结构。
 > 实现时以"能编译 + 测试全绿"为准；若与本文冲突，先改代码跑通，再回改本文（不许两边不一致）。
 > **范围**：llama_cpp（`.gguf`）+ NInfer（`.ninfer`）双引擎；图形化选择；同名 `.txt` 参数文件（只读、**自动重写失效绝对路径**）；确认 → 启动 → 流式日志 → 停止。
 > **.NET**：本机已装 .NET 10（10.0.401），目标框架 **`net10.0-windows`**（WinForms 必须带 `-windows`，否则报 NETSDK1136），x64。
 > **工程命名**：`LlmLauncher`。
-> **测试**：坚持零 NuGet，**不用 xunit / `dotnet test`**（`dotnet test` 必然拉 VSTest + 测试适配器）。
+> **测试（历史记录，2026-09-24 前的做法）**：当时坚持零 NuGet，**不用 xunit / `dotnet test`**（`dotnet test` 必然拉 VSTest + 测试适配器）；
 > 测试是零包引用的控制台工程：`dotnet run --project LlmLauncher/Tests/Tests.csproj`，退出码 `0` = 全绿（见 §13）。
+> **该工程已于 2026-09-24 按用户要求移除**，§13 / §15 保留为历史记录；当前交付判据是
+> `dotnet build LlmLauncher/LlmLauncher.csproj` 0 警告 0 错误 + 功能验证（见 AGENTS.md）。
 >
 > **本版相对旧版的关键修正（每条都有实测证据）**：
 > 1. **默认参数取自"与磁盘模型对应的真实 bat"**：llama → `engines/llama-b10956-bin-win-cuda-13.3-x64/llamacpp-start.bat`
@@ -44,7 +50,7 @@
 | 配置 | `System.Text.Json` | 只读 `config.json` |
 | 参数 | `File.ReadAllText`（UTF-8） | 只读 `.txt`；**绝不写回** |
 | 进程 | `System.Diagnostics.Process` | 启动 / 停 / 流式日志 |
-| 依赖 | 零 | 无 NuGet 包；全部标准库（测试工程同样零包） |
+| 依赖 | **1 个 NuGet 包** | `LibreHardwareMonitorLib` 0.9.6（监控窗硬件传感器）；其余全标准库。<br>2026-10-10 经用户放行打破原「零 NuGet」，理由见 §8.6 |
 
 **配置只保留一份（`LlmLauncher/config.json`，进 git）**：程序 exe 位于 `LlmLauncher/bin/<配置>/net10.0-windows/`。
 为消除「改了 A 文件、程序却读 B 文件」的双份配置，csproj **不再**把 `config.json` 复制到输出目录。
@@ -66,6 +72,7 @@ LlmLauncher/
 ├── MainForm.cs                   # UI 逻辑（主窗：选择/启动/停止/日志）
 ├── MainForm.Designer.cs          # 主窗控件布局
 ├── BenchForm.cs                  # 测速窗（独立非模态；纯代码建窗，见 §9.3）
+├── MonitorForm.cs                # 性能监控窗（独立非模态；纯代码建窗，见 §9.4）
 ├── EnvDialog.cs                  # 模型环境变量编辑器（纯代码建窗）
 ├── Data/
 │   ├── Engine.cs                 # 引擎实体
@@ -81,7 +88,9 @@ LlmLauncher/
 │   ├── BenchmarkRunner.cs        # 场景编排：预热多轮/三语料/阶梯/并发/复用/换页/GPU/CSV（见 §8.5）
 │   ├── CorpusGen.cs              # 三语料生成（数数字/随机四位数/散文）
 │   ├── UiState.cs                # 界面状态（上次引擎/模型选择）读写 ui-state.json
-│   └── LogFile.cs                # 引擎输出落盘：logs/engine-<时间戳>.log，只留最近 10 个
+│   ├── LogFile.cs                # 引擎输出落盘：logs/engine-<时间戳>.log，只留最近 10 个
+│   ├── SystemSampler.cs          # 硬件采样：后台线程每秒读 CPU/内存/GPU 传感器（见 §8.6）
+│   └── LiveGenParser.cs          # 实时读数：解析引擎控制台行拿 tok/s / prefill / draft（见 §8.7）
 └── bench-history.csv             # 测速历史（运行时生成于 AppRoot，UTF-8 BOM；按 historyRuns 裁到最近 N 次）
 ```
 
@@ -105,17 +114,17 @@ LlmLauncher/
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- config.json 不复制到输出目录：全工程只保留 LlmLauncher/config.json 一份，ConfigService 运行时定位 -->
-    <!-- Tests/ 是独立工程：父工程默认的 **/*.cs 通配会把它一并编进 WinExe，必须排除 -->
-    <Compile Remove="Tests/**" />
-    <None Remove="Tests/**" />
-    <!-- 让 Tests 工程能直接测 ParamService / LauncherService 的 internal 纯函数（§7、§13） -->
-    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
-      <_Parameter1>Tests</_Parameter1>
-    </AssemblyAttribute>
+    <!-- 性能监控窗的数据源：进程内读 CPU/内存/GPU 传感器，不每秒 spawn nvidia-smi（后者会闪黑窗）。
+         版本必须 ≥0.9.6：0.9.5 用 `\\.\PawnIO` 打不开 PawnIO 2.x 设备，CPU 温度/功耗恒 0
+         （管理员也一样）；0.9.6 改用 `\\?\GLOBALROOT\Device\PawnIO` 修掉（见 §8.6）。 -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
 </Project>
 ```
+
+> **历史注记（2026-10-10 前的 csproj）**：`Tests/` 已于 2026-09-24 移除，故 `<Compile Remove="Tests/**" />`、
+> `<None Remove="Tests/**" />` 与 `InternalsVisibleTo Tests` 三条已从 csproj 删除；本文 §13 与 §15 的
+> `Tests/` 内容保留为历史记录（当时的做法），**当前不再适用**。
 
 > `ImplicitUsings` 已关闭 → **每个 `.cs` 文件顶部都要显式写 `using`**；本文所有代码块都带完整 using，可直接抄。
 
@@ -1129,6 +1138,265 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
   重写时同步归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`，避免 Excel 排序失真）
   并丢弃时间列为空的脏行/残行。写入侧一次运行只调一次 `DateTime.Now`（原先逐行取，跨秒即被当成两次运行）。
 
+### 8.6 `SystemSampler.cs`（性能监控硬件采样）— 2026-10-10 新增
+
+**唯一的 NuGet 依赖**：`LibreHardwareMonitorLib` **0.9.6**（用户 2026-10-10 明确放行打破零依赖）。
+选它而不是每秒 spawn `nvidia-smi`：后者在 WinExe 下每秒闪一个黑窗（参考项目 README §六.5 的原话教训），
+而 LHM 在进程内读传感器，无子进程、无窗口。
+
+```csharp
+using System;
+using System.Threading;
+using LibreHardwareMonitor.Hardware;
+
+namespace LlmLauncher.Core;
+
+/// <summary>电脑性能采样：后台线程每秒 Update() 一次传感器，UI 只读快照。
+/// 读不到的项一律 null，绝不用 0 顶替。</summary>
+public sealed class SystemSampler : IDisposable
+{
+    /// <summary>一帧读数。null = 本机读不到该项。</summary>
+    public readonly record struct Snapshot(
+        double? CpuLoadPct, double? CpuTempC, double? CpuPowerW,
+        double? MemUsedGb, double? MemTotalGb, double? MemLoadPct,
+        double? GpuLoadPct, double? GpuMemUsedMib, double? GpuMemTotalMib,
+        double? GpuTempC, double? GpuPowerW, string? GpuName,
+        bool Available, string? Error);
+
+    private readonly object _gate = new();
+    private readonly ManualResetEventSlim _stop = new(false);
+    private readonly Thread _thread;
+    private Computer? _pc;                                  // 惰性打开：Open() 失败要能重试
+    private Snapshot _snap = Fail("正在初始化…");
+
+    public SystemSampler()
+    {
+        _thread = new Thread(Loop) { IsBackground = true, Name = "sys-sampler" };
+        _thread.Start();
+    }
+
+    /// <summary>取最近一帧（不阻塞；采样线程没跟上时给的是上一帧）。</summary>
+    public Snapshot Read() { lock (_gate) return _snap; }
+
+    private void Publish(Snapshot s) { lock (_gate) _snap = s; }
+
+    private static Snapshot Fail(string error) =>
+        new(null, null, null, null, null, null, null, null, null, null, null, null, false, error);
+
+    private void Loop()
+    {
+        while (!_stop.IsSet)
+        {
+            if (_pc == null)
+            {
+                try
+                {
+                    var pc = new Computer { IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true };
+                    pc.Open();
+                    _pc = pc;
+                }
+                catch (Exception ex)
+                {
+                    Publish(Fail("硬件监控不可用：" + ex.Message));   // 非 NVIDIA / 无驱动也不抛给 UI
+                    if (_stop.Wait(5000)) break;                      // 失败后 5s 再试，别空转
+                    continue;
+                }
+            }
+
+            try
+            {
+                foreach (var hw in _pc.Hardware)
+                {
+                    hw.Update();
+                    foreach (var sub in hw.SubHardware) sub.Update();   // 内存/主板传感器挂在 SubHardware 下
+                }
+                Publish(Build(_pc));
+            }
+            catch (Exception ex) { Publish(Fail(ex.Message)); }
+
+            if (_stop.Wait(1000)) break;
+        }
+
+        try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }
+    }
+
+    private static Snapshot Build(Computer pc)
+    {
+        double? cpuLoad = null, cpuTemp = null, cpuPower = null;
+        double? memUsed = null, memTotal = null, memLoad = null;
+        double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
+        string? gpuName = null;
+
+        foreach (var hw in pc.Hardware)
+        {
+            switch (hw.HardwareType)
+            {
+                case HardwareType.Cpu:
+                    cpuLoad ??= Sensor(hw, SensorType.Load, "CPU Total");
+
+                    // PawnIO 通道不通时 LHM 返回 0 而不是 null（PawnIo.Execute 失败即 return new long[]）。
+                    // 0 °C / 0 W 对一颗在跑的 CPU 不可能，按读不到处理，免得把假 0 画成真读数。
+                    var t = Sensor(hw, SensorType.Temperature, "Core (Tctl/Tdie)")
+                         ?? Sensor(hw, SensorType.Temperature, "Core (Tctl)")
+                         ?? Sensor(hw, SensorType.Temperature, "Core (Tdie)");
+                    if (t is > 0) cpuTemp ??= t;
+
+                    if (Sensor(hw, SensorType.Power, "Package") is { } pw and > 0) cpuPower ??= pw;
+                    break;
+
+                case HardwareType.Memory:
+                    // LHM 给两个 Memory 节点：「Virtual Memory」和「Total Memory」（物理）。
+                    // 只取物理，否则面板显示的是页面文件大小（本机 11.9/55.6 GB 而非 8.5/31.6 GB）。
+                    if (hw.Name != "Total Memory") break;
+                    memUsed ??= Sensor(hw, SensorType.Data, "Memory Used");
+                    memLoad ??= Sensor(hw, SensorType.Load, "Memory");
+                    if (memTotal == null && memUsed is { } used
+                        && Sensor(hw, SensorType.Data, "Memory Available") is { } free)
+                        memTotal = used + free;
+                    break;
+
+                case HardwareType.GpuNvidia:
+                case HardwareType.GpuAmd:
+                case HardwareType.GpuIntel:
+                    gpuName ??= hw.Name;
+                    gpuLoad ??= Sensor(hw, SensorType.Load, "GPU Core");
+                    gpuTemp ??= Sensor(hw, SensorType.Temperature, "GPU Core");
+                    gpuMemTotal ??= Sensor(hw, SensorType.SmallData, "GPU Memory Total");
+                    gpuMemUsed ??= Sensor(hw, SensorType.SmallData, "GPU Memory Used");
+                    gpuPower ??= Sensor(hw, SensorType.Power, "GPU Package")
+                              ?? Sensor(hw, SensorType.Power, "GPU Power");
+                    break;
+            }
+        }
+
+        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memLoad,
+                            gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
+                            cpuLoad != null || memUsed != null, null);
+    }
+
+    /// <summary>按「类型 + 名称」取传感器值。LHM 的 Value 是 float?，NaN 视为读不到。</summary>
+    private static double? Sensor(IHardware hw, SensorType type, string name)
+    {
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == type && s.Name == name && s.Value is { } v && !float.IsNaN(v))
+                return v;
+        return null;
+    }
+
+    public void Dispose()
+    {
+        _stop.Set();
+        _thread.Join(3000);   // 等采样线程退出再 Close，避免关驱动句柄时它还在 Update
+        try { _pc?.Close(); } catch { }
+        _stop.Dispose();
+    }
+}
+```
+
+> `Available` = `CpuLoadPct != null || MemUsedGb != null`（**不含 GPU**）：非 NVIDIA 机器没 GPU 传感器
+> 但面板仍应显示 CPU/内存，副标题据此决定是否提示「读不到」。
+
+**本机实测（2026-10-10，AMD Ryzen 5 7500F + RTX 5060 Ti + 31.6 GiB）**：
+
+| 项 | 读得到？ | 说明 |
+|---|---|---|
+| CPU `Load/CPU Total` | ✅ | 非管理员也有值 |
+| CPU `Temperature/Core (Tctl/Tdie)` | ⚠️ | **非管理员恒 0**（PawnIO 需提权）；0.9.5 时**管理员也恒 0**（设备路径 bug） |
+| CPU `Power/Package` | ⚠️ | 同上 |
+| Memory `Total Memory` | ✅ | 物理内存 8.5/31.6 GB（`Virtual Memory` 是页面文件，必须排除） |
+| GPU `Temperature/GPU Core` | ✅ | 40 °C |
+| GPU `Load/GPU Core` / `SmallData/GPU Memory Used` / `Power/GPU Package` | ✅ | 全部有效 |
+
+**版本门限（必须 ≥0.9.6）**：0.9.5 的 `PawnIo.LoadModuleFromResource()` 用
+`PInvoke.CreateFile(@"\\.\PawnIO", ...)` 打开驱动设备，对 **PawnIO 2.x** 打不开；
+`PawnIo.Execute()` 在 `!IsLoaded` 时 **静默 `return new long[outLength]`（全 0，不抛异常）**，
+于是 LHM 把 0 写进 `Temperature/Core (Tctl/Tdie)`、`Power/Package`、`Clock/*` —— **症状是 0 而非 null**，
+这就是 `SystemSampler` 要加 `>0` 守卫的原因。0.9.6 把该行改为 `@"\\?\GLOBALROOT\Device\PawnIO"`，
+即上游 commit `7caca8877` "Fix for new PawnIO release. (#2222)"（该 commit 同时换了
+`PawnIO_setup.exe`，暗示可能还要求更新的驱动；本机驱动 2.0.1.0）。
+
+> **勿重复的死路**：LHM **不** P/Invoke `PawnIOLib.dll` —— 它直接 `CreateFile` 设备 + `DeviceIoControl`
+> 载入内嵌 `.bin` 模块（DLL 里 `PawnIOLib`/`pawnio_open` 命中数为 0）。所以「预加载 `PawnIOLib.dll`
+> 就能修好」是错方向（实测 `NativeLibrary.TryLoad` 返回成功，CPU 温度仍 0）。
+> 另：判断设备是否存在只能靠 `QueryDosDevice`（`PawnIO` → `\Device\PawnIO`），**不能**靠 `CreateFile`
+> 的返回值 —— 该会话的文件沙箱会伪造设备打开失败（必然存在的 `\\.\PhysicalDrive0` 也返回 `err=2`）。
+
+### 8.7 `LiveGenParser.cs`（实时 tok/s / prefill / draft）— 2026-10-10 新增
+
+数据源是**引擎控制台行**（`LauncherService.LogLine`，后台线程），不额外开 HTTP 轮询。
+按 `Engine.ModelFormat` 分两族：`ninfer` → NInfer 规则，其余 → llama.cpp 规则。
+
+```csharp
+using System;
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace LlmLauncher.Core;
+
+/// <summary>从引擎控制台行解析实时读数。全部正则**不 `^` 锚定** —— 引擎行带时间戳 + 级别前缀
+/// （早期锚定 `^` 被前缀打空，读数静默退回响应 timings）。</summary>
+public sealed class LiveGenParser
+{
+    /// <summary>读数新鲜度：Live = 引擎周期性打印的实时窗口；LastRequest = 只在该请求结束时打印一次。</summary>
+    public enum Freshness { None, Live, LastRequest }
+
+    private static readonly Regex RxLlamaTokS = new(
+        @"n_gen\s*=\s*(\d+),\s*tg\s*=\s*([\d.]+)\s*t/s,\s*tg_3s\s*=\s*([\d.]+)\s*t/s", RegexOptions.Compiled);
+    private static readonly Regex RxLlamaDraft = new(
+        @"draft acceptance\s*=\s*([\d.]+)\s*\(\s*([\d,]+)\s*accepted\s*/\s*([\d,]+)\s*generated\s*\)", RegexOptions.Compiled);
+    private static readonly Regex RxLlamaAccept = new(@"accepted\s+(\d+)/(\d+)\s+draft tokens", RegexOptions.Compiled);
+    // llama.cpp 的 prefill 只在请求结束行出现（实测 9k token 长 prompt 全程无中间进度行）
+    private static readonly Regex RxLlamaPromptEval = new(
+        @"prompt eval time\s*=\s*[\d.]+\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)",
+        RegexOptions.Compiled);
+
+    private static readonly Regex RxNInferDecode = new(@"\|\s*decode\s+([\d.]+)\s*tok/s", RegexOptions.Compiled);
+    private static readonly Regex RxNInferPrefill = new(
+        @"\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)", RegexOptions.Compiled);
+    private static readonly Regex RxNInferMtp = new(@"mtp accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
+    private static readonly Regex RxNInferMixed = new(@"mixed speculation accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
+
+    private readonly bool _llama;
+
+    public LiveGenParser(string? modelFormat) =>
+        _llama = !string.Equals(modelFormat, "ninfer", StringComparison.OrdinalIgnoreCase);
+
+    public double? TokSPerSec { get; private set; }
+    public Freshness TokSFreshness { get; private set; } = Freshness.None;
+    public DateTime TokSAt { get; private set; }
+    public double? PrefillTokSPerSec { get; private set; }
+    public Freshness PrefillFreshness { get; private set; } = Freshness.None;
+    public DateTime PrefillAt { get; private set; }
+    public long? PrefillTokens { get; private set; }
+    public double? DraftPct { get; private set; }
+    public long? DraftAccepted { get; private set; }
+    public long? DraftGenerated { get; private set; }
+    public Freshness DraftFreshness { get; private set; } = Freshness.None;
+
+    // 静态构造里跑内嵌样例行自检：格式串对不上就当场抛，别等到面板显示「—」才发现解析器是坏的。
+    static LiveGenParser() { /* 见源码：覆盖 llama tg_3s / draft / prefill 与 ninfer decode / prefill / mtp */ }
+
+    public void Feed(string line) { /* 见源码：按 _llama 分派，命中即更新属性与 At 时刻 */ }
+}
+```
+
+**格式串（实测来源）**：
+
+| 引擎 | 实时 tok/s | prefill | draft |
+|---|---|---|---|
+| llama.cpp | `slot print_timing: id 3 \| task 1 \| n_gen = 217, tg = 71.91 t/s, tg_3s = 72.25 t/s`（约 3s 一行） | `prompt eval time = 412.16 ms / 2410 tokens (0.17 ms per token, 5847.30 tokens per second)`（**仅请求结束**） | `draft acceptance = 0.99020 (101 accepted / 102 generated), mean len = 3.50`（仅启用投机解码时出现） |
+| NInfer | `throughput \| 5.0s \| decode 38.6 tok/s (193 tok) \| running 1 \| ...`（约 5s 一行） | 同一行的 `prefill 235.9 tok/s (1,177 tok)`（prefill 阶段通常只一两个窗口） | 实时行里**没有** draft 字段；只能取 `req#N done` 行的 `mtp accepted 101/102 (99.0%)` → 标 LastRequest |
+
+> **为什么用 `tg_3s` 而不是 `tg`**：`tg` 是本次生成开始至今的全程均值，`tg_3s` 是近 3 秒滑动窗口 ——
+> 面板要回答的是「现在多快」，窗口值才对。
+>
+> **为什么不用 `/metrics`**：llama.cpp 的 `/metrics` 需 `--metrics` 才启用（默认 501），且实测
+> counter 在**请求结束前不更新**（t=2s..16s `tokens_predicted_total` 一直是上一轮的值）→ 不能做实时读数。
+> `/slots` 自 b10956 起默认启用，其 `next_token[0].n_decoded` 确实实时递增，但日志解析已够用且不改配置。
+>
+> **`speculative` 字段不可信**：实测 `/slots` 的 `speculative` 恒 `false`，且 `draft acceptance` 行一次未出现
+> —— **本机 draft 解析未经真实投机解码端到端验证**，面板该瓷砖可能长期显示「—」。
+
 ---
 
 ## 9. UI 层（`MainForm.cs`）
@@ -1149,9 +1417,10 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 | ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
 | ④ | `LogBox` | RichTextBox | 流式日志（**`ReadOnly = true`**、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` | Button | 启动 / 停止 / 测速；运行中互斥（测速：服务未运行时灰字，点击被拦） |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控；启动与停止互斥（测速：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点） |
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
 | 测速窗 | `_benchForm` | BenchForm | 点 `BenchBtn` 打开的**非模态独立窗**（单实例，重复点只置前；**引擎重启后重建**：`_benchRunGen`/`_benchFormGen` 代数不一致 → `CloseForRecreate()` 关旧开新，防旧口径读数记错 CSV）；见 §9.3 |
+| 监控窗 | `_monitorForm` | MonitorForm | 点 `MonitorBtn` 打开的**非模态独立窗**（单实例，重复点只置前）；**不依赖服务**，未启动也能看 CPU/内存/GPU；见 §9.4 |
 
 > 窗体：`Text = "本地大模型启动器"`、`MinimumSize = 820×600`、`StartPosition = CenterScreen`、DPI 感知 = `PerMonitorV2`。
 > **深色模式（全局开关）**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用 `Application.SetColorMode(SystemColorMode.Dark)`（.NET 10 WinForms 的全局深色开关，非实验 API，无需 `#pragma`）。
@@ -1795,6 +2064,106 @@ public partial class MainForm : Form
 
 ---
 
+### 9.4 `MonitorForm.cs`（性能监控窗，2026-10-10 新增）— 纯代码建窗体
+
+**构造签名**：`MonitorForm(LauncherService launch, string modelFormat, string engineDisplay, string[] existingLog)`
+—— `modelFormat` 决定 `LiveGenParser` 走哪族规则；`existingLog` 是主窗当前日志快照（先喂一遍，
+tok/s 行约每 3s 一条，不预热就白等一个周期）。
+
+**布局**：`TableLayoutPanel` 2 列 × 8 行（6 个 `100F/6F` 行 + 状态行 26px + 副标题行 20px），
+`Padding = (16,16,16,8)`、`ClientSize = 640×600`、`MinimumSize = 560×560`。
+
+| 行 | 左列 | 右列 |
+|---|---|---|
+| 0 | CPU 占用 | 内存 |
+| 1 | CPU 温度 | CPU 功耗 |
+| 2 | GPU 利用率 | 显存 |
+| 3 | GPU 温度 | GPU 功耗 |
+| 4 | 实时生成速度 | prefill 速度 |
+| 5 | draft 命中 | 模型存活时间 |
+| 6 | 状态行（跨两列） | |
+| 7 | 副标题（跨两列） | |
+
+**瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderC` 边框）内含
+标题 `Label`(BoldFont, 12,6) + 值 `Label`(`ValueFont = Consolas 15F Bold`, 12,24, 高 26, `AutoEllipsis`)
++ 进度条 `Bar`(12,52, 高 6) + 备注 `Label`(SmallFont, 12,60, 高 14, `TextAlign=MiddleRight`)。
+`Panel.SizeChanged` 里统一把宽度设为 `Math.Max(10, p.Width - 24)` —— **瓷砖在布局前宽度是 0，
+只能在 `SizeChanged` 里补**。
+
+```csharp
+/// <summary>进度条：只画有天然上限的项。fraction=null 时整条隐藏 ——
+/// 功耗/速度/存活时间没有上限，画个空槽会被读成「0%」。</summary>
+private sealed class Bar : Panel
+{
+    private Color _fill = GreenC;
+    private double? _fraction;
+
+    public Bar()
+    {
+        BackColor = Well;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
+               | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    public void Set(double? fraction, Color fill)
+    {
+        _fraction = fraction;
+        _fill = fill;
+        Visible = fraction != null;   // 没有上限的项整条不显示，而不是显示 0%
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Well);
+        if (_fraction is not { } f) return;
+        var w = (int)Math.Round(Math.Clamp(f, 0, 1) * Width);
+        if (w <= 0) return;
+        using var b = new SolidBrush(_fill);
+        e.Graphics.FillRectangle(b, 0, 0, w, Height);
+    }
+}
+```
+
+**配色/格式辅助**：`LoadColor(pct)` = ≥90 红 / ≥70 黄 / 其余绿；`TempColor(c)` = ≥85 红 / ≥70 黄 / 其余绿；
+`Fmt(TimeSpan)` = ≥1 天 `"{d}天 hh:mm:ss"`，否则 `hh:mm:ss`。
+
+**线程模型**（与 BenchForm 同规矩）：
+- `_launch.LogLine += OnEngineLine` —— **后台线程触发，只 `lock (_liveGate) _live.Feed(line)`，绝不碰控件**；
+- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()` 快照 + 读解析器属性 → `SetValue/SetBar/SetNote`；
+- `FormClosed`：`_timer.Stop()` + `_launch.LogLine -= OnEngineLine` + `_sampler.Dispose()`。
+
+**陈旧读数守卫**（三块实时瓷砖统一）：
+```csharp
+// 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
+// 服务已停则立刻撤下（不等 6s）：死进程的读数一分钟都不该留在屏幕上。
+// _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
+var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
+            || DateTime.Now - tpsAt > StaleAfter;
+```
+`StaleAfter = 6s`。prefill 的 Live 分支同判据；draft 与 prefill 的 `LastRequest` 分支只判 `!_launch.IsRunning`
+（它们天然不新鲜，用文字写明「上一请求」而不是靠过期灰掉）。
+
+**限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`1,177 tok`
+放 note。数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
+
+**存活时间**：`_launch.Uptime is { } up` → 绿色 `Fmt(up)` + note `启动于 {st:HH:mm:ss}`；否则 `—` + note `服务未运行`。
+数据源是 `LauncherService.StartedAt`/`Uptime`（**面板不自己数秒**）。
+
+**副标题**（诚实措辞）：`s.CpuTempC == null && s.CpuPowerW == null` 时追加
+`" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`。
+
+**主窗接线**（`MainForm.cs`）：`OnMonitorClick` 非模态单实例（`_monitorForm is { IsDisposed: false }` 则只置前）；
+**与「测速」不同，面板不依赖服务** —— 未启动也能看 CPU/内存/GPU，故不加 `IsRunning` 前置判据。
+`_selEngine?.ModelFormat ?? string.Empty` 传给 `MonitorForm`。底栏按钮顺序（右起）：
+`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，`StatusLbl` 占余下宽度。
+
+**验证方法**：`Control.DrawToBitmap` **会漏画后加入/自绘的控件**（进度条会拍成空白），
+必须用 `PrintWindow(hwnd, hdc, 2)`（PW_RENDERFULLCONTENT）抓真窗口；
+判定读数是否真的显示要**读控件的 `Label.Text`**，不能靠截图肉眼判断。
+
+---
+
 ## 10. 引擎↔模型对应 — 详细逻辑
 
 | 选引擎 | 模型根 | 格式 | 排除 | 结果 |
@@ -1854,13 +2223,15 @@ public partial class MainForm : Form
 
 ---
 
-## 13. 测试计划（**零 NuGet**：手写断言 + 退出码）
+## 13. 测试计划（**历史记录**：`Tests/` 零 NuGet 手写断言 + 退出码）
 
-> 注（2026-09-24）：单测工程 `Tests/` 已按用户要求从仓库移除；本节保留为设计记录。
+> 注（2026-09-24）：单测工程 `Tests/` 已按用户要求从仓库移除；本节保留为设计记录，**不代表当前工程结构**。
+> 当前交付判据 = `dotnet build LlmLauncher/LlmLauncher.csproj` 0 警告 0 错误 + 功能验证（AGENTS.md 硬性规定）。
 
 ### 13.1 形态
 `LlmLauncher/Tests/Tests.csproj` 是**零包引用**的控制台程序（`OutputType=Exe`、`net10.0-windows`、`UseWindowsForms=true`、
-`ProjectReference` 指父工程），不引 xunit / MSTest / VSTest —— 项目卖点就是"零 NuGet"。
+`ProjectReference` 指父工程），不引 xunit / MSTest / VSTest —— 当时的设计取舍是「项目卖点 = 零 NuGet」。
+（**该工程已移除**；2026-10-10 起主工程本身也不再是零 NuGet，见 §8.6。）
 
 ```
 dotnet run --project LlmLauncher/Tests/Tests.csproj
@@ -1959,6 +2330,13 @@ return TestRunner.RunAll();
 | 跨线程改控件 | 事件统一经 `Ui()` → `BeginInvoke`（§9） |
 | 端口冲突 | `config.json` 改默认端口 |
 | 中文路径/文件名 | 全程 UTF-8；`ArgumentList` 自动处理引号与空格 |
+| CPU 温度/功耗在管理员下也读不到（PawnIO 通道不通） | `LibreHardwareMonitorLib` **≥0.9.6**（0.9.5 用 `\\.\PawnIO` 打不开 PawnIO 2.x）；仍为 0 则更新 PawnIO 驱动；面板不显示 0 只显示 `—`（§8.6） |
+| 传感器读不到被当成 0 展示 | `SystemSampler` 读不到一律 `null`；CPU 温度/功耗加 `>0` 守卫（LHM 通道不通时返回 **0 而非 null**）（§8.6） |
+| 面板把「上一请求」的 prefill/draft 冒充实时 | `LiveGenParser.Freshness` 区分 Live / LastRequest，面板分别措辞（§8.7） |
+| 死进程的读数挂在面板上 | 三块实时瓷砖统一 `!_launch.IsRunning` 守卫，服务一停立刻撤下（§9.4） |
+| 进度条空槽被读成「0%」 | 只画有天然上限的 6 项，其余整条 `Visible = false`（§9.4） |
+| 自绘控件截图空白导致误判功能失效 | 用 `PrintWindow(..., 2)` 抓真窗口 + 读控件 `Text`，不用 `DrawToBitmap`（§9.4） |
+| 非 NVIDIA 机器无 GPU 传感器 | `Available` 只看 CPU/内存；GPU 项显示 `—`，不抛异常（§8.6） |
 | 文档与实现漂移 | 本文所有说法都标了实测来源；实现时若冲突，**先改代码跑通，再回改文档** |
 
 ---
@@ -2041,7 +2419,14 @@ llama-server.exe -m "<模型.gguf>" --host 127.0.0.1 --port 24548 -ngl 99 -c 409
 8. **测试**：✅ 零 NuGet —— `Tests/` 零包引用控制台程序，手写断言 + 退出码（不用 xunit / `dotnet test`）。
 9. **目录**：✅ 两引擎放 `engines/`；两格式放 `models/`；模板放 `models/templates/`。
 10. **默认参数来源**：✅ 取本机真实 bat —— `engines/llama-b10956-bin-win-cuda-13.3-x64/llamacpp-start.bat` 与 `engines/ninfer/build-vision/ninfer_start.bat`（**不是** `start_4090.bat`，那个模型本机没有）。
+11. **性能监控（2026-10-10）**：✅ 参考 `denjhang/llama-monitor` 但**只做「电脑性能 + 面板读数」**，不移植其 tee 代理 /
+    live-gen 落盘 / 复活狗 / 上下文占用率；✅ **放行打破零 NuGet**，引 `LibreHardwareMonitorLib` 0.9.6；
+    ✅ 面板含实时 tok/s、prefill 速度、draft 命中、模型存活时间；✅ 进度条只画有天然上限的项；
+    ⏳ **CPU 温度在管理员下能否显示待用户实测**（本机 PawnIO 2.0.1.0 + LHM 0.9.6）。
 
-**下一步**：按 §15 顺序开始实现阶段 1（核心只读服务 + 零 NuGet 单测），每步一次 commit。
+**下一步（历史记录）**：原计划按 §15 顺序实现阶段 1（核心只读服务 + 零 NuGet 单测），每步一次 commit。
+该计划早已完成；`Tests/` 步骤已随工程移除而失效 —— **当前唯一未决项是 CPU 温度在管理员下能否显示**（见 §17.11）。
+> **注**：§15 与 §13 里的 `Tests/` 步骤是**历史记录**（该工程已于 2026-09-24 移除），当前不再适用；
+> 现在的前置条件是 `dotnet build LlmLauncher/LlmLauncher.csproj` 0 警告 0 错误（见 AGENTS.md 硬性规定）。
 
 > AI生成

@@ -21,7 +21,7 @@
 有 `.txt` 就**只用** `.txt`（已按其规则规范化），没有就**只用** `config.json` 里的默认参数。
 这与 `llamacpp-start.bat` 的实际行为一致；叠加会重复传 `--host/--port`。
 
-**不做**：其他引擎（接口已预留）；多实例并发；GPU 检测；自动下载；直接启动模式（bat 的命令行指定模型）；桌面壳之外。
+**不做**：其他引擎（接口已预留）；多实例并发；自动下载；直接启动模式（bat 的命令行指定模型）；桌面壳之外。
 
 **设计原则**：
 - 引擎 = 可执行文件（按 `exe名` 识别，**不依赖目录名**）；
@@ -62,15 +62,17 @@ llm-launcher/                    # 仓库根
 ├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
 │
 ├── LlmLauncher/                 # 本工程（进 git）
-│   ├── LlmLauncher.csproj       # net10.0-windows · WinExe · x64 · 零包引用
+│   ├── LlmLauncher.csproj       # net10.0-windows · WinExe · x64 · 1 个 NuGet 包（LibreHardwareMonitorLib）
 │   ├── Program.cs
 │   ├── config.json              # 目录 + 引擎表 + 默认参数（唯一一份，不复制到输出目录）
 │   ├── MainForm.cs / MainForm.Designer.cs / MainForm.resx
 │   ├── BenchForm.cs             # 独立测速窗（纯代码建窗，见 §3.6）
+│   ├── MonitorForm.cs           # 独立性能监控窗（纯代码建窗，见 §3.7）
 │   ├── EnvDialog.cs             # 模型环境变量编辑器（纯代码建窗）
 │   ├── Data/                    # Engine.cs · Model.cs · Param.cs
 │   ├── Core/                    # ConfigService · EngineService · ModelService · ParamService
 │   │                            # LauncherService · BenchmarkService · BenchmarkRunner · CorpusGen
+│   │                            # SystemSampler · LiveGenParser（监控窗数据源）
 │   └── bench-history.csv        # 测速历史（运行时生成，git 忽略；AppRoot = 本目录）
 ├── design.md                    # 本文件（方案）
 ├── design-technical.md          # 代码规格（实现时照它写）
@@ -170,6 +172,27 @@ llm-launcher/                    # 仓库根
   17 列含题面tok 与语料种子——种子 + 场景长度可复现随机数语料），
   换引擎版本/改参数后跑一轮即可对比。速度数连同口径（引擎/模型/场景/并发）一起入行，缺口径的数不许进结论。
 
+### 3.7 性能监控（`Core/SystemSampler.cs` + `Core/LiveGenParser.cs` + `MonitorForm.cs`）
+- **独立窗口**：主窗底栏「监控」按钮打开非模态监控窗（单实例，重复点只置前）。与测速窗不同：
+  **不依赖服务是否运行**——未启动也能看 CPU/内存/GPU。
+- **参考但不移植**：形态取自 `denjhang/llama-monitor`（常驻采样 + KPI 面板），
+  **不引入它的 tee 代理 / live-gen 落盘 / 复活狗 / 上下文占用率**，也不需要额外进程。
+- **硬件采样（`SystemSampler`）**：进程内用 `LibreHardwareMonitorLib` 每秒读一次
+  CPU 占用/温度/功耗、内存、GPU 利用率/显存/温度/功耗。**读不到的项一律 `null`，绝不用 0 顶替**；
+  CPU 温度/功耗额外加 `>0` 守卫（PawnIO 通道不通时 LHM 返回 **0 而非 null**，0 °C/0 W 对在跑的 CPU 不可能）。
+- **实时读数（`LiveGenParser`）**：解析引擎控制台行，不额外开 HTTP 轮询。llama.cpp 取
+  `n_gen = N, tg = X t/s, tg_3s = Y t/s`（用近 3 秒窗口 `tg_3s`）；NInfer 取 `throughput | 5.0s | decode …`。
+- **prefill 的实时性两个引擎族都拿不到**：llama.cpp 只在请求结束行给 `prompt eval time = …` → 标
+  「上一请求」；NInfer 在 5s 窗口行给 → 标实时。draft 命中同理（NInfer 的实时行里没有 draft 字段）。
+- **12 块瓷砖**：CPU 占用 / 内存 / CPU 温度 / CPU 功耗 / GPU 利用率 / 显存 / GPU 温度 / GPU 功耗 /
+  实时生成速度 / prefill 速度 / draft 命中 / 模型存活时间。**进度条只画有天然上限的 6 项**
+  （CPU占用/内存/CPU温度/GPU利用率/显存/GPU温度）——功耗/速度/存活时间没有上限，画空槽会被读成「0%」。
+- **陈旧读数守卫**：三块实时瓷砖（tok/s / prefill / draft）都带 `!_launch.IsRunning` 判据，
+  服务一停立刻撤下读数，不等过期窗口——否则「上一请求」的读数会挂在死进程上冒充现状。
+  限定词（`上一请求 · 101/102`、`1,177 tok`）放 note 小字行，数值行只放数值（否则被 `AutoEllipsis` 截断）。
+- **已知缺口**：CPU 温度需**管理员**运行 + PawnIO 驱动（本机 2.0.1.0），且 `LibreHardwareMonitorLib`
+  必须 ≥0.9.6（0.9.5 打不开 PawnIO 2.x 设备）；draft 解析未经真实投机解码验证。
+
 ---
 
 ## 4. 参数文件规格（两个引擎一致）
@@ -207,10 +230,13 @@ llm-launcher/                    # 仓库根
    无 `.txt` → 明确写"无同名 .txt → 使用引擎默认参数"并**列出默认参数**；
    底部显示"**将执行**"的完整命令。
 4. **操作区**：**启动**（确认框里显示**真实命令**与参数来源 → 是/否）/ **停止** / **测速**（开独立测速窗，见 §3.6）/
-   流式日志（只读 `RichTextBox`）/ 状态行。
+   **监控**（开独立性能监控窗，见 §3.7）/ 流式日志（只读 `RichTextBox`）/ 状态行。
 5. **测速窗（BenchForm，独立非模态）**：级别单选（快测/标准测/全面测）+ 轮数 + 语料/长度阶梯/并发/专项
    勾选项（随级别解锁）+ 过程日志 + 结果表（DataGridView：中位/最优/p95/投机接受/cache%/备注）+
    逐段速度曲线（Graphics 手绘折线，选中行即画）+ 历史 CSV 入口。
+6. **监控窗（MonitorForm，独立非模态）**：12 块瓷砖（CPU/内存/GPU 占用与余量、温度、功耗、
+   实时生成速度、prefill 速度、draft 命中、模型存活时间）；有天然上限的项配进度条，
+   下方状态行 + 副标题（数据来源说明 / CPU 温度需管理员的提示）。
 
 **交互流**：启动 → 扫描引擎（空态提示）→ 选引擎 → 模型列表刷新 → 选模型 → 参数卡刷新 →
 点**启动** → 确认（看到的就是要执行的）→ 执行 → 流式日志 → **停止**（或进程自行退出 → 恢复按钮）。
@@ -241,9 +267,12 @@ llm-launcher/                    # 仓库根
 | 配置 | `System.Text.Json` | 强类型反序列化 |
 | 参数 | `File.ReadAllText` | 只读 |
 | 进程 | `System.Diagnostics.Process` | 启动 / 停止 / 流式日志 |
-| 测试 | **零包引用控制台程序** | 手写断言 + 退出码；**不用 xunit / `dotnet test`**（会拉 VSTest + 适配器） |
+| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；**唯一的 NuGet 包**（2026-10-10 经用户放行引入） |
+| 测试 | **（已移除）** | 原为「零包引用控制台程序」；`Tests/` 已于 2026-09-24 按用户要求移除 |
 
-**依赖零**（纯 .NET 标准库 + WinForms）：无包引用、无 NuGet。测试同样零包。
+**依赖极简**（.NET 标准库 + WinForms + 1 个 NuGet 包）：原「零 NuGet」卖点在 2026-10-10 按用户明确放行打破，
+引入 `LibreHardwareMonitorLib` 读硬件传感器——进程内读比每秒 spawn `nvidia-smi` 好（后者会闪黑窗）。
+测试工程已于 2026-09-24 移除。
 
 ---
 
@@ -276,23 +305,25 @@ llm-launcher/                    # 仓库根
 ## 9. MPV 范围（做 / 不做）
 
 **做**：
-- WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/日志/状态）；
+- WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/监控/日志/状态）；
 - 枚举引擎（按 `exe名` 定位；两个引擎）；枚举模型（统一根、递归、按格式过滤、排除 `mmproj-`）；
 - 引擎↔模型按格式对应；
 - 读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
 - 确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；
 - 每模型环境变量（编辑 + 启动注入）；
 - 独立测速窗口：三级基准矩阵 + 逐段速度曲线 + 历史 CSV 回归（口径见 §3.6）；
+- 独立性能监控窗口：CPU/内存/GPU 占用与余量 + 实时 tok/s + prefill 速度 + draft 命中 + 存活时间（见 §3.7）；
 - 空态与错误友好提示；`config.json`；两份文档。
 
-**不做**：其他引擎（接口预留）；多实例并发；GPU 检测；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。
+**不做**：其他引擎（接口预留）；多实例并发；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外；
+以及参考项目 `llama-monitor` 的 tee 代理 / live-gen 实时生成落盘 / 复活狗 / 上下文占用率（本次只要「电脑性能」+ 面板读数）。
 
 ---
 
 ## 10. 开发计划（分阶段，**每步一次 commit**）
 
 - **阶段 1 — 核心（纯逻辑）**：`Data` 三实体 + `ConfigService` / `EngineService` / `ModelService` / `ParamService`；
-  同步写 `Tests/`（零 NuGet runner）。**产物**：核心跑通，`dotnet run --project LlmLauncher/Tests/Tests.csproj` 退出码 0。
+  同步写 `Tests/`（零 NuGet runner，**该工程已于 2026-09-24 移除**）。**产物**：核心跑通。
 - **阶段 2 — 启动**：`LauncherService`（拼参数 / 执行 / 日志 / 停止）+ 测试。
   **产物**：`BuildArgs` 两引擎都正确（llama 有 `-m`、NInfer 无 `--model-id`、有 `.txt` 不叠加默认）。
 - **阶段 3 — UI**：`MainForm` 四区（跨线程、确认显示真实命令、关闭时停引擎）。**产物**：界面完整可操作。
@@ -300,7 +331,13 @@ llm-launcher/                    # 仓库根
   **产物**：可稳定使用。
 
 > 顺序：核心(可单测) → 启动 → UI → 集成；核心不依赖 UI。
-> 遵守 AGENTS.md：**每步一次 commit**（可独立回滚），**代码与对应测试同一次提交**，交付前测试全绿。
+> 遵守 AGENTS.md：**每步一次 commit**（可独立回滚），交付前构建 0 警告 0 错误。
+> **历史注记**：原阶段 1/2 提到「同步写 `Tests/`」——该单测工程已于 2026-09-24 按用户要求移除，
+> 上文的单测判据为历史记录，不再适用。
+
+**已落地的后续阶段**（各阶段一次 commit，详见 AGENTS.md「当前状态」）：
+- 测速窗（三级基准矩阵 + 速度曲线 + 历史 CSV）—— 2026-10-07/08；
+- 性能监控窗（硬件采样 + 实时 tok/s / prefill / draft + 进度条 + 存活时间）—— 2026-10-10（见 §3.7）。
 
 ---
 
@@ -334,25 +371,25 @@ llm-launcher/                    # 仓库根
    无 → **改用**默认参数（不叠加）。
 6. **engines/模型对应**：✅ 要；选引擎后模型按格式过滤（统一 `models/` 递归）。
 7. **NInfer `--model-id`**：✅ 默认读 `.ninfer` 内置；仅 `.txt` 显式写才覆盖。
-8. **测试**：✅ 零 NuGet —— `Tests/` 零包引用控制台程序，手写断言 + 退出码（不用 xunit / `dotnet test`）。
+8. **测试（历史）**：原为「✅ 零 NuGet —— `Tests/` 零包引用控制台程序，手写断言 + 退出码」；
+   该工程已于 2026-09-24 按用户要求移除，当前交付判据 = 构建 0 警告 0 错误 + 功能验证。
 9. **默认参数来源**：✅ 本机真实 bat（`llamacpp-start.bat`、`build-vision/ninfer_start.bat`），**不是** `start_4090.bat`。
+10. **性能监控（2026-10-10）**：✅ 参考 `denjhang/llama-monitor` 但**只做「电脑性能 + 面板读数」**（不移植 tee 代理 /
+    live-gen 落盘 / 复活狗 / 上下文占用率）；✅ **放行打破零 NuGet**，引 `LibreHardwareMonitorLib` 0.9.6；
+    ✅ 面板含实时 tok/s、prefill 速度、draft 命中、模型存活时间（见 §3.7）；
+    ⏳ CPU 温度在管理员下能否显示，待用户实测（本机 PawnIO 2.0.1.0 + LHM 0.9.6）。
 
 ---
 
 ## 13. 下一步
 
-按《design-technical.md》§15 的顺序实现阶段 1（核心只读服务 + 零 NuGet 单测）：
+**§10 的开发计划已全部落地**（阶段 1–4 + 测速窗 + 性能监控窗，各阶段一次 commit，逐条见 `AGENTS.md`「当前状态」）。
 
-1. `LlmLauncher.csproj`（含 `<Compile Remove="Tests/**" />`、`InternalsVisibleTo`、复制 `config.json`）
-2. `Data/Engine.cs` · `Model.cs` · `Param.cs`
-3. `config.json` + `Core/ConfigService.cs`
-4. `Core/EngineService.cs`
-5. `Core/ModelService.cs`
-6. `Core/ParamService.cs`
-7. `Core/LauncherService.cs`
-8. `Tests/`（runner + 各测试类）→ 退出码 0
-9. `MainForm.cs` + `MainForm.Designer.cs`
-10. `Program.cs`
-11. 集成验证（真实引擎 + 真实模型）
+当前唯一未决项：**CPU 温度在管理员下能否显示** —— 需用户以管理员运行实测
+（本机 PawnIO 2.0.1.0 + `LibreHardwareMonitorLib` 0.9.6；若面板仍为 `—`，下一步是更新 PawnIO 驱动）。
+
+> **历史注记**：本文件早期版本此处列的是「按《design-technical.md》§15 实现阶段 1」的 11 步清单，
+> 其中第 1 步的 `<Compile Remove="Tests/**" />` / `InternalsVisibleTo` 与第 8 步的 `Tests/` 单测工程
+> 均已随该工程于 2026-09-24 移除而失效 —— 保留在 §10 的注记里，不再作为待办。
 
 > AI生成

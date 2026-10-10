@@ -1,11 +1,12 @@
 # AGENTS.md — 项目说明书（AI 新对话优先读取）
 
 ## 项目
-- 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，零 NuGet 依赖）
+- 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，唯一 NuGet 包 = LibreHardwareMonitorLib）
 - 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
 - 工程目录：`LlmLauncher/LlmLauncher.csproj`
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型 → 读取同名参数文件 → 确认 → 启动 → 流式日志 → 停止；
-  运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）
+  运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）；
+  可开独立性能监控窗（CPU/内存/GPU 占用与余量 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间）
 - 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前含 llama_cpp / llama-kvmem_cpp（`.gguf`）+ NInfer（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应
 - 配置：**全工程只有一份 `LlmLauncher/config.json`**（不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
   - 写回「模型」环境变量前会覆盖式备份一份 `config.json.bak`（`JsonNode` 整树重写必然丢掉 `//` 注释，注释只能从备份找回）
@@ -55,5 +56,33 @@
   - `1309e62` 引擎输出自动落盘：`Core/LogFile.cs`，一次启动 = `logs/engine-yyyyMMdd-HHmmss.log`
     （UTF-8 无 BOM、AutoFlush），只留最近 10 个；写盘在 LauncherService 的后台线程做，UI 线程不等磁盘。
   - `ea36cfb` 测速进度「第 N/M 个场景」+ 长测结束托盘气泡通知（复用主窗已有 NotifyIcon，无新依赖）。
+- 2026-10-10 性能监控窗（参考 `denjhang/llama-monitor`，但**不移植 Python**：只取「常驻采样 + 面板」形态）：
+  - `7fbc942` **打破零 NuGet**（用户明确放行）：加 `LibreHardwareMonitorLib` + `Core/SystemSampler.cs`
+    （后台线程每秒读 CPU/内存/GPU 传感器，`Read()` 加锁取最近帧；读不到的项一律 `null`，绝不用 0 顶替）。
+    **版本必须 ≥0.9.6**：0.9.5 用 `\\.\PawnIO` 打不开 PawnIO 2.x 设备，CPU 温度/功耗恒 0（管理员也一样）；
+    0.9.6 改用 `\\?\GLOBALROOT\Device\PawnIO`（上游 commit `7caca8877` "Fix for new PawnIO release. (#2222)"）。
+    **教训**：LHM 不 P/Invoke `PawnIOLib.dll`，它直接 `CreateFile` 设备 + `DeviceIoControl` 载入内嵌 `.bin`
+    模块 —— 「预加载 PawnIOLib.dll 就能修」是错方向（实测 `NativeLibrary.TryLoad` 成功但温度仍 0）。
+  - `da4b9ec` `Core/LiveGenParser.cs`：解析引擎控制台行拿实时读数。llama.cpp 取 `n_gen = N, tg = X t/s,
+    tg_3s = Y t/s`（用近 3 秒窗口 `tg_3s`，比全程均值 `tg` 贴近「现在多快」）；NInfer 取
+    `throughput | 5.0s | decode X tok/s | ...`。**正则一律不 `^` 锚定**（引擎行带时间戳+级别前缀）。
+  - `0b9dc11` `MonitorForm.cs`（纯代码建窗，同 `BenchForm`/`EnvDialog` 先例）+ 底栏「监控」按钮接线。
+    与「测速」不同：**面板不依赖服务**，未启动也能看 CPU/内存/GPU。
+  - `79fd299` 进度条余量显示 + CPU 温度/功耗瓷砖 + 模型存活时间（`LauncherService` 新增 `StartedAt`/`Uptime`）。
+    进度条只画**有天然上限**的 6 项（CPU占用/内存/CPU温度/GPU利用率/显存/GPU温度）——功耗/速度/存活时间
+    没有上限，画空槽会被读成「0%」。`SystemSampler` 对 CPU 温度/功耗加 `>0` 守卫：PawnIO 通道不通时
+    LHM 返回 **0 而非 null**，0 °C/0 W 对在跑的 CPU 不可能，按读不到处理。
+  - `cb94403` 加 prefill 速度瓷砖、draft 下移、模型存活时间去掉跨列改等宽等高（共 12 块瓷砖）。
+    **prefill 的实时性两个引擎族都拿不到**：llama.cpp 只在请求结束行给 `prompt eval time = ...`（实测 9k
+    token 长 prompt 全程无中间进度行，`prompt processing` 那条格式串存在但不打印）→ 标 `LastRequest`；
+    NInfer 在 5s 窗口行里给 → 标 `Live`。面板按 Freshness 分别措辞。
+  - `37b743f` draft/prefill 的限定词（`上一请求 · 101/102`、`1,177 tok`）放 note 小字行，**数值行只放数值** ——
+    数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
+  - 三块实时瓷砖（tok/s / prefill / draft）统一带 `!_launch.IsRunning` 守卫：服务一停立刻撤下读数，
+    不等 6s 过期窗口 —— 否则 `LastRequest` 读数会挂在死进程上冒充现状。
+  - **未决**：CPU 温度在管理员下能否显示，需用户提权实测（本机 PawnIO 2.0.1.0；若仍为 `—` 则下一步是
+    更新 PawnIO 驱动）。draft 解析未经真实投机解码验证（本机 `speculative` 恒 false）。
+  - **验证方法教训**：`Control.DrawToBitmap` 会漏画后加入/自绘控件（进度条会拍成空白），改用
+    `PrintWindow(hwnd, hdc, 2)` 抓真窗口；判定 UI 读数必须读控件真实文本，不能靠截图肉眼判断。
 
 > AI生成

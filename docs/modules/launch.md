@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：4570ac3
+> 校对：b338eea
 
 ## 0. 一句话
 
@@ -74,13 +74,20 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 | 事件 | 触发线程 | 说明 |
 |---|---|---|
 | `LogLine`（`Action<string>`） | **后台线程** | 子进程每产出一行。UI 必须 `Invoke`/`BeginInvoke` 回主线程 |
-| `Exited`（`Action<int>`） | **后台线程** | 参数 = 退出代码 |
+| `Exited`（`Action<int, bool>`） | **后台线程** | 参数 = 退出代码 + `userRequested`（是否我方 `Stop()` 杀的） |
 
 - `OnOutput` 直接 `Append(e.Data)`。
 - `OnError` **必须先判空**：`DataReceivedEventArgs.Data` 在**流结束时为 `null`**，不判空就会拼出非空的
   `"[stderr] "`，`Append` 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
 - `Append` 对空/ null 短路，然后 `LogLine?.Invoke(line)`。
-- `OnExited`：取 `ExitCode`（失败记 `-1`）→ 清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}` → 触发 `Exited`。
+- `OnExited`：取 `ExitCode`（失败记 `-1`）→ 判 `userRequested`（`ReferenceEquals(_stopRequestedFor, p)`）→
+  清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→ 触发 `Exited`。
+
+> **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**（实测 `logs/`
+> 全部 10 个日志都是 1，含跑满 5–40 分钟的正常长会话）。只按 `code != 0` 判失败，会让每次「停止」都以
+> 红点 + 失败文案收场。`_stopRequestedFor` 用 **Process 实例**比对而非布尔量：布尔量在新旧进程交接时
+> 会串味（旧进程的 `Exited` 晚到，会把新进程的崩溃误判成主动停止）。登记在 `Stop()` 里**动手杀之前**完成
+> —— `Exited` 可能在 taskkill 返回前后任意时刻到达，晚登记就会漏标。
 
 ## 6. 存活时间（监控窗数据源）
 

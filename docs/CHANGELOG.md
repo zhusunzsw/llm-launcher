@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-10-10 — 修复：主动停止被误判为引擎失败
+
+- **症状**：每次按「停止」，状态点转红 +「引擎已退出（代码 1），详见日志」，红点留到下次启动。
+- **根因**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**（实测 `logs/` 全部 10 个日志退出码都是 1，
+  含 4 次跑满 5–40 分钟、末尾仍是正常 `throughput … running 0` 心跳的长会话）。而
+  `MainForm.OnEngineExited` 只看 `code != 0` 就判红，且不检查 `OnStopClick` 的 `_stopping` 标志。
+- **修复**：`Exited` 由 `Action<int>` 改为 `Action<int, bool>`，第二参 `userRequested` 表示
+  「这次退出是我方 `Stop()` 杀的」。`LauncherService` 用 `_stopRequestedFor` 按 **Process 实例**
+  标记（不用布尔量：旧进程的 `Exited` 晚到会把新进程的崩溃误判成主动停止），登记在 `Stop()` 动手杀
+  **之前**（`Exited` 可能早于 taskkill 返回）。`MainForm` 判据改为 `failed = !userRequested && code != 0`。
+- **验证**：反射驱动真实产物两条路径 —— 主动停止（`cmd.exe` 跑批处理，`Stop()`）→ `code=1,
+  userRequested=true`，UI 不判红；真崩溃（`exit /b 3` 自退，不调 `Stop()`）→ `code=3,
+  userRequested=false`，仍判红。
+- **影响面**：`LauncherService.cs`（事件签名 + 停止标记）、`MainForm.cs`（`OnEngineExited`）。
+- 日志里的 `[done]` 行仍记**真实退出码**（排障要原始值），只在主动停止时追加「（用户请求停止）」。
+
+---
+
 ## 2026-10-10 — 修复：测速历史裁剪从未生效（写入器未释放就重写同一文件）
 
 - **症状**：`bench-history.csv` 已达 75 行 / 14 次运行，而配置 `historyRuns` 默认 10；老格式时间戳

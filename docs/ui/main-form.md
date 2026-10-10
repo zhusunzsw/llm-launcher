@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：4570ac3
+> 校对：b338eea
 
 ## 0. 一句话
 
@@ -113,6 +113,12 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 （实测 `#070a0c` 压在 `#171b22` 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
 改用 `_stopping` 重入标志，让「停止」始终以 `#f85149` 可读（5.2:1）；未运行时点击是 no-op。
 `Stop()` 放 `Task.Run`（最多等 5 秒 taskkill），别冻住 UI。
+
+**停止后的状态灯**（`OnEngineExited(int code, bool userRequested)`）：引擎被 taskkill 杀掉时退出代码
+同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场
+（实测 `logs/` 全部 10 个日志退出码都是 1，含 4 次跑满 5–40 分钟的正常长会话）。
+判据改为 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
+引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
 ### 5.3 测速（`OnBenchClick`）
 1. 服务未运行 → 提示；`_benchSnapshot == null` → 提示「启动参数里没有 --host/--port」。

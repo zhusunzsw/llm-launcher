@@ -15,7 +15,7 @@
 | 建窗体 | 功能层 `.cs` 只留行为，界面层 `.Designer.cs` 放色板/字体/控件字段/工厂/`InitializeComponent`；静态复用字体（`UiFont` / `BoldFont` / `MonoFont` / `SmallFont`）避免 GDI 句柄累积 |
 | 构造函数 | 第一句 `InitializeComponent()`，之后只做依赖注入与事件接线（同 `MainForm`） |
 | 只读字段 | 控件字段**不能 `readonly`** —— `InitializeComponent` 不是构造函数，赋只读字段编译报 CS0191 |
-| 配色 | 同一套色板：`FormBg #101318` / `Surface #171b22` / `Well #12151c` / `BorderC #2a303b` / `TextC #d6dbe3` / `DimC #8b94a3` / `GreenC #3fb950` / `RedC #f85149` |
+| 配色 | 同一套色板：`FormBg #101318` / `Surface #171b22` / `Well #12151c` / `BorderC #2a303b` / `TextC #d6dbe3` / `DimC #8b94a3` / `GreenC #3fb950` / `RedC #f85149`；**2026-10-10 新增五个**（见下方「色板扩充」） |
 | 布局 | `Fill` 先加（z 序最前）；区块标题用独立 `Top` 停靠条 |
 | 后台回调 | 一律 `Ui(() => ...)` 回 UI 线程；窗体 `IsDisposed` 后成为 no-op |
 | 布局时机 | 瓷砖/面板在布局前宽度是 0，**只能在 `SizeChanged` 里补宽度** |
@@ -25,6 +25,31 @@
 > ② 区块标题用独立 `Top` 停靠条（同主窗 `LogHead` 结构），不能用浮动 Label + `Fill` 内衬
 > （`Fill` 先加入 = z 序最前，会把浮动标题整个盖住）；
 > ③ 顶栏高度要容得下按钮行（140px：32 高按钮在 y=104 + 4px 底距）。
+
+### 色板扩充（2026-10-10，可读性实算后定）
+
+原色板 `BorderC #2a303b` 对 `FormBg` 的对比度只有 **1.40**（等于没画），
+主按钮字色 `#f5f7fa` 压 `#238636` 只有 **3.33**（不达 WCAG AA 4.5）。实算后新增：
+
+| token | 值 | 用途 | 对比度 |
+|---|---|---|---|
+| `BodyC` | `#a3adbb` | 正文级：表格正文 / 日志正文 / 参数元信息 / 状态行 | 7.13 on `FormBg` |
+| `Raise` | `#1f242e` | 幽灵按钮常态底 | 1.20 vs `FormBg` |
+| `RaiseHi` | `#262d38` | 幽灵按钮 hover | 1.34 |
+| `RaiseLo` | `#171b22` | 幽灵按钮按下 | — |
+| `BorderStrong` | `#3a4453` | 容器轮廓（面板边、分隔条、表格网格、瓷砖描边） | 1.89 on `FormBg` / 1.75 on `Surface` |
+| `TrackC` | `#232a35` | 监控窗进度条轨道（无数据的空槽） | 1.20 vs 瓷砖底 |
+
+`BorderC #2a303b` **降级**为表格内部细横线专用；主按钮字色改**纯白** `#ffffff`（4.63 on `#238636`）。
+
+> **按钮三档**（一律不设 `FlatAppearance.BorderColor` —— 会被深色模式接管，见 `main-form.md` §1）：
+> 主 = `StartBg #238636` + 纯白字 + 9.5 Bold + 高 32；停止 = `Surface #171b22` + `RedC` 字；
+> 幽灵 = `Raise #1f242e` + `TextC` + 高 28。
+> 幽灵按钮的 hover/按下靠 `MouseEnter`/`MouseLeave`/`MouseDown`/`MouseUp` 手工换底色
+> （光标移出时 `MouseLeave` 会紧接着把底色改回常态）。
+>
+> **不做**：自绘圆角/阴影、任何动画、自定义标题栏、给 `CheckBox`/`RadioButton` 设 `FlatStyle = Flat`、
+> 结果表斑马纹、瓷砖渐变底 —— 收益低于维护成本。
 
 ## 2. `BenchForm` —— 测速窗
 
@@ -54,6 +79,14 @@
 
 > 结果表的「语料」列已删 —— 场景名以语料开头，信息重复。
 
+**空态**（2026-10-10 加）：结果表无行时 `_grid.Paint` 居中画「尚未运行 · 点「开始」后每个场景一行结果」，
+曲线区同样居中画提示；此时 `LayoutCurveArea()` 把 `curveWrap` 收到 **96px**（有行时恢复 188px），
+免得空窗里一块 164px 的空白曲线区占着地方。
+
+**DPI 列宽**（2026-10-10 加）：列宽按 96dpi 逻辑值写死（`_colWidth96` 首次 `LayoutGridArea()` 时抄下），
+再按 `DeviceDpi / 96` 缩放，总宽 1022（原 1066）。**表头高维持 `AutoSizeMode` 不写死** ——
+写死会改动 `LayoutGridArea()` 里 143 这个已记进文档的锚点数。
+
 **运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 是窗体持有的 `BenchmarkService`，**跨次运行复用**、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Ui()` 回 UI 线程。
@@ -74,6 +107,11 @@
 
 窗体 `ClientSize = 640×600`、`MinimumSize = 560×560`。布局与线程模型详见
 [`../modules/monitor.md`](../modules/monitor.md)。
+
+**瓷砖纵向自适应**（2026-10-10）：`MakeTile` 的 `SizeChanged` 里按瓷砖高度重排
+`note → bar → 值` 三者位置（`note.Top = p.Height - 14 - 8` 起算，`bar.Top = note.Top - 8 - bar.Height`，
+值在标题与进度条之间垂直居中）。进度条轨道用 `TrackC`（**不是** `Well` —— 它在瓷砖底上，
+`Well` 与瓷砖底几乎同色，空槽会被读成「0%」）。有进度条的格子，数值色 = 条色（`LoadColor`）。
 
 ## 4. `EnvDialog` —— 环境变量编辑器
 
@@ -97,6 +135,8 @@
 | 区块标题看不见 | 是否用了浮动 Label 而不是 `Top` 停靠条 |
 | 按钮行被切掉一半 | 顶栏高度是否 ≥140px |
 | 进度条/瓷砖宽度是 0 | 宽度是否只在 `SizeChanged` 里补 |
+| 监控窗空槽被读成 0% | 轨道色是否误用 `Well`（应 `TrackC`）；无上限的格子是否传了 `null` 走 `SetBar` |
+| 结果表表头截断 | 列宽是否只按 96dpi 写死、漏了 `DeviceDpi/96` 缩放 |
 | 环境变量保存后变少 | 是否有一行缺 `=`（`Parse` 会整体返回 `null`，等于没保存） |
 | 测速窗报错后窗已释放 | 后台回调是否走了 `Ui()` + `IsDisposed` 检查 |
 

@@ -39,6 +39,9 @@ partial class MainForm
     private Label         CmdTitleLbl;
     private Label         LogTitleLbl;
     private Label         StatusDot;
+    /// <summary>日志空态占位文案。**必须是叠在 LogBox 之上的独立 Label** —— RichTextBox 是原生控件，
+    /// 它的 Paint 事件里画的东西会被原生重绘立刻擦掉（实测：画了看不见），只能用一个 Label 盖在上面。</summary>
+    private Label         LogHintLbl;
 
     protected override void Dispose(bool disposing)
     {
@@ -59,6 +62,18 @@ partial class MainForm
     private static readonly Color StartBd  = Color.FromArgb(46, 160, 67);   // #2ea043
     private static readonly Color RedC     = Color.FromArgb(248, 81, 73);   // #f85149
     private static readonly Color StopBd   = Color.FromArgb(150, 66, 58);
+
+    // ── 层级补充色（2026-10-10 UI 改版）──
+    // BodyC：正文级文字（表格/日志/参数元信息/状态行）。DimC 只留给字段标签与单位，
+    //        否则「标签」和「内容」同色，整屏没有扫描路径（原实现两处都用 DimC）。
+    // Raise / RaiseHi：幽灵按钮底。原先幽灵按钮 = Surface（#171b22）压在 FormBg（#101318）上只有 1.08，
+    //        按钮边界几乎不可见；提到 #1f242e 后是 1.20，配合 hover 才有「这是个能点的东西」。
+    // BorderStrong：容器轮廓（分隔条、表格网格线）。BorderC 对 FormBg 仅 1.40，等于没画。
+    private static readonly Color BodyC    = Color.FromArgb(163, 173, 187); // #a3adbb
+    private static readonly Color Raise    = Color.FromArgb(31, 36, 46);    // #1f242e
+    private static readonly Color RaiseHi  = Color.FromArgb(38, 45, 56);    // #262d38
+    private static readonly Color RaiseLo  = Color.FromArgb(23, 27, 34);    // #171b22
+    private static readonly Color BorderStrong = Color.FromArgb(58, 68, 83); // #3a4453
 
     /// <summary>布局：① 引擎/模型下拉 + 重新扫描 ② 启动命令（可滚动）③ 日志 ④ 底栏（状态 + 停止/启动服务）。
     /// 原顶栏（品牌名 + 重新扫描）已去掉：品牌名与窗口标题栏重复，省下的 52px 全归日志区。
@@ -86,7 +101,7 @@ partial class MainForm
 
         // ────────── 启动命令 ──────────
         CmdPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 212), BackColor = FormBg };
-        CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(16, 10), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold) };
+        CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold) };
         CopyBtn = MakeGhostButton("复制", 70);
         CopyBtn.Location = new Point(1020 - 16 - 70, 5);
         CopyBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -110,7 +125,7 @@ partial class MainForm
             BackColor = Well, ForeColor = Color.FromArgb(201, 209, 220),
             BorderStyle = BorderStyle.None,
             ReadOnly = true, WordWrap = true, DetectUrls = false,
-            Font = new Font("Consolas", 9.5F)
+            Font = new Font("Consolas", 10F)
         };
         // 参数卡下方的「参数来自模型同名 .txt 文件（只读），行首 # 为注释」提示已去掉：
         // 参数来源在参数卡内已有「参数文件: <路径>」一行，重复说明占一行高度、只会挤掉日志区。
@@ -119,7 +134,7 @@ partial class MainForm
         LogPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
         // 与「启动命令」同为扁平标题（原先一条 Surface 凸起底板，两个区块标题处理不一致）
         LogHead = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = FormBg };
-        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(16, 10), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold) };
+        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold) };
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
         ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -140,7 +155,7 @@ partial class MainForm
         };
         LogBox = new RichTextBox {
             Dock = DockStyle.Fill,
-            BackColor = Well, ForeColor = Color.FromArgb(154, 164, 178),
+            BackColor = Well, ForeColor = BodyC,
             BorderStyle = BorderStyle.None,
             ReadOnly = true, WordWrap = false, DetectUrls = false,
             // 查找命中时焦点还在查找框里，HideSelection 默认 true 会把高亮藏掉
@@ -156,15 +171,17 @@ partial class MainForm
         StatusLbl = new Label {
             Text = "已停止", AutoSize = false, AutoEllipsis = true,
             Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70 - 16 - 38, 18),
-            ForeColor = DimC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
+            ForeColor = BodyC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
         };
         StatusTip = new ToolTip();
         // 主操作 32 高、幽灵按钮 28：拉开 4px 才是能被看见的主次分层（原 30 vs 28 的 2px 只是显得不齐）
+        // 文字用纯白而非 #f5f7fa：#f5f7fa 压在 StartBg 上对比度 3.33（不达 AA 4.5），
+        // 全屏唯一的 CTA 反而比旁边幽灵按钮更难读 —— 纯白是 4.63。
         StartBtn = new Button {
             Text = "启动服务", Size = new Size(110, 32), Location = new Point(1020 - 16 - 110, 12),
             Anchor = AnchorStyles.Right,
-            FlatStyle = FlatStyle.Flat, BackColor = StartBg, ForeColor = Color.FromArgb(245, 247, 250),
-            Font = new Font("Microsoft YaHei UI", 9.5F)
+            FlatStyle = FlatStyle.Flat, BackColor = StartBg, ForeColor = Color.White,
+            Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold)
         };
         StartBtn.FlatAppearance.BorderColor = StartBd;
         StartBtn.FlatAppearance.BorderSize = 1;
@@ -204,6 +221,18 @@ partial class MainForm
         LogHead.Controls.Add(ClearLogBtn);
         LogPanel.Controls.Add(LogBox);      // Fill 先加
         LogPanel.Controls.Add(LogHead);     // Top 后加
+        // 空态提示：叠在 LogBox 之上的浮动 Label（Fill 先加 → 它在最上层，不会被盖）。
+        // 不用 LogBox.Paint：RichTextBox 是原生控件，Paint 里画的会被原生重绘立刻擦掉。
+        LogHintLbl = new Label
+        {
+            Text = "引擎输出会实时显示在这里（点「启动服务」后开始）",
+            // BackColor 用 Well 而不是 Transparent：Transparent 的 Label 透出的是**父面板**的 FormBg，
+            // 而它压在 Well 色的日志井上，会露出一块颜色不同的方块。
+            AutoSize = true, ForeColor = DimC, BackColor = Well,
+            Location = new Point(10, 42), Font = new Font("Microsoft YaHei UI", 9F)
+        };
+        LogPanel.Controls.Add(LogHintLbl);
+        LogHintLbl.BringToFront();   // LogBox 是 Fill，按 z 序规则会盖住后加的浮动 Label，必须显式提到最前
         // 同为自动编号的受害者：LogBox 先加所以排在前，但 LogHead（含查找框）在视觉上位于其上方。
         LogHead.TabIndex = 0;
         LogBox.TabIndex  = 1;
@@ -253,10 +282,23 @@ partial class MainForm
         Font = new Font("Microsoft YaHei UI", 9F)
     };
 
-    private static Button MakeGhostButton(string text, int width) => new()
+    /// <summary>幽灵按钮：底色提到 Raise（#1f242e）才看得见边界，并挂上手写的 hover / 按下反馈。
+    /// 为什么手写而不用 FlatAppearance.MouseOverBackColor：SetColorMode(Dark) 会接管 Flat 按钮的系统绘制，
+    /// 悬停高亮一并丢失（同一原因使 BorderColor 被忽略，见 Program.cs）。只改 BackColor，不动 ForeColor ——
+    /// 「停止 / 测速」的 ForeColor 由 SetRunning() 按运行状态改，不能被悬停覆盖。</summary>
+    private static Button MakeGhostButton(string text, int width)
     {
-        Text = text, Width = width, Height = 28,
-        FlatStyle = FlatStyle.Flat, BackColor = Surface, ForeColor = TextC,
-        Font = new Font("Microsoft YaHei UI", 9F)
-    };
+        var b = new Button
+        {
+            Text = text, Width = width, Height = 28,
+            FlatStyle = FlatStyle.Flat, BackColor = Raise, ForeColor = TextC,
+            Font = new Font("Microsoft YaHei UI", 9F)
+        };
+        b.FlatAppearance.BorderColor = BorderStrong;
+        b.MouseEnter += (_, _) => b.BackColor = RaiseHi;
+        b.MouseLeave += (_, _) => b.BackColor = Raise;
+        b.MouseDown  += (_, _) => b.BackColor = RaiseLo;
+        b.MouseUp    += (_, _) => b.BackColor = RaiseHi;   // 光标已移出时 MouseLeave 会紧接着改回 Raise
+        return b;
+    }
 }

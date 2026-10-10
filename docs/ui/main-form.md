@@ -39,9 +39,16 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | `BottomPanel` | `Bottom` | 56 | ④ 操作按钮 + 状态 |
 
 **`Controls.Add` 是逆 z 序**：`LogPanel` → `BottomPanel` → `CmdPanel` → `SelectPanel`
-（后加的在上层/更靠边）。`LogPanel` 内 `LogBox`（Fill）先加，`LogHead`（Top）后加。
+（后加的在上层/更靠边）。`LogPanel` 内 `LogBox`（Fill）先加，`LogHead`（Top）后加，
+最后加浮动 Label `LogHintLbl`（日志空态提示）并显式 `BringToFront()`。
 
 > **布局铁律**：`Fill` 先加入 = z 序最前，会把后加的浮动 Label 整个盖住。区块标题必须用独立 `Top` 停靠条。
+> **唯一例外**：`LogHintLbl` 是故意压在 `LogBox` 上的空态提示，靠 `BringToFront()` 抢到最上层；
+> 它的 `BackColor` 必须是 `Well`（与日志井同色）而不是 `Transparent` —— 透明 Label 透出的是
+> **父面板**的 `FormBg`，会在这块 Well 上露出一个异色方块。
+>
+> **不要用 `LogBox.Paint` 画空态**：`RichTextBox` 是原生控件，`Paint` 里画的内容会被原生重绘立刻擦掉
+> （实测完全看不见）。空态提示只能叠独立 Label。
 
 > **Tab 顺序**：`Controls.Add` 的加入顺序同时决定自动 `TabIndex` 编号，而这里**必须**逆 z 序加入，
 > 于是自动编号恰好与视觉相反（Tab 从日志区起步、往上跳到底部按钮再到命令卡，最后才轮到最上面的
@@ -60,7 +67,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器） |
+| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
+| ④ | `LogHintLbl` | Label | 日志空态提示（「引擎输出会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
@@ -300,6 +308,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 控件被盖住 / 标题看不见 | `Fill` 是否先加了；标题是否用了浮动 Label |
 | 底栏出现只有红框的空按钮 | 是否把 `StopBtn.Enabled` 设成了 `false` |
 | 日志清空后裁切位置错乱 | `ClearLog()` 是否归零 `_logLineCount` |
+| 日志空态提示不显示 | `LogHintLbl` 是否 `BringToFront()`；`BackColor` 是否误用 `Transparent`；是否误改成 `LogBox.Paint`（原生控件画不上） |
 | 日志删不掉旧行 | 删除期间是否临时摘掉 `ReadOnly` |
 | 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |

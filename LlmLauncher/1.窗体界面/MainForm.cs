@@ -72,6 +72,7 @@ public partial class MainForm : Form
     /// 按模型切换频率新建会一路留下 GDI 句柄等 GC 收。</summary>
     private static readonly Font CmdLineFont = new("Consolas", 9.5F, FontStyle.Bold);
 
+
     public MainForm()
     {
         InitializeComponent();
@@ -96,6 +97,8 @@ public partial class MainForm : Form
         LogDirBtn.Click               += (_, _) => OnOpenLogsClick();
         LogFindBox.KeyDown            += OnLogFindKeyDown;
         KeyDown                       += OnMainKeyDown;
+        // 日志空态提示用的是叠在 LogBox 之上的 LogHintLbl（Designer 里建）。不能用 LogBox.Paint：
+        // RichTextBox 是原生控件，Paint 里画的会被原生重绘立刻擦掉，实测完全看不见。
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
         // 点多少次都只是重新计时，不再每点一次就 new 一个把旧的丢掉。
@@ -441,11 +444,21 @@ public partial class MainForm : Form
             ParamBox.Select(0, firstLineEnd);
             ParamBox.SelectionFont  = CmdLineFont;
             ParamBox.SelectionColor = TextC;
+            // 元信息（模型/大小/文件/参数/token 串/环境变量/警告）整段压到 BodyC：
+            // 它们原先和首行同为 #c9d1dc，7 行同权重地糊在一起，真正要核对的命令反而淹没在中间。
+            ParamBox.Select(firstLineEnd, ParamBox.TextLength - firstLineEnd);
+            ParamBox.SelectionColor = CBody;
             ParamBox.Select(0, 0);           // 收起选区：只读框也会把选区画成高亮
         }
     }
 
     // ---------------- 启动 / 停止 ----------------
+    /// <summary>确认框里的命令截断：MessageBox 不等宽、不可滚动、不可复制，27B 的长命令叠上环境变量
+    /// 会把框撑成一大坨甚至超出屏幕。完整命令常驻主窗「启动命令」区，那里可选中复制。</summary>
+    private static string Clip(string s) => s.Length <= 400
+        ? s
+        : s[..400] + "\n…（已截断；完整命令见主窗「启动命令」区，可复制）";
+
     private void OnStartClick(object? s, EventArgs e)
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
@@ -494,7 +507,7 @@ public partial class MainForm : Form
         var portNote = portOverride is { } po ? $"⚠ 已改用端口 {po}（原端口被占用）\n\n" : string.Empty;
 
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n{portNote}确认启动？",
+            $"即将执行：\n\n{Clip(cmd)}\n\n{envNote}参数来源：{src}\n\n{portNote}确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
@@ -637,6 +650,9 @@ public partial class MainForm : Form
 
     // ---------------- 全局状态 ----------------
     private static readonly Color CDim = Color.FromArgb(139, 148, 163);
+    /// <summary>正文级文字（参数卡元信息等）。与 Designer 的 BodyC 同值：DimC 留给字段标签，
+    /// 内容用 BodyC，两者才拉得开层次。</summary>
+    private static readonly Color CBody = Color.FromArgb(163, 173, 187);
 
     /// <summary>按引擎的真实运行状态刷新按钮与状态灯。
     /// 不再接收调用方传入的 running：那个形参与 <c>_launch.IsRunning</c> 恒等
@@ -644,7 +660,12 @@ public partial class MainForm : Form
     private void SetRunning()
     {
         var busy = _launch.IsRunning;
-        StartBtn.Enabled = !busy && _selEngine != null && _selModel != null;
+        var ready = !busy && _selEngine != null && _selModel != null;
+        // 「启动服务」不置灰，改手动降级背色/字色：SetColorMode(Dark) 下系统禁用态文字是近黑
+        // （#070a0c 压 Surface 仅 1.15），看起来像渲染坏了 —— 与「停止/测速」用 ForeColor 表示
+        // 不可用是同一套做法。Start 自身有「已有引擎在运行」守卫，OnStartClick 首行也有空选守卫。
+        StartBtn.BackColor = ready ? StartBg : Surface;
+        StartBtn.ForeColor = ready ? Color.White : CDim;
         // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
         StopBtn.ForeColor = busy ? RedC : CDim;
@@ -738,6 +759,7 @@ public partial class MainForm : Form
                 }
             }
 
+            if (_logLineCount == 1) LogHintLbl.Visible = false;   // 有内容了，撤掉空态提示
             LogBox.SelectionStart = LogBox.TextLength;
             LogBox.ScrollToCaret();
         });
@@ -761,6 +783,7 @@ public partial class MainForm : Form
     {
         LogBox.Clear();
         _logLineCount = 0;
+        LogHintLbl.Visible = true;   // 回到空态提示
     }
 
     private void OnClearLogClick(object? s, EventArgs e) => ClearLog();

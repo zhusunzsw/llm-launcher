@@ -22,6 +22,10 @@ partial class MonitorForm
     private static readonly Color RedC    = Color.FromArgb(248, 81, 73);
     private static readonly Color CInfo   = Color.FromArgb(154, 164, 178);
     private static readonly Color CWarn   = Color.FromArgb(210, 153, 34);
+    // 与 MainForm / BenchForm 同步的层级补充色（改主窗时一起改）
+    private static readonly Color BodyC   = Color.FromArgb(163, 173, 187); // #a3adbb 正文
+    private static readonly Color TrackC  = Color.FromArgb(35, 42, 53);    // #232a35 进度条轨道
+    private static readonly Color BorderStrong = Color.FromArgb(58, 68, 83); // #3a4453 瓷砖描边
 
     private static readonly Font UiFont    = new("Microsoft YaHei UI", 9F);
     private static readonly Font BoldFont  = new("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
@@ -64,7 +68,7 @@ partial class MonitorForm
         {
             Dock = DockStyle.Fill, BackColor = FormBg,
             ColumnCount = 2, RowCount = 8,
-            Padding = new Padding(16, 16, 16, 8),
+            Padding = new Padding(16, 16, 16, 12),
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
@@ -117,39 +121,52 @@ partial class MonitorForm
         var p = new Panel { Dock = DockStyle.Fill, BackColor = Surface, Margin = new Padding(0, 0, 12, 10) };
         p.Paint += (_, e) =>
         {
-            using var pen = new Pen(BorderC);
+            // 描边用 BorderStrong：#2a303b 压在 Surface 上只有 1.38，瓷砖边界几乎看不见。
+            // 深色界面靠「面」分层，没有边界时 12 块瓷砖会糊成一整片。
+            using var pen = new Pen(BorderStrong);
             e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
         };
-        p.Controls.Add(new Label
+        var titleLbl = new Label
         {
-            Text = title, AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(12, 6),
-        });
+            Text = title, AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(12, 8),
+        };
+        p.Controls.Add(titleLbl);
 
         var v = new Label
         {
             Text = "—", AutoSize = false, ForeColor = TextC, Font = ValueFont,
-            Location = new Point(12, 24), Height = 26,
+            Location = new Point(12, 26), Height = 26,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             AutoEllipsis = true,
         };
-        var bar = new Bar { Location = new Point(12, 52), Height = 6 };
+        // 条高 6→10：15Bold 的大数字旁边 6px 细得读不出比例。
+        var bar = new Bar { Location = new Point(12, 54), Height = 10 };
         var note = new Label
         {
             Text = string.Empty, AutoSize = false, ForeColor = DimC, Font = SmallFont,
-            Location = new Point(12, 60), Height = 14, TextAlign = ContentAlignment.MiddleRight,
+            Location = new Point(12, 68), Height = 14, TextAlign = ContentAlignment.MiddleRight,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
         p.Controls.Add(v);
         p.Controls.Add(bar);
         p.Controls.Add(note);
 
-        // 值/条/备注宽度随瓷砖伸缩：瓷砖尺寸在布局前是 0，只能在 SizeChanged 里补
+        // 值/条/备注宽度随瓷砖伸缩：瓷砖尺寸在布局前是 0，只能在 SizeChanged 里补。
+        // 纵向也在这里重算：TableLayoutPanel 的 6 行是百分比，窗口一拉大每行都变高，
+        // 而 y 是写死的 —— 多出来的高度全堆在瓷砖底部（截图里「瓷砖留白多、数值与条间距不匀」）。
+        // 改成：备注与条贴着底边，数值在标题与条之间垂直居中，把余量吸收在数字上下而不是底部。
         p.SizeChanged += (_, _) =>
         {
             var w = Math.Max(10, p.Width - 24);
             v.Width = w;
             bar.Width = w;
             note.Width = w;
+
+            const int noteH = 14, gap = 8;
+            note.Top = Math.Max(titleLbl.Bottom, p.Height - noteH - 8);
+            bar.Top  = Math.Max(titleLbl.Bottom, note.Top - gap - bar.Height);
+            var top = titleLbl.Bottom + 4;
+            v.Top = Math.Max(top, top + (bar.Top - top - v.Height) / 2);
         };
         return new TileBox(p, v, note, bar);
     }
@@ -171,7 +188,8 @@ partial class MonitorForm
 
         public Bar()
         {
-            BackColor = Well;
+            // 轨道用 TrackC 而非 Well：#12151c 压在瓷砖底 Surface 上只有 1.06，空槽等于看不见。
+            BackColor = TrackC;
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
                      | ControlStyles.OptimizedDoubleBuffer, true);
         }
@@ -188,7 +206,7 @@ partial class MonitorForm
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.Clear(Well);
+            e.Graphics.Clear(TrackC);
             if (_fraction is { } f)
             {
                 var w = (int)Math.Round(Math.Clamp(f, 0.0, 1.0) * Width);

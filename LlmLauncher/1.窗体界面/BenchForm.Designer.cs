@@ -24,11 +24,20 @@ partial class BenchForm
     private static readonly Color StopBd  = Color.FromArgb(150, 66, 58);
     private static readonly Color CInfo   = Color.FromArgb(154, 164, 178);
     private static readonly Color CWarn   = Color.FromArgb(210, 153, 34);
+    // 与 MainForm 同步的层级补充色（改主窗时一起改）
+    private static readonly Color BodyC   = Color.FromArgb(163, 173, 187); // #a3adbb 正文
+    private static readonly Color Raise   = Color.FromArgb(31, 36, 46);    // #1f242e 幽灵按钮底
+    private static readonly Color RaiseHi = Color.FromArgb(38, 45, 56);    // #262d38 hover
+    private static readonly Color RaiseLo = Color.FromArgb(23, 27, 34);    // #171b22 按下
+    private static readonly Color BorderStrong = Color.FromArgb(58, 68, 83); // #3a4453 容器轮廓
 
     private static readonly Font UiFont    = new("Microsoft YaHei UI", 9F);
     private static readonly Font BoldFont  = new("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
     private static readonly Font MonoFont  = new("Consolas", 9.5F);
     private static readonly Font SmallFont = new("Microsoft YaHei UI", 8F);
+    /// <summary>空态占位文案（表格/曲线）：9F 而非 SmallFont 8F —— 空态要能被一眼看到，
+    /// 8F 在 1080px 宽的井里等于没写。</summary>
+    private static readonly Font EmptyFont = new("Microsoft YaHei UI", 9F);
 
     // 控件（功能层只读写这些字段，创建全部在这里）
     private RadioButton   _rbFast;
@@ -65,6 +74,9 @@ partial class BenchForm
     private ToolTip       _tip;
     private Panel         _curvePanel;
     private Label         _curveTitle;
+    /// <summary>曲线区外框（标题条 + 画布）。提成字段是为了在「还没有任何结果行」时收缩它
+    /// （见 BenchForm.LayoutCurveArea）——空井白占 188px，过程日志是更需要高度的那一方。</summary>
+    private Panel         _curveWrap;
 
     protected override void Dispose(bool disposing)
     {
@@ -107,12 +119,12 @@ partial class BenchForm
         _lblConc   = new Label { Text = "并发", AutoSize = true, ForeColor = DimC };
         _lvlHint = new Label
         {
-            AutoSize = true, ForeColor = DimC, Font = SmallFont,
+            AutoSize = true, ForeColor = CInfo, Font = SmallFont,
             Text = "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）",
         };
         _concHint = new Label
         {
-            AutoSize = true, ForeColor = DimC, Font = SmallFont,
+            AutoSize = true, ForeColor = CInfo, Font = SmallFont,
             Text = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队",
         };
 
@@ -132,7 +144,7 @@ partial class BenchForm
         _ckPaging = new CheckBox { Text = "超窗换页", AutoSize = true, Checked = true };
 
         // 第 4 行：按钮 + 状态（面板高 140：三按钮统一 28 高 @ y=106，底边 134 + 6px 余量）
-        _runBtn  = MakeBtn("开始", 96, StartBg, TextC, StartBd);
+        _runBtn  = MakeBtn("开始", 96, StartBg, Color.White, StartBd);
         _stopBtn = MakeBtn("停止", 70, Surface, RedC, StopBd);
         _histBtn = MakeBtn("打开历史CSV", 108, Surface, TextC, BorderC);
         _runBtn.Location  = new Point(16, 106);
@@ -157,7 +169,7 @@ partial class BenchForm
         var logHead = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = FormBg };
         var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 7) };
         logHead.Controls.Add(logTitle);
-        var logSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
+        var logSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderStrong };
         _log = new RichTextBox
         {
             Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, DetectUrls = false,
@@ -174,20 +186,21 @@ partial class BenchForm
 
         // 曲线区：标题同样独立 Top 停靠条
         var curveWrap = new Panel { Dock = DockStyle.Bottom, Height = 188, BackColor = FormBg };
+        _curveWrap = curveWrap;
         var curveHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = FormBg };
         _curvePanel = new Panel { Dock = DockStyle.Fill, BackColor = Well };
         _curveTitle = new Label { AutoSize = true, ForeColor = DimC, Font = BoldFont };
         _curveTitle.Location = new Point(16, 5);
         _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
         curveHead.Controls.Add(_curveTitle);
-        var curveSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
+        var curveSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderStrong };
         curveWrap.Controls.Add(_curvePanel);   // Fill 先加
         curveWrap.Controls.Add(curveHead);     // Top 后加
         curveWrap.Controls.Add(curveSep);      // Top 最末 = 区顶 1px 分隔线
 
         // 结果表：外包一层，区顶同样加 1px 分隔线。高度 = 表头 + 6 行（OnLoad 实测后定，见 LayoutGridArea）
         var gridWrap = new Panel { Dock = DockStyle.Top, Height = 143, BackColor = FormBg };
-        var gridSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
+        var gridSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderStrong };
         gridWrap.Controls.Add(_grid);      // Fill 先加
         gridWrap.Controls.Add(gridSep);    // Top 后加
 
@@ -206,7 +219,9 @@ partial class BenchForm
         _grid.Dock = DockStyle.Fill;   // 关键：Fill 占中间剩余区（漏了它表格就以默认尺寸浮在左上角，盖住选项区）
         _grid.BackgroundColor = Well;
         _grid.BorderStyle = BorderStyle.None;
-        _grid.GridColor = BorderC;
+        // 网格线用 BorderStrong：#2a303b 压在 Well 上只有 1.38，13 列表格的行分隔等于没画。
+        // 单元格内部仍走 CellBorderStyle.SingleHorizontal（只画横线，不画竖线，避免密集网格）。
+        _grid.GridColor = BorderStrong;
         _grid.EnableHeadersVisualStyles = false;
         _grid.ReadOnly = true;
         _grid.AllowUserToAddRows = false;
@@ -221,15 +236,18 @@ partial class BenchForm
         _grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
         {
             BackColor = Surface, ForeColor = DimC, SelectionBackColor = Surface, SelectionForeColor = DimC,
-            Font = SmallFont, Padding = new Padding(4, 2, 4, 2),
+            // Padding 由 (4,2,4,2) 收成 (2,2,2,2)：每列省 4px，13 列共省 52px 给真正的列宽。
+            Font = SmallFont, Padding = new Padding(2, 2, 2, 2),
         };
         _grid.DefaultCellStyle = new DataGridViewCellStyle
         {
-            BackColor = Well, ForeColor = Color.FromArgb(201, 209, 220),
+            BackColor = Well, ForeColor = BodyC,
             SelectionBackColor = Surface, SelectionForeColor = TextC, Font = UiFont,
             Padding = new Padding(4, 2, 4, 2),
         };
 
+        // 列宽是 96dpi 逻辑值，OnLoad 里按 DeviceDpi 缩放（见 ScaleGridColumns）。
+        // 新总宽 1022（原 1066）：腾出的 44px 全部补给会被截断的表头列，不是随手调窄。
         void Col(string name, int width, DataGridViewContentAlignment align = DataGridViewContentAlignment.MiddleRight)
         {
             _grid.Columns.Add(name, name);
@@ -237,33 +255,44 @@ partial class BenchForm
             _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
             _grid.Columns[^1].DefaultCellStyle.Alignment = align;
         }
-        Col("场景", 140, DataGridViewContentAlignment.MiddleLeft);
+        Col("场景", 128, DataGridViewContentAlignment.MiddleLeft);
         // 「语料」列已删：场景名本身以语料开头，信息重复且 62px 还放不下「随机四位数」
-        Col("题面tok", 56);
-        Col("出tok", 46);   // 实际完成中位（非上限）
-        Col("并发", 44);    // 38→44：8pt 两汉字 + 左右各 4px Padding 需 ≥40px，否则表头截成「并…」
-        Col("轮数", 44);
+        Col("题面tok", 62);
+        Col("出tok", 50);   // 实际完成中位（非上限）
+        Col("并发", 46);    // 44→46：8pt 两汉字 + 左右各 4px Padding 需 ≥40px，否则表头截成「并…」
+        Col("轮数", 46);
         Col("TTFT中位ms", 72);
         Col("prefill中位", 72);
         Col("decode中位", 72);
         Col("decode最优", 66);
         Col("decodeP95", 66);
-        Col("投机接受", 100);
-        Col("cache%", 48);
+        Col("投机接受", 88);
+        Col("cache%", 54);
         // 备注列固定宽（原来 Fill：把剩余宽度全吸收，总宽永远等于视口 → 横向滚动条永远不出现）。
-        // 全文靠 Tooltip 看，这里 240 够放常见备注。
+        // 全文靠 Tooltip 看，这里 200 够放常见备注。
         _grid.Columns.Add("备注", "备注");
-        _grid.Columns[^1].Width = 240;
+        _grid.Columns[^1].Width = 200;
         _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
         _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
     }
 
-    private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd) => new()
+    private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd)
     {
-        Text = text, Size = new Size(w, 28),
-        FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
-        Font = new Font("Microsoft YaHei UI", 9.5F),   // 9→9.5：对齐主窗按钮字号
-    };
+        var b = new Button
+        {
+            Text = text, Size = new Size(w, 28),
+            FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
+            Font = new Font("Microsoft YaHei UI", 9.5F),   // 9→9.5：对齐主窗按钮字号
+        };
+        b.FlatAppearance.BorderColor = bd;
+        // 悬停/按下反馈：SetColorMode(Dark) 会连 Flat 按钮的系统悬停高亮一起接管掉（同 MainForm
+        // 的 MakeGhostButton）。只改 BackColor，_stopBtn 的 ForeColor 由运行状态控制，不能被覆盖。
+        b.MouseEnter += (_, _) => b.BackColor = RaiseHi;
+        b.MouseLeave += (_, _) => b.BackColor = bg;
+        b.MouseDown  += (_, _) => b.BackColor = RaiseLo;
+        b.MouseUp    += (_, _) => b.BackColor = RaiseHi;
+        return b;
+    }
 
     private static void StyleNum(NumericUpDown n)
     {

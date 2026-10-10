@@ -36,6 +36,11 @@ public sealed partial class BenchForm : Form
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
     private bool _kvFromEngine;
 
+    // 结果表列宽的 96dpi 逻辑值（首次布局时从 Designer 建好的列宽抄下来），以及上次缩放系数。
+    // DataGridView 的列宽是显式像素值，不会跟着 AutoScaleMode.Dpi 涨，只能在 LayoutGridArea 里自己乘。
+    private double[] _colWidth96 = Array.Empty<double>();
+    private double _gridScale;
+
     /// <summary>测速结束时的通知（标题, 正文）。主窗接上自己的托盘图标来弹；没人接就静默跳过。</summary>
     public event Action<string, string>? Notify;
 
@@ -84,6 +89,9 @@ public sealed partial class BenchForm : Form
         _rbFull.CheckedChanged += (_, _) => UpdateLevelEnable();
         _grid.SelectionChanged += OnGridSelectionChanged;
         _curvePanel.Paint += OnCurvePaint;
+        // 结果表空态：DataGridView 没有内建占位文案，不画就是一块纯色井，用户不知道这里将来会出什么。
+        // 只在 0 行时画，并在 AddRow / Rows.Clear 后 Invalidate。
+        _grid.Paint += OnGridPaint;
 
         // 备注列全文用 Tooltip 展示（⚠ 警告文本最长 40+ 字符，列宽放不下）。
         // 每次进入单元格都显式 SetToolTip（非备注列传 null 清空）：
@@ -112,6 +120,7 @@ public sealed partial class BenchForm : Form
         FitToWorkArea();
         LayoutGridArea();
         LayoutOptionRows();
+        LayoutCurveArea();
         // 状态文案满时截断成省略号，别顶出面板右边缘（原 AutoSize 无上限，长文案一路往右顶）
         _statusLbl.MaximumSize = new Size((int)Math.Round(560 * DeviceDpi / 96f), 0);
     }
@@ -131,9 +140,37 @@ public sealed partial class BenchForm : Form
     private void LayoutGridArea()
     {
         _grid.CreateControl();                 // 先建句柄：确保表头高已按实际 DPI 定下来再读
+        // 列宽是 96dpi 逻辑值，这里按实际 DPI 缩放：AutoScaleMode.Dpi 会把 AutoSize 的字体量出来放大，
+        // 但 DataGridView 列宽是显式值，不跟着涨 —— 125% 下 8pt 汉字比 96dpi 宽 25%，列头就会截断。
+        // 总宽随 DPI 等比涨，与表格本身的缩放一致（多出来的宽度交给横向滚动条）。
+        if (_colWidth96.Length == 0)
+        {
+            _colWidth96 = new double[_grid.Columns.Count];
+            for (var i = 0; i < _grid.Columns.Count; i++) _colWidth96[i] = _grid.Columns[i].Width;
+        }
+        var sf = DeviceDpi / 96f;
+        if (Math.Abs(sf - _gridScale) > 0.001)
+        {
+            _gridScale = sf;
+            for (var i = 0; i < _colWidth96.Length && i < _grid.Columns.Count; i++)
+                _grid.Columns[i].Width = (int)Math.Round(_colWidth96[i] * sf);
+        }
+        // 表头高度维持 Auto（字体点数不变、像素高随 DPI 自动涨），不写死：
+        // 写死会改动下面「表头 + 6 行」的实测值，而 143 这个数是 docs/ui/aux-forms.md 记过的。
         var sixRows = _grid.ColumnHeadersHeight + 6 * _grid.RowTemplate.Height + 1;
         if (_grid.Parent is { } wrap)
             wrap.Height = Math.Max(sixRows, (int)Math.Round(143 * DeviceDpi / 96f));  // 143 = 96dpi 下「表头+6行」
+    }
+
+    /// <summary>还没跑过（结果表 0 行）时把曲线区收到 96px：空井白占 188px 高，而过程日志是
+    /// Dock.Fill、更需要高度的一方（用户截图里「日志只有 4 行 + 底下一大块空白」就是这个）。
+    /// 有数据立即恢复 188 逻辑像素（标题条 24 + 曲线 164，见 docs/ui/aux-forms.md）。</summary>
+    private void LayoutCurveArea()
+    {
+        if (_curveWrap == null) return;
+        _curveWrap.Height = _grid.Rows.Count == 0
+            ? (int)Math.Round(96 * DeviceDpi / 96f)
+            : (int)Math.Round(188 * DeviceDpi / 96f);
     }
 
     /// <summary>选项区三行只固定 y，x = 上一控件右边缘 + 间距（间距随 DPI 缩放）。宽度取控件自己的
@@ -176,9 +213,11 @@ public sealed partial class BenchForm : Form
         // 表格行数翻倍，OnGridSelectionChanged 用 idx 取 _results 时会取到上一轮的行 → 曲线错位。
         _results.Clear();
         _grid.Rows.Clear();
+        _grid.Invalidate();                                        // 回到空态占位文案
         _curve = null;
         _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";   // 同 Designer 初值
         _curvePanel.Invalidate();
+        LayoutCurveArea();                                         // 表已清空 → 曲线区收回空态高度
 
         var o = new BenchOptions
         {
@@ -217,6 +256,9 @@ public sealed partial class BenchForm : Form
         }
 
         _running = true;
+        // 「开始」跑起来后手动降级，不用 Enabled=false：SetColorMode(Dark) 的禁用态文字是近黑
+        // （#070a0c 压 #238636 仅 4.29 且压 Surface 只有 1.15），看起来像渲染坏了。
+        _runBtn.BackColor = Surface;
         _runBtn.ForeColor = DimC;
         _stopBtn.ForeColor = RedC;
         SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
@@ -233,7 +275,8 @@ public sealed partial class BenchForm : Form
     private void FinishRun(IReadOnlyList<BenchScenarioResult> rows)
     {
         _running = false;
-        _runBtn.ForeColor = TextC;
+        _runBtn.BackColor = StartBg;      // 与 OnRunClick 的降级成对
+        _runBtn.ForeColor = Color.White;
         _stopBtn.ForeColor = DimC;
         var ok = rows.Count(r => !r.Failed && !r.Cancelled);
         var fail = rows.Count(r => r.Failed);
@@ -294,9 +337,24 @@ public sealed partial class BenchForm : Form
         else if (r.Cancelled) row.DefaultCellStyle.ForeColor = DimC;
         else if (r.Notes.Contains('⚠')) row.Cells["备注"].Style.ForeColor = CWarn;
         _grid.FirstDisplayedScrollingRowIndex = idx;   // 跟随最新行
+        LayoutCurveArea();                             // 有数据 → 曲线区恢复满高
+        _grid.Invalidate();                            // 撤掉空态占位文案
     }
 
     private static string F(double v, string fmt) => v < 0 ? "-" : v.ToString(fmt);
+
+    /// <summary>结果表空态占位。DataGridView 的空表格就是一块 Well 色矩形，用户看不出
+    /// 「这里将来会一行行出结果」。只在 0 行时画，不干扰正常绘制。</summary>
+    private void OnGridPaint(object? s, PaintEventArgs e)
+    {
+        if (_grid.Rows.Count > 0) return;
+        const string hint = "尚未运行 · 点「开始」后每个场景一行结果";
+        var sz = e.Graphics.MeasureString(hint, EmptyFont);
+        using var b = new SolidBrush(CInfo);
+        e.Graphics.DrawString(hint, EmptyFont, b,
+            Math.Max(12, (_grid.ClientSize.Width - sz.Width) / 2),
+            Math.Max(0, (_grid.ClientSize.Height - sz.Height) / 2));
+    }
 
     private void OnGridSelectionChanged(object? s, EventArgs e)
     {
@@ -320,8 +378,12 @@ public sealed partial class BenchForm : Form
 
         if (_curve == null || _curve.Count < 2)
         {
-            using var dim = new SolidBrush(DimC);
-            g.DrawString("选中上方结果行，这里画该场景中位轮的逐段 decode 速度（tok/s @ token 位）", SmallFont, dim, 12, h / 2 - 8);
+            // 空态：文案居中 + 9F/CInfo（原 8F DimC 左对齐，在 1080 宽的井里几乎看不见，
+            // 用户看到的是「一块空井」而不是「这里将来会画图」）。
+            using var dim = new SolidBrush(CInfo);
+            const string hint = "选中上方结果行，这里画该场景中位轮的逐段 decode 速度（tok/s @ token 位）";
+            var sz = g.MeasureString(hint, EmptyFont);
+            g.DrawString(hint, EmptyFont, dim, (w - sz.Width) / 2, (h - sz.Height) / 2);
             return;
         }
 

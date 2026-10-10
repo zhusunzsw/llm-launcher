@@ -70,7 +70,10 @@ public sealed partial class MonitorForm : Form
 
         var memUsed = s.MemUsedGb; var memTotal = s.MemTotalGb;
         var memFrac = memUsed is { } mu && memTotal is { } mt && mt > 0 ? mu / mt : (double?)null;
-        SetValue(T_MEM, memUsed is { } u && memTotal is { } tot ? $"{u:F1} / {tot:F1} GB" : "—");
+        // 有进度条的格子，数值色 = 条色：原先这两个格子画红条却配白字（「该信哪个」），
+        // 深色界面里颜色是唯一的告警通道，不该在这里断掉。读不到时退回 DimC 的「—」。
+        SetValue(T_MEM, memUsed is { } u && memTotal is { } tot ? $"{u:F1} / {tot:F1} GB" : "—",
+            memFrac is { } mfc ? LoadColor(mfc * 100) : DimC);
         SetBar(T_MEM, memFrac, LoadColor(memFrac is { } mf ? mf * 100 : 0));
         SetNote(T_MEM, memFrac is { } mf2 ? $"余 {memTotal!.Value - memUsed!.Value:F1} GB" : string.Empty);
 
@@ -90,7 +93,8 @@ public sealed partial class MonitorForm : Form
         var vramUsed = s.GpuMemUsedMib; var vramTotal = s.GpuMemTotalMib;
         var vramFrac = vramUsed is { } vu && vramTotal is { } vt && vt > 0 ? vu / vt : (double?)null;
         SetValue(T_VRAM, vramUsed is { } v1 && vramTotal is { } v2
-            ? $"{v1 / 1024.0:F1} / {v2 / 1024.0:F1} GB" : "—");
+            ? $"{v1 / 1024.0:F1} / {v2 / 1024.0:F1} GB" : "—",
+            vramFrac is { } vfc ? LoadColor(vfc * 100) : DimC);
         SetBar(T_VRAM, vramFrac, LoadColor(vramFrac is { } vf ? vf * 100 : 0));
         SetNote(T_VRAM, vramFrac is { } vf2
             ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty);

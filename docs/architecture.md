@@ -55,12 +55,9 @@ llm-launcher/                    # 仓库根
 ├── engines/                     # git 忽略 · 引擎都放这里（目录名随版本变）
 ├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
 ├── LlmLauncher/                 # 本工程（进 git）
-│   ├── LlmLauncher.csproj
-│   ├── LlmLauncher.slnx         # 解决方案（单工程）
-│   ├── Directory.Build.props    # TreatWarningsAsErrors=true（见下）
+│   ├── LlmLauncher.csproj · LlmLauncher.slnx · Directory.Build.props（TreatWarningsAsErrors，见下）
 │   ├── Program.cs
-│   ├── config.json              # 本机配置，不进 git（首次克隆从 .example 复制）
-│   ├── config.json.example      # 模板（进 git）：引擎表结构 + 本机绝对路径示例
+│   ├── config.json（本机，不进 git）· config.json.example（模板，进 git，见下）
 │   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
 │   │                            #   BenchForm / MonitorForm / EnvDialog 各自的 .cs + .Designer.cs（功能与界面分层）
 │   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs

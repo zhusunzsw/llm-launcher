@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：2da05a2
+> 校对：HEAD（打开参数文件按 ModelIsConfigFile 分支；本页 §5.6 已同步）
 
 ## 0. 一句话
 
@@ -182,7 +182,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 5.6 其他
-- **打开参数文件**：无同名 `.txt` 时提示并给「打开所在文件夹」（光给路径没用，用户得自己一层层点进去）。
+- **打开参数文件**：分两种情况。
+  - **配置类引擎**（`Engine.ModelIsConfigFile`，即 `模型参数 == --config`，如 strata）：模型文件**本身**就是
+    参数文件（引擎参数在它的 `args` 里），直接**用记事本**打开它，不提示「无同名 .txt」、不给新建框。
+    ⚠️ 这里**不能**走 `UseShellExecute` 的文件关联：本机 `.strata` / `.json` 都没有关联，
+    会弹 Windows 的「你要如何打开这个文件？」选择框 —— 正是要避开的框。故点名 `notepad.exe`。
+  - **其余引擎**：无同名 `.txt` 时提示并给「打开所在文件夹」（光给路径没用，用户得自己一层层点进去）；
+    有则用系统默认程序打开（`.txt` 有关联，安全）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
 - **清空日志**：`ClearLog()` 必须**同时归零行计数器**，否则下一次裁切会按过期的行号算错位置。
 - **复制命令**：`Clipboard.SetText(Preview(...))` + 按钮文案变「已复制 ✓」，

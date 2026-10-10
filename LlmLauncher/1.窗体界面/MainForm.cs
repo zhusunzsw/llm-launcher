@@ -420,7 +420,11 @@ public partial class MainForm : Form
         else
         {
             sb.AppendLine();
-            sb.AppendLine("（无同名 .txt → 启动时使用引擎默认参数）");
+            // 配置类引擎（strata）：参数不在同名 .txt 里，就在「文件」那一行指向的 json 里
+            // （上面已打印）。说成「无同名 .txt」会让用户以为参数丢了。
+            sb.AppendLine(_selEngine is { ModelIsConfigFile: true }
+                ? "（参数在该文件内：顶层采样键 + args 数组；改完需重启引擎）"
+                : "（无同名 .txt → 启动时使用引擎默认参数）");
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
 
@@ -912,6 +916,14 @@ public partial class MainForm : Form
     {
         if (_selModel == null) { SetStatus("请先选择模型"); return; }
 
+        // 配置类引擎（strata）：模型文件本身就是参数文件，直接开它 —— 没有「新建同名 .txt」这一说
+        // （那个 .txt 对这个引擎毫无意义：引擎参数在 json 的 args 里，见 Engine.ModelIsConfigFile）。
+        if (_selEngine is { ModelIsConfigFile: true })
+        {
+            OpenInNotepad(_selModel.Path);
+            return;
+        }
+
         // ParamPath 仅在「同名 .txt 存在」时非空，见 ModelService
         if (!_selModel.HasParamFile)
         {
@@ -926,10 +938,33 @@ public partial class MainForm : Form
             return;
         }
 
+        OpenFile(_selModel.ParamPath, "参数文件");
+    }
+
+    /// <summary>用系统默认程序打开一个文件；失败只提示不抛。<paramref name="what"/> 只用于状态栏措辞。</summary>
+    private void OpenFile(string path, string what)
+    {
         try
         {
-            Process.Start(new ProcessStartInfo(_selModel.ParamPath) { UseShellExecute = true });
-            SetStatus("已打开参数文件：" + Path.GetFileName(_selModel.ParamPath));
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            SetStatus($"已打开{what}：" + Path.GetFileName(path));
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"打开{what}失败：" + ex.Message, CErr);
+            MessageBox.Show(ex.Message, "打开失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    /// <summary>用记事本打开文件。**不走 <see cref="OpenFile"/> 的 shell 关联** —— 本机 `.strata` / `.json`
+    /// 都没有文件关联，<c>UseShellExecute</c> 会弹 Windows 的「你要如何打开这个文件？」选择框，
+    /// 正是用户要避开的那个框。记事本每台 Windows 都有，直接点名最省事。</summary>
+    private void OpenInNotepad(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("notepad.exe", "\"" + path + "\"") { UseShellExecute = true });
+            SetStatus("已打开参数文件：" + Path.GetFileName(path));
         }
         catch (Exception ex)
         {

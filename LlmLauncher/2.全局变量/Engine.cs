@@ -27,6 +27,13 @@ public sealed class Engine
     /// <summary>引擎默认参数（**无同名 .txt 时**才用；来自 config.json）</summary>
     public IReadOnlyList<string> DefaultArgs { get; init; } = new List<string>();
 
+    /// <summary>引擎把「模型文件」当配置读 —— 传模型的 flag 是配置文件类（strata：`--config &lt;json&gt;`，
+    /// 真正的引擎参数在那个 json 的 `args` 里，不在同名 .txt 里）。此时「参数文件」就是模型文件本身：
+    /// 「打开参数文件」直接开它，参数卡也照实说，不再提示「无同名 .txt」。
+    /// 判据取自 <see cref="ModelArgFlag"/> 而不是引擎名/格式名 —— 与 <see cref="IsLlamaFamily"/> 同一原则。</summary>
+    public bool ModelIsConfigFile =>
+        ModelArgFlag.Equals("--config", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>是否 llama.cpp 系（gguf）。**唯一的引擎族判据** ——
     /// 测速窗据此决定发不发 <c>stream_options.include_usage</c>，<see cref="Core.LiveGenParser"/>
     /// 据此选解析族（同一规则：只有 ninfer 不是 llama 系）。别在别处再写一份按名字判的。</summary>

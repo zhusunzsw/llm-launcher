@@ -6,6 +6,27 @@
 
 ---
 
+## 2026-10-11 — 配置类引擎的「打开参数文件」直接开模型本体（strata）
+
+- **来源**：用户原话「在选择 strata 引擎时，点击打开参数文件，帮我直接定位到实际对应的 config 参数，不要弹新建 txt 的框」。
+- **问题**：strata 的参数在模型文件（`swift-iq2_xs.strata`，就是一份 JSON）里，没有同名 `.txt`；
+  原逻辑见 `_selModel.HasParamFile == false` 就弹「是否打开所在文件夹 / 请新建 X.txt」—— 对 strata 是误导，
+  那个 `.txt` 它根本不读。
+- **改动**：
+  - `LlmLauncher/2.全局变量/Engine.cs` 新增 `ModelIsConfigFile => ModelArgFlag == "--config"`。
+    **判据取自 flag，不按引擎名/格式名判** —— 与既有 `IsLlamaFamily` 同一原则。
+  - `MainForm.OnOpenParamClick` 先分支：`_selEngine is { ModelIsConfigFile: true }` → 直接开 `_selModel.Path`。
+  - 参数卡的无参数分支也照实说（「参数在该文件内：顶层采样键 + args 数组；改完需重启引擎」），
+    不再显示「无同名 .txt → 使用引擎默认参数」。
+- **为什么用记事本而不是文件关联**：本机 `.strata` 与 `.json` **都没有**文件关联（`assoc` 查证），
+  `UseShellExecute` 会弹 Windows 的「你要如何打开这个文件？」选择框 —— 又是一个要避开的框。
+  记事本每台 Windows 都有，故 `OpenInNotepad` 点名 `notepad.exe`。其余引擎的 `.txt` 有关联，仍走 `OpenFile`。
+- **实测**：`dotnet build` 0 错误 0 警告；走真实 `ConfigService` + `EngineService` + `ModelService` 验证
+  `strata.ModelIsConfigFile == true`、扫到 1 个模型且 `HasParamFile == false`；
+  复刻启动方式起 notepad，窗口标题实测 `swift-iq2_xs.strata - Notepad`。
+
+---
+
 ## 2026-10-11 — LiveGenParser 加 Strata 规则（监控窗实时 tok/s 亮起来）
 
 - **来源**：用户原话「改 LiveGenParser.cs（加 strata 规则）吧」。

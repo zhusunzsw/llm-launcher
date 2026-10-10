@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：719d338
+> 校对：bd3765e
 
 ## 0. 一句话
 
@@ -64,7 +64,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
-| 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
+| 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1），托盘菜单 = 直接退出 |
 | 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
 | 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
 
@@ -205,6 +205,23 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 模型名取自 `_runningModelDisplay`（**独立字段**，不用 `_benchSnapshot` —— 参数文件没写 `--host/--port`
 时后者恒为 null 但引擎照跑）。进程退出时随 `OnEngineExited` 清空，标题回落基础值。
 **普通关窗 = 缩小到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
+
+### 7.1 关窗确认框（`OnFormClosing`）
+
+点右上角 × 时弹 `TaskDialog`（**不是 `MessageBox`** —— 后者的按钮文本固定为「是/否/取消」，
+跟三个动作对不上，这正是「信息不太明确」的来源），三个按钮文本即动作：
+
+| 按钮 | 结果 |
+|---|---|
+| 最小化 | `e.Cancel = true` + `Hide()`，缩进托盘，引擎继续跑 |
+| 退出 | 继续往下走真退出流程（引擎在跑则再问一次，见下） |
+| 取消 | `e.Cancel = true`，什么都不做 |
+
+> **ESC / 右上角 × 的坑**：`TaskDialogPage` **没有** `CancelButton` 属性，取消语义由 `AllowCancel = true` 接管，
+> 而它返回的是**静态** `TaskDialogButton.Cancel`（Text 恒为英文 `Cancel`），**不是**我们自己 new 的「取消」按钮。
+> 所以判定必须写成 `r == btnNone || r == TaskDialogButton.Cancel`，漏掉后者会让 ESC 静默无响应。
+
+引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`，用户未点名，保持原样）确认强制停止。
 
 `ShowBalloon(title, body)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件用；
 托盘被关了（真退出路径）就跳过。

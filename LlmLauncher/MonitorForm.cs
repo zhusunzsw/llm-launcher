@@ -37,7 +37,7 @@ public sealed class MonitorForm : Form
     private readonly object _liveGate = new();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
 
-    private readonly TileBox[] _tiles = new TileBox[11];
+    private readonly TileBox[] _tiles = new TileBox[12];
     private readonly Label _statusLbl;
     private readonly Label _subLbl;
 
@@ -50,7 +50,8 @@ public sealed class MonitorForm : Form
     private volatile bool _liveSinceOpen;
 
     private const int T_CPU = 0, T_MEM = 1, T_CPUT = 2, T_CPUP = 3, T_GPUL = 4,
-                      T_VRAM = 5, T_GPUT = 6, T_GPUP = 7, T_TPS = 8, T_DRAFT = 9, T_UP = 10;
+                      T_VRAM = 5, T_GPUT = 6, T_GPUP = 7, T_TPS = 8, T_PREFILL = 9,
+                      T_DRAFT = 10, T_UP = 11;
 
     public MonitorForm(LauncherService launch, string modelFormat, string engineDisplay, string[] existingLog)
     {
@@ -91,9 +92,9 @@ public sealed class MonitorForm : Form
         Add(root, "GPU 温度", T_GPUT, 0, 3);
         Add(root, "GPU 功耗", T_GPUP, 1, 3);
         Add(root, "实时生成速度", T_TPS, 0, 4);
-        Add(root, "draft 命中", T_DRAFT, 1, 4);
-        Add(root, "模型存活时间", T_UP, 0, 5);
-        root.SetColumnSpan(_tiles[T_UP].Panel, 2);
+        Add(root, "prefill 速度", T_PREFILL, 1, 4);
+        Add(root, "draft 命中", T_DRAFT, 0, 5);
+        Add(root, "模型存活时间", T_UP, 1, 5);
 
         _statusLbl = new Label
         {
@@ -240,17 +241,21 @@ public sealed class MonitorForm : Form
 
         // ── 引擎实时读数 ──
         double? tps; LiveGenParser.Freshness tpsFresh; DateTime tpsAt;
+        double? prefill; LiveGenParser.Freshness pfFresh; DateTime pfAt; long? pfTok;
         double? draft; LiveGenParser.Freshness draftFresh; long? dAcc; long? dGen;
         lock (_liveGate)
         {
             tps = _live.TokSPerSec; tpsFresh = _live.TokSFreshness; tpsAt = _live.TokSAt;
+            prefill = _live.PrefillTokSPerSec; pfFresh = _live.PrefillFreshness;
+            pfAt = _live.PrefillAt; pfTok = _live.PrefillTokens;
             draft = _live.DraftPct; draftFresh = _live.DraftFreshness;
             dAcc = _live.DraftAccepted; dGen = _live.DraftGenerated;
         }
 
         // 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
+        // 服务已停则立刻撤下（不等 6s）：死进程的读数一分钟都不该留在屏幕上。
         // _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
-        var stale = !_liveSinceOpen || tpsFresh != LiveGenParser.Freshness.Live
+        var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
                     || DateTime.Now - tpsAt > StaleAfter;
         if (tps is { } t && !stale)
         {
@@ -263,22 +268,50 @@ public sealed class MonitorForm : Form
         SetBar(T_TPS, null, GreenC);
         SetNote(T_TPS, string.Empty);
 
+        // prefill 速度：llama.cpp 只在请求结束给（LastRequest），NInfer 在 5s 窗口行给（Live）。
+        // 「上一请求」这个限定词放小字行，不放数值行 —— 数值行宽度有限，加长会被省略号截掉。
+        switch (pfFresh)
+        {
+            case LiveGenParser.Freshness.Live:
+                // 与 tok/s 同一条判据：过期或服务已停就不算实时（服务停的那一刻就该撤，不必等 6s）。
+                var pfStale = !_liveSinceOpen || !_launch.IsRunning || DateTime.Now - pfAt > StaleAfter;
+                SetValue(T_PREFILL, pfStale ? (_launch.IsRunning ? "空闲" : "—") : prefill is { } p1 ? $"{p1:F1} tok/s" : "—",
+                    pfStale ? DimC : GreenC);
+                SetNote(T_PREFILL, pfTok is { } pt && !pfStale ? $"{pt:N0} tok" : string.Empty);
+                break;
+            case LiveGenParser.Freshness.LastRequest:
+                // 「上一请求」的读数属于已经结束的那个请求，但进程可能已经不在了 ——
+                // 服务停了还挂着上一条读数，就是把死进程的数据当现状展示。
+                SetValue(T_PREFILL, !_launch.IsRunning ? "—"
+                    : prefill is { } p2 ? $"{p2:F1} tok/s" : "—", CInfo);
+                SetNote(T_PREFILL, _launch.IsRunning && pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : string.Empty);
+                break;
+            default:
+                SetValue(T_PREFILL, _launch.IsRunning ? "空闲" : "—", DimC);
+                SetNote(T_PREFILL, string.Empty);
+                break;
+        }
+        SetBar(T_PREFILL, null, GreenC);
+
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
-                // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿
-                SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—",
-                    _liveSinceOpen && draft is > 0 ? GreenC : DimC);
+                // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿；服务停了也撤下。
+                SetValue(T_DRAFT, !_launch.IsRunning ? "—" : draft is { } d ? $"{d:F1} %" : "—",
+                    _liveSinceOpen && _launch.IsRunning && draft is > 0 ? GreenC : DimC);
                 break;
             case LiveGenParser.Freshness.LastRequest:
-                // NInfer 的实时行里没有 draft 字段，只能取请求结束行 —— 必须写明不是实时
-                SetValue(T_DRAFT, draft is { } d3 ? $"{d3:F1} %（上一请求 {dAcc}/{dGen}）" : "—", CInfo);
+                // NInfer 的实时行里没有 draft 字段，只能取请求结束行 —— 必须写明不是实时。
+                // 同 prefill：服务停了就撤下，别把死进程的读数当现状。
+                SetValue(T_DRAFT, !_launch.IsRunning ? "—"
+                    : draft is { } d3 ? $"{d3:F1} %（上一请求 {dAcc}/{dGen}）" : "—", CInfo);
                 break;
             default:
                 SetValue(T_DRAFT, "—", DimC);
                 break;
         }
-        SetBar(T_DRAFT, draft is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
+        SetBar(T_DRAFT, _launch.IsRunning && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
+            ? dd / 100.0 : null,
             draft is { } dd2 ? LoadColor(100 - dd2) : GreenC);
         SetNote(T_DRAFT, string.Empty);
 

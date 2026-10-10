@@ -6,6 +6,25 @@
 
 ---
 
+## 2026-10-10 — `config.json` 移出 git，改由模板 `config.json.example` 进入
+
+- **背景**：`docs/reference/config.md` §0 一直写「（**进 git**，不复制到输出目录）」，但 `.gitignore` 里
+  `/LlmLauncher/config.json` 已把它排除（且该行**重复了两遍**），`git ls-files` 实测未命中 —— 文档与仓库状态
+  互相矛盾，且新克隆者没有配置也没有模板，首跑只能看到空引擎列表。
+- **决策（用户拍板方案 B）**：`config.json` **不进 git**（理由：含各引擎 exe 的本机绝对路径，随机器而变）；
+  新增进 git 的模板 `LlmLauncher/config.json.example`，含完整 5 条引擎表结构 + 绝对路径示例 + 中文注释说明。
+- 首次克隆流程：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。已写进 `AGENTS.md` 与 `config.md`。
+- 缺失不崩：`ConfigService.Load` 找不到文件只记 `Warnings` 并按空配置继续，**不抛异常**（既有行为，未改代码）。
+- `.gitignore` 清掉重复行，并把该条移入带注释的独立小节。
+- **已知代价（写进 `config.md`）**：防漂检查一按 `git diff -- LlmLauncher/` 筛选，**不在 git 的文件永远不进
+  它的视野** —— 改了 `config.json` 的引擎表而没同步文档，检查一不会报。缓解：改配置时顺手同步
+  `config.json.example`（它在 git 里，改它会触发检查一）与 `config.md` §2 的快照表。
+- 文档同步：`AGENTS.md`（配置条 + 当前状态）、`docs/architecture.md`（结构树 + 旁生文件表）、
+  `docs/reference/config.md` §0。
+- 验证：`dotnet build` 0 警告 0 错误；`git check-ignore` 确认 `config.json` 被忽略、`config.json.example`
+  不被忽略；模板与真配置逐键比对 —— 三个目录键与 `引擎` 节点**完全一致**，`模型` 节点按设计留空；
+  模板注释由 `ConfigService` 的 `ReadCommentHandling=Skip` 兼容（与真配置同一套解析路径）。
+
 ## 2026-10-10 — 三个附属窗按 MainForm 范式拆出 Designer
 
 - `23c9468` BenchForm、`af5a626` MonitorForm、`4570ac3` EnvDialog：各拆成「功能层 `.cs` + 界面层

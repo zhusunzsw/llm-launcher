@@ -6,8 +6,19 @@
 
 ## 0. 一句话
 
-**全工程只有一份 `LlmLauncher/config.json`**（进 git，**不复制到输出目录**）。运行时 `ConfigService` 从 exe 目录
+**全工程只有一份 `LlmLauncher/config.json`**（**不进 git，不复制到输出目录**）。运行时 `ConfigService` 从 exe 目录
 向上逐级找到第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）。发布态把 `config.json` 放在 exe 同目录即可。
+
+> **首次克隆必做一步**：`config.json` 含各引擎 exe 的本机绝对路径，随机器而变，所以**不进 git**。
+> 进 git 的是模板 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example)，先复制再改：
+> ```
+> copy LlmLauncher\config.json.example LlmLauncher\config.json
+> ```
+> 不复制也能启动 —— `ConfigService.Load` 找不到文件时只记 `Warnings` 并按空配置继续（引擎列表为空），**不抛异常**。
+>
+> ⚠️ **代价（已知）**：本页 §2 的「当前引擎表」是**手工快照**，而防漂检查一按 `git diff -- LlmLauncher/` 筛选，
+> **不在 git 的文件永远不进它的视野** —— 改了引擎表而没同步本页，检查一不会报。所以改 `config.json` 时
+> 请顺手同步 `config.json.example` 与本页（`config.json.example` 在 git 里，改了它会触发检查一）。
 
 ## 1. 全部键
 

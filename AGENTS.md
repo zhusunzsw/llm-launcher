@@ -8,7 +8,8 @@
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）；
   可开独立性能监控窗（CPU/内存/GPU 占用与余量 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间）
 - 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 5 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
-- 配置：**全工程只有一份 `LlmLauncher/config.json`**（不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
+- 配置：**全工程只有一份 `LlmLauncher/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
+  - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 只记 `Warnings` 按空配置继续
   - 写回「模型」环境变量前会覆盖式备份一份 `config.json.bak`（`JsonNode` 整树重写必然丢掉 `//` 注释，注释只能从备份找回）
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
@@ -44,6 +45,7 @@
 - 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 唯一未决项：CPU 温度在管理员权限下能否显示（本机 PawnIO 2.0.1.0 + LHM 0.9.6），需提权实测。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `config.json.bak` / `logs/` / `bench-history.csv`。
+- `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
 
 ## 已知坑（一句话版，详情见对应文档）
 1. **LHM 必须 ≥0.9.6**：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0（管理员也一样）；且它不 P/Invoke `PawnIOLib.dll`，直接 `CreateFile` 设备 —— 「预加载 DLL 就能修」是错方向。

@@ -1,0 +1,217 @@
+# 模块：测速窗与三级基准矩阵
+
+> 读者：要跑基准、读结果、改测速口径的人。
+> 覆盖源码：`LlmLauncher/Core/BenchmarkService.cs`、`LlmLauncher/Core/BenchmarkRunner.cs`、`LlmLauncher/Core/CorpusGen.cs`、`LlmLauncher/BenchForm.cs`
+> 校对：11c39d4
+
+## 0. 一句话
+
+独立非模态窗，一次点选档（快测/标准测/全面测），跑完给中位/最优/p95 与逐段速度曲线，汇总行追加到
+`bench-history.csv` 供换版本后回归对比。
+
+**分层**：
+- `BenchmarkService` = 单请求引擎（发一条流式 chat + 收齐读数 + 引擎控制台行收集器）；
+- `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / GPU 采样 / 历史 CSV）；
+- `CorpusGen` = 三语料生成；
+- `BenchForm` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
+
+## 1. 单轮口径
+
+对齐 NInfer 复现白皮书 §8.5「短测」（**外部文档，未入库**）：
+
+| 项 | 值 | 为什么 |
+|---|---|---|
+| 语料 | 数数字（可预测输出） | 投机解码头（mtp/dflash2）全速发挥 |
+| `max_tokens` | 1000（config `测速.maxTokens`） | 长出 |
+| `temperature` | `0`（代码里固定，不进配置） | 可复现 |
+| `reasoning_effort` | `none` | 关思考，防思考 token 吃掉 `max_tokens` |
+
+散文 / 思考题面实测会把 decode 拉低 **3~6 倍**（投机接受率 **91.5% vs 28.8%**），测不出引擎真实速度。
+
+## 2. `BenchmarkService` 接口
+
+```csharp
+public sealed class BenchmarkService
+{
+    public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数（阻塞，约定后台线程调用）
+    public void OfferEngineLine(string line);              // 引擎控制台行喂入口（含启动期历史行）
+    public long CurrentSeq();                              // 行序号（做水位）
+    public List<string> SnapshotLines();                   // 缓冲快照（解析 capacity 用）
+    public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
+    public static int? ParseKvCapacity(IEnumerable<string> lines);   // capacity | KV N tokens
+}
+```
+
+全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
+（每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，
+由每次请求的 linked CTS `CancelAfter` 控制 —— 顺带覆盖读流中途卡死；取消/超时在 `catch` 过滤器里分流报错。
+
+**`BenchRequest`**：`Host` / `Port`（required）、`Prompt`、`Model`（空 = 不发，llama-server 不匹配会 404）、
+`ReasoningEffort`（空 = 不发）、`Messages`（多轮，复用测试用；非空则忽略 `Prompt`，内部 `DeepClone`）、
+`MaxTokens`、`TimeoutSeconds`、`SendStreamOptions`（llama.cpp → `stream_options.include_usage`）、
+`UseEngineLine`（并发场景 `false`：`req#` 行对不上号）、`ApiKey`、`Cancel`。
+
+**`SingleBenchResult`**：`Ok` / `Cancelled` / `Error`、`TtftMs`、`TotalMs`（客户端墙钟，含网络与收流开销）、
+`PromptTokens` / `CompletionTokens` / `MaxTokens`、`PrefillTokS` / `DecodeTokS`、
+`CachePct`（`-1` = 引擎没报）、`FinishReason`、`SpecAccepted`、`Source`（引擎控制台行 / 响应 timings /
+客户端估算 / 并发合计）、`OutputText`（正文，复用测试第二轮要回灌 assistant 消息）、
+`Curve`（`IReadOnlyList<(double AtTok, double TokS)>`，每 50 token 一段瞬时速度）。
+
+**跑满判据**：`RanFull => CompletionTokens >= 98% MaxTokens || FinishReason 含 "limit"`。
+
+## 3. 读数三级合并
+
+优先级从高到低，结果里标注来源（`Source`）：
+
+| 级 | 来源 | 覆盖字段 | 引擎 |
+|---|---|---|---|
+| ① | 控制台 `req#N done` 行 | TTFT / prefill / decode / prompt / output / cache% / 结束原因 / 投机接受率 | NInfer |
+| ② | 响应 `timings` 字段 | `prompt_n`/`prompt_ms` → prefill；`predicted_n`/`predicted_ms`、`predicted_per_second` → decode | llama.cpp / NInfer |
+| ③ | 客户端计时估算 | TTFT ≈ prefill；总时长 − TTFT ≈ decode | 兜底 |
+
+并发场景 `req#` 行对不上号，主动降级到 ②③（`UseEngineLine = false`）。
+
+## 4. 请求构造
+
+`stream=true`、`temperature=0`、`max_tokens`、`reasoning_effort`、`model`（空不发），
+llama 系加 `stream_options.include_usage=true`。
+
+**防缓存命中**：prompt 首部拼随机盐 `【随机编号 NNNNNNNNN】` —— KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，
+测的就成了缓存命中而不是 prefill。`cache% ≥ 5%` 时结果行追加警告。
+**复用测试两轮不加盐**（前缀必须逐字节一致，那正是要测的东西）。
+
+**TTFT** = 首个非空 `delta.content` 或 `delta.reasoning_content`（推理模型先吐思考 token）。
+
+**逐段曲线**：delta 按字符累计采样，用引擎自报 `completion_tokens` 标定 chars→token 比例，
+每 50 token 段线性插值出瞬时 tok/s。能看出换页塌陷、收尾掉速这类**终值会掩盖**的退化。
+
+## 5. 控制台行解析（NInfer 路径）
+
+llama.cpp 不打 `req#` 行 → 水位后找不到 `started` → 不等待、零开销。
+
+1. `RunOnce` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
+2. 客户端读完 SSE 流后轮询（100ms × 上限 3s）等 `req#N done` 行 —— 引擎打这行可能晚于客户端读完流；
+3. 控制台窄行折行：续行以 `|` 或含 `tok/s|accepted|cache` 键拼回，最多拼 3 个物理行；
+4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`）：
+
+```
+RxReqStart   = req#(\d+) started              // 不锚 ^：时间戳+INFO 前缀
+RxDoneReason = done \| [^|]+ \| ([^|]+) \|
+RxDonePrompt = \| prompt ([\d,]+)
+RxDoneOutput = \| output ([\d,]+)
+RxDoneCache  = \| cache [\d,]+ \(([\d.]+)%\)
+RxDoneTtft   = \| TTFT ([\d,.]+) ?(ms|s)\b   // 单位自适应：s → ×1000 归一到 ms
+RxDonePrefill= \| prefill ([\d,.]+) tok/s
+RxDoneDecode = \| decode ([\d,.]+) tok/s
+RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
+RxSelect     = kvmem_score:\s*SELECT
+RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
+```
+
+真实行样例：
+```
+2026-10-08 09:55:13.353  INFO  req#1 done | openai-chat | output limit | prompt 1,141 | output 200 | cache 0 (0.0%) |
+  TTFT 1.6s | total 3.6s | prefill 715.8 tok/s | decode 101.5 tok/s | mtp accepted 173/176 (98.3%)
+```
+
+> ⚠️ **不能 `^` 锚定**（2026-10-08 实测踩坑）：真实行带时间戳 + `INFO  ` 前缀。早期版本锚了 `^` →
+> `req#` 行全部匹配不上，读数**静默**退回响应 timings（cache% / 投机接受 / 结束原因全丢）。
+> 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
+
+**收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，**封顶 4096 行、超出裁前 1/4**）
+—— 测速只需最近几十行，防无界增长。`BenchForm` 开窗时把主窗日志快照（`LogBox.Lines`，含启动期 capacity 行）喂进去。
+
+## 6. `BenchmarkRunner` 场景编排
+
+事件 `LogLine` / `ScenarioDone` / `AllDone`（在 Run 线程触发）；`Stop()` 取消。
+
+### 6.1 场景集（`BuildScenarios`）
+
+| 级别 | 场景 |
+|---|---|
+| **L1 快测**（≈1 分钟） | 数数字 pp≈1100 出 1000 |
+| **L2 标准测**（≈5-10 分钟） | 三语料（数数字 / 随机四位数 / 散文）+ 长度阶梯（pp128 / 4k / 16k / 64k 勾选）+ 短出 128 |
+| **L3 全面测**（30 分钟以上） | 再加并发 ×2/4/8 + 超窗换页（KV 池 ×1.25/×2.5/×5，统计 SELECT 行）+ 复用测试 + GPU 采样 |
+
+### 6.2 每场景
+
+**预热 1 轮丢弃**（JIT / 显存分配 / GPU 升频）→ **正式 N 轮**（config `rounds`，默认 3）→
+中位 / 最优 / p95 聚合；曲线与投机接受取中位轮。
+
+**decode 只统计「跑满」轮**：早停轮的几个 token 瞬时速度是噪声。
+- 全部早停 → decode 置 `-1`（界面显示「-」）并在备注给出 finish 原因与实际输出数；
+- 部分早停 → 只统计跑满轮并备注丢弃数。
+
+**TTFT / prefill 不受早停影响**，用全部轮。
+
+**并发轮** = N 条并行请求（`UseEngineLine = false`），decode 报**合计吞吐**，prefill 位列**单路中位**。
+
+**超窗换页**：题面 = KV 池 ×1.25 / ×2.5 / ×5，用 `CountSelectLines` 统计 `kvmem_score: SELECT` 行数验证换页在跑。
+
+**复用测试**：随机四位数长题面问两针，判据 `cache ≥90%` 且第二轮 TTFT 塌缩过半，针答打分不只数 token。
+
+**GPU 采样**：`nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm --format=csv -l 1`
+后台进程，收尾杀掉并汇总峰值（显存 / 温度 / 功耗）与平均利用率；启动失败记日志不中断。
+热降频会让后几轮变慢，没监控会误判成引擎问题。
+
+### 6.3 语料（`CorpusGen`）
+
+```csharp
+public enum BenchCorpus { Counting, RandomDigits, Prose, Custom }
+public static class CorpusGen
+{
+    public static string CountInstruction(int lastNumber);          // 带终点的续数指令
+    public static string Counting(int targetTokens);                // 1 2 3 … N
+    public static string RandomFour(int targetTokens, int seed);    // 种子随机四位数
+    public static (string Prompt, int[] Numbers) RandomFourList(int targetTokens, int seed);
+    public static string Display(BenchCorpus c);
+}
+```
+
+| 语料 | 形态 | 用途 |
+|---|---|---|
+| 数数字 | `1 2 3 … N` + **带终点的续数指令**（「一直数到 N+10000 为止」） | 可预测输出 ⇒ 投机头全速 |
+| 随机四位数 | 种子随机列表 + 复述指令（返回数字列表供复用测试打分） | 不可预测 ⇒ 投机头最差情形 |
+| 散文 | 固定题面（~100 token） | 居中对照 |
+
+> ⚠️ **数数字指令必须带终点**：无界的「接着往下数」会被部分模型（实测 Swift-RCO IQ3_S，贪心）
+> 理解成一问一答，输出「301」就 EOS —— **4/1000 未跑满、decode 全废**。带终点后同模型同参数跑满、
+> finish=length。三者一起才能说清投机解码的真实收益（白皮书实测 600 vs 184 tok/s）。
+
+真实题面 token 以**引擎自报**为准，不靠客户端估算。
+
+### 6.4 历史 CSV
+
+跑完把汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好）。
+
+**表头（17 列）**：
+```
+时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注
+```
+
+- `出tok` = **实际完成中位**（非上限）；
+- **语料种子** + 场景长度可复现随机数语料；
+- **速度数连同口径（引擎/模型/场景/并发）一起入行** —— 缺口径的数不许进结论。
+
+**落盘后按 `测速.historyRuns`（默认 10）裁剪**（`TrimHistoryFile`）：同一时间戳 = 同一次运行，取末 N 组。
+每次落盘后重写整个文件（文件很小），顺带：
+- 归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`）—— 同列两种写法会让 Excel 排序把它们分成两组；
+- 丢弃脏行/残行 —— **真特征是「时间列为空」**，不是「没有逗号」（列错位残留行逗号一个不少）。
+
+写入侧一次运行只调一次 `DateTime.Now`（原先逐行取，跨秒即被切成两次运行）。
+
+> 2026-10-08 修复：b36246a 起数据行漏写题面 tok（整行相对表头左移一格），已补列并把存量 24 行错位数据
+> 脚本右移修复（题面列留空 —— 该值当时未落盘）。
+
+## 7. 排查清单
+
+| 现象 | 查什么 |
+|---|---|
+| cache% / 投机接受 / 结束原因全是空 | 正则是否被 `^` 锚定了（必须不锚） |
+| decode 显示「-」 | 是否全部轮早停；看备注里的 finish 原因 |
+| 数数字场景 output 只有几百 token | 续数指令是否带终点 |
+| 第二轮 TTFT 塌到毫秒级 | 随机盐是否还在拼 |
+| CSV 列错位 | 表头 17 列与写入 `string.Join` 的字段数是否一致 |
+| 换页测试恒为 0 个 SELECT | 题面是否真超过 KV 池；`ParseKvCapacity` 是否解析到池大小 |
+
+> AI生成

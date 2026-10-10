@@ -41,9 +41,9 @@
 - ❌ 贴一整段 `Start` 的实现
 - ❌ `LlmLauncher/Core/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
 
-检查：
+检查（`grep -v ❌` 是为了放过本页上面那条反例）：
 ```bash
-grep -rnE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' docs/ AGENTS.md
+grep -rnE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' docs/ AGENTS.md | grep -v '❌'
 ```
 须无输出。
 

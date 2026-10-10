@@ -133,85 +133,13 @@ LlmLauncher/
 ## 3. 数据层（Data）
 
 ### 3.1 `Data/Engine.cs`
-```csharp
-using System.Collections.Generic;
-
-namespace LlmLauncher.Data;
-
-/// <summary>引擎：由 config.json 的「引擎」节 + EngineService 搜索补全。</summary>
-public sealed class Engine
-{
-    /// <summary>引擎标识："llama_cpp" / "NInfer"（与 config.json 键一致）</summary>
-    public string Name { get; init; } = string.Empty;
-
-    /// <summary>显示名："llama.cpp" / "NInfer"</summary>
-    public string Display { get; init; } = string.Empty;
-
-    /// <summary>模型格式："gguf" / "ninfer"（小写，不含点）</summary>
-    public string ModelFormat { get; init; } = string.Empty;
-
-    /// <summary>可执行文件绝对路径。config 显式指定优先；否则按 exe 名递归搜索</summary>
-    public string BinaryPath { get; init; } = string.Empty;
-
-    /// <summary>引擎 exe 主名（去扩展名），用于剔除 .txt 首行里的 exe 名（llama-server / ninfer-serve）</summary>
-    public string BinaryName { get; init; } = string.Empty;
-
-    /// <summary>传模型用的 flag：llama 是 "-m"；NInfer 是 ""（位置参数）。来自 config.json</summary>
-    public string ModelArgFlag { get; init; } = string.Empty;
-
-    /// <summary>引擎默认参数（**无同名 .txt 时**才用；来自 config.json）</summary>
-    public IReadOnlyList<string> DefaultArgs { get; init; } = new List<string>();
-}
-```
+> 代码见源码 `LlmLauncher/Data/Engine.cs`；字段说明见 [`docs/modules/discovery.md`](docs/modules/discovery.md)。
 
 ### 3.2 `Data/Model.cs`
-```csharp
-namespace LlmLauncher.Data;
-
-/// <summary>模型。</summary>
-public sealed class Model
-{
-    /// <summary>显示名：相对 `models` 根的路径（去扩展名）。
-    /// 用相对路径而非纯文件名 —— 真实仓库里 `mmproj-*.gguf` 等文件在子目录中重名，纯文件名无法区分。</summary>
-    public string Display { get; init; } = string.Empty;
-
-    /// <summary>模型文件绝对路径</summary>
-    public string Path { get; init; } = string.Empty;
-
-    // 格式由 engine.ModelFormat 决定，Model 自身不再重复存储
-
-    /// <summary>同名 .txt 的绝对路径（= 模型路径换扩展名为 .txt）；不存在则为空</summary>
-    public string ParamPath { get; init; } = string.Empty;
-
-    public bool HasParamFile => !string.IsNullOrEmpty(ParamPath);
-}
-```
+> 代码见源码 `LlmLauncher/Data/Model.cs`；字段说明见 [`docs/modules/discovery.md`](docs/modules/discovery.md)。
 
 ### 3.3 `Data/Param.cs`（规范化结果）
-```csharp
-using System.Collections.Generic;
-
-namespace LlmLauncher.Data;
-
-/// <summary>参数文件读取 + 规范化结果。</summary>
-public sealed class Param
-{
-    /// <summary>规范化后的参数 token：引号已解析、绝对路径已重写、exe 名与模型参数已剔除。真正用于拼命令的就是它</summary>
-    public List<string> Args { get; init; } = new();
-
-    /// <summary>被重写的路径："旧 → 新"（UI 提示用）</summary>
-    public List<string> Rewritten { get; init; } = new();
-
-    /// <summary>无法解析的绝对路径等警告（UI 提示用）</summary>
-    public List<string> Warnings { get; init; } = new();
-
-    /// <summary>来源 .txt 绝对路径；无同名 .txt 时为空。
-    /// **可写**（不是 init）：读取失败时要清空它，让 `HasFile` 变回 false、改用默认参数。</summary>
-    public string SourceFile { get; set; } = string.Empty;
-
-    public bool HasFile => !string.IsNullOrEmpty(SourceFile);
-}
-```
+> 代码见源码 `LlmLauncher/Data/Param.cs`；字段说明见 [`docs/reference/params.md`](docs/reference/params.md)。
 
 ---
 
@@ -425,88 +353,7 @@ public sealed class ConfigService
 > —— 本仓库 `engines/ninfer/` 下正好有两个 `ninfer-serve.exe`（`build/apps` 与 `build-vision/apps`），
 > 谁生效取决于枚举顺序。现在改成"收集全部命中 → 排序 → 取第一个 + 报警告"。
 
-```csharp
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using LlmLauncher.Data;
-
-namespace LlmLauncher.Core;
-
-/// <summary>把 config.json 的「引擎」节点变成 Engine 列表（补全 exe 路径）。</summary>
-public sealed class EngineService
-{
-    /// <summary>最近一次 GetEngines 产生的警告（exe 缺失 / 命中多个 / 目录不存在），供 UI 提示</summary>
-    public List<string> Warnings { get; } = new();
-
-    public List<Engine> GetEngines(Config cfg)
-    {
-        Warnings.Clear();
-        var res = new List<Engine>();
-
-        if (cfg.Engines.Count == 0)
-        {
-            Warnings.Add("config.json 的「引擎」节点为空");
-            return res;
-        }
-        if (string.IsNullOrWhiteSpace(cfg.EngineDir) || !Directory.Exists(cfg.EngineDir))
-            Warnings.Add($"引擎目录不存在：{cfg.EngineDir}");
-
-        // 按引擎名排序 → UI 里顺序稳定可预期
-        foreach (var kv in cfg.Engines.OrderBy(k => k.Key, StringComparer.Ordinal))
-        {
-            var name = kv.Key;
-            var ec = kv.Value;
-            var bin = ResolveBinary(cfg, name, ec);
-            if (bin == null)
-            {
-                Warnings.Add($"引擎 {name}：未找到 {ec.ExeName}，不列入列表");
-                continue;
-            }
-
-            res.Add(new Engine
-            {
-                Name         = name,
-                Display      = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
-                ModelFormat  = ec.ModelFormat,
-                BinaryPath   = bin,
-                BinaryName   = Path.GetFileNameWithoutExtension(bin),
-                ModelArgFlag = ec.ModelArgFlag,
-                DefaultArgs  = ec.DefaultArgs,
-            });
-        }
-        return res;
-    }
-
-    /// <summary>exe 定位：<c>exe路径</c> 优先；否则在 引擎目录 下按 <c>exe名</c> 递归搜索。
-    /// 命中多个时取**全路径字典序第一个**（确定性），并记一条 <see cref="Warnings"/>。</summary>
-    private string? ResolveBinary(Config cfg, string engineName, EngineConfig ec)
-    {
-        if (!string.IsNullOrWhiteSpace(ec.ExePath))
-        {
-            if (File.Exists(ec.ExePath)) return ec.ExePath;
-            Warnings.Add($"引擎 {engineName}：exe路径 不存在（{ec.ExePath}），改为按 exe名 搜索");
-        }
-
-        if (string.IsNullOrWhiteSpace(ec.ExeName) || !Directory.Exists(cfg.EngineDir))
-            return null;
-
-        var hits = Directory
-            .EnumerateFiles(cfg.EngineDir, ec.ExeName, SearchOption.AllDirectories)
-            .OrderBy(p => p, StringComparer.Ordinal)
-            .ToList();
-
-        if (hits.Count == 0) return null;
-        if (hits.Count > 1)
-        {
-            Warnings.Add($"引擎 {engineName}：在 引擎目录 下找到 {hits.Count} 个 {ec.ExeName}，" +
-                         $"已取字典序第一个：{hits[0]}；请在 config.json 用 exe路径 明确指定。");
-        }
-        return hits[0];
-    }
-}
-```
+> 代码见源码 `LlmLauncher/Core/EngineService.cs`；exe 定位规则见 [`docs/modules/discovery.md`](docs/modules/discovery.md)。
 > **exe 不存在** → 该引擎不进入列表，并在 `Warnings` 里说明原因（UI 显示）。
 
 ---
@@ -514,60 +361,7 @@ public sealed class EngineService
 ## 6. 模型服务（`ModelService.cs`）— 引擎↔模型对应
 
 ### 6.1 逻辑：**同一模型根**，**递归**，按**格式**过滤
-```csharp
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using LlmLauncher.Data;
-
-namespace LlmLauncher.Core;
-
-/// <summary>模型枚举 + 引擎对应。</summary>
-public sealed class ModelService
-{
-    /// <summary>列出某引擎可用的模型：在同一模型根下递归扫描，按引擎格式过滤。</summary>
-    public List<Model> GetModels(string modelRoot, Engine engine)
-    {
-        var res = new List<Model>();
-        if (engine == null || string.IsNullOrWhiteSpace(engine.ModelFormat)) return res;
-        if (string.IsNullOrWhiteSpace(modelRoot) || !Directory.Exists(modelRoot)) return res;
-
-        var pattern = "*." + engine.ModelFormat;   // *.gguf / *.ninfer
-
-        foreach (var f in Directory.EnumerateFiles(modelRoot, pattern, SearchOption.AllDirectories))
-        {
-            var baseName = Path.GetFileNameWithoutExtension(f);
-            if (string.IsNullOrWhiteSpace(baseName)) continue;
-
-            // 视觉辅助模型 mmproj-*.gguf 不是可启动模型，排除
-            if (baseName.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)) continue;
-
-            // 同名 .txt = **换扩展名**（真实文件是 X.gguf 配 X.txt，不是 X.gguf.txt）
-            var txt = Path.ChangeExtension(f, ".txt");
-
-            res.Add(new Model
-            {
-                Display   = ToDisplay(modelRoot, f),
-                Path      = f,
-                ParamPath = File.Exists(txt) ? txt : string.Empty,
-            });
-        }
-
-        return res.OrderBy(m => m.Display, StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    /// <summary>显示名 = 相对模型根、去扩展名的路径（`/` 分隔）。
-    /// 用相对路径而不是纯文件名 —— 同名文件分布在不同子目录时才能区分。</summary>
-    private static string ToDisplay(string modelRoot, string filePath)
-    {
-        var relDir = Path.GetRelativePath(modelRoot, Path.GetDirectoryName(filePath) ?? string.Empty)
-                         .Replace('\\', '/');
-        var name = Path.GetFileNameWithoutExtension(filePath);
-        return relDir == "." || relDir.Length == 0 ? name : relDir + "/" + name;
-    }
-}
-```
+> 代码见源码 `LlmLauncher/Core/ModelService.cs`；枚举规则见 [`docs/modules/discovery.md`](docs/modules/discovery.md)。
 > **引擎↔模型对应**：UI 选引擎 → `GetModels(配置.模型目录, 引擎)` → 只列该引擎格式；两格式共用一根，靠格式过滤。
 > **显示名**：相对根路径（如 `Qwen3.8-27B/Qwen3.8-27B-GSQ-RCO-IQ3_S`）。`mmproj-*.gguf` 等重名文件不会污染列表。
 > **`ParamPath` 会先查存在性**：不存在就留空 → UI 明确显示"无同名 .txt ⇒ 使用引擎默认参数"（见 §8.1 的二选一规则），

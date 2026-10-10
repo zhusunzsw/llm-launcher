@@ -1,0 +1,174 @@
+# UI：主窗布局与事件
+
+> 读者：要改主窗布局、加按钮、调交互行为的人。
+> 覆盖源码：`LlmLauncher/MainForm.cs`、`LlmLauncher/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
+> 校对：11c39d4
+
+## 0. 一句话
+
+四个停靠面板拼成一屏：选引擎/模型 → 看参数卡 → 启动 → 流式日志。关窗缩到托盘，引擎继续跑。
+
+## 1. 窗体属性
+
+| 属性 | 值 |
+|---|---|
+| `Text` | `"本地大模型启动器"` |
+| `ClientSize` | `1020×640` |
+| `MinimumSize` | `820×600` |
+| `StartPosition` | `CenterScreen` |
+| DPI 感知 | `PerMonitorV2`（`Program.cs` 的 `Application.SetHighDpiMode`） |
+| 配色模式 | `Application.SetColorMode(SystemColorMode.Dark)`（`Program.cs`，.NET 10 全局深色开关） |
+
+**深色模式**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用，一次收干净原生浅色 ——
+ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDialog` 这类未显式设色的对话框整窗自动变深色
+（**故 `EnvDialog.cs` 零改动**）。
+
+> **代价**：系统会接管 Flat 按钮显式设置的 `FlatAppearance.BorderColor`（全部落到 `#9b9b9b`），
+> 所以「按 token 精确描边」与「一次收干净原生浅色」二者只能取一 —— 本项目取后者；
+> `BackColor` / `ForeColor` 不受影响。
+
+## 2. 四区结构
+
+界面由 4 个停靠面板拼成（`MainForm.Designer.cs`）：
+
+| 面板 | Dock | 高度 | 内容 |
+|---|---|---|---|
+| `SelectPanel` | `Top` | 48 | ① 引擎 / ② 模型选择 |
+| `CmdPanel` | `Top` | 212 | ③ 参数卡 |
+| `LogPanel` | `Fill` | 余下 | ④ 日志 |
+| `BottomPanel` | `Bottom` | 56 | ④ 操作按钮 + 状态 |
+
+**`Controls.Add` 是逆 z 序**：`LogPanel` → `BottomPanel` → `CmdPanel` → `SelectPanel`
+（后加的在上层/更靠边）。`LogPanel` 内 `LogBox`（Fill）先加，`LogHead`（Top）后加。
+
+> **布局铁律**：`Fill` 先加入 = z 序最前，会把后加的浮动 Label 整个盖住。区块标题必须用独立 `Top` 停靠条。
+
+## 3. 控件清单
+
+| 区 | 控件 | 类型 | 说明 |
+|---|---|---|---|
+| ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：重读 `config.json` → 引擎 → 模型；**并保留原引擎/模型选择** |
+| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
+| ② 模型 | `ModelLbl` `ModelCb` | Label + ComboBox | 只列**当前引擎格式**的模型；显示 `Model.Display`（相对模型根的路径，重名文件可区分） |
+| ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
+| ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出 |
+| ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
+| ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
+| ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
+| ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
+| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
+| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
+| 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
+| 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
+| 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
+
+底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，`StatusLbl` 占余下宽度。
+**启动与停止互斥**（测速：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点）。
+
+## 4. 参数卡（`UpdateParamCard`）
+
+**「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行，
+否则会被下面的参数明细挤出 168px 框的可视区（实测只看得见 1/7 内容）。
+该行加粗提亮（`CmdLineFont` + `TextC`），与下面的元数据拉开层次。
+
+内容顺序：
+1. `将执行: {Preview 命令}` —— 运行中且选中模型 ≠ 运行中模型时，追加
+   `（重启后生效，当前运行的是另一个模型）`（**下拉运行期不禁用**）。
+2. 模型 `Display` / 大小（`SizeText` 非空才写）/ 文件绝对路径。
+3. 有同名 `.txt` → `参数文件: {路径}` + 规范化后 token（**空格连接**，不逐 token 换行 ——
+   参数文件一行可能含多个 token，拆行会平白多出几十行）+ 已重写路径；
+   否则 → `（无同名 .txt → 启动时使用引擎默认参数）` + 默认参数。
+4. 环境变量（`GetModelEnv`，与启动时注入的是**同一份**）。
+5. 警告（**无条件渲染** —— 读失败时 `SourceFile` 清空但 `Warnings` 有内容）。
+
+## 5. 事件
+
+### 5.1 启动（`OnStartClick`）
+1. 未选引擎或模型 → 提示返回。
+2. 拼确认框内容：`Preview` 命令 + env 列表 + **参数来源**（`SourceFile` 或「无同名 .txt → 引擎默认参数」）
+   + **端口占用警告**。
+3. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
+4. `_launch.Start(...)`：
+   - 成功 → `_benchRunGen++`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
+     → `ProbeReadyAsync`（若解析出 host/port）。
+   - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
+
+**测速口径定格在启动这一瞬**：`_benchSnapshot = (EngineName, EngineDisplay, ModelDisplay, Host, Port, ApiKey)`，
+此后用户改下拉不再影响已跑起来的服务，测速窗与 CSV 记录的永远是真正被启动的那个组合。
+
+> `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
+> （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
+
+**端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
+不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时不拦**，只把结论写进同一个确认框 ——
+否则用户只能从引擎日志的 bind 失败里反推。
+
+**探活**（`ProbeReadyAsync`）：最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
+（两个引擎的健康端点未实测，进程可能只是还在加载权重）。代数比对保证期间又启动了一代/已停止时，
+晚到的结论直接丢弃。
+
+### 5.2 停止（`OnStopClick`）
+**防连点不用 `StopBtn.Enabled = false`**：WinForms 给禁用的 Flat 按钮画的是近黑文字
+（实测 `#070a0c` 压在 `#171b22` 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
+改用 `_stopping` 重入标志，让「停止」始终以 `#f85149` 可读（5.2:1）；未运行时点击是 no-op。
+`Stop()` 放 `Task.Run`（最多等 5 秒 taskkill），别冻住 UI。
+
+### 5.3 测速（`OnBenchClick`）
+1. 服务未运行 → 提示；`_benchSnapshot == null` → 提示「启动参数里没有 --host/--port」。
+2. 已有窗且 `_benchFormGen == _benchRunGen` → 只置前。
+3. **代数不一致 → `CloseForRecreate()` 关旧开新**：引擎重启过则旧窗固化的 host/port/模型显示名/KV 池全部过期
+   （端口没变时能跑但 CSV 里引擎/模型列记错，端口变了直接连错服务）。
+4. `new BenchForm(...)` 传入 `LogBox.Lines` 启动期日志快照（含 capacity 行，用于解析 KV 池容量）。
+
+### 5.4 监控（`OnMonitorClick`）
+非模态单实例；**不加 `IsRunning` 前置判据**。详见 [`../modules/monitor.md`](../modules/monitor.md)。
+
+### 5.5 其他
+- **打开参数文件**：无同名 `.txt` 时提示并给「打开所在文件夹」（光给路径没用，用户得自己一层层点进去）。
+- **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
+- **清空日志**：`ClearLog()` 必须**同时归零行计数器**，否则下一次裁切会按过期的行号算错位置。
+- **复制命令**：`Clipboard.SetText(Preview(...))` + 按钮文案变「已复制 ✓」，
+  `_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
+
+## 6. 日志流（`OnLogLine`）
+
+1. `_logFile.Write(line)` —— **先落盘**，UI 只是副本。
+2. `Ui(() => ...)` 切回主线程：按内容分级着色（`ClassifyLog`）→ `AppendText`。
+3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。一次删掉最旧的 `LogTrimChunk` 行，
+   摊还到每行只承担 `1/LogTrimChunk` 次原生删除。
+   > 旧实现是每来一行就取全文 `Split` + `Join` 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
+4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
+   （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
+
+`ClassifyLog`：含「错误/失败/error/exception」→ 红；「警告/warn」→ 黄；「就绪/完成/ready」→ 绿；其余灰。
+
+## 7. 托盘（`SetupTray`）
+
+代码里创建 `NotifyIcon`（不在 Designer）：`Text = "大模型启动器"`、`Icon = Icon ?? SystemIcons.Application`。
+菜单 = 「显示主窗口」/「退出」。双击图标 = 显示主窗口。
+**普通关窗 = 缩小到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
+
+`ShowBalloon(title, body)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件用；
+托盘被关了（真退出路径）就跳过。
+
+## 8. UI 状态记忆（`UiState`）
+
+- 构造时 `UiState.Load(_cfg.AppRoot)` 恢复上次选的引擎/模型。
+- 选择变化时 `_ui.Save(_cfg.AppRoot)`，**只在真的选中模型时才写**
+  （重扫/清空下拉会途经 `_selModel == null`，那时写盘等于把记忆擦掉）。
+- `_ui.Model` 存 `ConfigService.ModelKey(ModelDir, modelPath)`（相对路径，`/` 分隔）。
+
+## 9. 排查清单
+
+| 现象 | 查什么 |
+|---|---|
+| 控件被盖住 / 标题看不见 | `Fill` 是否先加了；标题是否用了浮动 Label |
+| 底栏出现只有红框的空按钮 | 是否把 `StopBtn.Enabled` 设成了 `false` |
+| 日志清空后裁切位置错乱 | `ClearLog()` 是否归零 `_logLineCount` |
+| 日志删不掉旧行 | 删除期间是否临时摘掉 `ReadOnly` |
+| 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
+| 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
+| 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
+
+> AI生成

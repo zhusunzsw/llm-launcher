@@ -385,7 +385,30 @@ public partial class MainForm : Form
 
         // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 docs/modules/launch.md 的
         // BuildArgs 及 Start 里的 psi.Environment 同源，不另写一份
-        var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam);
+        var args   = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
+        var hp     = FindHostPort(args);
+        int? portOverride = null;
+        if (hp is { } hpv && !IsPortFree(hpv.Host, hpv.Port))
+        {
+            var busy = OccupierOf(hpv.Port);
+            var free = FindFreePort(hpv.Host, hpv.Port);
+            var ans2 = MessageBox.Show(
+                $"端口 {hpv.Port} 已被占用{(busy == null ? "" : $"（{busy}）")}，"
+                + "直接启动大概率会因 bind 失败而立即退出。\n\n"
+                + (free is { } fp
+                    ? $"是否改用空闲端口 {fp} 启动？\n\n是 = 用 {fp} 启动（只改这一次，不写回 .txt）\n"
+                      + "否 = 仍用原端口启动"
+                    : "没找到可用替代端口，仍用原端口启动。"),
+                "端口被占用", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (ans2 == DialogResult.Yes && free is { } chosen)
+            {
+                portOverride = chosen;
+                hp = (hpv.Host, chosen);
+                args = LauncherService.BuildArgs(_selEngine, _selModel, _selParam, chosen);
+            }
+        }
+
+        var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam, portOverride);
         var src = _selParam is { HasFile: true } ? _selParam.SourceFile : "无同名 .txt → 引擎默认参数";
         var env = _cfg.GetModelEnv(_selModel.Path);
 
@@ -397,15 +420,10 @@ public partial class MainForm : Form
             envNote.AppendLine();
         }
 
-        // 端口占用预检：占用时不拦，但把结论写进同一个确认框 —— 否则用户只能从引擎日志的 bind 失败里反推
-        var args   = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
-        var hp     = FindHostPort(args);
-        var hpNote = hp != null && !IsPortFree(hp.Value.Host, hp.Value.Port)
-            ? $"⚠ 端口 {hp.Value.Port} 已被占用（可能已有服务在跑），启动大概率会因 bind 失败退出。\n\n"
-            : string.Empty;
+        var portNote = portOverride is { } po ? $"⚠ 已改用端口 {po}（原端口被占用）\n\n" : string.Empty;
 
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n{hpNote}确认启动？",
+            $"即将执行：\n\n{cmd}\n\n{envNote}参数来源：{src}\n\n{portNote}确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 
@@ -415,7 +433,7 @@ public partial class MainForm : Form
         StatusDot.ForeColor = CWarn;   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
 
-        if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err))
+        if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err, portOverride))
         {
             _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
 
@@ -546,6 +564,60 @@ public partial class MainForm : Form
             return true;
         }
         catch { return false; }   // 占用 / 权限 / 地址不可用：一律按「不空闲」提示
+    }
+
+    /// <summary>在 <paramref name="host"/> 上找一个空闲端口：从 <paramref name="from"/>+1 起试到 +50。
+    /// 找不到返回 null（提示里就不提替代端口，绝不编一个可能也不空闲的号）。</summary>
+    private static int? FindFreePort(string host, int from)
+    {
+        for (var p = from + 1; p <= from + 50 && p <= 65535; p++)
+            if (IsPortFree(host, p)) return p;
+        return null;
+    }
+
+    /// <summary>占用端口的进程名 + PID，用于提示里说清「谁占着」。取不到返回 null（不猜）。
+    /// 用系统自带 netstat，不引新依赖；失败一律静默降级成「只知道被占」。
+    /// ponytail: 只解析 IPv4/TCP（netstat -p TCP）；IPv6-only 监听会解析不到 → 返回 null，
+    /// 提示退化成「端口被占用」不说占用者，不影响换端口这个主要动作。</summary>
+    private static string? OccupierOf(int port)
+    {
+        try
+        {
+            var psi = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName               = Path.Combine(Environment.SystemDirectory, "netstat.exe"),
+                UseShellExecute        = false,
+                CreateNoWindow         = true,
+                RedirectStandardOutput = true,
+            };
+            psi.ArgumentList.Add("-ano");
+            psi.ArgumentList.Add("-p");
+            psi.ArgumentList.Add("TCP");
+            using var np = System.Diagnostics.Process.Start(psi);
+            if (np == null) return null;
+            var outp = np.StandardOutput.ReadToEnd();   // netstat -ano 秒回，不必异步
+            np.WaitForExit(3000);
+
+            // 列：协议 本地地址 外部地址 状态 PID。**状态在第 4 列、PID 在第 5 列** ——
+            // 不能拿行尾判状态（行尾是 PID）。状态名在中文 Windows 上仍是英文 LISTENING。
+            var suffix = ":" + port;
+            foreach (var line in outp.Split('\n'))
+            {
+                var cols = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (cols.Length < 5) continue;                        // 表头 / UDP / TIME_WAIT 行
+                if (cols[3] != "LISTENING") continue;                 // 只看监听中的
+                if (!cols[1].EndsWith(suffix, StringComparison.Ordinal)) continue;  // 避免 :80801 误配 :8080
+                var pid = cols[^1];
+                try
+                {
+                    using var op = System.Diagnostics.Process.GetProcessById(int.Parse(pid));
+                    return $"{op.ProcessName} (PID {pid})";
+                }
+                catch { return $"PID {pid}"; }   // 拿不到名字（权限）也别丢 PID
+            }
+        }
+        catch { }
+        return null;
     }
 
     /// <summary>启动后等待服务真正可连：端口能连上即算就绪。**只更新状态行，不改变任何可用性判定**——

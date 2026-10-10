@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using LlmLauncher.Data;
@@ -51,8 +52,11 @@ public sealed class LauncherService : IDisposable
         }
     }
 
-    /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。</summary>
-    public static List<string> BuildArgs(Engine engine, Model model, Param? param)
+    /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。
+    /// <paramref name="portOverride"/> 非 null 时替换最后一个 <c>--port</c> 的值（没有该 flag 就追加），
+    /// 用于「端口被占用 → 换一个空闲端口启动」。**替换而非追加**：追加会留下两个 --port，
+    /// 最终哪个生效取决于引擎的解析实现，不是可依赖的契约。</summary>
+    public static List<string> BuildArgs(Engine engine, Model model, Param? param, int? portOverride = null)
     {
         var args = new List<string>();
 
@@ -67,12 +71,21 @@ public sealed class LauncherService : IDisposable
         else
             args.AddRange(engine.DefaultArgs);
 
+        if (portOverride is { } np)
+        {
+            var at = -1;
+            for (var i = 0; i + 1 < args.Count; i++)
+                if (args[i] == "--port") at = i + 1;   // 取最后一次出现
+            if (at >= 0) args[at] = np.ToString(CultureInfo.InvariantCulture);
+            else { args.Add("--port"); args.Add(np.ToString(CultureInfo.InvariantCulture)); }
+        }
+
         return args;
     }
 
     /// <summary>可读命令行（仅为 UI 展示；启动走 ArgumentList）。</summary>
-    public static string Preview(Engine engine, Model model, Param? param) =>
-        engine.BinaryPath + " " + string.Join(" ", BuildArgs(engine, model, param).Select(Quote));
+    public static string Preview(Engine engine, Model model, Param? param, int? portOverride = null) =>
+        engine.BinaryPath + " " + string.Join(" ", BuildArgs(engine, model, param, portOverride).Select(Quote));
 
     private static string Quote(string a) =>
         a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
@@ -80,7 +93,7 @@ public sealed class LauncherService : IDisposable
             : "\"" + a.Replace("\"", "\\\"") + "\"";
 
     public bool Start(Engine engine, Model model, Param? param,
-                      IReadOnlyDictionary<string, string>? env, out string error)
+                      IReadOnlyDictionary<string, string>? env, out string error, int? portOverride = null)
     {
         error = string.Empty;
 
@@ -108,7 +121,7 @@ public sealed class LauncherService : IDisposable
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding  = System.Text.Encoding.UTF8,
         };
-        foreach (var a in BuildArgs(engine, model, param)) psi.ArgumentList.Add(a);
+        foreach (var a in BuildArgs(engine, model, param, portOverride)) psi.ArgumentList.Add(a);
 
         // 模型环境变量：UseShellExecute=false 时子进程继承本进程环境，这里逐条
         // 覆盖/新增 —— 等效于终端里先「set 变量名=值」再启动引擎。
@@ -127,7 +140,7 @@ public sealed class LauncherService : IDisposable
 
         try
         {
-            Append($"[cmd] {Preview(engine, model, param)}");
+            Append($"[cmd] {Preview(engine, model, param, portOverride)}");
             if (!p.Start())
             {
                 p.Dispose();

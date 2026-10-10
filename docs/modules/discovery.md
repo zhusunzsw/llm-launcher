@@ -7,7 +7,7 @@
 ## 0. 一句话
 
 `config.json` 的「引擎」节点 → 补全 exe 路径 → `Engine` 列表；选中的 `Engine` → 递归扫模型根 → 按格式过滤 → `Model` 列表。
-**引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer`），不是靠名字。
+**引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer` / `strata`），不是靠名字。
 
 ## 1. `2.全局变量/Engine.cs`
 
@@ -17,7 +17,7 @@
 |---|---|
 | `Name` | 引擎标识，与 `config.json` 键一致（如 `llama_cpp_CUDA`） |
 | `Display` | 显示名（UI 下拉用） |
-| `ModelFormat` | `gguf` / `ninfer`（小写，不含点） |
+| `ModelFormat` | `gguf` / `ninfer` / `strata`（小写，不含点） |
 | `BinaryPath` | 可执行文件绝对路径 |
 | `BinaryName` | exe 主名（去扩展名），用于剔除 `.txt` 首行的 exe 名 |
 | `ModelArgFlag` | 传模型的 flag：`-m`；**空串 = 位置参数** |

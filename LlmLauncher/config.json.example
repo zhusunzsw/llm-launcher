@@ -59,6 +59,16 @@
         "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto",
         "--kv-dtype", "nvfp4", "--max-concurrency", "1"
       ]
+    },
+    // Strata：引擎本体是 python 前端（serve/server.py），exe 是引擎目录里现成的转发 .bat；
+    // 「模型」= 它自己的运行配置 JSON，扩展名改成 .strata 才能被 模型目录 扫到。见 docs/reference/config.md §2。
+    "strata": {
+      "显示名": "Strata",
+      "模型格式": "strata",
+      "exe名": "run-strata.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\strata\\Strata-main\\run-strata.bat",
+      "模型参数": "--config",
+      "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8080"]
     }
   },
   // 键 = 相对 模型目录 的路径（/ 分隔、含扩展名）；由 EnvBtn 写入，通常留空。

@@ -8,12 +8,13 @@
 
 **目标（图形化界面，手动选择 + 启动）**：
 1. 读取 `引擎目录` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动，可任意增删）；
-2. 读取 `模型目录` 中的**多个模型** → 界面下拉手动选择（两种格式：`.gguf` / `.ninfer`）；
+2. 读取 `模型目录` 中的**多个模型** → 界面下拉手动选择（三种格式：`.gguf` / `.ninfer` / `.strata`）；
 3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
 4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
 
 **引擎（配置驱动）**：`llama_cpp`（`llama-server.exe`，`.gguf`）、`llama-kvmem_cpp`（`llama-kvmem-server.exe`，`.gguf`）、
-`NInfer`（`ninfer-serve` 系 exe，`.ninfer`）。三者都用同名 `.txt` 作参数文件。
+`NInfer`（`ninfer-serve` 系 exe，`.ninfer`）、`Strata`（转发壳 `run-strata.bat` 拉起 `serve\server.py`，`.strata`）。
+前三者用同名 `.txt` 作参数文件，Strata 用 `.strata` 那份 JSON 本体当模型。
 
 **参数取值规则（关键）**：**同名 `.txt` 与引擎默认参数是「二选一」，不是叠加** ——
 有 `.txt` 就**只用** `.txt`（已按其规则规范化），没有就**只用** `config.json` 里的默认参数。

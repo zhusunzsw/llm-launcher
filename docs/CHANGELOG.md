@@ -6,6 +6,40 @@
 
 ---
 
+## 2026-10-11 — 接入 Strata 引擎（纯配置，零 C# 改动）
+
+- **来源**：用户原话「我想在我的启动器中使用这个引擎 `C:\Local_Llm\engines\strata`，你看看需要怎么修改配置」。
+- **结论**：不需要改代码。引擎表是配置驱动的，新增一条 `strata` 即可；引擎本体形态与已有 5 条不同，
+  靠三处配置形状吸收（见 [`reference/config.md`](reference/config.md) §2）。
+- **为什么 `exe路径` 是 `.bat`**：strata 对外的是 python 前端 `serve\server.py`（C++ 引擎 `engine\strata.exe`
+  由它自己 `popen` 拉起），而 python 要求脚本路径在参数最前（`python serve\server.py <args>`），
+  `模型参数` 塞不进那个位置。故在引擎目录放转发壳 `run-strata.bat`
+  （`cd /d "%~dp0"` + `.venv\Scripts\python.exe serve\server.py %*`），把启动器给的参数原样接在后面。
+- **`.bat` 能当 exe 是实测结论，不是推断**：`ProcessStartInfo`（`UseShellExecute=false` +
+  `ArgumentList` + UTF8 重定向 + `WorkingDirectory`）跑 `.bat` 时参数逐个到达、退出码透传、cwd 生效。
+  中途一个 PowerShell 5.1 探针报「参数全丢」，是**该版本没有 `ArgumentList` 属性**造成的假阴性，已推翻。
+- **「模型」= 引擎自己的运行配置 JSON**：把 `strata-swift-iq2_xs.json` 复制进 `模型目录` 并改名为
+  `.strata`（`ModelService` 按 `*.{模型格式}` 扫，`server.py` 只按 JSON 解析，换名无碍），
+  故 `模型参数` = `--config`。
+- **`--host`/`--port` 必须进 `默认参数`**：`server.py` 的 `--port` 是 CLI 参数，**没有从 config 读 `port`
+  的分支**（`cfg["port"]` 只给网页用）。同时 `LaunchProbe.FindHostPort` 只认参数里的 `--host`/`--port`，
+  缺一个测速窗就整窗不可用。
+- **测速可用、实时 tok/s 不可用**：`模型格式 = strata` ⇒ `IsLlamaFamily = true` ⇒ 测速窗会发
+  `stream_options.include_usage`（strata 忽略未知键，不报错）并读响应里的 `usage` 与 `timings`
+  （字段名与 llama.cpp 相同）→ 来源显示「响应 timings」。但 `server.py` 吞掉引擎子进程的 stdout、
+  stderr 写进 cfg 的 `log` 文件，引擎自己的 `n_gen = ..., tg_3s = ...` 行到不了启动器，
+  监控窗实时读数因此为空（不影响测速窗）。需要时给该模型节点加 `STRATA_REQUEST_LINES=1`。
+- **实测（本机）**：
+  ① 构建 `dotnet build LlmLauncher/LlmLauncher.csproj` → 0 错误 0 警告（改动前后各一次）；
+  ② 转发链探针 —— 用启动器真实参数顺序跑 `.bat`，`EXIT=0` 且 `server.py` 正常解析参数；
+  ③ 端到端 —— 用 exe 副本（各自 config.json，绕开单实例锁）经 UI 启动：引擎下拉 `Strata`、
+     模型下拉 `strata/swift-iq2_xs`、状态行「服务已就绪（127.0.0.1:8080）」、
+     `GET /v1/models` 返回 `swift-1.5-iq2_xs`（`n_ctx` 131072）、点「停止」后 python 进程归零且端口不再应答。
+- **只接了可跑的那一份**：`strata-coder-iq1_m.json` 的 `--native` 指向 `Strata-data\models\coder-IQ1_M\`，
+  该目录本机不存在，故未接入。
+- **文档同步**：`AGENTS.md` 引擎表 5 → 6 条；`reference/config.md` §1/§2 增补 `strata` 一节；
+  `architecture.md`「两种格式」→「三种」；`modules/discovery.md` 格式枚举；`modules/launch.md` 命令构建表。
+
 ## 2026-10-10 — 底栏/托盘「网页对话」：用系统浏览器打开引擎自带 WebUI
 
 - **来源**：用户原话「我想增加一个打开浏览器的功能，在启动模型之后可以点击打开对应API的网页对话」。

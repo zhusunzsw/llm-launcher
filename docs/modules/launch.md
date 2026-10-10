@@ -15,6 +15,12 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 |---|---|
 | llama 系（`ModelArgFlag = "-m"`） | `llama-server.exe -m {选中模型} {默认参数 **或** 同名 .txt}` |
 | NInfer 系（`ModelArgFlag = ""`） | `ninfer-serve-*.exe {选中模型} {默认参数 **或** 同名 .txt}` |
+| Strata（`ModelArgFlag = "--config"`） | `run-strata.bat --config {选中模型} {默认参数 **或** 同名 .txt}` |
+
+**Strata 的 `exe路径` 是转发壳 `.bat`**（`run-strata.bat` = `cd /d "%~dp0"` + `.venv\Scripts\python.exe serve\server.py %*`）：
+它的参数顺序必须是 `python serve\server.py <args>`，脚本路径得在最前，靠 `模型参数` 塞不进去。
+实测 `ProcessStartInfo` 直接跑 `.bat` 可用 —— `ArgumentList` 的参数逐个到达、退出码透传、
+`WorkingDirectory`（= exe 所在目录）生效，无需改 C#。故该引擎的「模型」= 它自己的运行配置 JSON。
 
 拼装顺序（`LauncherService.BuildArgs`）：
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。

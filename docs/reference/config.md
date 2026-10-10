@@ -25,7 +25,7 @@
 | 键 | 类型 | 含义 |
 |---|---|---|
 | `引擎目录` | string | 引擎根目录。**本机写绝对路径**（本机为 `C:\Local_Llm\engines`），避免相对路径歧义 |
-| `模型目录` | string | 模型根目录，`.gguf` + `.ninfer` **同一根**，递归扫描 |
+| `模型目录` | string | 模型根目录，`.gguf` + `.ninfer` + `.strata` **同一根**，递归扫描 |
 | `模板目录` | string | chat 模板目录（`--chat-template-file` 的重写目标之一） |
 | `引擎` | object | **字典**，键 = 引擎内部名（可任意增删）。每项见 §2 |
 | `模型` | object | **字典**，键 = 相对 `模型目录` 的路径（`/` 分隔、含扩展名）。每项见 §3 |
@@ -44,7 +44,7 @@
 | 字段 | 含义 |
 |---|---|
 | `显示名` | UI 下拉里显示的名字 |
-| `模型格式` | `gguf` / `ninfer`。选引擎后模型列表只列该格式 |
+| `模型格式` | `gguf` / `ninfer` / `strata`。选引擎后模型列表只列该格式 |
 | `exe名` | 搜索用文件名（如 `llama-server.exe`）。按**文件名**识别引擎，**不依赖目录名** |
 | `exe路径` | **显式指定优先**；留空则按 `exe名` 递归搜索 |
 | `模型参数` | `-m` = 用 `-m <路径>` 传模型；**空串 = 位置参数** `<路径>` |
@@ -54,7 +54,7 @@
 `ninfer-serve.exe` 曾在 `build/apps/` 与 `build-vision/apps/` 下各有一个（字节不同、`--help` 完全一致）。
 同名文件无法靠搜索决定用哪个。留空则退化为「递归搜索 + 命中多个时取**字典序第一个**」并在 UI 报警告。
 
-**当前引擎表（5 个，本机实际）**：
+**当前引擎表（6 个，本机实际）**：
 
 | 键 | 显示名 | 格式 | exe名 |
 |---|---|---|---|
@@ -63,8 +63,35 @@
 | `llama-kvmem_cpp` | llama-kvmem.cpp | gguf | `llama-kvmem-server.exe` |
 | `Kvmem_NInfer_SSS` | Kvmem_NInfer_SSS | ninfer | `ninfer-serve-120a.exe` |
 | `Kvmem_NInfer` | Kvmem_NInfer | ninfer | `ninfer-kvmem-server.exe` |
+| `strata` | Strata | strata | `run-strata.bat` |
 
 CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` 钉到不同目录区分。
+
+**`strata` 为什么和别的引擎不一样**（`C:\Local_Llm\engines\strata\Strata-main`）：
+
+- 引擎本体是 python 前端 `serve\server.py`（对外的 OpenAI 兼容 HTTP 层），C++ 引擎 `engine\strata.exe`
+  由它自己 `popen` 拉起。启动器要跑的是**前者**，而它的参数顺序必须是 `python serve\server.py <args>`
+  —— 脚本路径得在最前，`模型参数` 塞不进这个位置。
+- 所以 `exe路径` 指向引擎目录里现成的转发壳 `run-strata.bat`（`cd /d "%~dp0"` +
+  `.venv\Scripts\python.exe serve\server.py %*`）。实测 `ProcessStartInfo` 直接跑 `.bat` 可用：
+  `ArgumentList` 的参数逐个到达、退出码透传、`WorkingDirectory`（= exe 所在目录）生效，无需改 C#。
+- **「模型」= strata 自己的运行配置 JSON**（原本是 `strata-swift-iq2_xs.json`，含 `exe`/`args`/`cwd`/
+  `tokenizer`/`model_name`/`vision` 等）。复制到 `模型目录` 下并把扩展名改成 `.strata`，才能被
+  `*.{模型格式}` 扫到；`server.py` 只按 JSON 解析，换名无碍。故 `模型参数` = `--config`。
+- `默认参数` 只留 `--engine strata --host 127.0.0.1 --port 8080`。**`--port` 必须由启动器传**：
+  `server.py` 的 `--port` 是 CLI 参数，**没有从 config 读 `port` 的分支**（`cfg["port"]` 只给网页用）。
+  `--host` 同理（`a.host = a.host or cfg.get("host")`，CLI 优先）。这两个值也是测速窗能工作的前提
+  —— `LaunchProbe.FindHostPort` 只认参数里的 `--host`/`--port`，缺一个就整窗不可测速。
+- `模型格式 = strata` ⇒ `IsLlamaFamily = true`（非 ninfer）⇒ 测速窗会发 `stream_options.include_usage`
+  （strata 忽略未知键，不报错）并读响应里的 `usage` 与 `timings`（两者都发，字段名与 llama.cpp 相同）
+  → 测速可用，读数来源显示「响应 timings」。
+- **实时 tok/s 读不到**：`server.py` 把引擎子进程的 stdout 吞掉路由给请求槽、stderr 写进 cfg 的
+  `log` 文件，引擎自己的 `n_gen = ..., tg_3s = ...` 行**不出现在启动器可见的 stdout 上**，
+  监控窗的实时读数因此为空（不影响测速窗，它走 HTTP）。
+  需要每请求速度行时，给该引擎的 `模型` 节点加环境变量 `STRATA_REQUEST_LINES=1`
+  （`server.py` 会往自己的 stdout 打 `[strata] request prompt ... decode Y tok/s`）。
+- **只有 swift 那份配置可跑**：`coder-iq1_m` 的 `--native` 指向 `Strata-data\models\coder-IQ1_M\`，
+  该目录本机不存在。
 
 **默认参数来源 = 本机真实 bat**，不是凭感觉写的：
 - llama 系（`llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`）：
@@ -74,6 +101,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1`。
   **不含 `--cors`**（2026-10-10 评审后删除：本地单机使用，引擎不需要跨域；开着会让任意网页
   JS 无认证打本机 `/v1/chat/completions` 白耗 GPU）。
+- Strata（`strata`）：`--engine strata --host 127.0.0.1 --port 8080`。引擎参数（模型/上下文/KV 等）
+  全在「模型」那份 JSON 的 `args` 数组里，不进 `默认参数`。
 
 > ⚠️ 旧文档里的 NInfer 默认参数还含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：cbac33f
+> 校对：8809311
 
 ## 0. 一句话
 
@@ -55,8 +55,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | `LogTitleLbl` `ClearLogBtn` | Label + Button | 日志标题 + 清空日志（`ClearLog()` 同时归零行计数器） |
-| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`）；**按行批量裁切封顶 2000 行** |
+| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器） |
+| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
 | 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗 = 缩小到托盘，托盘菜单 = 退出 |
@@ -156,6 +156,19 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
    （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
 
 `ClassifyLog`：含「错误/失败/error/exception」→ 红；「警告/warn」→ 黄；「就绪/完成/ready」→ 绿；其余灰。
+
+### 6.1 查找 / 导出 / 日志目录
+
+- **查找**（`LogFindBox` + `FindNextLog`）：回车或 F3 从**当前选区末尾**往下找下一个，到底**回绕**到开头；
+  未命中只在状态栏提示。用 `RichTextBox.Find` 原生查找，不自己遍历文本。
+  `LogBox.HideSelection = false` 是必需的 —— 命中时焦点还在查找框里，默认 `true` 会把高亮藏掉。
+- **导出**（`OnExportClick`）：`SaveFileDialog` 存 `LogBox.Text`（UTF-8 无 BOM），默认文件名带时间戳、
+  默认目录 `logs/`。日志为空时早退，不弹对话框。
+- **日志目录**（`OnOpenLogsClick`）：打开 `logs/`；**还没启动过时目录不存在**，此时退到程序根目录，
+  而不是弹「目录不存在」把人堵死（与「打开配置」同一处理）。
+- ⚠ **导出的是 UI 缓冲，不是完整历史**：`LogBox` 封顶 2000 行、且「清空」一键即清，
+  还混有 `[cmd]`/`[日志]` 这类界面行；`logs/` 下轮转保留的 10 个 `engine-*.log` 才是历次启动的完整副本。
+  要完整历史走「日志目录」。
 
 ## 7. 托盘（`SetupTray`）
 

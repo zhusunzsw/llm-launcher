@@ -289,7 +289,6 @@ public partial class MainForm : Form
     private void OnModelChanged()
     {
         _selModel = ModelCb.SelectedIndex >= 0 ? _models[ModelCb.SelectedIndex] : null;
-        _selParam = null;
 
         if (_selModel != null)
         {
@@ -300,15 +299,9 @@ public partial class MainForm : Form
                 if (fi.Exists) { _selModel.SizeBytes = fi.Length; _selModel.Modified = fi.LastWriteTime; }
             }
             catch { /* 取不到就留空，参数卡少显示一行而已 */ }
-
-            _selParam = _ps.Read(
-                _selModel.ParamPath,          // 无同名 .txt 时为空 → 返回 HasFile = false
-                _cfg.Current.ModelDir,
-                _cfg.Current.TemplateDir,
-                _selEngine!);                 // 契约：整个 Engine（用于剔除 exe 名与模型参数）
         }
 
-        UpdateParamCard();
+        ReloadParam();
         SetRunning();
 
         // 只在真的选中模型时记住：重扫/清空下拉会途经 _selModel=null，那时写盘等于把记忆擦掉
@@ -318,6 +311,23 @@ public partial class MainForm : Form
             _ui.Model  = ConfigService.ModelKey(_cfg.Current.ModelDir, _selModel.Path);
             _ui.Save(_cfg.AppRoot);
         }
+    }
+
+    /// <summary>重读当前选中模型的同名 .txt 并刷新参数卡。**唯一的读取入口**：
+    /// 选中模型、启动前各调一次。参数文件在记事本里改完就点「启动」是最常见的用法，
+    /// 若只在选中模型时读一次，改完不重选模型就会用**旧参数**启动 ——
+    /// 而确认框显示的也是旧命令，「看到的 = 执行的」在那一刻不成立。</summary>
+    private void ReloadParam()
+    {
+        _selParam = _selEngine != null && _selModel != null
+            ? _ps.Read(
+                _selModel.ParamPath,          // 无同名 .txt 时为空 → 返回 HasFile = false
+                _cfg.Current.ModelDir,
+                _cfg.Current.TemplateDir,
+                _selEngine)                   // 契约：整个 Engine（用于剔除 exe 名与模型参数）
+            : null;
+
+        UpdateParamCard();
     }
 
     private void UpdateParamCard()
@@ -395,6 +405,10 @@ public partial class MainForm : Form
     private void OnStartClick(object? s, EventArgs e)
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+
+        // 启动前重读一次 .txt：用户常在记事本里改完参数直接点「启动」，不重选模型。
+        // 不重读的话下面确认框显示的、以及真正执行的都还是改之前的旧参数。
+        ReloadParam();
 
         // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 docs/modules/launch.md 的
         // BuildArgs 及 Start 里的 psi.Environment 同源，不另写一份
@@ -797,6 +811,7 @@ public partial class MainForm : Form
     {
         if (_selEngine == null || _selModel == null) { SetStatus("未选择模型，无可复制的命令"); return; }
 
+        ReloadParam();   // 与「启动」同源：复制的必须是将要执行的那条命令
         Clipboard.SetText(LauncherService.Preview(_selEngine, _selModel, _selParam));
         CopyBtn.Text = "已复制 ✓";
 

@@ -20,7 +20,7 @@
 | 文件 | 内容 | 覆盖源码 |
 |---|---|---|
 | [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
-| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `config.json.bak` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs` |
+| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `config.json.bak` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs`、`config.json.example` |
 | [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs` |
 | [`modules/discovery.md`](modules/discovery.md) | `2.全局变量/` 实体字段表 + 引擎/模型枚举与对应规则 | `2.全局变量/`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
 | [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、命令构建、启动代数与停止语义 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LauncherService.cs` |
@@ -72,6 +72,7 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 ```
 `校对` 是**上次核对源码时的 commit**，不是本文档最后一次修改的 commit。
 不描述实现的页（本文、[`decisions.md`](decisions.md)、`history/`）`覆盖源码` 写 **`（无对应源码；…）`** —— 这个前缀是检查一的豁免标记，缺了会被误报。
+`覆盖源码` 是**检查一的比对范围**，所以要写全：跨页的页写 `全局`；只覆盖部分文件的页逐个列出（不在 git 的文件写它进 git 的模板，如 `config.json.example`）。
 
 ### R6 新增功能 → 文档与代码同一个 commit
 沿用 [`AGENTS.md`](../AGENTS.md) 硬性规定 1。
@@ -85,13 +86,24 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 ```bash
 for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
   [ -f "$f" ] || continue
-  grep -q '^> 覆盖源码：（无对应源码' "$f" && continue   # 不描述实现的页豁免，见 R5
+  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
+  [ -n "$hdr" ] || continue
+  case "$hdr" in （无对应源码*) continue;; esac   # 不描述实现的页豁免，见 R5
   c=$(sed -n 's/^> 校对：\([0-9a-f]\{7\}\).*/\1/p' "$f" | head -1)
   [ -n "$c" ] || continue
-  hit=$(git diff --name-only "$c"..HEAD -- LlmLauncher/)
+  case "$hdr" in
+    全局*) spec="LlmLauncher/";;                                    # 全局页 = 整个工程
+    *)     spec=$(printf '%s' "$hdr" | grep -oE 'LlmLauncher/[^`]+\.(cs|json|example)' | tr '\n' ' ');;
+  esac
+  [ -n "$spec" ] || continue
+  hit=$(git diff --name-only "$c"..HEAD -- $spec)
   [ -n "$hit" ] && printf '%s (校对于 %s) 受影响:\n%s\n' "$f" "$c" "$hit"
 done
 ```
+> 比对范围取每页**自己声明的** `覆盖源码`，不是整个 `LlmLauncher/` —— 否则改一份
+> `config.json`（或任何与本页无关的文件）会让全部 9 页一起误报，检查立刻变成噪音。
+> 副作用：不在 git 的文件（如 `config.json`）不会出现在 `git diff` 里，所以覆盖它的页
+> 应把**进 git 的模板**也列进 `覆盖源码`（`config.md` 已如此）。
 
 **检查二：引用有效性**
 ```bash

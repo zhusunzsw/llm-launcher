@@ -21,9 +21,16 @@
   `config.json.example`（它在 git 里，改它会触发检查一）与 `config.md` §2 的快照表。
 - 文档同步：`AGENTS.md`（配置条 + 当前状态）、`docs/architecture.md`（结构树 + 旁生文件表）、
   `docs/reference/config.md` §0。
+- **顺带修掉检查一的一个真缺陷**：它原先固定跑 `git diff -- "$c"..HEAD -- LlmLauncher/`，即**比对整个工程**
+  而不是每页声明的 `覆盖源码` —— 于是 `config.json` 一进一出就让**全部 9 页**同时误报（本次实测：自 `4570ac3`
+  以来**没有任何 `.cs` 变过**，报的 9 页全是假阳性）。改为按每页 `覆盖源码` 解析出路径集再 diff，
+  `全局` 页才落到整个 `LlmLauncher/`。副作用：不在 git 的文件（`config.json`）不会出现在 `git diff` 里，
+  故 `config.md` 的 `覆盖源码` 补列进 git 的模板 `config.json.example`，`校对` 推进到 `077202b`。
+  反向验证过：把 `config.md` 校对戳退回 `4570ac3` 时它能正确报出 `config.json.example`（非空转）。
 - 验证：`dotnet build` 0 警告 0 错误；`git check-ignore` 确认 `config.json` 被忽略、`config.json.example`
   不被忽略；模板与真配置逐键比对 —— 三个目录键与 `引擎` 节点**完全一致**，`模型` 节点按设计留空；
-  模板注释由 `ConfigService` 的 `ReadCommentHandling=Skip` 兼容（与真配置同一套解析路径）。
+  模板注释由 `ConfigService` 的 `ReadCommentHandling=Skip` 兼容（与真配置同一套解析路径）；
+  R1/R3、检查一、检查二均 0 输出。
 
 ## 2026-10-10 — 三个附属窗按 MainForm 范式拆出 Designer
 

@@ -53,6 +53,7 @@ public partial class MainForm : Form
 
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
+    private ToolStripMenuItem? _trayToggle;   // 动态项：未运行「启动模型」/ 运行中「停止模型」
     private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
 
     // 日志分级配色（对应原型 B 风格）
@@ -113,6 +114,25 @@ public partial class MainForm : Form
     private void SetupTray()
     {
         var menu = new ContextMenuStrip();
+
+        // 「性能监控」直接开面板、**不**先把主窗拉出来：实测主窗 Hide() 或最小化时
+        // 子窗 Show(owner) 仍可见且在前台（见 docs/ui/main-form.md §7.2），所以不必 ShowFromTray()。
+        menu.Items.Add("性能监控", null, (_, _) => OnMonitorClick(null, EventArgs.Empty));
+
+        // 动态项：文字与可用性由 SetRunning() 刷新（运行中才能停、选好引擎+模型才能启）
+        _trayToggle = new ToolStripMenuItem("启动模型");
+        _trayToggle.Click += (_, _) =>
+        {
+            if (_launch.IsRunning) OnStopClick(null, EventArgs.Empty);
+            else                   OnStartClick(null, EventArgs.Empty);
+        };
+        menu.Items.Add(_trayToggle);
+
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("打开日志目录", null, (_, _) => OnOpenLogsClick());
+        menu.Items.Add("打开 config.json", null, (_, _) => OnOpenConfigClick());
+
+        menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("显示主窗口", null, (_, _) => ShowFromTray());
         menu.Items.Add("退出",       null, (_, _) => ExitFromTray());
 
@@ -126,15 +146,19 @@ public partial class MainForm : Form
         _trayIcon.DoubleClick += (_, _) => ShowFromTray();
     }
 
+    /// <summary>主窗当前不在用户眼前（缩托盘 / 最小化）。此时后台发生的事只有气泡能告诉用户，
+    /// 主窗开着时再弹气泡就是噪音。</summary>
+    private bool MainWindowOutOfSight => !Visible || WindowState == FormWindowState.Minimized;
+
     /// <summary>借用已存在的托盘图标弹一条气泡。超时后自动消失；托盘被关了（真退出路径）就跳过。</summary>
-    private void ShowBalloon(string title, string body)
+    private void ShowBalloon(string title, string body, ToolTipIcon icon = ToolTipIcon.Info)
     {
         if (_trayIcon == null || IsDisposed) return;
         try
         {
             _trayIcon.BalloonTipTitle = title;
             _trayIcon.BalloonTipText  = body;
-            _trayIcon.BalloonTipIcon  = ToolTipIcon.Info;
+            _trayIcon.BalloonTipIcon  = icon;
             _trayIcon.ShowBalloonTip(5000);
         }
         catch { /* 气泡失败不该影响结果 —— 结果在表格与 CSV 里 */ }
@@ -488,6 +512,9 @@ public partial class MainForm : Form
             SetRunning();
             SetStatus("运行中", COk);
 
+            // 主窗缩在托盘/最小化时，启动成功的唯一反馈就是这条气泡（确认框点完就没了）
+            if (MainWindowOutOfSight) ShowBalloon("已启动", $"「{_selModel.Display}」正在加载…");
+
             // 进程活着 ≠ 服务可连（加载 27B 期间可达数十秒），而「测速」按钮只要进程活就可用
             if (hp != null) _ = ProbeReadyAsync(hp.Value.Host, hp.Value.Port, _benchRunGen);
         }
@@ -516,6 +543,7 @@ public partial class MainForm : Form
 
             SetRunning();
             SetStatus("已停止");
+            if (MainWindowOutOfSight) ShowBalloon("已停止", "引擎已停止，显存已释放");
         }
         finally { _stopping = false; }
     }
@@ -690,8 +718,13 @@ public partial class MainForm : Form
         Ui(() =>
         {
             if (gen != _benchRunGen || !_launch.IsRunning) return;
-            if (ok) SetStatus($"服务已就绪（{host}:{port}）", COk);
-            else    SetStatus($"服务 30 秒内未响应（{host}:{port}），可能仍在加载模型", CWarn);
+            if (ok)
+            {
+                SetStatus($"服务已就绪（{host}:{port}）", COk);
+                // 启动气泡说的是「正在加载…」，就绪这条是它的收尾 —— 同样只在看不见主窗时才发
+                if (MainWindowOutOfSight) ShowBalloon("服务已就绪", $"{host}:{port} 已可连接");
+            }
+            else SetStatus($"服务 30 秒内未响应（{host}:{port}），可能仍在加载模型", CWarn);
         });
     }
 
@@ -711,6 +744,15 @@ public partial class MainForm : Form
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
         BenchBtn.ForeColor = busy ? TextC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
+
+        // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
+        // 禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑 —— 所以这里可以放心 Enabled=false）
+        if (_trayToggle != null)
+        {
+            _trayToggle.Text    = busy ? "停止模型" : "启动模型";
+            _trayToggle.Enabled = busy || (_selEngine != null && _selModel != null);
+        }
+
         UpdateTitle();
     }
 
@@ -1012,5 +1054,12 @@ public partial class MainForm : Form
                 : failed       ? $"引擎异常退出（代码 {code}），详见日志"
                                : "引擎已退出（代码 0）",
                   failed ? CErr : CDim);
+
+        // 缩在托盘时引擎崩了原先完全无感（状态行在看不见的窗口里）。只报用户没主动停的那次：
+        // 主动停止在 OnStopClick 已经报过，再报一条是重复。
+        if (!userRequested && MainWindowOutOfSight)
+            ShowBalloon(failed ? "引擎异常退出" : "引擎已退出",
+                        failed ? $"退出代码 {code}，详见日志目录" : "退出代码 0",
+                        failed ? ToolTipIcon.Error : ToolTipIcon.Info);
     });
 }

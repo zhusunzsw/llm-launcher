@@ -56,6 +56,8 @@ llm-launcher/                    # 仓库根
 ├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
 ├── LlmLauncher/                 # 本工程（进 git）
 │   ├── LlmLauncher.csproj
+│   ├── LlmLauncher.slnx         # 解决方案（单工程）
+│   ├── Directory.Build.props    # TreatWarningsAsErrors=true（见下）
 │   ├── Program.cs
 │   ├── config.json              # 唯一一份，不复制到输出目录
 │   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
@@ -112,6 +114,10 @@ llm-launcher/                    # 仓库根
 **编码与行尾**：全程 UTF-8。真实 `.txt` 是 **CRLF 且行尾可能带空格**，解析时每个 token 先 `Trim()`。
 
 **`ImplicitUsings` 已关闭** → 每个 `.cs` 文件顶部都要显式写 `using`。
+
+**`Directory.Build.props`**：`TreatWarningsAsErrors=true`，把「0 警告」由构建强制（此前两处 CS8602 一路留到交付，
+因为没人拦）。放在 `LlmLauncher/` 而**不是仓库根** —— 仓库根的 props 会沿目录树被 `engines/` 下 vendored
+的第三方源码继承，不该拿本项目的规则去卡它们。
 
 ## 4. 端到端启动流程
 

@@ -20,7 +20,7 @@
    - 改代码/文档后执行 `git add` + `git commit`，提交信息说明本次改动内容。
    - 不空提交、不攒多个改动混一个提交；改动可被独立回滚。
 2. **每次改动后必须通过构建与功能验证，交付前确保验证通过**
-   - 交付前 `dotnet build LlmLauncher/LlmLauncher.csproj` 必须 0 错误（0 警告为佳），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
+   - 交付前 `dotnet build LlmLauncher/LlmLauncher.csproj` 必须 **0 错误 0 警告**（警告已由 `LlmLauncher/Directory.Build.props` 的 `TreatWarningsAsErrors` 升级为错误，构建会直接失败），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
    - 单测工程 `Tests/` 已按用户要求移除，不再恢复。
 3. **文档不复制源码** — 见「文档规则」。
 
@@ -41,7 +41,7 @@
 
 ## 当前状态
 - 全部功能已实现并交付。
-- 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` 0 错误 + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
+- 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 唯一未决项：CPU 温度在管理员权限下能否显示（本机 PawnIO 2.0.1.0 + LHM 0.9.6），需提权实测。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `config.json.bak` / `logs/` / `bench-history.csv`。
 

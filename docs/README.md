@@ -1,7 +1,7 @@
 # 文档索引（docs/）
 
 > 读者：所有人。**改任何文档之前先读这一页。**
-> 覆盖源码：本文不描述实现，只描述文档本身的组织与规则。
+> 覆盖源码：（无对应源码；本文只描述文档组织与规则）
 > 校对：随 `AGENTS.md` 一同更新。
 
 ## 这是什么
@@ -71,6 +71,7 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 > 校对：<7位 commit>
 ```
 `校对` 是**上次核对源码时的 commit**，不是本文档最后一次修改的 commit。
+不描述实现的页（本文、[`decisions.md`](decisions.md)、`history/`）`覆盖源码` 写 **`（无对应源码；…）`** —— 这个前缀是检查一的豁免标记，缺了会被误报。
 
 ### R6 新增功能 → 文档与代码同一个 commit
 沿用 [`AGENTS.md`](../AGENTS.md) 硬性规定 1。
@@ -84,6 +85,7 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 ```bash
 for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
   [ -f "$f" ] || continue
+  grep -q '^> 覆盖源码：（无对应源码' "$f" && continue   # 不描述实现的页豁免，见 R5
   c=$(sed -n 's/^> 校对：\([0-9a-f]\{7\}\).*/\1/p' "$f" | head -1)
   [ -n "$c" ] || continue
   hit=$(git diff --name-only "$c"..HEAD -- LlmLauncher/)

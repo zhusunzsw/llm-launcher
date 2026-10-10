@@ -63,13 +63,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
 | ② 模型 | `ModelLbl` `ModelCb` | Label + ComboBox | 只列**当前引擎格式**的模型；显示 `Model.Display`（相对模型根的路径，重名文件可区分） |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
-| ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出 |
+| ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「引擎输出会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。见 §2 的 z 序与 `Paint` 说明 |
-| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行** |
+| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
 | 托盘 | `_trayIcon` `_trayToggle` `_trayExit` | NotifyIcon + ToolStripMenuItem ×2 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」） |

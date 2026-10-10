@@ -435,6 +435,16 @@ public partial class MainForm : Form
 
         ParamBox.Text = sb.ToString();
 
+        // 左内边距：ParamBox 是**满宽**的（`Location.X = 0`，为的是与 LogBox 共用同一条左右基准、
+        // 两条竖滚动条对齐，见 Designer 注释），于是正文从窗体左缘起排 —— 实测 125% 下首个文字像素
+        // 在 x=12，比自己的标题「启动命令」（x=34）还靠左 22px，正文顶死在边框上。
+        // 用 SelectionIndent 只挪**文字**，不动控件几何：右移控件会破坏上面那条已记档的布局约束。
+        // LogicalToDeviceUnits 而非写死像素：125%/150% 下缩放的才是同一个视觉边距。
+        // 缩进是段落格式、不是空格，复制/导出不受影响。
+        ParamBox.SelectAll();
+        ParamBox.SelectionIndent = ParamBox.LogicalToDeviceUnits(16);
+        ParamBox.Select(0, 0);           // 收起选区：只读框也会把选区画成高亮
+
         // 首行「将执行」加粗提亮：它是启动前唯一必须核对的一行，要与下面的元数据/参数明细
         // 拉开层次（原先同色同字重，视线落不到真正要执行的命令上）。WordWrap 下命令行会折行，
         // 但按逻辑换行符取首行即可，折行处仍属同一段。
@@ -731,6 +741,10 @@ public partial class MainForm : Form
             // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
             LogBox.SelectionStart = LogBox.TextLength;
             LogBox.SelectionColor = LogClassify.Classify(line);
+            // 左内边距：LogBox 与 ParamBox 同为满宽井（Location.X = 0），不加就贴着窗体左缘（x=12），
+            // 比标题「运行日志」（x=34）还靠左。缩进是**段落**格式，新追加的行不会自动继承上面
+            // 设置过的那次缩进，所以必须在这里逐行设 —— 与上一行 SelectionColor 同一个位置、同一个道理。
+            LogBox.SelectionIndent = LogBox.LogicalToDeviceUnits(16);
 
             // KV 池容量在启动期打一次（capacity 行），之后可能被 2000 行裁切或「清空」冲掉，
             // 所以**边收边解析**并常驻。解析到了就不再重试（每行一次正则可接受，但没必要）。

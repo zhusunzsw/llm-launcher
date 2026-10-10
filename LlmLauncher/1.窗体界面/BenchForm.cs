@@ -13,29 +13,9 @@ namespace LlmLauncher;
 
 /// <summary>独立测速窗口（点主窗「测速」进入）：三级基准矩阵（快测/标准测/全面测）的
 /// 选项、过程日志、结果表与逐段速度曲线都在这里，不打扰主窗。
-/// 纯代码建窗体（同 EnvDialog 先例，不另写 Designer 文件）。</summary>
-public sealed class BenchForm : Form
+/// 界面（配色/字体/控件/布局）全在 BenchForm.Designer.cs，本文件只管功能。</summary>
+public sealed partial class BenchForm : Form
 {
-    // 主题色（与 MainForm.Designer 一致）
-    private static readonly Color FormBg  = Color.FromArgb(16, 19, 24);
-    private static readonly Color Surface = Color.FromArgb(23, 27, 34);
-    private static readonly Color Well    = Color.FromArgb(18, 21, 28);
-    private static readonly Color BorderC = Color.FromArgb(42, 48, 59);
-    private static readonly Color TextC   = Color.FromArgb(214, 219, 227);
-    private static readonly Color DimC    = Color.FromArgb(139, 148, 163);
-    private static readonly Color GreenC  = Color.FromArgb(63, 185, 80);
-    private static readonly Color RedC    = Color.FromArgb(248, 81, 73);
-    private static readonly Color StartBg = Color.FromArgb(35, 134, 54);
-    private static readonly Color StartBd = Color.FromArgb(46, 160, 67);
-    private static readonly Color StopBd  = Color.FromArgb(150, 66, 58);
-    private static readonly Color CInfo   = Color.FromArgb(154, 164, 178);
-    private static readonly Color CWarn   = Color.FromArgb(210, 153, 34);
-
-    private static readonly Font UiFont    = new("Microsoft YaHei UI", 9F);
-    private static readonly Font BoldFont  = new("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
-    private static readonly Font MonoFont  = new("Consolas", 9.5F);
-    private static readonly Font SmallFont = new("Microsoft YaHei UI", 8F);
-
     // 依赖（构造时注入）
     private readonly LauncherService _launch;        // 订阅 LogLine 喂引擎控制台行
     private readonly string _host;
@@ -65,59 +45,6 @@ public sealed class BenchForm : Form
     private const int LogTrimChunk = 200;        // 一次多裁几行，摊还前部删除的搬移成本
     private int _logLineCount;                   // RichTextBox 没有内建行数上限，自己记账
 
-    // 控件
-    private readonly RadioButton _rbFast = new() { Text = "快测", AutoSize = true };
-    private readonly RadioButton _rbStd  = new() { Text = "标准测", AutoSize = true };
-    private readonly RadioButton _rbFull = new() { Text = "全面测", AutoSize = true };
-    private readonly NumericUpDown _rounds = new() { Minimum = 1, Maximum = 10, Value = 3, Width = 52 };
-    private readonly Button _runBtn   = MakeBtn("开始", 96, StartBg, TextC, StartBd);
-    private readonly Button _stopBtn  = MakeBtn("停止", 70, Surface, RedC, StopBd);
-    private readonly Button _histBtn  = MakeBtn("打开历史CSV", 108, Surface, TextC, BorderC);
-    private readonly Label _statusLbl = new() { AutoSize = true, AutoEllipsis = true, ForeColor = DimC };
-
-    // 选项区标签：x/y 由 LayoutOptionRows() 在 OnLoad 里按实测宽度流式排（原因见该方法注释）
-    private readonly Label _lblLevel  = new() { Text = "级别", AutoSize = true, ForeColor = DimC };
-    private readonly Label _lblRounds = new() { Text = "轮数", AutoSize = true, ForeColor = DimC };
-    private readonly Label _lblCorpus = new() { Text = "语料", AutoSize = true, ForeColor = DimC };
-    private readonly Label _lblLadder = new() { Text = "长度阶梯", AutoSize = true, ForeColor = DimC };
-    private readonly Label _lblConc   = new() { Text = "并发", AutoSize = true, ForeColor = DimC };
-    private readonly Label _lvlHint = new()
-    {
-        AutoSize = true, ForeColor = DimC, Font = SmallFont,
-        Text = "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）",
-    };
-    private readonly Label _concHint = new()
-    {
-        AutoSize = true, ForeColor = DimC, Font = SmallFont,
-        Text = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队",
-    };
-
-    private readonly CheckBox _ckCount = new() { Text = "数数字", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckRand  = new() { Text = "随机四位数", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckProse = new() { Text = "散文", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckCustom = new() { Text = "自定义", AutoSize = true };
-    private readonly CheckBox _ck128  = new() { Text = "pp128", AutoSize = true };
-    private readonly CheckBox _ck4k   = new() { Text = "pp4k", AutoSize = true, Checked = true };
-    private readonly CheckBox _ck16k  = new() { Text = "pp16k", AutoSize = true, Checked = true };
-    private readonly CheckBox _ck64k  = new() { Text = "pp64k", AutoSize = true };
-    private readonly CheckBox _ckShort = new() { Text = "短出128", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckCc2 = new() { Text = "×2路", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckCc4 = new() { Text = "×4路", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckCc8 = new() { Text = "×8路", AutoSize = true };
-    private readonly CheckBox _ckReuse  = new() { Text = "复用测试", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckPaging = new() { Text = "超窗换页", AutoSize = true, Checked = true };
-    private readonly CheckBox _ckGpu    = new() { Text = "GPU采样", AutoSize = true, Checked = true };
-
-    private readonly RichTextBox _log = new()
-    {
-        Dock = DockStyle.Fill, ReadOnly = true, WordWrap = false, DetectUrls = false,
-        BackColor = Well, ForeColor = CInfo, BorderStyle = BorderStyle.None, Font = MonoFont,
-    };
-    private readonly DataGridView _grid = new();
-    private readonly ToolTip _tip = new();
-    private readonly Panel _curvePanel = new() { Dock = DockStyle.Fill, BackColor = Well };
-    private readonly Label _curveTitle = new() { AutoSize = true, ForeColor = DimC, Font = BoldFont };
-
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
     public BenchForm(LauncherService launch, string host, int port, string engineName, string engineDisplay,
@@ -137,18 +64,11 @@ public sealed class BenchForm : Form
         _kvPool = kv ?? 16384;
         _kvFromEngine = kv != null;
 
-        Text = $"测速 — {_engineDisplay} · {_modelDisplay}";
-        StartPosition = FormStartPosition.CenterParent;
-        Font = UiFont;
-        BackColor = FormBg;
-        ForeColor = TextC;
-        ClientSize = new Size(1080, 760);
-        MinimumSize = new Size(880, 540);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96F, 96F);
+        InitializeComponent();
 
-        BuildUi();
-        _rounds.Value = Math.Clamp(_cfg.Rounds, 1, 10);   // config「测速.rounds」；UI 可临时调
+        Text = $"测速 — {_engineDisplay} · {_modelDisplay}";   // 随注入的引擎/模型变，不能放 Designer
+        _rounds.Value = Math.Clamp(_cfg.Rounds, 1, 10);        // config「测速.rounds」；UI 可临时调
+        if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
         UpdateLevelEnable();
 
         _launch.LogLine += OnEngineLine;
@@ -164,138 +84,6 @@ public sealed class BenchForm : Form
         _grid.SelectionChanged += OnGridSelectionChanged;
         _curvePanel.Paint += OnCurvePaint;
 
-        AppendLog($"就绪：http://{_host}:{_port} · KV 池 {_kvPool:N0} tok（{_kvFromEngineOrDefault()}"
-                + $" · 轮数 {(int)_rounds.Value}（预热 1 轮自动丢弃）· 语料口径 = 数数字可预测 / 随机数不可预测 / 散文居中");
-    }
-
-    private string _kvFromEngineOrDefault() => _kvFromEngine ? "取自 capacity 行" : "默认值，capacity 行未见";
-
-    // ================= UI 构建 =================
-
-    private void BuildUi()
-    {
-        var top = new Panel { Dock = DockStyle.Top, Height = 140, BackColor = FormBg };
-
-        // 第 1~3 行：这里只挂控件，x 全交给 OnLoad 的 LayoutOptionRows() 按实测宽度流式排。
-        // 绝不写死坐标——历史 bug：坐标是按 96dpi 手排的，125%/150% 屏上 AutoSize 宽度随字体涨
-        // 25%~50%，写死的 x 不涨 → 8px 间距被吃光，勾选框互相盖住（「散文」只剩一条缝）。
-        _rbStd.Checked = true;
-        StyleNum(_rounds);
-        if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
-
-        // 第 4 行：按钮 + 状态（面板高 140：三按钮统一 28 高 @ y=106，底边 134 + 6px 余量）
-        _runBtn.Size = new Size(96, 28); _runBtn.Location = new Point(16, 106);
-        _stopBtn.Size = new Size(70, 28); _stopBtn.Location = new Point(120, 106);
-        _histBtn.Size = new Size(108, 28); _histBtn.Location = new Point(198, 106);
-        _statusLbl.Location = new Point(330, 110);
-
-        foreach (var c in new Control[] { _lblLevel, _rbFast, _rbStd, _rbFull, _lblRounds, _rounds, _lvlHint,
-                 _lblCorpus, _ckCount, _ckRand, _ckProse, _ckCustom, _lblLadder, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
-                 _lblConc, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu, _concHint,
-                 _runBtn, _stopBtn, _histBtn, _statusLbl })
-        {
-            if (c is RadioButton or CheckBox) { c.ForeColor = TextC; c.BackColor = FormBg; }
-            top.Controls.Add(c);
-        }
-
-        // 过程日志：标题独立 Top 停靠条（同主窗 LogHead 结构）。
-        // 不能用浮动 Label + Fill 内衬：Fill 面板先加入 = z 序最前，会把浮动标题整个盖住。
-        // Fill：日志拿中间全部剩余高度（结果表只占「表头 + 6 行」，其余都归日志）。
-        var logPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
-        var logHead = new Panel { Dock = DockStyle.Top, Height = 30, BackColor = FormBg };
-        var logTitle = new Label { Text = "过程", AutoSize = true, ForeColor = DimC, Font = BoldFont, Location = new Point(16, 7) };
-        logHead.Controls.Add(logTitle);
-        var logSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
-        logPanel.Controls.Add(_log);       // Fill 先加
-        logPanel.Controls.Add(logHead);    // Top 后加
-        logPanel.Controls.Add(logSep);     // Top 最末 = 最先停靠 = 区顶 1px 分隔线
-
-        // 结果表
-        BuildGrid();
-
-        // 曲线区：标题同样独立 Top 停靠条
-        var curveWrap = new Panel { Dock = DockStyle.Bottom, Height = 188, BackColor = FormBg };
-        var curveHead = new Panel { Dock = DockStyle.Top, Height = 24, BackColor = FormBg };
-        _curveTitle.Location = new Point(16, 5);
-        _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
-        curveHead.Controls.Add(_curveTitle);
-        var curveSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
-        curveWrap.Controls.Add(_curvePanel);   // Fill 先加
-        curveWrap.Controls.Add(curveHead);     // Top 后加
-        curveWrap.Controls.Add(curveSep);      // Top 最末 = 区顶 1px 分隔线
-
-        // 结果表：外包一层，区顶同样加 1px 分隔线。高度 = 表头 + 6 行（OnLoad 实测后定，见 LayoutGridArea）
-        var gridWrap = new Panel { Dock = DockStyle.Top, Height = 143, BackColor = FormBg };
-        var gridSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderC };
-        gridWrap.Controls.Add(_grid);      // Fill 先加
-        gridWrap.Controls.Add(gridSep);    // Top 后加
-
-        // Dock 逆 z 序（最后加入的最先停靠）：top、gridWrap 依次吃顶部，curveWrap 吃底部，
-        // logPanel(Fill) 拿中间全部剩余 —— 日志是空间优先方。
-        Controls.Add(logPanel);
-        Controls.Add(gridWrap);
-        Controls.Add(curveWrap);
-        Controls.Add(top);
-
-        _stopBtn.ForeColor = DimC;   // 未运行时灰
-    }
-
-    private void BuildGrid()
-    {
-        _grid.Dock = DockStyle.Fill;   // 关键：Fill 占中间剩余区（漏了它表格就以默认尺寸浮在左上角，盖住选项区）
-        _grid.BackgroundColor = Well;
-        _grid.BorderStyle = BorderStyle.None;
-        _grid.GridColor = BorderC;
-        _grid.EnableHeadersVisualStyles = false;
-        _grid.ReadOnly = true;
-        _grid.AllowUserToAddRows = false;
-        _grid.AllowUserToDeleteRows = false;
-        _grid.AllowUserToResizeRows = false;
-        _grid.RowHeadersVisible = false;
-        _grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-        _grid.MultiSelect = false;
-        _grid.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
-        _grid.ScrollBars = ScrollBars.Both;   // 行多竖向滚、窗口窄了横向滚（用户要求上下左右都能滚）
-        _grid.RowTemplate.Height = 20;        // 26→20：结果行压扁，省下的高度全给过程日志
-        _grid.ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle
-        {
-            BackColor = Surface, ForeColor = DimC, SelectionBackColor = Surface, SelectionForeColor = DimC,
-            Font = SmallFont, Padding = new Padding(4, 2, 4, 2),
-        };
-        _grid.DefaultCellStyle = new DataGridViewCellStyle
-        {
-            BackColor = Well, ForeColor = Color.FromArgb(201, 209, 220),
-            SelectionBackColor = Surface, SelectionForeColor = TextC, Font = UiFont,
-            Padding = new Padding(4, 2, 4, 2),
-        };
-
-        void Col(string name, int width, DataGridViewContentAlignment align = DataGridViewContentAlignment.MiddleRight)
-        {
-            _grid.Columns.Add(name, name);
-            _grid.Columns[^1].Width = width;
-            _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
-            _grid.Columns[^1].DefaultCellStyle.Alignment = align;
-        }
-        Col("场景", 140, DataGridViewContentAlignment.MiddleLeft);
-        // 「语料」列已删：场景名本身以语料开头，信息重复且 62px 还放不下「随机四位数」
-        Col("题面tok", 56);
-        Col("出tok", 46);   // 实际完成中位（非上限）
-        Col("并发", 44);    // 38→44：8pt 两汉字 + 左右各 4px Padding 需 ≥40px，否则表头截成「并…」
-        Col("轮数", 44);
-        Col("TTFT中位ms", 72);
-        Col("prefill中位", 72);
-        Col("decode中位", 72);
-        Col("decode最优", 66);
-        Col("decodeP95", 66);
-        Col("投机接受", 100);
-        Col("cache%", 48);
-        // 备注列固定宽（原来 Fill：把剩余宽度全吸收，总宽永远等于视口 → 横向滚动条永远不出现）。
-        // 全文靠 Tooltip 看，这里 240 够放常见备注。
-        _grid.Columns.Add("备注", "备注");
-        _grid.Columns[^1].Width = 240;
-        _grid.Columns[^1].SortMode = DataGridViewColumnSortMode.NotSortable;
-        _grid.Columns[^1].DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
-
         // 备注列全文用 Tooltip 展示（⚠ 警告文本最长 40+ 字符，列宽放不下）。
         // 每次进入单元格都显式 SetToolTip（非备注列传 null 清空）：
         // 若只在「备注」时设、其它时候不清，旧提示会残留到超时（默认 500ms），
@@ -308,7 +96,12 @@ public sealed class BenchForm : Form
             _tip.SetToolTip(_grid, val);
         };
         _grid.CellMouseLeave += (_, _) => _tip.SetToolTip(_grid, null);
+
+        AppendLog($"就绪：http://{_host}:{_port} · KV 池 {_kvPool:N0} tok（{_kvFromEngineOrDefault()}"
+                + $" · 轮数 {(int)_rounds.Value}（预热 1 轮自动丢弃）· 语料口径 = 数数字可预测 / 随机数不可预测 / 散文居中");
     }
+
+    private string _kvFromEngineOrDefault() => _kvFromEngine ? "取自 capacity 行" : "默认值，capacity 行未见";
 
     // ================= 布局（OnLoad 里按实测尺寸排，不写死缩放坐标） =================
 
@@ -360,19 +153,6 @@ public sealed class BenchForm : Form
             (_ck128, 43), (_ck4k, 43), (_ck16k, 43), (_ck64k, 43), (_ckShort, 43));
         Row((_lblConc, 79), (_ckCc2, 75), (_ckCc4, 75), (_ckCc8, 75), (_ckReuse, 75), (_ckPaging, 75),
             (_ckGpu, 75), (_concHint, 79));
-    }
-
-    private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd) => new()
-    {
-        Text = text, Size = new Size(w, 28),
-        FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
-        Font = new Font("Microsoft YaHei UI", 9.5F),   // 9→9.5：对齐主窗按钮字号
-    };
-
-    private static void StyleNum(NumericUpDown n)
-    {
-        n.BackColor = Surface; n.ForeColor = TextC; n.BorderStyle = BorderStyle.FixedSingle;
-        n.Font = UiFont;
     }
 
     private void UpdateLevelEnable()

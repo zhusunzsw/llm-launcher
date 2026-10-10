@@ -19,7 +19,7 @@ static class Program
         Application.EnableVisualStyles();
         // 必须先于 SetColorMode —— 顺序反过来时，第二个实例会在这行抛
         // InvalidOperationException「SetCompatibleTextRenderingDefault 只能在创建第一个 IWin32Window 之前调用」
-        // 而带非零退出码死掉（实测：SetColorMode 会先把窗口机制带起来）。这是模板默认顺序，不要调换。
+        // 而带非零退出码（0xE0434352）死掉。这是模板默认顺序，不要调换。
         Application.SetCompatibleTextRenderingDefault(false);
         // 深色主题：让「由系统绘制、WinForms 改不动」的那几处跟着走深色 ——
         // DropDownList 下拉框（不加这行恒为白底 #fdfdfd）、RichTextBox 滚动条（恒为浅灰 #f0f0f0）、

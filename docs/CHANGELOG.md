@@ -6,6 +6,28 @@
 
 ---
 
+## 2026-10-10 — 引擎与模型移出仓库，仓库只留启动器本身
+
+- **背景（用户要求）**：仓库里混着 192G `engines/` 与 98G `models/`，「工作区里应当只有启动器这个项目本身」。
+  用户指定新根 `C:\Local_Llm`。
+- **执行**：`engines/` `models/` 同卷 rename 到 `C:\Local_Llm\`（瞬间完成，非复制）。迁移后核对：5 个引擎 exe
+  全部仍在、5 个 `.ninfer` + 5 个非 mmproj `.gguf` 计数与体积不变。
+- **配置**：`LlmLauncher/config.json` 与进 git 的 `config.json.example` 各 16 处 `C:\llm-launcher\...`
+  改为 `C:\Local_Llm\...`（三个目录键 + 5 条 `exe路径`）。`engines/strata/Strata-main/` 下 8 个自引用文本文件
+  同步改根（两个历史 `.log` 留着不动）。
+- **模型 `.txt` 不用手改**：`ParamService.ResolveByTail` 按「相对路径尾」匹配重写绝对路径，旧根失效也能自愈
+  —— 用 Python 复刻该算法扫过全部 `.txt` 验证：`C:\llama.cpp\...` 与 `C:\llm-launcher\models\...` 两类旧根
+  均正确重写到 `C:\Local_Llm\...`。唯一没重写的是 `kvmem/` 那个 mmproj 参数，它的路径多了一段 `models\`
+  （迁移前就解析不到，**非本次回归**），且 `.txt` 是只读设计，不改。
+- **文档同步**：`AGENTS.md`（新增「引擎与模型不在仓库内」一条 + Git 条改写）、`docs/architecture.md`
+  （目标第 1/2 条、分层图、结构树删掉 `engines/` `models/` 两行、exe 定位后补一段说明）、
+  `docs/reference/config.md`（`引擎目录` 示例路径、exe 重名举例）、`docs/reference/params.md`
+  （§2.4 的「旧路径存在」论据已失效，改为「旧根都已不存在」）、`docs/decisions.md`（已定项 6）。
+- **`.gitignore` 不动**：`engines/` `models/` 两条规则保留，作用从「忽略这两个目录」变成「防止大文件被误放回仓库」。
+- 验证：`dotnet build` 0 警告 0 错误；防漂检查一/检查二 0 输出；R1/R3/R7 通过。
+
+---
+
 ## 2026-10-10 — `config.json` 移出 git，改由模板 `config.json.example` 进入
 
 - **背景**：`docs/reference/config.md` §0 一直写「（**进 git**，不复制到输出目录）」，但 `.gitignore` 里

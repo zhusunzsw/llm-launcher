@@ -3,6 +3,7 @@
 ## 项目
 - 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，唯一 NuGet 包 = LibreHardwareMonitorLib）
 - 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
+- **引擎与模型不在仓库内** —— 本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的 `引擎目录` / `模型目录` / `模板目录` 三个绝对路径键指向。仓库只留启动器本身
 - 工程目录：`LlmLauncher/LlmLauncher.csproj`
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型 → 读取同名参数文件 → 确认 → 启动 → 流式日志 → 停止；
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）；
@@ -14,7 +15,7 @@
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
 - 文档：见下方「文档地图」；变更历史见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
-- Git：仓库已初始化（`main` 分支），`models/` `engines/` 被 `.gitignore` 忽略
+- Git：仓库已初始化（`main` 分支）；`.gitignore` 仍保留 `models/` `engines/` 规则，防止大文件被误放回仓库
 
 ## 硬性规定（必须遵守）
 1. **每次改动后必须创建对应的 Git commit** — 便于追踪和回滚。

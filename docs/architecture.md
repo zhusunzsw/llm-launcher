@@ -7,8 +7,8 @@
 ## 0. 目标与边界
 
 **目标（图形化界面，手动选择 + 启动）**：
-1. 读取 `engines/` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动，可任意增删）；
-2. 读取 `models/` 中的**多个模型** → 界面下拉手动选择（两种格式：`.gguf` / `.ninfer`）；
+1. 读取 `引擎目录` 中的**多个推理引擎** → 界面下拉手动选择（配置驱动，可任意增删）；
+2. 读取 `模型目录` 中的**多个模型** → 界面下拉手动选择（两种格式：`.gguf` / `.ninfer`）；
 3. 读取模型的**同名参数文件** `.txt` → 只读展示（规范化后的结果）；
 4. 选择引擎 + 模型后**必须能对应上**（按格式过滤）→ 确认 → 启动 → 流式日志 → 停止。
 
@@ -41,8 +41,8 @@
 └───┬────────────────────────────────┬─────────┘
     │ 读文件 / 起进程                 │
 ┌───▼──────────────┐          ┌──────▼────────────┐
-│ engines/ models/ │          │ 子进程 llama-server │
-│ (git 忽略)        │          │ / ninfer-serve      │
+│ 引擎目录/模型目录  │          │ 子进程 llama-server │
+│ (仓库外，绝对路径) │          │ / ninfer-serve      │
 └──────────────────┘          └─────────────────────┘
 ```
 
@@ -51,9 +51,7 @@
 ## 2. 工程结构
 
 ```
-llm-launcher/                    # 仓库根
-├── engines/                     # git 忽略 · 引擎都放这里（目录名随版本变）
-├── models/                      # git 忽略 · .gguf + .ninfer + 同名 .txt（递归；排除 mmproj-*）
+llm-launcher/                    # 仓库根（**只放启动器本身**）
 ├── LlmLauncher/                 # 本工程（进 git）
 │   ├── LlmLauncher.csproj · LlmLauncher.slnx · Directory.Build.props（TreatWarningsAsErrors，见下）
 │   ├── Program.cs
@@ -93,6 +91,10 @@ llm-launcher/                    # 仓库根
 同名 exe 重名问题真实存在（历史上 `engines/ninfer/` 下曾有两个 `ninfer-serve.exe`），
 所以各引擎的 `exe路径` 显式钉到具体目录。
 
+> **引擎与模型不在仓库内**：本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的
+> `引擎目录` / `模型目录` / `模板目录` 三个绝对路径键指向。仓库根只留 `LlmLauncher/` 与 `docs/`。
+> `.gitignore` 仍留着 `engines/` `models/` 两条规则，是防止大文件被误放回仓库的兜底。
+
 ## 3. 技术栈与运行环境
 
 | 层 | 选型 | 说明 |
@@ -114,7 +116,7 @@ llm-launcher/                    # 仓库根
 **`ImplicitUsings` 已关闭** → 每个 `.cs` 文件顶部都要显式写 `using`。
 
 **`Directory.Build.props`**：`TreatWarningsAsErrors=true`，把「0 警告」由构建强制（此前两处 CS8602 一路留到交付，
-因为没人拦）。放在 `LlmLauncher/` 而**不是仓库根** —— 仓库根的 props 会沿目录树被 `engines/` 下 vendored
+因为没人拦）。放在 `LlmLauncher/` 而**不是仓库根** —— 仓库根的 props 会沿目录树被引擎目录下 vendored
 的第三方源码继承，不该拿本项目的规则去卡它们。
 
 ## 4. 端到端启动流程

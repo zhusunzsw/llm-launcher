@@ -74,8 +74,9 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 > 只按后缀判断会把值删掉，留下悬空的 `--mmproj`。处理顺序也重要 —— **先查 `PathValueFlags`，再查模型 flag**。
 
 ### 2.4 路径重写（`RewritePaths` + `ResolveByTail`）—— 按「相对路径尾」匹配
-**不是**「先判断旧文件还在不在」。证据：`C:\llama.cpp` 目录**存在**，但它下面 `models\` 和 `templates\`
-**都不存在** —— 靠 `File.Exists` 决定「要不要重写」是碰运气。
+**不是**「先判断旧文件还在不在」。证据：`.txt` 里那些旧根路径（`C:\llama.cpp\...`、
+`C:\llm-launcher\models\...`）在本机**都已经不存在** —— 靠 `File.Exists` 决定「要不要重写」是碰运气；
+而且迁移引擎/模型目录后旧根必然全失效，只有尾匹配能自愈。
 
 算法：把路径拆段（丢掉盘符与空段），从**长到短**逐级 `Path.Combine(root, 尾 k 段)` 试 `File.Exists`，
 第一个命中即为新路径。根目录依次取 `模型目录`、`模板目录`，先到先得。

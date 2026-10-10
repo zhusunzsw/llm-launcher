@@ -33,6 +33,10 @@ public partial class MainForm : Form
     /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。</summary>
     private (string Name, string Display, string ModelDisplay, string Host, int Port, string? ApiKey)? _benchSnapshot;
 
+    /// <summary>正在运行的模型显示名（标题栏/托盘用）。与 _benchSnapshot 分开：后者在参数里没写
+    /// --host/--port 时恒为 null（无法测速），但引擎照样在跑，标题不能因此不显示模型名。</summary>
+    private string? _runningModelDisplay;
+
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
     private Engine? _selEngine;
@@ -110,7 +114,7 @@ public partial class MainForm : Form
 
         _trayIcon = new NotifyIcon
         {
-            Text   = "大模型启动器",
+            Text   = BaseTitle,   // 运行后由 UpdateTitle() 追加模型名
             Icon   = Icon ?? SystemIcons.Application,
             ContextMenuStrip = menu,
             Visible = true,
@@ -448,6 +452,7 @@ public partial class MainForm : Form
             _benchSnapshot = hp == null ? null
                 : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
                    FindApiKey(args));
+            _runningModelDisplay = _selModel.Display;
 
             SetRunning();
             SetStatus("运行中", COk);
@@ -675,7 +680,22 @@ public partial class MainForm : Form
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
         BenchBtn.ForeColor = busy ? TextC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
+        UpdateTitle();
     }
+
+    /// <summary>标题栏与托盘提示带上**正在运行**的模型名。
+    /// 运行期两个下拉不禁用，改选后界面各处说的都是「下次启动」；标题若只说「本地大模型启动器」，
+    /// 切到别的窗口/缩进托盘后就再也认不出跑的是哪个模型（原先只有 _benchSnapshot 知道）。
+    /// 未运行时回到基础标题，不留上一次的名字。</summary>
+    private void UpdateTitle()
+    {
+        var running = _launch.IsRunning ? _runningModelDisplay : null;
+        var title = running == null ? BaseTitle : $"{BaseTitle} — {running}";
+        Text = title;
+        if (_trayIcon != null) _trayIcon.Text = title;
+    }
+
+    private const string BaseTitle = "本地大模型启动器";
 
     /// <summary>状态文字默认灰（提示类文案）；强调型状态用带色重载——过渡黄、运行绿、失败红。
     /// 原先文字恒灰、只有圆点变色，运行中/启动失败都得靠圆点间接读。</summary>
@@ -856,6 +876,7 @@ public partial class MainForm : Form
     private void OnEngineExited(int code, bool userRequested) => Ui(() =>
     {
         _benchSnapshot = null;   // 进程已退出：口径快照随之作废（下次启动重新定格）
+        _runningModelDisplay = null;
         SetRunning();
         // 引擎被 taskkill 时退出代码同样是 1，所以「主动停止」不能靠代码判定 —— 否则每次按
         // 「停止」都以红点 + 失败文案收场（实测 logs/ 全部 10 个日志退出码都是 1）。

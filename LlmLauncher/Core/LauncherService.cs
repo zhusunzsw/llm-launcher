@@ -26,7 +26,7 @@ public sealed class LauncherService : IDisposable
         get { lock (_gate) return _startedAt is { } t ? DateTime.Now - t : null; }
     }
 
-    /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 §9）</summary>
+    /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 docs/modules/launch.md）</summary>
     public event Action<string>? LogLine;
 
     /// <summary>子进程退出时触发。**在后台线程**，参数 = 退出代码</summary>

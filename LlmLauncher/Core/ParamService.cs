@@ -139,7 +139,7 @@ public sealed class ParamService
         t.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
         t.EndsWith(".ninfer", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>把绝对路径重写到当前配置根目录（规则见 §7.1 第 5 条）。</summary>
+    /// <summary>把绝对路径重写到当前配置根目录（规则见 docs/reference/params.md 的「路径重写」）。</summary>
     private static List<string> RewritePaths(List<string> tokens, string modelRoot,
                                              string templateRoot, Param param)
     {

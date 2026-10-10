@@ -90,7 +90,7 @@ public partial class MainForm : Form
             if (!IsDisposed) CopyBtn.Text = "复制";
         };
 
-        // 这两个事件在**后台线程**触发（见 §8），必须切回 UI 线程
+        // 这两个事件在**后台线程**触发（见 docs/modules/launch.md），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
         _launch.Exited  += OnEngineExited;
 
@@ -190,7 +190,7 @@ public partial class MainForm : Form
         var prevEngineName = _selEngine?.Name ?? NullIfEmpty(_ui.Engine);
         var prevModelPath  = _selModel?.Path  ?? PathFromModelKey(_ui.Model);
 
-        _cfg.Reload();   // 刷新 = 重读 config.json（§9.1），再重扫引擎目录
+        _cfg.Reload();   // 刷新 = 重读 config.json（见 docs/reference/config.md），再重扫引擎目录
         _engines = _eng.GetEngines(_cfg.Current);
 
         EngineCb.Items.Clear();
@@ -383,8 +383,8 @@ public partial class MainForm : Form
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
 
-        // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 §8 的 BuildArgs
-        // 及 Start 里的 psi.Environment 同源，不另写一份
+        // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 docs/modules/launch.md 的
+        // BuildArgs 及 Start 里的 psi.Environment 同源，不另写一份
         var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam);
         var src = _selParam is { HasFile: true } ? _selParam.SourceFile : "无同名 .txt → 引擎默认参数";
         var env = _cfg.GetModelEnv(_selModel.Path);

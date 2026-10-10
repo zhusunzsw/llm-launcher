@@ -26,7 +26,7 @@ public sealed class ModelConfig
     [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
 }
 
-/// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」：
+/// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」（外部文档，未入库）：
 /// 数数字语料（可预测输出 ⇒ 投机头 mtp/dflash2 全速发挥）+ 1000 token 出 + temperature 0 +
 /// 关思考——散文/思考题面实测会把 decode 拉低 3~6 倍（投机接受率 91.5% vs 28.8%）。
 /// prompt 非空 = 自定义语料（测速窗「自定义」勾选项）；model 缺省不发给引擎

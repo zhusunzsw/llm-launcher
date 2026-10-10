@@ -399,7 +399,7 @@ public sealed class BenchmarkService
         return null;
     }
 
-    /// <summary>req#N done 行解析结果（白皮书 §9.5 行格式；字段缺失 = -1 / 空串）。</summary>
+    /// <summary>req#N done 行解析结果（外部 NInfer 复现白皮书 §9.5 行格式，白皮书未入库；字段缺失 = -1 / 空串）。</summary>
     private sealed class EngineDone
     {
         public double TtftMs { get; set; } = -1;

@@ -3,7 +3,7 @@ using System.Text;
 
 namespace LlmLauncher.Core;
 
-/// <summary>测速语料种类。三语料对照才能说清投机解码的真实收益（白皮书 §6.2：
+/// <summary>测速语料种类。三语料对照才能说清投机解码的真实收益（外部白皮书 §6.2，未入库：
 /// 数数字（可预测）draft 12 → 600 tok/s，随机四位数（不可预测）→ 184 tok/s，散文居中）。</summary>
 public enum BenchCorpus { Counting, RandomDigits, Prose, Custom }
 

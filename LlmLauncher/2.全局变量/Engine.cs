@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace LlmLauncher.Data;
@@ -25,4 +26,9 @@ public sealed class Engine
 
     /// <summary>引擎默认参数（**无同名 .txt 时**才用；来自 config.json）</summary>
     public IReadOnlyList<string> DefaultArgs { get; init; } = new List<string>();
+
+    /// <summary>是否 llama.cpp 系（gguf）。**唯一的引擎族判据** ——
+    /// 测速窗据此决定发不发 <c>stream_options.include_usage</c>，<see cref="Core.LiveGenParser"/>
+    /// 据此选解析族（同一规则：只有 ninfer 不是 llama 系）。别在别处再写一份按名字判的。</summary>
+    public bool IsLlamaFamily => !ModelFormat.Equals("ninfer", StringComparison.OrdinalIgnoreCase);
 }

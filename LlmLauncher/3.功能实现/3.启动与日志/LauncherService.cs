@@ -65,8 +65,9 @@ public sealed class LauncherService : IDisposable
             args.Add(engine.ModelArgFlag);
         args.Add(model.Path);
 
-        // 二选一：有同名 .txt 只用 .txt；没有才用引擎默认参数
-        if (param != null && param.HasFile)
+        // 二选一：有同名 .txt **且解析出参数**才只用 .txt；没有（或空/全注释）才用引擎默认参数。
+        // 只看 HasFile 会让 0 字节/全注释的 .txt 把 --host/--port/--ngl 整体吞掉。
+        if (param is { HasFile: true, Args.Count: > 0 })
             args.AddRange(param.Args);
         else
             args.AddRange(engine.DefaultArgs);

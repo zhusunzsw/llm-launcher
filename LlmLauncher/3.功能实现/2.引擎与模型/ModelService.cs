@@ -6,13 +6,18 @@ using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
-/// <summary>模型枚举 + 引擎对应。</summary>
+/// <summary>模型枚举 + 引擎对应。枚举失败不抛异常，但**不再静默** —— 记进 <see cref="Warnings"/>，
+/// 与 EngineService / ConfigService 同一套策略（静默返回空会让用户看到「没模型」却不知为什么）。</summary>
 public sealed class ModelService
 {
+    /// <summary>上一次 <see cref="GetModels"/> 的告警（每次调用先清空）。</summary>
+    public List<string> Warnings { get; } = new();
+
     /// <summary>列出某引擎可用的模型：在同一模型根下递归扫描，按引擎格式过滤。</summary>
     public List<Model> GetModels(string modelRoot, Engine engine)
     {
         var res = new List<Model>();
+        Warnings.Clear();
         if (engine == null || string.IsNullOrWhiteSpace(engine.ModelFormat)) return res;
         if (string.IsNullOrWhiteSpace(modelRoot) || !Directory.Exists(modelRoot)) return res;
 
@@ -24,9 +29,11 @@ public sealed class ModelService
             fileList = Directory.EnumerateFiles(modelRoot, pattern, SearchOption.AllDirectories)
                 .ToList();
         }
-        catch
+        catch (Exception ex)
         {
-            // 目录枚举失败（IOException/UnauthorizedAccessException）→ 静默返回空，不崩 UI
+            // 目录枚举失败（IOException/UnauthorizedAccessException）→ 返回空列表，不崩 UI，
+            // 但要让用户知道是「扫不动」而不是「真没有」
+            Warnings.Add($"扫描模型目录失败（{modelRoot}）：{ex.Message}");
             return res;
         }
 

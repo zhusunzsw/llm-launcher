@@ -316,13 +316,6 @@ public sealed class BenchmarkService
     /// <summary>当前行序号（做水位用）。</summary>
     public long CurrentSeq() { lock (_logGate) return _seq; }
 
-    /// <summary>缓冲区快照（最早到最新）。BenchForm 开窗时喂入主窗日志历史后，
-    /// 用它解析 capacity 等启动期读数。</summary>
-    public List<string> SnapshotLines()
-    {
-        lock (_logGate) return _engineLines.Select(x => x.Line).ToList();
-    }
-
     /// <summary>统计 sinceSeq 之后出现过多少条 kvmem_score: SELECT 行（超窗换页在跑的判据；
     /// 题面小于窗口时本来就没有，不是故障）。</summary>
     public int CountSelectLines(long sinceSeq)

@@ -21,7 +21,7 @@ public sealed partial class BenchForm : Form
     private readonly string _host;
     private readonly int _port;
     private readonly string _engineDisplay;
-    private readonly string _engineName;             // 判 llama 系（发 stream_options）
+    private readonly bool _isLlamaFamily;             // 引擎族（Engine.IsLlamaFamily）：决定发不发 stream_options
     private readonly string _modelDisplay;
     private readonly string? _apiKey;               // 启动参数里的 --api-key；null = 引擎未开鉴权
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
@@ -47,22 +47,23 @@ public sealed partial class BenchForm : Form
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
-    public BenchForm(LauncherService launch, string host, int port, string engineName, string engineDisplay,
+    public BenchForm(LauncherService launch, string host, int port, bool isLlamaFamily, string engineDisplay,
                      string modelDisplay, BenchmarkConfig cfg, string appRoot, string[] existingLog,
-                     string? apiKey = null)
+                     int? kvCapacity = null, string? apiKey = null)
     {
         _launch = launch;
         _host = host; _port = port;
-        _engineName = engineName; _engineDisplay = engineDisplay;
+        _isLlamaFamily = isLlamaFamily; _engineDisplay = engineDisplay;
         _modelDisplay = modelDisplay;
         _apiKey = apiKey;
         _cfg = cfg; _appRoot = appRoot;
 
-        // 引擎历史行先喂给收集器（capacity 行在启动期就打过了，窗体后开拿不到实时行）
+        // 引擎历史行先喂给收集器（实时行只能收到开窗之后的）
         foreach (var l in existingLog) _svc.OfferEngineLine(l);
-        var kv = BenchmarkService.ParseKvCapacity(_svc.SnapshotLines());
-        _kvPool = kv ?? 16384;
-        _kvFromEngine = kv != null;
+        // KV 池容量由主窗在启动期边收边解析后传入（capacity 行可能已被 2000 行裁切或「清空」冲掉，
+        // 现从 existingLog 里找会静默退回 16384）。传 null 才退回默认值。
+        _kvPool = kvCapacity ?? 16384;
+        _kvFromEngine = kvCapacity != null;
 
         InitializeComponent();
 
@@ -171,6 +172,14 @@ public sealed partial class BenchForm : Form
     {
         if (_running) return;
 
+        // 上一轮结果先清空：_results 与 _grid.Rows 是并行累积的，只增不清会让第二次运行的
+        // 表格行数翻倍，OnGridSelectionChanged 用 idx 取 _results 时会取到上一轮的行 → 曲线错位。
+        _results.Clear();
+        _grid.Rows.Clear();
+        _curve = null;
+        _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";   // 同 Designer 初值
+        _curvePanel.Invalidate();
+
         var o = new BenchOptions
         {
             Level = _rbFast.Checked ? BenchLevel.Fast : _rbStd.Checked ? BenchLevel.Standard : BenchLevel.Full,
@@ -179,7 +188,7 @@ public sealed partial class BenchForm : Form
             MaxTokens = _cfg.MaxTokens,
             TimeoutSeconds = _cfg.TimeoutSeconds,
             ReasoningEffort = string.IsNullOrWhiteSpace(_cfg.ReasoningEffort) ? "" : _cfg.ReasoningEffort,
-            SendStreamOptions = _engineName.Contains("llama", StringComparison.OrdinalIgnoreCase),
+            SendStreamOptions = _isLlamaFamily,
             KvPoolTokens = _kvPool,
             EngineDisplay = _engineDisplay,
             ModelDisplay = _modelDisplay,
@@ -393,11 +402,7 @@ public sealed partial class BenchForm : Form
         _log.ScrollToCaret();
     }
 
-    private static Color Classify(string line) =>
-        line.Contains("失败") || line.Contains("✗") || line.Contains("error", StringComparison.OrdinalIgnoreCase) ? RedC
-        : line.Contains("⚠") || line.Contains("取消") ? CWarn
-        : line.Contains("结束") || line.Contains("复用生效") ? GreenC
-        : CInfo;
+    private static Color Classify(string line) => LogClassify.Classify(line);
 
     private void SetStatus(string text, Color color)
     {

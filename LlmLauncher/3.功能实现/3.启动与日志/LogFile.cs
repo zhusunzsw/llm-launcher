@@ -31,7 +31,9 @@ public sealed class LogFile : IDisposable
         {
             var dir = System.IO.Path.Combine(appRoot, "logs");
             Directory.CreateDirectory(dir);
-            _path = System.IO.Path.Combine(dir, $"engine-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+            // 带毫秒：秒级时间戳下「停止后立刻重启」会撞进同一文件名（append: false 直接把上一次的日志截掉）。
+            // 毫秒撞名的概率对人工点击可忽略。
+            _path = System.IO.Path.Combine(dir, $"engine-{DateTime.Now:yyyyMMdd-HHmmss-fff}.log");
 
             lock (_gate)
             {

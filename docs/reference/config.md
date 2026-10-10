@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、`LlmLauncher/config.json.example`
-> 校对：96a0345
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -35,7 +35,8 @@
 引擎的 `exe路径` 同样展开；`模型格式` 经 `Normalize` 归一化（`"gguf"` / `".GGUF"` → `"gguf"`，空串保持空）。
 
 **`null` 节点兜底**（`config.json` 里显式写 `null` 会绕过 C# 默认值）：`引擎` / `模型` 为 null → 换成空字典；
-某个引擎项为 `null` → 跳过；`默认参数` 为 `null` → 换成空数组；`环境变量` 为 `null` → 换成空字典。
+某个引擎项为 `null` → 跳过；`默认参数` 为 `null` → 换成空数组；`环境变量` 为 `null` → 换成空字典；
+**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速窗读 `Rounds` 会 NRE，2026-10-10 修复）。
 这些分支都由 `ConfigService.Load` 处理，全部不抛异常。
 
 ## 2. `引擎.<名>` 的字段
@@ -70,7 +71,9 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   `--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`；
 - NInfer 系（`Kvmem_NInfer_SSS` / `Kvmem_NInfer`）：
   `--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2 --max-context 195000
-  --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1 --cors`。
+  --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1`。
+  **不含 `--cors`**（2026-10-10 评审后删除：本地单机使用，引擎不需要跨域；开着会让任意网页
+  JS 无认证打本机 `/v1/chat/completions` 白耗 GPU）。
 
 > ⚠️ 旧文档里的 NInfer 默认参数还含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。

@@ -54,6 +54,10 @@ public sealed class EngineConfig
     [JsonPropertyName("默认参数")] public List<string> DefaultArgs { get; set; } = new();
 }
 
+/// <summary>config.json 的读取与写回。
+/// <para><b>线程约定</b>：本类无锁，<see cref="Current"/> 是整体替换的引用，
+/// <see cref="SaveModelEnv"/> 是读-改-写。**只允许 UI 线程访问**；将来若引入后台线程读配置，
+/// 必须先加锁或改为不可变快照，否则会读到半旧半新的对象或丢写。</para></summary>
 public sealed class ConfigService
 {
     private static readonly JsonSerializerOptions Options = new()
@@ -139,6 +143,8 @@ public sealed class ConfigService
             if (kv.Value == null) continue;              // {"模型":{"x":null}} 不崩
             kv.Value.EnvVars ??= new();                  // {"环境变量":null} 不崩
         }
+
+        cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
         return cfg;
     }
 

@@ -6,6 +6,39 @@
 
 ---
 
+## 2026-10-10 — 修复：技术方案评审团 12 项落地（含 3 项已复现缺陷）
+
+- **来源**：用户原话「看看我这个项目，看看有没有什么需要修复和优化的点」→ 专家团（架构 / 安全 / 验收）
+  三份回传 → 用户逐项裁决「按顺序开始修复，需要我确认的弹窗让我选择」。
+  commit `184b065`。
+- **已复现缺陷**：
+  ① `ConfigService.Load` 对 `引擎`/`模型`/`环境变量`/`默认参数` 都有 `??=` 兜底，**唯独漏 `测速`**；
+     显式 `"测速": null` → `Benchmark` 为 null 且 Warnings 为空 → 测速窗 `Math.Clamp(_cfg.Rounds,…)` NRE。
+     本机 `config.json` 无该节点，故从未触发。补 `cfg.Benchmark ??= new()`。
+  ② `BuildArgs` 二选一只看 `param.HasFile`，不看 `Args.Count` → 0 字节 / 全注释 `.txt` 会把
+     `--host/--port/--ngl` 整体吞掉、只剩 `-m <模型>`（引擎退到自身默认端口，测速/监控都拿不到 host/port）。
+     本机 10 个 `.txt` 无 0 字节文件，未触发。判据改 `HasFile && Args.Count > 0`，`MainForm` 侧同源。
+  ③ `BenchForm.OnRunClick` 从不清 `_results`（5 处引用无一处 Clear）→ 第二次跑表格行累积、曲线错位。
+- **潜在风险**：`Engine.IsLlamaFamily` 收敛引擎族双判据（原先测速窗按「名字含 llama」、
+  监控窗按 `ModelFormat`）；KV 池容量改由主窗边收边解析并显式传入（原先从可能被裁切/清空的
+  日志快照里找，找不到静默退回 16384）；`ModelService` 补 `Warnings`（原先 `catch { return res; }`
+  静默，与 `EngineService`/`ConfigService` 策略不一致）；两套日志着色合并为 `LogClassify`；
+  日志文件名加 `-fff`（秒级粒度下「停止后立刻重启」会撞名并把上次日志截掉）；`MainForm`
+  5 个静态纯函数外搬 `LaunchProbe`；`ConfigService` 线程约定写入类注释；删 `--cors` 4 处。
+- **关键判断**：着色合并**不能只取一份** —— 测速窗缺 llama.cpp 单字母级别（`E srv`/`W common`）
+  与 ` ready` 前导空格两条判据，直接采信它会让 12 条错误/警告回退成灰、56 条 `decode-ready`
+  心跳被着成绿。合并 = 主窗判据为主 + 并入测速窗独有的 `✗`/`⚠`/`取消`/`结束`/`复用生效`。
+  同理 KV 池**必须**由主窗透传：测速窗后开，capacity 行早打过，回头解析必然依赖快照完整性。
+- **不做**（用户裁决）：① `--api-key` / `[env]` 明文进日志 —— 纯本地单机运行，接受；
+  ② 「停止后 1 秒内重启可能双实例」—— 不接受这种极限时序作为修复理由。
+  两项均已实测确认存在（`logs/engine-*.log:3` 含 `--api-key 1111`、7 行 `[env] NINFER_*`），
+  是**有意不修**，不是遗漏。另：`LlmLauncher.rar` 已解包扫描，**不含 key**，仅 7 个 NINFER_* 调优项。
+- **配套**：删掉 `BenchmarkService.SnapshotLines()` —— KV 池解析搬去主窗后它零调用方，
+  留着就是注释说谎（原文写「BenchForm 开窗时用它解析 capacity」）。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj` → 0 警告 0 错误；
+  两份 JSON 经 `JSON.parse` 校验；`docs/` 防漂检查二（引用有效性）0 输出。
+- **未做**：无实机运行验证（本机不便起 4090 负载）—— 所有修复均为代码路径级确认 + 编译通过。
+
 ## 2026-10-10 — 新增：托盘菜单扩展（监控 / 启停模型 / 日志目录 / config，气泡播报）
 
 - **来源**：用户原话「托盘按钮也需要，增加点功能」——①监控（点击直接调出监控窗体，不调主窗体）

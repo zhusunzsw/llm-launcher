@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：4570ac3
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -43,7 +43,8 @@ public readonly record struct Snapshot(
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
 数据源是**引擎控制台行**（`LauncherService.LogLine`，后台线程），不额外开 HTTP 轮询。
-按 `Engine.ModelFormat` 分两族：`ninfer` → NInfer 规则，其余 → llama.cpp 规则。
+按 `Engine.IsLlamaFamily` 分两族（`ninfer` → NInfer 规则，其余 → llama.cpp 规则）；
+ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlamaFamily` 一份**。
 
 | 属性 | 含义 |
 |---|---|

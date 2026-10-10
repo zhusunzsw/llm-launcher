@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：6323fbe
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -107,11 +107,14 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
      → `ProbeReadyAsync`（若解析出 host/port）。
    - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
-**测速口径定格在启动这一瞬**：`_benchSnapshot = (EngineName, EngineDisplay, ModelDisplay, Host, Port, ApiKey)`，
+**测速口径定格在启动这一瞬**：`_benchSnapshot = (IsLlamaFamily, EngineDisplay, ModelDisplay, Host, Port, ApiKey)`，
 此后用户改下拉不再影响已跑起来的服务，测速窗与 CSV 记录的永远是真正被启动的那个组合。
+首字段是 `Engine.IsLlamaFamily`（**唯一**引擎族判据），不是引擎名或格式名 —— 见 [`../modules/discovery.md`](../modules/discovery.md)。
 
 > `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
+> 这三个（含 `IsPortFree` / `FindFreePort` / `OccupierOf`）都是**静态纯函数**，住在
+> `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:FindHostPort` 等，不占 `MainForm` 行数。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
 不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
@@ -161,20 +164,24 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ## 6. 日志流（`OnLogLine`）
 
 1. `_logFile.Write(line)` —— **先落盘**，UI 只是副本。
-2. `Ui(() => ...)` 切回主线程：按内容分级着色（`ClassifyLog`）→ `AppendText`。
+2. `Ui(() => ...)` 切回主线程：按内容分级着色（`LogClassify.Classify`）→ `AppendText`。
+   同一步顺带 `if (_kvCapacity == null) _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });`
+   —— KV 池容量**边收边解析**并常驻，测速窗直接读这个值（见 [`aux-forms.md`](aux-forms.md) §2）。
+   从 `LogBox.Lines` 快照里回头找是不行的：capacity 行会被 2000 行裁切或「清空」冲掉。
 3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。一次删掉最旧的 `LogTrimChunk` 行，
    摊还到每行只承担 `1/LogTrimChunk` 次原生删除。
    > 旧实现是每来一行就取全文 `Split` + `Join` 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
 4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
    （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
 
-`ClassifyLog` 分两级判定：
+着色逻辑**只有一份**，在 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:Classify`，
+主窗与测速窗共用（原先两份已分叉：测速窗缺单字母级别与 ` ready` 前导空格判据）。分两级：
 
 1. **引擎级别标记优先**：行首 40 字符内扫「空格 + 单字母 + 空格 + 小写子系统名」，
    `E` → 红、`W` → 黄。llama.cpp 在时间戳后打的就是这种单字母级别（`E srv` / `W common`），
    纯关键词表**匹配不到**它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告曾被着成普通灰。
-2. **关键词**：含「错误/失败/error/exception」→ 红；「警告/warn」→ 黄；
-   「就绪/完成/` ready`」→ 绿；其余灰。
+2. **关键词**：含「错误/失败/error/exception」→ 红；「警告/warn/⚠/取消」→ 黄；
+   「就绪/完成/` ready`/结束/复用生效」→ 绿；其余灰。
 
 > `ready` 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
 > 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。

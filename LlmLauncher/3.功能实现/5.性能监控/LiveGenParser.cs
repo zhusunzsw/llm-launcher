@@ -37,8 +37,9 @@ public sealed class LiveGenParser
 
     private readonly bool _llama;
 
-    /// <param name="modelFormat">引擎的「模型格式」（`gguf` / `ninfer`），决定解析哪一族格式串。</param>
-    public LiveGenParser(string? modelFormat) => _llama = !string.Equals(modelFormat, "ninfer", StringComparison.OrdinalIgnoreCase);
+    /// <param name="isLlamaFamily">是否 llama.cpp 系（<see cref="Data.Engine.IsLlamaFamily"/>），
+    /// 决定解析哪一族格式串。**不在这里按引擎名/格式名重判** —— 判据只有一份。</param>
+    public LiveGenParser(bool isLlamaFamily) => _llama = isLlamaFamily;
 
     /// <summary>最近一次实时生成速度（tok/s）；null = 还没读到过。</summary>
     public double? TokSPerSec { get; private set; }
@@ -161,21 +162,21 @@ public sealed class LiveGenParser
 
         // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
         const string llamaTokS = "0.29.965.203 I slot print_timing: id  3 | task 1 | n_gen =    217, tg =  71.91 t/s, tg_3s =  72.25 t/s";
-        var p = new LiveGenParser("gguf");
+        var p = new LiveGenParser(true);
         p.Feed(llamaTokS);
         Check("llama tg_3s", p.TokSPerSec is { } v && Math.Abs(v - 72.25) < 0.001);
         Check("llama tok/s 应标 Live", p.TokSFreshness == Freshness.Live);
 
-        p = new LiveGenParser("gguf");
+        p = new LiveGenParser(true);
         p.Feed("0.30.1.2 I slot print_timing: id  3 | task 1 | draft acceptance = 0.99020 (  101 accepted /   102 generated), mean len =   3.50");
         Check("llama draft pct", p.DraftPct is { } d && Math.Abs(d - 99.02) < 0.01);
         Check("llama draft 计数", p.DraftAccepted == 101 && p.DraftGenerated == 102);
 
-        p = new LiveGenParser("gguf");
+        p = new LiveGenParser(true);
         p.Feed("1.2.3.4 I slot launch_slot_: id 3 | task 0 | accepted 101/102 draft tokens");
         Check("llama accept 兜底", p.DraftPct is { } d2 && Math.Abs(d2 - 99.019) < 0.01);
 
-        p = new LiveGenParser("ninfer");
+        p = new LiveGenParser(false);
         p.Feed("INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1 (decode-ready 1) | batch 1.00 | host 2.3% (114 ms)");
         Check("ninfer decode", p.TokSPerSec is { } n && Math.Abs(n - 38.6) < 0.001);
         p.Feed("INFO  throughput | 5.0s | prefill 235.9 tok/s (1,177 tok) | decode 20.4 tok/s (102 tok) | running 1");
@@ -184,19 +185,19 @@ public sealed class LiveGenParser
         Check("ninfer prefill token 数", p.PrefillTokens == 1177);
 
         // llama.cpp 的 prefill 只在请求结束行里 —— 必须标 LastRequest，不能冒充实时
-        p = new LiveGenParser("gguf");
+        p = new LiveGenParser(true);
         p.Feed("0.31.700.319 I slot print_timing: id  3 | task 0 | prompt eval time =     412.16 ms /  2410 tokens (    0.17 ms per token,  5847.30 tokens per second)");
         Check("llama prefill", p.PrefillTokSPerSec is { } lp && Math.Abs(lp - 5847.30) < 0.01);
         Check("llama prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
         Check("llama prefill token 数", p.PrefillTokens == 2410);
 
-        p = new LiveGenParser("ninfer");
+        p = new LiveGenParser(false);
         p.Feed("req#7 done | openai-chat | stop | mixed speculation accepted 4,057/9,096 (44.6%) | ngram 863/2,933 accepted, 107 rounds");
         Check("ninfer mixed draft", p.DraftPct is { } md && Math.Abs(md - 44.6) < 0.05);
         Check("ninfer draft 应标 LastRequest", p.DraftFreshness == Freshness.LastRequest);
 
         // 空闲行不该产出读数（NInfer 空闲只打 running 0，没有 decode 字段）
-        p = new LiveGenParser("ninfer");
+        p = new LiveGenParser(false);
         p.Feed("INFO  throughput | 5.0s | running 0 | batch 1.00 | host 5.2% (262 ms)");
         Check("ninfer 空闲无读数", p.TokSPerSec == null && p.DraftPct == null);
 

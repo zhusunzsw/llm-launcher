@@ -45,7 +45,7 @@
       "默认参数": [
         "--host", "127.0.0.1", "--port", "8080", "--host-kv-mib", "2048",
         "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto",
-        "--kv-dtype", "nvfp4", "--max-concurrency", "1", "--cors"
+        "--kv-dtype", "nvfp4", "--max-concurrency", "1"
       ]
     },
     "Kvmem_NInfer": {
@@ -57,7 +57,7 @@
       "默认参数": [
         "--host", "127.0.0.1", "--port", "8080", "--host-kv-mib", "2048",
         "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto",
-        "--kv-dtype", "nvfp4", "--max-concurrency", "1", "--cors"
+        "--kv-dtype", "nvfp4", "--max-concurrency", "1"
       ]
     }
   },

@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：716baba
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -19,7 +19,10 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 拼装顺序（`LauncherService.BuildArgs`）：
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。
 2. 加 `model.Path`（模型**永远由 UI 选中项决定**，只加这一次）。
-3. **二选一**：`param != null && param.HasFile` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。
+3. **二选一**：`param.HasFile && param.Args.Count > 0` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。
+   **两个条件都要**：0 字节或全注释的 `.txt` 解析出空 `Args`，只看 `HasFile` 会把
+   `--host/--port/--ngl` 整体吞掉、只剩 `-m <模型>`（引擎退到自身默认端口 → 测速/监控都拿不到 host/port）。
+   `MainForm` 确认框侧用同一判据，保证「看到的 = 执行的」。
 4. `portOverride` 非 null（第 4 个可选参数，默认 null）→ **替换**最后一个 `--port` 的值；
    参数里没有 `--port` 才追加一对。**替换而非追加**：追加会留下两个 `--port`，最终哪个生效取决于
    引擎的解析实现，不是可依赖的契约。用于「端口被占用 → 换一个空闲端口启动」。
@@ -107,7 +110,9 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑半小时以上 —— 启动期那几行
 （KV 池容量、绑定端口、加载失败原因）恰恰最有用，却最先被裁掉。`LogFile` 给它们一份不被 UI 影响的副本。
 
-- **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss.log`（`UTF8Encoding(false)`，无 BOM，`AutoFlush`）。
+- **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss-fff.log`（`UTF8Encoding(false)`，无 BOM，`AutoFlush`）。
+  时间戳带**毫秒**：秒级粒度下「停止后立刻重启」会撞进同一文件名，而 `StreamWriter` 是 `append: false`，
+  直接把上一次的日志截掉。毫秒撞名对人工点击可忽略。
 - 首行写 `# {时间} · {引擎显示名}`。
 - **只保留最近 `KeepFiles = 10` 个** `engine-*.log`，按文件名排序（= 时间顺序）删最旧的。
 - 写入发生在**后台线程**（`LogLine` 的触发线程）→ 内部加锁；**任何 IO 异常都吞掉** ——

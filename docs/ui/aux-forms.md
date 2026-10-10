@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：35f7929
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -29,9 +29,15 @@
 ## 2. `BenchForm` —— 测速窗
 
 **构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`host` / `port`
-（主窗从最终参数解析）、引擎名 / 显示名（**引擎名含 `llama` ⇒ 请求带 `stream_options.include_usage`**）、
+（主窗从最终参数解析）、**`isLlamaFamily`**（`Engine.IsLlamaFamily`；`true` ⇒ 请求带
+`stream_options.include_usage`。**不再靠「引擎名含 `llama`」判** —— 判据只有一份）、
 模型显示名、`BenchmarkConfig`、`AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照
-（喂收行器 + 解析 `capacity | KV N tokens` 得 KV 池，**找不到用默认 16384 并在就绪日志里说明**）、`ApiKey`。
+（喂收行器用）、**`kvCapacity`**（可空，主窗启动期边收边解析的 KV 池大小；`null` 才退回默认
+16384 并在就绪日志里说明）、`ApiKey`。
+
+> KV 池**不从 `existingLog` 里解析**：那份快照可能已被 2000 行裁切或「清空」冲掉，
+> 回头找会静默退回 16384。主窗在 `OnLogLine` 里解析一次并常驻，这里直接读结果
+> （见 [`main-form.md`](main-form.md) §6）。
 
 窗体 `ClientSize = 1080×760`、`MinimumSize = 880×540`（`OnLoad` 里按当前显示器工作区夹取）。
 
@@ -61,8 +67,9 @@
 
 ## 3. `MonitorForm` —— 性能监控窗
 
-**构造签名**：`MonitorForm(LauncherService launch, string modelFormat, string engineDisplay, string[] existingLog)`
-—— `modelFormat` 决定 `LiveGenParser` 走哪族规则；`existingLog` 是主窗当前日志快照
+**构造签名**：`MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog)`
+—— `isLlamaFamily` 决定 `LiveGenParser` 走哪族规则（同一个 `Engine.IsLlamaFamily`，不另判）；
+`existingLog` 是主窗当前日志快照
 （先喂一遍，tok/s 行约每 3s 一条，不预热就白等一个周期）。
 
 窗体 `ClientSize = 640×600`、`MinimumSize = 560×560`。布局与线程模型详见

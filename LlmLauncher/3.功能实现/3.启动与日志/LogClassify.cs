@@ -1,0 +1,46 @@
+using System;
+using System.Drawing;
+
+namespace LlmLauncher.Core;
+
+/// <summary>日志行分级着色（**唯一一份**）。主窗（引擎控制台）与测速窗（自己的进度行）共用。
+/// 原先两份实现已分叉：测速窗只有关键词表，看不到 llama.cpp 的 `E srv` / `W common` 单字母级别，
+/// 也没有 `" ready"` 前导空格判据（缺了它，每 5 秒一次的 `decode-ready` 心跳被着成绿色）。</summary>
+public static class LogClassify
+{
+    public static readonly Color Info = Color.FromArgb(154, 164, 178);
+    public static readonly Color Warn = Color.FromArgb(210, 153, 34);
+    public static readonly Color Err  = Color.FromArgb(248, 81, 73);
+    public static readonly Color Ok   = Color.FromArgb(63, 185, 80);
+
+    public static Color Classify(string line)
+    {
+        // llama.cpp 在时间戳后打**单个大写级别字母**：`E srv` / `W common` / `I cmn`。
+        // 纯关键词表匹配不到它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告被着成了普通灰。
+        // 判据收紧到「空格 + 单字母 + 空格 + 小写子系统名」，避免把正文里孤立的大写字母当级别。
+        // 级别优先于关键词：显式标了 E 就是错误，哪怕正文没写 error。
+        // 只扫行首 40 字符：级别标记总在时间戳之后，限定前缀可避免正文里的 "the E string" 被误判。
+        var scanEnd = Math.Min(line.Length - 1, 40);
+        for (var i = 1; i + 1 < scanEnd; i++)
+        {
+            if (line[i - 1] != ' ' || line[i + 1] != ' ') continue;
+            var c = line[i];
+            if (c != 'E' && c != 'W') continue;
+            var j = i + 2;
+            if (j >= line.Length || !char.IsLower(line[j])) continue;
+            return c == 'E' ? Err : Warn;
+        }
+
+        if (line.Contains("错误") || line.Contains("失败") || line.Contains('✗') ||
+            line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return Err;
+        if (line.Contains("警告") || line.Contains('⚠') || line.Contains("取消") ||
+            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return Warn;
+        // 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
+        // 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
+        if (line.Contains("就绪") || line.Contains("完成") || line.Contains("结束") ||
+            line.Contains("复用生效") ||
+            line.Contains(" ready", StringComparison.OrdinalIgnoreCase)) return Ok;
+        return Info;
+    }
+}

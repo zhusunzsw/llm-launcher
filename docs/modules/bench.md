@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：35f7929
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -36,11 +36,14 @@ public sealed class BenchmarkService
     public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数（阻塞，约定后台线程调用）
     public void OfferEngineLine(string line);              // 引擎控制台行喂入口（含启动期历史行）
     public long CurrentSeq();                              // 行序号（做水位）
-    public List<string> SnapshotLines();                   // 缓冲快照（解析 capacity 用）
     public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
     public static int? ParseKvCapacity(IEnumerable<string> lines);   // capacity | KV N tokens
 }
 ```
+
+> `ParseKvCapacity` 的调用方是**主窗**（`MainForm.OnLogLine` 边收边解析一次并常驻），不是测速窗 ——
+> 测速窗后开，它手上的日志快照可能已被 2000 行裁切或「清空」冲掉。原先的 `SnapshotLines()`
+> 只服务于测速窗自己解析，已随之删除。
 
 全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
 （每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，

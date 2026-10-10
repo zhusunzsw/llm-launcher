@@ -30,8 +30,15 @@ public partial class MainForm : Form
 
     /// <summary>测速口径 = **启动那一刻**的引擎/模型/host/port 快照（null = 启动时没解析出 host/port，无法测速）。
     /// 不能在点「测速」时现读 _selEngine/_selModel：运行期两个下拉不禁用，改选后新建测速窗会把 B 的模型名
-    /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。</summary>
-    private (string Name, string Display, string ModelDisplay, string Host, int Port, string? ApiKey)? _benchSnapshot;
+    /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。
+    /// IsLlamaFamily 也是快照的一部分：引擎族判据同样不能被运行期改选污染。</summary>
+    private (bool IsLlamaFamily, string Display, string ModelDisplay, string Host, int Port, string? ApiKey)? _benchSnapshot;
+
+    /// <summary>本次运行的 KV 池容量（引擎 capacity 行解析结果，未出现 = null）。
+    /// 在 OnLogLine 里**边收边解析**并常驻，而不是开测速窗时现从 LogBox 快照里找：
+    /// 引擎日志超过 MaxUiLogLines 被裁切、或用户点了「清空」后，capacity 行就不在快照里了，
+    /// 测速窗会静默退回默认 16384，导致换页场景永不触发（量到的是普通 prefill）。</summary>
+    private int? _kvCapacity;
 
     /// <summary>正在运行的模型显示名（标题栏/托盘用）。与 _benchSnapshot 分开：后者在参数里没写
     /// --host/--port 时恒为 null（无法测速），但引擎照样在跑，标题不能因此不显示模型名。</summary>
@@ -57,7 +64,6 @@ public partial class MainForm : Form
     private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
 
     // 日志分级配色（对应原型 B 风格）
-    private static readonly Color CInfo = Color.FromArgb(154, 164, 178);
     private static readonly Color CWarn = Color.FromArgb(210, 153, 34);
     private static readonly Color CErr  = Color.FromArgb(248, 81, 73);
     private static readonly Color COk   = Color.FromArgb(63, 185, 80);
@@ -257,6 +263,7 @@ public partial class MainForm : Form
         var warn = new List<string>();
         warn.AddRange(_cfg.Warnings);      // 缺 config.json / 解析失败
         warn.AddRange(_eng.Warnings);      // exe 找不到 / 命中多个
+        warn.AddRange(_mod.Warnings);      // 模型目录扫不动（不再静默）
         if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
 
         // 回填放在写状态**之前**：回填会经 OnEngineChanged / OnModelChanged 级联，而它们
@@ -449,13 +456,13 @@ public partial class MainForm : Form
 
         // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 docs/modules/launch.md 的
         // BuildArgs 及 Start 里的 psi.Environment 同源，不另写一份
-        var args   = _selParam is { HasFile: true } ? _selParam.Args : _selEngine.DefaultArgs;
-        var hp     = FindHostPort(args);
+        var args   = _selParam is { HasFile: true, Args.Count: > 0 } ? _selParam.Args : _selEngine.DefaultArgs;
+        var hp     = LaunchProbe.FindHostPort(args);
         int? portOverride = null;
-        if (hp is { } hpv && !IsPortFree(hpv.Host, hpv.Port))
+        if (hp is { } hpv && !LaunchProbe.IsPortFree(hpv.Host, hpv.Port))
         {
-            var busy = OccupierOf(hpv.Port);
-            var free = FindFreePort(hpv.Host, hpv.Port);
+            var busy = LaunchProbe.OccupierOf(hpv.Port);
+            var free = LaunchProbe.FindFreePort(hpv.Host, hpv.Port);
             var ans2 = MessageBox.Show(
                 $"端口 {hpv.Port} 已被占用{(busy == null ? "" : $"（{busy}）")}，"
                 + "直接启动大概率会因 bind 失败而立即退出。\n\n"
@@ -505,8 +512,9 @@ public partial class MainForm : Form
             // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
             // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
             _benchSnapshot = hp == null ? null
-                : (_selEngine.Name, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
-                   FindApiKey(args));
+                : (_selEngine.IsLlamaFamily, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
+                   LaunchProbe.FindApiKey(args));
+            _kvCapacity = null;   // 新一代运行：容量行重新等（上一代的容量不适用于新进程）
             _runningModelDisplay = _selModel.Display;
 
             SetRunning();
@@ -564,10 +572,10 @@ public partial class MainForm : Form
         // 口径一律取启动快照，不现读当前下拉 —— 运行期改选只影响下一次启动，不污染本次数据行
         var snap = _benchSnapshot.Value;
 
-        // LogBox.Lines：把引擎启动期日志（含 capacity 行）的快照带过去——测速窗后开，
-        // 实时行只能收到之后的，capacity 靠这份历史解析 KV 池容量
-        _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.Name, snap.Display,
-            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines, snap.ApiKey);
+        // LogBox.Lines 仍带过去：测速窗后开，实时行只能收到之后的。KV 池容量不走这份快照 ——
+        // 它可能已被 2000 行裁切或「清空」冲掉，所以由主窗边收边解析，这里直接传结果。
+        _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.IsLlamaFamily, snap.Display,
+            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines, _kvCapacity, snap.ApiKey);
         _benchForm.Notify += (title, body) => Ui(() => ShowBalloon(title, body));
         _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
@@ -582,111 +590,10 @@ public partial class MainForm : Form
 
         // 引擎族决定解析哪一族实时格式串（gguf = llama.cpp 系 / ninfer = NInfer）；
         // 未启动时按当前下拉选中的引擎给，够用——面板起来后引擎重启也不换族（用户重开面板即可）。
-        var fmt = _selEngine?.ModelFormat ?? string.Empty;
-        _monitorForm = new MonitorForm(_launch, fmt, _selEngine?.Display ?? "未选择引擎", LogBox.Lines);
+        _monitorForm = new MonitorForm(_launch, _selEngine?.IsLlamaFamily ?? true,
+            _selEngine?.Display ?? "未选择引擎", LogBox.Lines);
         _monitorForm.Show(this);
         SetStatus("性能面板已打开");
-    }
-
-    /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>
-    private static (string Host, int Port)? FindHostPort(IReadOnlyList<string> args)
-    {
-        string? host = null;
-        var port = 0;
-        for (var i = 0; i + 1 < args.Count; i++)
-        {
-            if (args[i] == "--host") host = args[i + 1];
-            else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
-        }
-        return host != null && port > 0 ? (host, port) : null;
-    }
-
-    /// <summary>从最终参数列表解析 <c>--api-key</c>，供测速请求带 Authorization 头。
-    /// 引擎允许重复该 flag（多个 key 累加）与逗号分隔多 key（KVMem README「API keys are additive」），
-    /// 客户端任选其一即可 —— 取最后一次出现的第一个 key。
-    /// ponytail: 不解析 <c>--api-key-file</c>（读文件取 key）；现网模型 txt 只用 --api-key，
-    /// 真有人用文件写法时在此处补 File.ReadAllLines 取首个非注释行即可。</summary>
-    private static string? FindApiKey(IReadOnlyList<string> args)
-    {
-        string? key = null;
-        for (var i = 0; i + 1 < args.Count; i++)
-            if (args[i] == "--api-key")
-                key = args[i + 1].Split(',')[0].Trim();
-
-        return string.IsNullOrEmpty(key) ? null : key;
-    }
-
-    /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。
-    /// 只做一次 try-listen 再立刻释放，不干扰真正要 bind 的子进程（时序上先于 Start）。
-    /// ExclusiveAddressUse 显式置 true 只是消歧义（实测 .NET 下两种设置都会在已占用端口上抛
-    /// SocketException，不存在「占用却 bind 成功」的误报）。</summary>
-    private static bool IsPortFree(string host, int port)
-    {
-        try
-        {
-            var addr = System.Net.IPAddress.TryParse(host, out var ip)
-                ? ip
-                : System.Net.IPAddress.Loopback;
-            var l = new System.Net.Sockets.TcpListener(addr, port) { ExclusiveAddressUse = true };
-            l.Start();
-            l.Stop();
-            return true;
-        }
-        catch { return false; }   // 占用 / 权限 / 地址不可用：一律按「不空闲」提示
-    }
-
-    /// <summary>在 <paramref name="host"/> 上找一个空闲端口：从 <paramref name="from"/>+1 起试到 +50。
-    /// 找不到返回 null（提示里就不提替代端口，绝不编一个可能也不空闲的号）。</summary>
-    private static int? FindFreePort(string host, int from)
-    {
-        for (var p = from + 1; p <= from + 50 && p <= 65535; p++)
-            if (IsPortFree(host, p)) return p;
-        return null;
-    }
-
-    /// <summary>占用端口的进程名 + PID，用于提示里说清「谁占着」。取不到返回 null（不猜）。
-    /// 用系统自带 netstat，不引新依赖；失败一律静默降级成「只知道被占」。
-    /// ponytail: 只解析 IPv4/TCP（netstat -p TCP）；IPv6-only 监听会解析不到 → 返回 null，
-    /// 提示退化成「端口被占用」不说占用者，不影响换端口这个主要动作。</summary>
-    private static string? OccupierOf(int port)
-    {
-        try
-        {
-            var psi = new System.Diagnostics.ProcessStartInfo
-            {
-                FileName               = Path.Combine(Environment.SystemDirectory, "netstat.exe"),
-                UseShellExecute        = false,
-                CreateNoWindow         = true,
-                RedirectStandardOutput = true,
-            };
-            psi.ArgumentList.Add("-ano");
-            psi.ArgumentList.Add("-p");
-            psi.ArgumentList.Add("TCP");
-            using var np = System.Diagnostics.Process.Start(psi);
-            if (np == null) return null;
-            var outp = np.StandardOutput.ReadToEnd();   // netstat -ano 秒回，不必异步
-            np.WaitForExit(3000);
-
-            // 列：协议 本地地址 外部地址 状态 PID。**状态在第 4 列、PID 在第 5 列** ——
-            // 不能拿行尾判状态（行尾是 PID）。状态名在中文 Windows 上仍是英文 LISTENING。
-            var suffix = ":" + port;
-            foreach (var line in outp.Split('\n'))
-            {
-                var cols = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (cols.Length < 5) continue;                        // 表头 / UDP / TIME_WAIT 行
-                if (cols[3] != "LISTENING") continue;                 // 只看监听中的
-                if (!cols[1].EndsWith(suffix, StringComparison.Ordinal)) continue;  // 避免 :80801 误配 :8080
-                var pid = cols[^1];
-                try
-                {
-                    using var op = System.Diagnostics.Process.GetProcessById(int.Parse(pid));
-                    return $"{op.ProcessName} (PID {pid})";
-                }
-                catch { return $"PID {pid}"; }   // 拿不到名字（权限）也别丢 PID
-            }
-        }
-        catch { }
-        return null;
     }
 
     /// <summary>启动后等待服务真正可连：端口能连上即算就绪。**只更新状态行，不改变任何可用性判定**——
@@ -802,7 +709,12 @@ public partial class MainForm : Form
         {
             // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
             LogBox.SelectionStart = LogBox.TextLength;
-            LogBox.SelectionColor = ClassifyLog(line);
+            LogBox.SelectionColor = LogClassify.Classify(line);
+
+            // KV 池容量在启动期打一次（capacity 行），之后可能被 2000 行裁切或「清空」冲掉，
+            // 所以**边收边解析**并常驻。解析到了就不再重试（每行一次正则可接受，但没必要）。
+            if (_kvCapacity == null)
+                _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });
             LogBox.AppendText(line + Environment.NewLine);
             _logLineCount++;
 
@@ -829,36 +741,6 @@ public partial class MainForm : Form
             LogBox.SelectionStart = LogBox.TextLength;
             LogBox.ScrollToCaret();
         });
-    }
-
-    private static Color ClassifyLog(string line)
-    {
-        // llama.cpp 在时间戳后打**单个大写级别字母**：`E srv` / `W common` / `I cmn`。
-        // 纯关键词表匹配不到它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告被着成了普通灰。
-        // 判据收紧到「空格 + 单字母 + 空格 + 小写子系统名」，避免把正文里孤立的大写字母当级别。
-        // 级别优先于关键词：显式标了 E 就是错误，哪怕正文没写 error。
-        // 只扫行首 40 字符：级别标记总在时间戳之后，限定前缀可避免正文里的 "the E string" 被误判。
-        var scanEnd = Math.Min(line.Length - 1, 40);
-        for (var i = 1; i + 1 < scanEnd; i++)
-        {
-            if (line[i - 1] != ' ' || line[i + 1] != ' ') continue;
-            var c = line[i];
-            if (c != 'E' && c != 'W') continue;
-            var j = i + 2;
-            if (j >= line.Length || !char.IsLower(line[j])) continue;
-            return c == 'E' ? CErr : CWarn;
-        }
-
-        if (line.Contains("错误") || line.Contains("失败") ||
-            line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
-            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return CErr;
-        if (line.Contains("警告") ||
-            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return CWarn;
-        // 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
-        // 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
-        if (line.Contains("就绪") || line.Contains("完成") ||
-            line.Contains(" ready", StringComparison.OrdinalIgnoreCase)) return COk;
-        return CInfo;
     }
 
     // ---------------- 复制命令 / 清空日志 ----------------

@@ -2,7 +2,7 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：4570ac3
+> 校对：184b065
 
 ## 0. 一句话
 
@@ -21,7 +21,8 @@
 | `BinaryPath` | 可执行文件绝对路径 |
 | `BinaryName` | exe 主名（去扩展名），用于剔除 `.txt` 首行的 exe 名 |
 | `ModelArgFlag` | 传模型的 flag：`-m`；**空串 = 位置参数** |
-| `DefaultArgs` | 默认参数，**无同名 `.txt` 时**才用 |
+| `DefaultArgs` | 默认参数，**无同名 `.txt` 或 `.txt` 没解析出参数时**才用 |
+| `IsLlamaFamily` | `!ModelFormat.Equals("ninfer", OrdinalIgnoreCase)`。**引擎族判据的唯一来源** —— 测速窗的 `stream_options.include_usage`、监控窗的实时读数解析、`LiveGenParser` 都读它，不再各自按引擎名/格式名重判 |
 
 ## 2. `2.全局变量/Model.cs`
 
@@ -64,7 +65,9 @@
 
 1. `engine` 为空 / `ModelFormat` 为空 / `modelRoot` 不存在 → 返回空列表（不抛）。
 2. `pattern = "*." + engine.ModelFormat` → `Directory.EnumerateFiles(modelRoot, pattern, AllDirectories)`。
-   **枚举失败静默返回空**，不崩 UI。
+   **枚举失败不崩 UI，但也不静默**：记进 `ModelService.Warnings`（每次 `GetModels` 开头清空），
+   由主窗并入警告区展示 —— 与 `EngineService` / `ConfigService` 同一套策略。
+   静默返回空会让用户看到「没模型」却不知是扫不动还是真没有。
 3. 跳过主名为空的文件。
 4. **排除 `mmproj-*`**（仅 `gguf` 格式）：`mmproj-*.gguf` 是视觉辅助模型，不是可启动模型。
 5. 同名参数 = `Path.ChangeExtension(f, ".txt")` —— **换扩展名**，真实文件是 `X.gguf` + `X.txt`，

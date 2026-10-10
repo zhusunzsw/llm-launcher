@@ -27,10 +27,10 @@ public sealed partial class MonitorForm : Form
     /// 一个早已结束的请求留下的 tok/s 显示成绿色实时值，自相矛盾。</summary>
     private volatile bool _liveSinceOpen;
 
-    public MonitorForm(LauncherService launch, string modelFormat, string engineDisplay, string[] existingLog)
+    public MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog)
     {
         _launch = launch;
-        _live = new LiveGenParser(modelFormat);
+        _live = new LiveGenParser(isLlamaFamily);
 
         // 窗体后开：先把引擎启动期的日志喂一遍（tok/s 行约每 3s 一条，错过就白等一个周期）
         foreach (var l in existingLog) _live.Feed(l);

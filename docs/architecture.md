@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：6323fbe
+> 校对：184b065
 
 ## 0. 目标与边界
 
@@ -62,7 +62,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
 │   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
-│   │   ├── 3.启动与日志/        # LauncherService.cs · LogFile.cs
+│   │   ├── 3.启动与日志/        # LauncherService.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
 │   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
 │   │   └── 5.性能监控/          # SystemSampler.cs · LiveGenParser.cs
 │   └── bench-history.csv        # 测速历史（运行时生成，git 忽略）
@@ -81,6 +81,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
 | `3.启动与日志/LauncherService.cs` | 命令构建 + Process + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LaunchProbe.cs` | 命令行探测静态纯函数（host/port、api-key、端口占用） | [`ui/main-form.md`](ui/main-form.md) |
+| `3.启动与日志/LogClassify.cs` | 引擎行分级着色（主窗与测速窗**共用同一份**） | [`ui/main-form.md`](ui/main-form.md) |
 | `4.测速基准/BenchmarkService.cs` | 单请求测速 + 引擎行收集 / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |

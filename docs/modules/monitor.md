@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/Core/SystemSampler.cs`、`LlmLauncher/Core/LiveGenParser.cs`、`LlmLauncher/MonitorForm.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

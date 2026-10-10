@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher/Core/ConfigService.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

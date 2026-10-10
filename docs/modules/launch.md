@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/Core/LauncherService.cs`、`LlmLauncher/Core/LogFile.cs`、`LlmLauncher/Core/ParamService.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

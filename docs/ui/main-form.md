@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/MainForm.cs`、`LlmLauncher/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

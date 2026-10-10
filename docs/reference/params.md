@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher/Core/ParamService.cs`、`LlmLauncher/Data/Param.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

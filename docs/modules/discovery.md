@@ -2,7 +2,7 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
 > 覆盖源码：`LlmLauncher/Core/EngineService.cs`、`LlmLauncher/Core/ModelService.cs`、`LlmLauncher/Data/Engine.cs`、`LlmLauncher/Data/Model.cs`
-> 校对：11c39d4
+> 校对：2ebb091
 
 ## 0. 一句话
 

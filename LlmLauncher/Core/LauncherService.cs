@@ -12,6 +12,19 @@ public sealed class LauncherService : IDisposable
 {
     private readonly object _gate = new();
     private Process? _proc;
+    private DateTime? _startedAt;
+
+    /// <summary>引擎进程的启动时刻；未运行时为 null。UI 用它算存活时间。</summary>
+    public DateTime? StartedAt
+    {
+        get { lock (_gate) return _startedAt; }
+    }
+
+    /// <summary>已存活时长；未运行时为 null。</summary>
+    public TimeSpan? Uptime
+    {
+        get { lock (_gate) return _startedAt is { } t ? DateTime.Now - t : null; }
+    }
 
     /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 §9）</summary>
     public event Action<string>? LogLine;
@@ -119,7 +132,7 @@ public sealed class LauncherService : IDisposable
             // 先置位 _proc 再 Begin*：子进程即使极快退出，OnExited 也能
             // ReferenceEquals(_proc, p) 命中并置 _proc=null，避免把已 Dispose 的
             // Process 挂到 _proc 上（启动竞态）。
-            lock (_gate) { _proc = p; }
+            lock (_gate) { _proc = p; _startedAt = DateTime.Now; }
             p.BeginOutputReadLine();
             p.BeginErrorReadLine();
             return true;
@@ -127,7 +140,7 @@ public sealed class LauncherService : IDisposable
         catch (Exception ex)
         {
             // Begin* 可能因子进程已退出而抛：清掉 _proc、dispose p，不留孤儿。
-            lock (_gate) { if (ReferenceEquals(_proc, p)) _proc = null; }
+            lock (_gate) { if (ReferenceEquals(_proc, p)) { _proc = null; _startedAt = null; } }
             p?.Dispose();
             error = $"启动异常: {ex.Message}";
             return false;
@@ -171,6 +184,7 @@ public sealed class LauncherService : IDisposable
         {
             var done = _proc;
             _proc = null;
+            _startedAt = null;
             done?.Dispose();
         }
     }
@@ -193,7 +207,7 @@ public sealed class LauncherService : IDisposable
         var p = s as Process;
         try { if (p != null) code = p.ExitCode; } catch { }
 
-        lock (_gate) { if (ReferenceEquals(_proc, p)) _proc = null; }
+        lock (_gate) { if (ReferenceEquals(_proc, p)) { _proc = null; _startedAt = null; } }
         p?.Dispose();
 
         Append($"[done] 进程已退出，退出代码: {code}");

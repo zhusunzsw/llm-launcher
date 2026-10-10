@@ -7,14 +7,18 @@ namespace LlmLauncher.Core;
 /// <summary>电脑性能采样（LibreHardwareMonitor）：后台线程每秒 Update() 一次传感器，UI 只读快照。
 /// 用进程内传感器而非每秒 spawn nvidia-smi —— 后者会每秒闪一个黑窗（llama-monitor README 的坑），
 /// 且拿不到内存/CPU 分项。
-/// 非管理员运行时 CPU 温度与 Package 功耗恒 0（AMD 需 SMU 权限），故**不采集**这两项，
-/// 面板显示「—」而不是假 0。GPU 温度/显存不受影响。
+///
+/// CPU 温度/功耗走 PawnIO 驱动通道。LHM 0.9.5 用 `\\.\PawnIO` 打开设备，在 PawnIO 2.x 上打不开；
+/// 0.9.6 改成 `\\?\GLOBALROOT\Device\PawnIO` —— 这是「以管理员运行仍读不到 CPU 温度」的根因
+/// （通道不通时 LHM 的 PawnIo.Execute() 静默返回全 0，所以表现为 0 而不是 null）。
 /// 读不到的项一律 null，绝不用 0 顶替。</summary>
 public sealed class SystemSampler : IDisposable
 {
     /// <summary>一帧读数。null = 本机读不到该项。</summary>
     public readonly record struct Snapshot(
         double? CpuLoadPct,
+        double? CpuTempC,
+        double? CpuPowerW,
         double? MemUsedGb,
         double? MemTotalGb,
         double? MemLoadPct,
@@ -31,7 +35,7 @@ public sealed class SystemSampler : IDisposable
     private readonly ManualResetEventSlim _stop = new(false);
     private readonly Thread _thread;
     private Computer? _pc;
-    private Snapshot _snap = new(null, null, null, null, null, null, null, null, null, null, false, "正在初始化…");
+    private Snapshot _snap = Fail("正在初始化…");
 
     public SystemSampler()
     {
@@ -64,8 +68,7 @@ public sealed class SystemSampler : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Publish(new Snapshot(null, null, null, null, null, null, null, null, null, null, false,
-                                        "硬件监控不可用：" + ex.Message));
+                    Publish(Fail("硬件监控不可用：" + ex.Message));
                     if (_stop.Wait(5000)) break;
                     continue;
                 }
@@ -82,7 +85,7 @@ public sealed class SystemSampler : IDisposable
             }
             catch (Exception ex)
             {
-                Publish(new Snapshot(null, null, null, null, null, null, null, null, null, null, false, ex.Message));
+                Publish(Fail(ex.Message));
             }
 
             if (_stop.Wait(1000)) break;
@@ -91,9 +94,12 @@ public sealed class SystemSampler : IDisposable
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }
     }
 
+    private static Snapshot Fail(string error) =>
+        new(null, null, null, null, null, null, null, null, null, null, null, null, false, error);
+
     private static Snapshot Build(Computer pc)
     {
-        double? cpuLoad = null;
+        double? cpuLoad = null, cpuTemp = null, cpuPower = null;
         double? memUsed = null, memTotal = null, memLoad = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
         string? gpuName = null;
@@ -104,6 +110,15 @@ public sealed class SystemSampler : IDisposable
             {
                 case HardwareType.Cpu:
                     cpuLoad ??= Sensor(hw, SensorType.Load, "CPU Total");
+
+                    // PawnIO 通道不通时 LHM 返回 0 而不是 null（PawnIo.Execute 失败即 return new long[]）。
+                    // 0 °C / 0 W 对一颗在跑的 CPU 不可能，按读不到处理，免得把假 0 画成真读数。
+                    var t = Sensor(hw, SensorType.Temperature, "Core (Tctl/Tdie)")
+                         ?? Sensor(hw, SensorType.Temperature, "Core (Tctl)")
+                         ?? Sensor(hw, SensorType.Temperature, "Core (Tdie)");
+                    if (t is > 0) cpuTemp ??= t;
+
+                    if (Sensor(hw, SensorType.Power, "Package") is { } pw and > 0) cpuPower ??= pw;
                     break;
 
                 case HardwareType.Memory:
@@ -130,8 +145,9 @@ public sealed class SystemSampler : IDisposable
             }
         }
 
-        return new Snapshot(cpuLoad, memUsed, memTotal, memLoad, gpuLoad, gpuMemUsed, gpuMemTotal,
-                            gpuTemp, gpuPower, gpuName, cpuLoad != null || memUsed != null, null);
+        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memLoad,
+                            gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
+                            cpuLoad != null || memUsed != null, null);
     }
 
     /// <summary>按「类型 + 名称」取传感器值。LHM 的 Value 是 float?，NaN 视为读不到。</summary>

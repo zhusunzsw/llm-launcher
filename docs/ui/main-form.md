@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：bd3765e
+> 校对：6323fbe
 
 ## 0. 一句话
 
@@ -64,7 +64,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
-| 托盘 | `_trayIcon` `_trayExit` | NotifyIcon + ToolStripMenuItem | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1），托盘菜单 = 直接退出 |
+| 托盘 | `_trayIcon` `_trayToggle` `_trayExit` | NotifyIcon + ToolStripMenuItem ×2 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」） |
 | 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
 | 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
 
@@ -198,7 +198,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ## 7. 托盘（`SetupTray`）
 
 代码里创建 `NotifyIcon`（不在 Designer）：`Text = BaseTitle`（`"本地大模型启动器"`）、`Icon = Icon ?? SystemIcons.Application`。
-菜单 = 「显示主窗口」/「退出」。双击图标 = 显示主窗口。
+双击图标 = 显示主窗口。菜单结构见 §7.2。
 
 **运行中托盘提示与标题栏同步显示模型名**（`UpdateTitle()`）：运行期两个下拉不禁用，改选后界面各处
 说的都是「下次启动」；标题若只写固定文案，切走窗口或缩进托盘后就认不出跑的是哪个模型。
@@ -223,8 +223,42 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`，用户未点名，保持原样）确认强制停止。
 
-`ShowBalloon(title, body)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件用；
-托盘被关了（真退出路径）就跳过。
+`ShowBalloon(title, body, icon = Info)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件与
+本窗的状态播报用；托盘被关了（真退出路径）就跳过。
+
+### 7.2 托盘菜单
+
+| 项 | 行为 |
+|---|---|
+| 性能监控 | 直接开监控窗（复用 `OnMonitorClick`），**不**先把主窗拉出来 |
+| 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
+| 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
+| 打开 config.json | 复用 `OnOpenConfigClick`（`explorer /select`） |
+| 显示主窗口 | `ShowFromTray()` |
+| 退出 | `ExitFromTray()`（`_trayExit = true` → 真退出） |
+
+「性能监控」**不需要**先 `ShowFromTray()`：实测主窗 `Hide()` 或最小化时，子窗
+`Show(owner)` 仍可见且在前台（见下表），所以从托盘开面板不会把主窗一起弹出来。
+
+| 主窗状态 | 子窗 `Show(owner)` | 结果 |
+|---|---|---|
+| `Hide()` | 不 `Activate()` | 可见、在前台 |
+| 最小化 | `+ Activate()` | 可见、在前台 |
+| `Hide()` 时弹 `MessageBox.Show(owner, …)` | — | 可见、在前台（所以从托盘启动的「确认启动」框不会弹到看不见的地方） |
+
+动态项可用性 = `busy || (_selEngine != null && _selModel != null)`，即**运行中才能停、选好引擎+模型才能启**；
+未选好时 `Enabled = false`（`ToolStripMenuItem` 的禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑，
+所以这里可以放心用 `Enabled`）。运行中一律可点（点下去走 `OnStopClick`）。
+
+**气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!Visible || WindowState == Minimized`）——
+主窗开着时状态行与日志就在眼前，再弹气泡是噪音。三个播报点：
+
+| 时机 | 气泡 | 备注 |
+|---|---|---|
+| 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时确认框点完就没了，这是唯一反馈 |
+| 服务就绪（`ProbeReadyAsync`） | 「服务已就绪 · host:port 已可连接」 | 是上一条的收尾 |
+| 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
+| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（`ToolTipIcon.Error`） | 缩托盘时原先完全无感；用户主动停的那次不报，避免与上一条重复 |
 
 ## 8. 单实例保护（`Program.cs`）
 
@@ -263,6 +297,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
+| 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
+| 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
 | 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
 | 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |
 

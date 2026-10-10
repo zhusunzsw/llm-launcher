@@ -299,21 +299,25 @@ public sealed class MonitorForm : Form
                 // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿；服务停了也撤下。
                 SetValue(T_DRAFT, !_launch.IsRunning ? "—" : draft is { } d ? $"{d:F1} %" : "—",
                     _liveSinceOpen && _launch.IsRunning && draft is > 0 ? GreenC : DimC);
+                SetNote(T_DRAFT, string.Empty);
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 // NInfer 的实时行里没有 draft 字段，只能取请求结束行 —— 必须写明不是实时。
-                // 同 prefill：服务停了就撤下，别把死进程的读数当现状。
+                // 同 prefill：服务停了就撤下，别把死进程的读数当现状；限定词放小字行，
+                // 数值行加长会被 AutoEllipsis 截成「99.0 %（上一请...」。
                 SetValue(T_DRAFT, !_launch.IsRunning ? "—"
-                    : draft is { } d3 ? $"{d3:F1} %（上一请求 {dAcc}/{dGen}）" : "—", CInfo);
+                    : draft is { } d3 ? $"{d3:F1} %" : "—", CInfo);
+                SetNote(T_DRAFT, _launch.IsRunning && dAcc is { } a && dGen is { } g
+                    ? $"上一请求 · {a}/{g}" : string.Empty);
                 break;
             default:
                 SetValue(T_DRAFT, "—", DimC);
+                SetNote(T_DRAFT, string.Empty);
                 break;
         }
         SetBar(T_DRAFT, _launch.IsRunning && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
             ? dd / 100.0 : null,
             draft is { } dd2 ? LoadColor(100 - dd2) : GreenC);
-        SetNote(T_DRAFT, string.Empty);
 
         // ── 底栏 ──
         _statusLbl.Text = s.Error is { } err ? "⚠ " + err

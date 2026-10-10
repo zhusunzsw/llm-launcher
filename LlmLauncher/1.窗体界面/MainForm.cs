@@ -764,13 +764,31 @@ public partial class MainForm : Form
 
     private static Color ClassifyLog(string line)
     {
+        // llama.cpp 在时间戳后打**单个大写级别字母**：`E srv` / `W common` / `I cmn`。
+        // 纯关键词表匹配不到它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告被着成了普通灰。
+        // 判据收紧到「空格 + 单字母 + 空格 + 小写子系统名」，避免把正文里孤立的大写字母当级别。
+        // 级别优先于关键词：显式标了 E 就是错误，哪怕正文没写 error。
+        // 只扫行首 40 字符：级别标记总在时间戳之后，限定前缀可避免正文里的 "the E string" 被误判。
+        var scanEnd = Math.Min(line.Length - 1, 40);
+        for (var i = 1; i + 1 < scanEnd; i++)
+        {
+            if (line[i - 1] != ' ' || line[i + 1] != ' ') continue;
+            var c = line[i];
+            if (c != 'E' && c != 'W') continue;
+            var j = i + 2;
+            if (j >= line.Length || !char.IsLower(line[j])) continue;
+            return c == 'E' ? CErr : CWarn;
+        }
+
         if (line.Contains("错误") || line.Contains("失败") ||
             line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
             line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return CErr;
         if (line.Contains("警告") ||
             line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return CWarn;
+        // 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
+        // 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
         if (line.Contains("就绪") || line.Contains("完成") ||
-            line.Contains("ready", StringComparison.OrdinalIgnoreCase)) return COk;
+            line.Contains(" ready", StringComparison.OrdinalIgnoreCase)) return COk;
         return CInfo;
     }
 

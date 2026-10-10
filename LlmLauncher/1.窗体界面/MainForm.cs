@@ -776,13 +776,18 @@ public partial class MainForm : Form
         }
     }
 
-    private void OnEngineExited(int code) => Ui(() =>
+    private void OnEngineExited(int code, bool userRequested) => Ui(() =>
     {
         _benchSnapshot = null;   // 进程已退出：口径快照随之作废（下次启动重新定格）
         SetRunning();
-        // 非 0 退出是失败信号，和「启动失败」用同一种红；0 正常退出回落成灰
-        if (code != 0) StatusDot.ForeColor = CErr;
-        SetStatus(code == 0 ? "引擎已退出（代码 0）" : $"引擎已退出（代码 {code}），详见日志",
-                  code == 0 ? CDim : CErr);
+        // 引擎被 taskkill 时退出代码同样是 1，所以「主动停止」不能靠代码判定 —— 否则每次按
+        // 「停止」都以红点 + 失败文案收场（实测 logs/ 全部 10 个日志退出码都是 1）。
+        // 只有引擎自己退出且非 0 才是真失败信号。
+        var failed = !userRequested && code != 0;
+        if (failed) StatusDot.ForeColor = CErr;
+        SetStatus(userRequested ? "已停止（用户请求）"
+                : failed       ? $"引擎异常退出（代码 {code}），详见日志"
+                               : "引擎已退出（代码 0）",
+                  failed ? CErr : CDim);
     });
 }

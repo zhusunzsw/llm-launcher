@@ -13,6 +13,9 @@ public sealed class LauncherService : IDisposable
     private readonly object _gate = new();
     private Process? _proc;
     private DateTime? _startedAt;
+    // 「这次退出是我方 Stop() 杀的」标记。按 Process 实例比对，不用布尔量：布尔量在新旧进程
+    // 交接时会串味（旧进程的 Exited 晚到，会把新进程的崩溃误判成主动停止）。
+    private Process? _stopRequestedFor;
 
     /// <summary>引擎进程的启动时刻；未运行时为 null。UI 用它算存活时间。</summary>
     public DateTime? StartedAt
@@ -29,8 +32,10 @@ public sealed class LauncherService : IDisposable
     /// <summary>子进程每产出一行日志触发。**在后台线程**，UI 必须 Invoke 回主线程（见 docs/modules/launch.md）</summary>
     public event Action<string>? LogLine;
 
-    /// <summary>子进程退出时触发。**在后台线程**，参数 = 退出代码</summary>
-    public event Action<int>? Exited;
+    /// <summary>子进程退出时触发。**在后台线程**。参数 = 退出代码；<paramref name="code"/> 之外还带
+    /// <c>userRequested</c>：true 表示这次退出是我方 <see cref="Stop"/> 杀的，false 表示引擎自己退出/崩溃。
+    /// 引擎被 taskkill 时退出代码同样是 1，只看代码会把每次「停止」都误判成失败（见 docs/modules/launch.md）。</summary>
+    public event Action<int, bool>? Exited;
 
     public bool IsRunning
     {
@@ -155,6 +160,9 @@ public sealed class LauncherService : IDisposable
 
         if (p != null)
         {
+            // 先登记「这次退出是我杀的」，再动手杀：Exited 可能在 taskkill 返回前后任意时刻到达，
+            // 晚登记就会漏标。用实例比对而非布尔量，避免迟到事件串到下一个进程上。
+            lock (_gate) { _stopRequestedFor = p; }
             try
             {
                 if (!p.HasExited)
@@ -207,11 +215,19 @@ public sealed class LauncherService : IDisposable
         var p = s as Process;
         try { if (p != null) code = p.ExitCode; } catch { }
 
-        lock (_gate) { if (ReferenceEquals(_proc, p)) { _proc = null; _startedAt = null; } }
+        bool userRequested;
+        lock (_gate)
+        {
+            userRequested = ReferenceEquals(_stopRequestedFor, p);
+            if (userRequested) _stopRequestedFor = null;
+            if (ReferenceEquals(_proc, p)) { _proc = null; _startedAt = null; }
+        }
         p?.Dispose();
 
-        Append($"[done] 进程已退出，退出代码: {code}");
-        Exited?.Invoke(code);
+        // 日志仍记真实退出码（排障要原始值），但把「是不是我方杀的」一并写进去 —— 单看
+        // 「退出代码: 1」没法区分「按了停止」和「引擎崩了」。
+        Append($"[done] 进程已退出，退出代码: {code}" + (userRequested ? "（用户请求停止）" : ""));
+        Exited?.Invoke(code, userRequested);
     }
 
     private void Append(string? line)

@@ -71,13 +71,15 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ④ | `LogHintLbl` | Label | 日志空态提示（「引擎输出会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` | Button | 启动 / 停止 / 测速 / 监控 |
-| 托盘 | `_trayIcon` `_trayToggle` `_trayExit` | NotifyIcon + ToolStripMenuItem ×2 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」） |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | Button | 启动 / 停止 / 测速 / 监控 / 网页对话 |
+| 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
 | 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
 | 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
 
-底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，`StatusLbl` 占余下宽度。
-**启动与停止互斥**（测速：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点）。
+底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70 / `WebBtn` 96，
+`StatusLbl` 占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
+排在启停之后、离状态行最近的一档，不与启动前的选择动作混在一起。
+**启动与停止互斥**（测速、网页对话：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点）。
 
 ## 4. 参数卡（`UpdateParamCard`）
 
@@ -162,7 +164,24 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ### 5.4 监控（`OnMonitorClick`）
 非模态单实例；**不加 `IsRunning` 前置判据**。详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
-### 5.5 其他
+### 5.5 网页对话（`OnWebClick`）
+用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
+与「打开参数文件」同一套做法）。地址 = `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:WebUiUrl`
+给出的 `http://{host}:{port}/`：
+
+- 5 个引擎的 WebUI 都挂在 `GET /`，无需额外 flag —— llama.cpp 的 `--webui` 默认 enabled，
+  NInfer 不传 `--no-webui` 即内嵌提供（两个 `--help` 均有明文，实测 `GET /` 返回 200 HTML）。
+- **host/port 取启动快照 `_benchSnapshot`**，与测速同源，不现读下拉（见 §5.1 的口径定格）。
+- **地址里不带 `--api-key`**：实测带 `--api-key 1111` 启动时 `GET /` 仍返回 200，只有
+  `/v1/*` 需要 `Authorization: Bearer`；把 key 写进地址栏等于留在浏览器历史里，不做。
+- 服务未运行 / 快照为 null → 状态行提示并返回，不开浏览器。
+- **不判服务是否已就绪**：探活只是状态行的提示（§5.1），进程可能还在加载权重，
+  此时浏览器报连不上、刷新即可 —— 不为此多存一份就绪状态。
+
+`WebUiUrl` 对 `0.0.0.0` / `::` 回退成 `127.0.0.1`（监听全部网卡不等于浏览器连得上），
+IPv6 字面量加方括号（`http://[::1]:8080/`）。
+
+### 5.6 其他
 - **打开参数文件**：无同名 `.txt` 时提示并给「打开所在文件夹」（光给路径没用，用户得自己一层层点进去）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
 - **清空日志**：`ClearLog()` 必须**同时归零行计数器**，否则下一次裁切会按过期的行号算错位置。
@@ -247,6 +266,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 |---|---|
 | 性能监控 | 直接开监控窗（复用 `OnMonitorClick`），**不**先把主窗拉出来 |
 | 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
+| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；`Enabled = busy && _benchSnapshot != null` |
 | 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
 | 打开 config.json | 复用 `OnOpenConfigClick`（`explorer /select`） |
 | 显示主窗口 | `ShowFromTray()` |
@@ -264,6 +284,10 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 动态项可用性 = `busy || (_selEngine != null && _selModel != null)`，即**运行中才能停、选好引擎+模型才能启**；
 未选好时 `Enabled = false`（`ToolStripMenuItem` 的禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑，
 所以这里可以放心用 `Enabled`）。运行中一律可点（点下去走 `OnStopClick`）。
+
+「打开网页对话」是第二个动态项，判据比启停更严：`Enabled = busy && _benchSnapshot != null` ——
+它只对应**正在跑的服务**，没在跑或不知道 host/port 时置灰。托盘必须自己置灰、不能像底栏那样
+靠 `OnWebClick` 的守卫把原因写进状态行（主窗缩进托盘时那行字根本看不见）。
 
 **气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!Visible || WindowState == Minimized`）——
 主窗开着时状态行与日志就在眼前，再弹气泡是噪音。三个播报点：
@@ -314,6 +338,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
+| 托盘里「打开网页对话」点不动 | 同上，且多一条：`.txt` 里没写 `--host`/`--port` 时快照为 null → 地址无从确定 |
+| 打开网页对话开错端口 / 连错服务 | 地址必须取 `_benchSnapshot`（启动那刻定格），不能现读下拉 |
 | 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
 | 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
 | 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |

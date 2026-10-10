@@ -6,6 +6,29 @@
 
 ---
 
+## 2026-10-10 — 底栏/托盘「网页对话」：用系统浏览器打开引擎自带 WebUI
+
+- **来源**：用户原话「我想增加一个打开浏览器的功能，在启动模型之后可以点击打开对应API的网页对话」。
+- **实现**：底栏最左新增 `WebBtn`（96×28 幽灵按钮，`MainForm.Designer.cs`），托盘新增动态项
+  `_trayWeb`，两者都走 `MainForm.cs:OnWebClick` → `Process.Start(new ProcessStartInfo(url){UseShellExecute=true})`
+  （与「打开参数文件」同一套写法）。
+- **地址来源**：新增纯函数 `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:WebUiUrl(host, port)`
+  → `http://{host}:{port}/`。host/port 取**启动快照** `_benchSnapshot`，与测速同源，不现读下拉。
+- **为什么就是 `GET /`**：实探 5 个引擎的 `--help` —— llama.cpp 的 `--webui` 默认 enabled；
+  NInfer 的 `--no-webui` 不传即内嵌提供。实测 `llama-server --api-key 1111` 启动后
+  `GET /` 返回 **200 + HTML**（WebUI 静态前端），而 `/v1/models` 无 key 返回 **401**、带 key 返回 200。
+  故地址**不带 api-key**：浏览器侧 WebUI 不需要它，且写进地址栏等于留在浏览器历史里。
+- **可用性判据**：底栏灰字 `busy && _benchSnapshot != null`；托盘 `Enabled` 同判据
+  （缩托盘时状态行看不见，托盘必须自己置灰，不能靠守卫写状态行）。
+- **边界**：`0.0.0.0`/`::` 回退 `127.0.0.1`（监听全部网卡 ≠ 浏览器连得上）；IPv6 字面量加方括号。
+- **不判服务是否就绪**：探活只是状态行提示（`ProbeReadyAsync`），进程可能还在加载权重，
+  此时浏览器报连不上、刷新即可 —— 不为此多存一份就绪状态。
+- **实测**：`WebUiUrl` 8 个用例（回环/localhost/`0.0.0.0`/`::`/`[::]`/`::1`/局域网 IP/换端口）全过；
+  UI 自动化端到端 —— 启动 `llama_cpp_CPU` + `small/Spark-X2.5-4B-Q8_0`（`.txt` 写 `--port 8080`），
+  点「网页对话」后 Edge 收到命令行 `--single-argument http://127.0.0.1:8080/`，状态行显示
+  「已打开网页对话（http://127.0.0.1:8080/）」；未启动时点击只提示、不开浏览器。
+  build 0 错误 0 警告。
+
 ## 2026-10-10 — 参数卡/日志井正文左内边距（不再贴窗体左缘）
 
 - **来源**：用户原话「启动命令的消息框内容是一直贴左边框，看起来不好看，左边留点空」。

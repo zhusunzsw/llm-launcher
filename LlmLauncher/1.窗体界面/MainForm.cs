@@ -61,6 +61,7 @@ public partial class MainForm : Form
     // ---------------- 托盘（关闭可选「缩小到托盘」，引擎继续运行）----------------
     private NotifyIcon? _trayIcon;
     private ToolStripMenuItem? _trayToggle;   // 动态项：未运行「启动模型」/ 运行中「停止模型」
+    private ToolStripMenuItem? _trayWeb;      // 动态项：运行中（且有 host/port）才可点，见 SetRunning()
     private bool _trayExit;   // true = 从托盘菜单点「退出」，真退出；false = 普通关窗
 
     // 日志分级配色（对应原型 B 风格）
@@ -114,6 +115,7 @@ public partial class MainForm : Form
 
         BenchBtn.Click += OnBenchClick;
         MonitorBtn.Click += OnMonitorClick;
+        WebBtn.Click += OnWebClick;
 
         SetupTray();
         SetRunning();
@@ -136,6 +138,12 @@ public partial class MainForm : Form
             else                   OnStartClick(null, EventArgs.Empty);
         };
         menu.Items.Add(_trayToggle);
+
+        // 主窗缩进托盘时状态行看不见，所以这里的「网页对话」也要自己置灰 —— 不能像底栏那样
+        // 靠 OnWebClick 的守卫把原因写进状态行（用户根本看不到那行字）。
+        _trayWeb = new ToolStripMenuItem("打开网页对话");
+        _trayWeb.Click += (_, _) => OnWebClick(null, EventArgs.Empty);
+        menu.Items.Add(_trayWeb);
 
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("打开日志目录", null, (_, _) => OnOpenLogsClick());
@@ -619,6 +627,24 @@ public partial class MainForm : Form
         SetStatus("性能面板已打开");
     }
 
+    // ---------------- 网页对话（用系统浏览器打开引擎自带的 WebUI）----------------
+    private void OnWebClick(object? s, EventArgs e)
+    {
+        if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
+        // 与测速同源：地址取**启动那一刻**的快照，不现读下拉 —— 运行期改选只影响下一次启动
+        if (_benchSnapshot == null) { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", CWarn); return; }
+        var url = LaunchProbe.WebUiUrl(_benchSnapshot.Value.Host, _benchSnapshot.Value.Port);
+        try
+        {
+            // UseShellExecute 交给系统默认浏览器（与「打开参数文件」同一套做法）。
+            // 不判服务是否已就绪就打开：探活只是状态行的提示，进程可能还在加载权重，
+            // 此时浏览器会报连不上，刷新即可 —— 不为此多存一份就绪状态。
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            SetStatus($"已打开网页对话（{url}）");
+        }
+        catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", CWarn); }
+    }
+
     /// <summary>启动后等待服务真正可连：端口能连上即算就绪。**只更新状态行，不改变任何可用性判定**——
     /// 两个引擎的健康端点未实测，探活失败不能当成启动失败（进程可能只是还在加载权重）。
     /// 代数比对保证：期间又启动了一代 / 已停止时，这条晚到的结论直接丢弃。</summary>
@@ -681,6 +707,8 @@ public partial class MainForm : Form
         StopBtn.ForeColor = busy ? RedC : CDim;
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
         BenchBtn.ForeColor = busy ? TextC : CDim;
+        // 「网页对话」与测速同一档：还多一个条件 —— 启动参数里没 host/port 时不知道开哪个地址
+        WebBtn.ForeColor = busy && _benchSnapshot != null ? TextC : CDim;
         StatusDot.ForeColor = busy ? COk : CDim;
 
         // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
@@ -690,6 +718,8 @@ public partial class MainForm : Form
             _trayToggle.Text    = busy ? "停止模型" : "启动模型";
             _trayToggle.Enabled = busy || (_selEngine != null && _selModel != null);
         }
+        // 托盘里这个项只对应**正在跑的服务**：没在跑、或不知道 host/port 就置灰
+        if (_trayWeb != null) _trayWeb.Enabled = busy && _benchSnapshot != null;
 
         UpdateTitle();
     }

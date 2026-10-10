@@ -16,6 +16,7 @@ partial class MainForm
     private Button        StopBtn;
     private Button        BenchBtn;
     private Button        MonitorBtn;
+    private Button        WebBtn;
     private RichTextBox   LogBox;
     private Label         StatusLbl;
     private ToolTip       StatusTip;
@@ -167,10 +168,10 @@ partial class MainForm
         BottomPanel = new Panel { Dock = DockStyle.Bottom, Size = new Size(1020, 56), BackColor = FormBg };
         StatusDot = new Label { Text = "●", AutoSize = true, Location = new Point(16, 20), ForeColor = DimC, Font = new Font("Microsoft YaHei UI", 9F) };
         // AutoSize 关掉才能截断：AutoSize 的 Label 会顶宽到文字全长，把右侧按钮顶出可视区（原实现无上限）。
-        // 宽度 = 最左按钮(BenchBtn x=654) - 16 间隙 - 左起点 38；AutoEllipsis 只画省略号，全文交给 ToolTip。
+        // 宽度 = 最左按钮(WebBtn x=550) - 16 间隙 - 左起点 38；AutoEllipsis 只画省略号，全文交给 ToolTip。
         StatusLbl = new Label {
             Text = "已停止", AutoSize = false, AutoEllipsis = true,
-            Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70 - 16 - 38, 18),
+            Location = new Point(38, 20), Size = new Size(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70 - 8 - 96 - 16 - 38, 18),
             ForeColor = BodyC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
         };
         StatusTip = new ToolTip();
@@ -199,6 +200,11 @@ partial class MainForm
         MonitorBtn = MakeGhostButton("监控", 70);
         MonitorBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70, 14);          // 「停止」左侧
         MonitorBtn.Anchor = AnchorStyles.Right;
+        // 「网页对话」在最左：它对应的是**已跑起来的服务**，与「测速」同属运行期功能，
+        // 排在启动/停止之后、离状态行最近的一档，不与启动前的选择动作混在一起。
+        WebBtn = MakeGhostButton("网页对话", 96);
+        WebBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70 - 8 - 96, 14);   // 「测速」左侧
+        WebBtn.Anchor = AnchorStyles.Right;
 
         // ────────── 组装 ──────────
         SelectPanel.Controls.Add(EngineLbl);
@@ -243,6 +249,7 @@ partial class MainForm
         BottomPanel.Controls.Add(StopBtn);
         BottomPanel.Controls.Add(BenchBtn);
         BottomPanel.Controls.Add(MonitorBtn);
+        BottomPanel.Controls.Add(WebBtn);
 
         // Dock 解析按逆 z 序：Fill 先加，Bottom 次之，Top 自上而下依次后加
         this.Controls.Add(LogPanel);

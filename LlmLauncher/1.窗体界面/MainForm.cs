@@ -88,6 +88,7 @@ public partial class MainForm : Form
         ExportBtn.Click               += OnExportClick;
         LogDirBtn.Click               += (_, _) => OnOpenLogsClick();
         LogFindBox.KeyDown            += OnLogFindKeyDown;
+        KeyDown                       += OnMainKeyDown;
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
         // 点多少次都只是重新计时，不再每点一次就 new 一个把旧的丢掉。
@@ -802,6 +803,23 @@ public partial class MainForm : Form
         if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.F3) return;
         e.SuppressKeyPress = true;   // 否则 Enter 在 TextBox 里会响一声
         FindNextLog();
+    }
+
+    /// <summary>窗体级快捷键（KeyPreview=true）：Ctrl+F 把焦点送进查找框，F3 直接找下一个。
+    /// 焦点在任何位置都生效 —— 焦点在日志正文里时也能按。</summary>
+    private void OnMainKeyDown(object? s, KeyEventArgs e)
+    {
+        if (e.Control && e.KeyCode == Keys.F)
+        {
+            e.SuppressKeyPress = true;
+            LogFindBox.Focus();
+            LogFindBox.SelectAll();
+        }
+        else if (e.KeyCode == Keys.F3)
+        {
+            e.SuppressKeyPress = true;
+            FindNextLog();
+        }
     }
 
     private void FindNextLog()

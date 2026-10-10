@@ -204,6 +204,9 @@ partial class MainForm
         LogHead.Controls.Add(ClearLogBtn);
         LogPanel.Controls.Add(LogBox);      // Fill 先加
         LogPanel.Controls.Add(LogHead);     // Top 后加
+        // 同为自动编号的受害者：LogBox 先加所以排在前，但 LogHead（含查找框）在视觉上位于其上方。
+        LogHead.TabIndex = 0;
+        LogBox.TabIndex  = 1;
 
         BottomPanel.Controls.Add(StatusDot);
         BottomPanel.Controls.Add(StatusLbl);
@@ -218,6 +221,14 @@ partial class MainForm
         this.Controls.Add(CmdPanel);
         this.Controls.Add(SelectPanel);
 
+        // Tab 顺序显式对齐**视觉自上而下**。Controls.Add 会按加入顺序自动编号，而这里必须逆 z 序加入
+        // （见上），于是自动编号恰好是反的：Tab 从日志区起步、往上跳到底部按钮再到命令卡，
+        // 最后才轮到最上面的引擎/模型下拉 —— 键盘用户第一次按 Tab 就落在页面中段。
+        SelectPanel.TabIndex = 0;
+        CmdPanel.TabIndex    = 1;
+        LogPanel.TabIndex    = 2;
+        BottomPanel.TabIndex = 3;
+
         // ────────── Form ──────────
         this.Font = new Font("Microsoft YaHei UI", 9F);
         this.AutoScaleMode = AutoScaleMode.Dpi;
@@ -229,6 +240,8 @@ partial class MainForm
         this.ForeColor = TextC;
         this.StartPosition = FormStartPosition.CenterScreen;
         this.Text = "本地大模型启动器";
+        // 让 Ctrl+F / F3 在**任意焦点位置**都生效（否则焦点在日志正文里时快捷键失灵）
+        this.KeyPreview = true;
 
         this.ResumeLayout(false);
     }

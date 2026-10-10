@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：4570ac3
+> 校对：35f7929
 
 ## 0. 一句话
 
@@ -37,10 +37,10 @@
 
 | 区 | 控件 | 说明 |
 |---|---|---|
-| 顶选项（Top 140px） | 级别单选（快测 / 标准测 / 全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起 = 语料 / 长度阶梯 / 短出；全面测再 = 并发 / 复用 / 换页 / GPU |
+| 顶选项（Top 140px） | 级别单选（快测 / 标准测 / 全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起 = 语料 / 长度阶梯 / 短出；全面测再 = 并发 / 复用 / 换页 |
 | | 语料勾选：数数字 / 随机四位数 / 散文 / 自定义（config `prompt` 空则禁用） | 三语料对照 = 投机解码真实收益 |
 | | 长度阶梯：pp128 / pp4k / pp16k / pp64k + 短出 128 | 默认勾 4k / 16k（64k 需引擎上下文允许） |
-| | 并发 ×2 / ×4 / ×8 路 + 复用测试 + 超窗换页 + GPU 采样 | L3 专项 |
+| | 并发 ×2 / ×4 / ×8 路 + 复用测试 + 超窗换页 | L3 专项 |
 | | `开始`（绿）/ `停止`（红）/ `打开历史CSV` + 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
 | 过程日志（Top 120px = 标题条 30 + 分隔线 1 + 日志 89） | 标题条 + RichTextBox（Consolas，按内容着色：失败红 / 警告黄 / 结束绿） | **封顶 2000 行批量裁切**（同主窗策略，一次删最旧 200 行） |
 | 结果表（Fill） | `DataGridView` **13 列**：场景 / 题面tok / 出tok（实际完成中位）/ 并发 / 轮数 / TTFT中位 / prefill中位 / decode中位·最优·p95 / 投机接受 / cache% / 备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄；备注全文 Tooltip |

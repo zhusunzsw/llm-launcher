@@ -6,6 +6,17 @@
 
 ---
 
+## 2026-10-10 — 移除：测速的 GPU 采样
+
+- **改动**：`BenchmarkRunner` 删掉 `GpuSample` / `GpuSummary` / `StartGpuSampler` / `StopGpuSampler` /
+  `ParseGpuLine` 与 `_gpuProc` / `_gpuGate` / `_gpuSamples`；`Run()` 的首尾调用与「全部结束」行的
+  GPU 摘要一并去掉。`BenchForm` 删掉「GPU采样」复选框（含布局行、级别解锁、`BenchOptions` 传参三处）。
+- **理由**：GPU 数据与性能监控窗重复 —— `SystemSampler` 用进程内传感器就能拿显存/温度/功耗/利用率，
+  不必再为测速单开一个 `nvidia-smi -l 1` 子进程（还要处理 stderr 排空与收尾 Kill）。
+  要看 GPU 就在测速时并行开监控窗，见 [`modules/bench.md`](modules/bench.md) 与 [`modules/monitor.md`](modules/monitor.md)。
+- **影响面**：只动测速窗与 `BenchmarkRunner`；`bench-history.csv` 的 17 列不变（GPU 汇总从来只进日志，不落 CSV）；
+  监控窗、`SystemSampler`、`MainForm` 不受影响。
+
 ## 2026-10-10 — 新增：单实例保护（第二次启动唤回已有窗口）
 
 - **症状**：没有这层保护时，两个实例能各自起一个引擎抢同一个 host:port（实测 37 毫秒即 bind 失败），

@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：995b612
+> 校对：35f7929
 
 ## 0. 一句话
 
@@ -11,7 +11,7 @@
 
 **分层**：
 - `BenchmarkService` = 单请求引擎（发一条流式 chat + 收齐读数 + 引擎控制台行收集器）；
-- `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / GPU 采样 / 历史 CSV）；
+- `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / 历史 CSV）；
 - `CorpusGen` = 三语料生成；
 - `BenchForm` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
 
@@ -131,7 +131,7 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 |---|---|
 | **L1 快测**（≈1 分钟） | 数数字 pp≈1100 出 1000 |
 | **L2 标准测**（≈5-10 分钟） | 三语料（数数字 / 随机四位数 / 散文）+ 长度阶梯（pp128 / 4k / 16k / 64k 勾选）+ 短出 128 |
-| **L3 全面测**（30 分钟以上） | 再加并发 ×2/4/8 + 超窗换页（KV 池 ×1.25/×2.5/×5，统计 SELECT 行）+ 复用测试 + GPU 采样 |
+| **L3 全面测**（30 分钟以上） | 再加并发 ×2/4/8 + 超窗换页（KV 池 ×1.25/×2.5/×5，统计 SELECT 行）+ 复用测试 |
 
 ### 6.2 每场景
 
@@ -150,9 +150,9 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 
 **复用测试**：随机四位数长题面问两针，判据 `cache ≥90%` 且第二轮 TTFT 塌缩过半，针答打分不只数 token。
 
-**GPU 采样**：`nvidia-smi --query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm --format=csv -l 1`
-后台进程，收尾杀掉并汇总峰值（显存 / 温度 / 功耗）与平均利用率；启动失败记日志不中断。
-热降频会让后几轮变慢，没监控会误判成引擎问题。
+**GPU 采样已移除**：原先 spawn `nvidia-smi -l 1` 采显存/温度/功耗/利用率，现已删除。
+要看这些数，用并行的性能监控窗 —— 它走 `SystemSampler` 进程内传感器，见 [`monitor.md`](monitor.md)。
+热降频会让后几轮变慢，没监控会误判成引擎问题，这条建议依然成立。
 
 ### 6.3 语料（`CorpusGen`）
 

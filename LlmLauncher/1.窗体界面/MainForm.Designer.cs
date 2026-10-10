@@ -31,6 +31,9 @@ partial class MainForm
     private Button        EnvBtn;
     private Button        ConfigBtn;
     private Button        ClearLogBtn;
+    private Button        ExportBtn;
+    private Button        LogDirBtn;
+    private TextBox       LogFindBox;
     private Label         EngineLbl;
     private Label         ModelLbl;
     private Label         CmdTitleLbl;
@@ -120,11 +123,28 @@ partial class MainForm
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
         ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        // 「导出」把**当前可见的 UI 缓冲**存成文件；「日志目录」打开 logs/（LogFile 轮转保留 10 个
+        // engine-*.log，此前 UI 里没有任何入口能走到它们）。两者职责不同：前者是你眼前这份（含
+        // [cmd]/[日志] 这类界面行），后者是历次启动的完整落盘副本。
+        ExportBtn = MakeGhostButton("导出", 70);
+        ExportBtn.Location = new Point(1020 - 16 - 70 - 8 - 70, 4);
+        ExportBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        LogDirBtn = MakeGhostButton("日志目录", 96);
+        LogDirBtn.Location = new Point(1020 - 16 - 70 - 8 - 70 - 8 - 96, 4);
+        LogDirBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        // 查找框：2000 行的日志里靠肉眼找 error 不现实。用 RichTextBox 原生 Find（见 MainForm.FindNext）。
+        LogFindBox = new TextBox {
+            Location = new Point(96, 6), Width = 200,
+            BackColor = Well, ForeColor = TextC, BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Microsoft YaHei UI", 9F)
+        };
         LogBox = new RichTextBox {
             Dock = DockStyle.Fill,
             BackColor = Well, ForeColor = Color.FromArgb(154, 164, 178),
             BorderStyle = BorderStyle.None,
             ReadOnly = true, WordWrap = false, DetectUrls = false,
+            // 查找命中时焦点还在查找框里，HideSelection 默认 true 会把高亮藏掉
+            HideSelection = false,
             Font = new Font("Consolas", 9.5F)
         };
 
@@ -178,6 +198,9 @@ partial class MainForm
         CmdPanel.Controls.Add(ParamBox);
 
         LogHead.Controls.Add(LogTitleLbl);
+        LogHead.Controls.Add(LogFindBox);
+        LogHead.Controls.Add(LogDirBtn);
+        LogHead.Controls.Add(ExportBtn);
         LogHead.Controls.Add(ClearLogBtn);
         LogPanel.Controls.Add(LogBox);      // Fill 先加
         LogPanel.Controls.Add(LogHead);     // Top 后加

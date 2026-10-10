@@ -85,6 +85,9 @@ public partial class MainForm : Form
         EnvBtn.Click                  += OnEnvClick;
         ConfigBtn.Click               += (_, _) => OnOpenConfigClick();
         ClearLogBtn.Click             += OnClearLogClick;
+        ExportBtn.Click               += OnExportClick;
+        LogDirBtn.Click               += (_, _) => OnOpenLogsClick();
+        LogFindBox.KeyDown            += OnLogFindKeyDown;
 
         // 「已复制 ✓」1.2 秒后还原。Timer 只在这里建一次（字段初始化），
         // 点多少次都只是重新计时，不再每点一次就 new 一个把旧的丢掉。
@@ -790,6 +793,64 @@ public partial class MainForm : Form
     }
 
     private void OnClearLogClick(object? s, EventArgs e) => ClearLog();
+
+    // ---------------- 日志查找 / 导出 / 目录 ----------------
+    /// <summary>回车或 F3 = 从当前位置往下找下一个；到底就回绕到开头。查找串为空不动作。
+    /// 用 RichTextBox 原生 Find（区分大小写关闭），不必自己遍历文本。</summary>
+    private void OnLogFindKeyDown(object? s, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter && e.KeyCode != Keys.F3) return;
+        e.SuppressKeyPress = true;   // 否则 Enter 在 TextBox 里会响一声
+        FindNextLog();
+    }
+
+    private void FindNextLog()
+    {
+        var needle = LogFindBox.Text;
+        if (needle.Length == 0) return;
+
+        // 从选区末尾起找，才能「再按一次」跳到下一个而不是停在同一个；到底回绕。
+        var from = LogBox.SelectionStart + LogBox.SelectionLength;
+        var at = LogBox.Find(needle, from, RichTextBoxFinds.None);
+        if (at < 0) at = LogBox.Find(needle, 0, RichTextBoxFinds.None);
+        if (at < 0) { SetStatus($"日志中未找到「{needle}」", CWarn); return; }
+
+        LogBox.Select(at, needle.Length);
+        LogBox.ScrollToCaret();
+        SetStatus($"已定位「{needle}」");
+    }
+
+    /// <summary>打开 logs/（历次启动的落盘副本）。还没启动过就没有这个目录 —— 退到程序根目录，
+    /// 而不是弹一句「目录不存在」把人堵死（与「打开配置」同一处理）。</summary>
+    private void OnOpenLogsClick()
+    {
+        var dir = Path.Combine(_cfg.AppRoot, "logs");
+        OpenFolder(Directory.Exists(dir) ? dir : _cfg.AppRoot);
+    }
+
+    /// <summary>把 UI 里当前这份日志存成 .txt。注意它是**界面缓冲**（封顶 2000 行、可能被「清空」过），
+    /// 与 logs/ 下历次启动的完整落盘副本不是一回事 —— 要完整历史请走「日志目录」。</summary>
+    private void OnExportClick(object? s, EventArgs e)
+    {
+        if (LogBox.TextLength == 0) { SetStatus("日志为空，无可导出"); return; }
+
+        using var dlg = new SaveFileDialog
+        {
+            Title = "导出运行日志",
+            Filter = "文本文件 (*.txt)|*.txt|所有文件 (*.*)|*.*",
+            FileName = $"llm-launcher-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+            InitialDirectory = Directory.Exists(Path.Combine(_cfg.AppRoot, "logs"))
+                ? Path.Combine(_cfg.AppRoot, "logs") : _cfg.AppRoot
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+
+        try
+        {
+            File.WriteAllText(dlg.FileName, LogBox.Text, new UTF8Encoding(false));
+            SetStatus("已导出日志：" + dlg.FileName);
+        }
+        catch (Exception ex) { SetStatus("导出失败：" + ex.Message, CErr); }
+    }
 
     // ---------------- 打开参数文件 ----------------
     private void OnOpenParamClick(object? s, EventArgs e)

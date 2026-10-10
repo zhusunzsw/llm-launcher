@@ -544,14 +544,16 @@ public sealed class BenchmarkRunner
     /// <summary>历史只保留最近 <paramref name="keepRuns"/> 次**测速运行**（同一时间戳 = 同一次运行，
     /// 一次运行会写多行场景），顺手丢掉空行/脏行。每次落盘后都重写一遍（文件很小），
     /// 这样存量脏行——老版本列错位修复留下的空行——也会被这次重写清掉。
-    /// 读失败、写失败都静默：历史是附带产物，不值得让测速报错。</summary>
-    internal static void TrimHistoryFile(string path, int keepRuns)
+    /// 失败不让测速报错（历史是附带产物），但**必须把原因回传**：静默吞掉正是本函数
+    /// 一度因为调用点持有文件句柄而整段失效、却无人察觉的原因。</summary>
+    /// <returns>空串 = 成功；否则为失败原因。</returns>
+    internal static string TrimHistoryFile(string path, int keepRuns)
     {
-        if (keepRuns <= 0 || !File.Exists(path)) return;
+        if (keepRuns <= 0 || !File.Exists(path)) return string.Empty;
         try
         {
             var lines = File.ReadAllLines(path);
-            if (lines.Length == 0) return;
+            if (lines.Length == 0) return string.Empty;
 
             var header = lines[0];
             var data   = new List<(string Stamp, string Line)>();
@@ -579,8 +581,9 @@ public sealed class BenchmarkRunner
                 outLines.Add(stamp == StampOf(line) ? line : ReplaceFirstField(line, stamp));
             }
             File.WriteAllLines(path, outLines, new UTF8Encoding(true));
+            return string.Empty;
         }
-        catch { }
+        catch (Exception ex) { return ex.Message; }
     }
 
     /// <summary>把时间列归一到 <c>yyyy-MM-dd HH:mm:ss</c>；解析不了就原样返回（宁可留着也不猜）。</summary>
@@ -619,32 +622,41 @@ public sealed class BenchmarkRunner
         {
             var path = Path.Combine(_opt.AppRoot, "bench-history.csv");
             var newFile = !File.Exists(path);
-            using var w = new StreamWriter(path, append: true, new UTF8Encoding(true));
-            if (newFile)
-                w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注");
-            // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
-            // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
-            // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
-            // 一次运行 = 一个时间戳：**在循环外取一次**。原先每行各取一次 DateTime.Now，一次跑几分钟的运行
-            // 会跨越秒边界、被切成「两次运行」（实测存量文件就有 20:30:53 一行 + 20:30:54 五行），
-            // 而「同一时间戳 = 同一次运行」正是保留最近 N 次所依赖的分组口径。
-            var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
-            foreach (var r in rows)
-                w.WriteLine(string.Join(",",
-                    Csv(stamp),
-                    Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
-                    Num(r.PromptTokens),
-                    Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
-                    F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
-                    Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed), Csv(r.Notes)));
+            // 写入器必须收进显式作用域：TrimHistoryFile 要重写同一个文件，句柄没释放就会被
+            // IOException（文件正由另一进程使用）挡下，再被它自己的 catch 吞掉——裁剪会静默失效。
+            using (var w = new StreamWriter(path, append: true, new UTF8Encoding(true)))
+            {
+                if (newFile)
+                    w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注");
+                // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
+                // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
+                // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
+                // 一次运行 = 一个时间戳：**在循环外取一次**。原先每行各取一次 DateTime.Now，一次跑几分钟的运行
+                // 会跨越秒边界、被切成「两次运行」（实测存量文件就有 20:30:53 一行 + 20:30:54 五行），
+                // 而「同一时间戳 = 同一次运行」正是保留最近 N 次所依赖的分组口径。
+                var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+                foreach (var r in rows)
+                    w.WriteLine(string.Join(",",
+                        Csv(stamp),
+                        Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
+                        Num(r.PromptTokens),
+                        Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
+                        F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
+                        Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed), Csv(r.Notes)));
 
-            static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
-            static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);
-            static string F(double v) => v < 0 ? "" : v.ToString("F1", CultureInfo.InvariantCulture);
+                static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+                static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);
+                static string F(double v) => v < 0 ? "" : v.ToString("F1", CultureInfo.InvariantCulture);
+            }
             Log($"历史已追加到 {path}");
 
-            // 落盘后裁到最近 N 次运行，避免历史无限增长（N 见 config.json「测速」节点 HistoryRuns）
-            if (_opt.HistoryRuns > 0) TrimHistoryFile(path, _opt.HistoryRuns);
+            // 落盘后裁到最近 N 次运行，避免历史无限增长（N 见 config.json「测速」节点 HistoryRuns）。
+            // 放在 using 之外：此刻写入器已释放，重写同一文件才不会撞锁。
+            if (_opt.HistoryRuns > 0)
+            {
+                var err = TrimHistoryFile(path, _opt.HistoryRuns);
+                if (err.Length > 0) Log("[历史] 裁剪失败：" + err);
+            }
         }
         catch (Exception ex)
         {

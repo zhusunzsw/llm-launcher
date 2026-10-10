@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：184b065
+> 校对：aaf13d2
 
 ## 0. 一句话
 

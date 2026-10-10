@@ -152,7 +152,7 @@ public sealed partial class BenchForm : Form
         Row((_lblCorpus, 47), (_ckCount, 43), (_ckRand, 43), (_ckProse, 43), (_ckCustom, 43), (_lblLadder, 47),
             (_ck128, 43), (_ck4k, 43), (_ck16k, 43), (_ck64k, 43), (_ckShort, 43));
         Row((_lblConc, 79), (_ckCc2, 75), (_ckCc4, 75), (_ckCc8, 75), (_ckReuse, 75), (_ckPaging, 75),
-            (_ckGpu, 75), (_concHint, 79));
+            (_concHint, 79));
     }
 
     private void UpdateLevelEnable()
@@ -161,7 +161,7 @@ public sealed partial class BenchForm : Form
         var full = _rbFull.Checked;
         foreach (var c in new Control[] { _ckCount, _ckRand, _ckProse, _ckCustom, _ck128, _ck4k, _ck16k, _ck64k, _ckShort })
             c.Enabled = std;
-        foreach (var c in new Control[] { _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu })
+        foreach (var c in new Control[] { _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging })
             c.Enabled = full;
     }
 
@@ -200,7 +200,6 @@ public sealed partial class BenchForm : Form
         if (_ckCc8.Checked) o.Concurrency.Add(8);
         o.ReuseTest = _ckReuse.Checked;
         o.PagingTest = _ckPaging.Checked;
-        o.GpuSample = _ckGpu.Checked;
 
         if (o.Level != BenchLevel.Fast && o.Corpora.Count == 0 && o.LadderTokens.Count == 0)
         {
@@ -229,7 +228,6 @@ public sealed partial class BenchForm : Form
         _stopBtn.ForeColor = DimC;
         var ok = rows.Count(r => !r.Failed && !r.Cancelled);
         var fail = rows.Count(r => r.Failed);
-        // GPU 摘要只在日志「全部结束」行完整呈现一次；状态栏只留短结论，不再重复
         SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
 
         // L3 是 30 分钟以上的长跑，用户十有八九已经切走或最小化 —— 结束时给一个不必盯着看也知道的通知。

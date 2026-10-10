@@ -60,7 +60,6 @@ partial class BenchForm
     private CheckBox      _ckCc8;
     private CheckBox      _ckReuse;
     private CheckBox      _ckPaging;
-    private CheckBox      _ckGpu;
     private RichTextBox   _log;
     private DataGridView  _grid;
     private ToolTip       _tip;
@@ -131,7 +130,6 @@ partial class BenchForm
         _ckCc8    = new CheckBox { Text = "×8路", AutoSize = true };
         _ckReuse  = new CheckBox { Text = "复用测试", AutoSize = true, Checked = true };
         _ckPaging = new CheckBox { Text = "超窗换页", AutoSize = true, Checked = true };
-        _ckGpu    = new CheckBox { Text = "GPU采样", AutoSize = true, Checked = true };
 
         // 第 4 行：按钮 + 状态（面板高 140：三按钮统一 28 高 @ y=106，底边 134 + 6px 余量）
         _runBtn  = MakeBtn("开始", 96, StartBg, TextC, StartBd);
@@ -145,7 +143,7 @@ partial class BenchForm
 
         foreach (var c in new Control[] { _lblLevel, _rbFast, _rbStd, _rbFull, _lblRounds, _rounds, _lvlHint,
                  _lblCorpus, _ckCount, _ckRand, _ckProse, _ckCustom, _lblLadder, _ck128, _ck4k, _ck16k, _ck64k, _ckShort,
-                 _lblConc, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _ckGpu, _concHint,
+                 _lblConc, _ckCc2, _ckCc4, _ckCc8, _ckReuse, _ckPaging, _concHint,
                  _runBtn, _stopBtn, _histBtn, _statusLbl })
         {
             if (c is RadioButton or CheckBox) { c.ForeColor = TextC; c.BackColor = FormBg; }

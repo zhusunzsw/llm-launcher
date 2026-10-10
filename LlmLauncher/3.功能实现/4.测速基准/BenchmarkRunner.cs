@@ -24,7 +24,6 @@ public sealed class BenchOptions
     public List<int> Concurrency { get; } = new();            // 全面测起：并发路数
     public bool ReuseTest { get; set; } = true;               // 全面测：第二轮复用
     public bool PagingTest { get; set; } = true;              // 全面测：超窗换页
-    public bool GpuSample { get; set; } = true;               // 全面测：nvidia-smi 环境采样
     public string CustomPrompt { get; set; } = "";            // config「测速.prompt」非空时的自定义语料
     public int MaxTokens { get; set; } = 1000;                // 长出
     public int TimeoutSeconds { get; set; } = 300;
@@ -73,7 +72,7 @@ public sealed class BenchScenarioResult
 }
 
 /// <summary>基准矩阵编排：预热 + 多轮统计（中位/最优/p95）+ 三语料 + 长度阶梯 + 并发 +
-/// 复用/换页专项 + nvidia-smi 采样 + bench-history.csv 追加。
+/// 复用/换页专项 + bench-history.csv 追加。
 /// Run() 阻塞（约定后台线程调用），进度经事件回报，事件在 Run 线程触发。</summary>
 public sealed class BenchmarkRunner
 {
@@ -87,17 +86,9 @@ public sealed class BenchmarkRunner
     private readonly CancellationTokenSource _cts = new();
     private BenchOptions _opt = new();
 
-    // GPU 采样
-    private Process? _gpuProc;
-    private readonly object _gpuGate = new();
-    private readonly List<string> _gpuSamples = new();
-
     public event Action<string>? LogLine;
     public event Action<BenchScenarioResult>? ScenarioDone;
     public event Action<IReadOnlyList<BenchScenarioResult>>? AllDone;
-
-    /// <summary>GPU 采样汇总（跑完才有内容；不可用为空）。</summary>
-    public string GpuSummary { get; private set; } = "";
 
     public BenchmarkRunner(BenchmarkService svc, string host, int port, string model, string? apiKey = null)
     {
@@ -150,7 +141,6 @@ public sealed class BenchmarkRunner
         ScenarioDoneCount = 0;
         Log($"基准矩阵：{scenarios.Count} 个场景 × 预热 1 轮丢弃 + 正式 {opt.Rounds} 轮 · "
           + $"KV 池 {opt.KvPoolTokens:N0} tok · 语料种子 {_seed}");
-        if (opt.GpuSample) StartGpuSampler();
 
         var results = _results;   // 字段持有：取消路径要靠它落盘已完成的部分
         try
@@ -169,9 +159,7 @@ public sealed class BenchmarkRunner
         }
         finally
         {
-            if (opt.GpuSample) StopGpuSampler();
-            Log($"全部结束：{results.Count} 个场景 · 总用时 {swAll.Elapsed.TotalMinutes:N1} 分钟"
-              + (GpuSummary.Length > 0 ? $" · {GpuSummary}" : ""));
+            Log($"全部结束：{results.Count} 个场景 · 总用时 {swAll.Elapsed.TotalMinutes:N1} 分钟");
             AllDone?.Invoke(results);
         }
     }
@@ -464,77 +452,6 @@ public sealed class BenchmarkRunner
 
     private BenchScenarioResult Cancelled(Scenario sc) =>
         new() { Name = sc.Name, Cancelled = true, Error = "已取消", Rounds = 0 };
-
-    // ================= GPU 采样（nvidia-smi -l 1）=================
-
-    private void StartGpuSampler()
-    {
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = "nvidia-smi",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-            };
-            psi.ArgumentList.Add("--query-gpu=utilization.gpu,memory.used,temperature.gpu,power.draw,clocks.sm");
-            psi.ArgumentList.Add("--format=csv");
-            psi.ArgumentList.Add("-l");
-            psi.ArgumentList.Add("1");
-            _gpuProc = Process.Start(psi);
-            if (_gpuProc == null) { Log("GPU 采样不可用（nvidia-smi 启动失败）"); return; }
-            _gpuProc.OutputDataReceived += (_, e) =>
-            {
-                if (string.IsNullOrEmpty(e.Data)) return;
-                lock (_gpuGate) _gpuSamples.Add(e.Data);
-            };
-            // stderr 重定向了就必须排空管道：不 BeginErrorReadLine 的话，nvidia-smi 一旦往
-            // stderr 写多了（驱动告警/多卡场景）缓冲填满会卡死采样进程
-            _gpuProc.ErrorDataReceived += (_, _) => { };
-            _gpuProc.BeginOutputReadLine();
-            _gpuProc.BeginErrorReadLine();
-            Log("GPU 采样已启动（nvidia-smi 1s 周期）");
-        }
-        catch (Exception ex)
-        {
-            _gpuProc = null;
-            Log("GPU 采样不可用：" + ex.Message);
-        }
-    }
-
-    private void StopGpuSampler()
-    {
-        try { if (_gpuProc != null && !_gpuProc.HasExited) _gpuProc.Kill(); } catch { }
-        try { _gpuProc?.Dispose(); } catch { }
-        _gpuProc = null;
-
-        List<string> lines;
-        lock (_gpuGate) lines = _gpuSamples.ToList();
-        var samples = lines.Select(ParseGpuLine).Where(s => s != null).Cast<(double util, double mem, double temp, double power)>().ToList();
-        if (samples.Count == 0) { GpuSummary = ""; return; }
-        GpuSummary = $"GPU 峰值: 显存 {samples.Max(s => s.mem):N0} MiB · 温度 {samples.Max(s => s.temp):N0}°C · "
-                 + $"功耗 {samples.Max(s => s.power):N0} W · 平均利用率 {samples.Average(s => s.util):N0}%";
-        Log(GpuSummary);
-    }
-
-    /// <summary>解析一行 `35 %, 8123 MiB, 61, 115.20 W, 2595`（表头与 [N/A] 行返回 null）。</summary>
-    private static (double util, double mem, double temp, double power)? ParseGpuLine(string line)
-    {
-        var parts = line.Split(',');
-        if (parts.Length < 4) return null;
-        static double? N(string s)
-        {
-            s = s.Trim().TrimEnd('%', 'W').Trim();
-            if (s.EndsWith("MiB")) s = s[..^3].Trim();
-            return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : (double?)null;
-        }
-        var util = N(parts[0]); var mem = N(parts[1]); var temp = N(parts[2]); var power = N(parts[3]);
-        if (util == null || mem == null || temp == null || power == null) return null;
-        return (util.Value, mem.Value, temp.Value, power.Value);
-    }
 
     // ================= 历史 CSV（BOM，Excel 友好）=================
 

@@ -7,7 +7,7 @@
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型 → 读取同名参数文件 → 确认 → 启动 → 流式日志 → 停止；
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）；
   可开独立性能监控窗（CPU/内存/GPU 占用与余量 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间）
-- 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前含 llama_cpp / llama-kvmem_cpp（`.gguf`）+ NInfer（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应
+- 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 5 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份 `LlmLauncher/config.json`**（不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
   - 写回「模型」环境变量前会覆盖式备份一份 `config.json.bak`（`JsonNode` 整树重写必然丢掉 `//` 注释，注释只能从备份找回）
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害

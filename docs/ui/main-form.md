@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：4cb0730
+> 校对：cbac33f
 
 ## 0. 一句话
 
@@ -12,7 +12,7 @@
 
 | 属性 | 值 |
 |---|---|
-| `Text` | `"本地大模型启动器"` |
+| `Text` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
 | `ClientSize` | `1020×640` |
 | `MinimumSize` | `820×600` |
 | `StartPosition` | `CenterScreen` |
@@ -159,8 +159,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 ## 7. 托盘（`SetupTray`）
 
-代码里创建 `NotifyIcon`（不在 Designer）：`Text = "大模型启动器"`、`Icon = Icon ?? SystemIcons.Application`。
+代码里创建 `NotifyIcon`（不在 Designer）：`Text = BaseTitle`（`"本地大模型启动器"`）、`Icon = Icon ?? SystemIcons.Application`。
 菜单 = 「显示主窗口」/「退出」。双击图标 = 显示主窗口。
+
+**运行中托盘提示与标题栏同步显示模型名**（`UpdateTitle()`）：运行期两个下拉不禁用，改选后界面各处
+说的都是「下次启动」；标题若只写固定文案，切走窗口或缩进托盘后就认不出跑的是哪个模型。
+模型名取自 `_runningModelDisplay`（**独立字段**，不用 `_benchSnapshot` —— 参数文件没写 `--host/--port`
+时后者恒为 null 但引擎照跑）。进程退出时随 `OnEngineExited` 清空，标题回落基础值。
 **普通关窗 = 缩小到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
 
 `ShowBalloon(title, body)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件用；

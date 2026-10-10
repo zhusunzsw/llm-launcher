@@ -6,6 +6,16 @@
 
 ---
 
+## 2026-10-10 — 新增：运行中在标题栏与托盘显示模型名
+
+- **症状**：标题栏固定「本地大模型启动器」、托盘固定「大模型启动器」，模型名只活在 `_benchSnapshot` 里。
+  运行期两个下拉不禁用，切走窗口或缩进托盘后就认不出跑的是哪个模型。
+- **改动**：`MainForm` 新增 `_runningModelDisplay`（**独立字段** —— 参数文件没写 `--host/--port` 时
+  `_benchSnapshot` 恒为 null 但引擎照跑，标题不能因此不显示）与 `UpdateTitle()`，由 `SetRunning()` 统一调用；
+  启动成功时记下 `_selModel.Display`，`OnEngineExited` 清空后标题回落基础值。托盘 `Text` 同步。
+- **顺带**：实测 `NotifyIcon.Text` 在 .NET 10 下**无 63 字符限制**（100 字符可设、回读一致），
+  故不做截断 —— 原先按旧文档加截断是多余的。
+
 ## 2026-10-10 — 移除：测速的 GPU 采样
 
 - **改动**：`BenchmarkRunner` 删掉 `GpuSample` / `GpuSummary` / `StartGpuSampler` / `StopGpuSampler` /

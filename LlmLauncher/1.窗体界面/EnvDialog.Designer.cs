@@ -8,8 +8,6 @@ namespace LlmLauncher;
 /// 本窗体不做深色适配：靠 Program 的 SetColorMode(Dark) 自动接管，别在这里加主题色。</summary>
 partial class EnvDialog
 {
-    private System.ComponentModel.IContainer components = null;
-
     private TextBox _box;
     private Label   _hint;
     private Panel   _buttons;
@@ -18,8 +16,6 @@ partial class EnvDialog
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && (components != null))
-            components.Dispose();
         base.Dispose(disposing);
     }
 

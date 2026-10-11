@@ -469,6 +469,6 @@ public sealed class BenchmarkService
         return d;
     }
 
-    private static string Truncate(string s, int n)
+    internal static string Truncate(string s, int n)
         => s.Length <= n ? s : s[..n] + "…";
 }

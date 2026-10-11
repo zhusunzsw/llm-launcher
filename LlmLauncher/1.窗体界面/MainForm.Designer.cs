@@ -5,8 +5,6 @@ namespace LlmLauncher;
 
 partial class MainForm
 {
-    private System.ComponentModel.IContainer components = null;
-
     // 控件（命名与旧版保持兼容：RefreshBtn / EngineCb / ModelCb / ParamBox / StartBtn / StopBtn / LogBox / StatusLbl）
     private Button        RefreshBtn;
     private ComboBox      EngineCb;
@@ -46,8 +44,6 @@ partial class MainForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && (components != null))
-            components.Dispose();
         base.Dispose(disposing);
     }
 

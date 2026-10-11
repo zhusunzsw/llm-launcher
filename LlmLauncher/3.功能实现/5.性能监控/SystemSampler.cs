@@ -21,7 +21,6 @@ public sealed class SystemSampler : IDisposable
         double? CpuPowerW,
         double? MemUsedGb,
         double? MemTotalGb,
-        double? MemLoadPct,
         double? GpuLoadPct,
         double? GpuMemUsedMib,
         double? GpuMemTotalMib,
@@ -95,12 +94,12 @@ public sealed class SystemSampler : IDisposable
     }
 
     private static Snapshot Fail(string error) =>
-        new(null, null, null, null, null, null, null, null, null, null, null, null, false, error);
+        new(null, null, null, null, null, null, null, null, null, null, null, false, error);
 
     private static Snapshot Build(Computer pc)
     {
         double? cpuLoad = null, cpuTemp = null, cpuPower = null;
-        double? memUsed = null, memTotal = null, memLoad = null;
+        double? memUsed = null, memTotal = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
         string? gpuName = null;
 
@@ -126,7 +125,6 @@ public sealed class SystemSampler : IDisposable
                     // 只取物理，否则面板显示的是页面文件大小（本机 11.9/55.6 GB 而非 8.5/31.6 GB）。
                     if (hw.Name != "Total Memory") break;
                     memUsed ??= Sensor(hw, SensorType.Data, "Memory Used");
-                    memLoad ??= Sensor(hw, SensorType.Load, "Memory");
                     if (memTotal == null && memUsed is { } used && Sensor(hw, SensorType.Data, "Memory Available") is { } free)
                         memTotal = used + free;
                     break;
@@ -145,7 +143,7 @@ public sealed class SystemSampler : IDisposable
             }
         }
 
-        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memLoad,
+        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal,
                             gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
                             cpuLoad != null || memUsed != null, null);
     }

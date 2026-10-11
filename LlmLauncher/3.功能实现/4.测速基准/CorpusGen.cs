@@ -33,10 +33,7 @@ public static class CorpusGen
         return sb.ToString();
     }
 
-    /// <summary>随机四位数语料（不可预测输出 ⇒ 投机头最差情形）。</summary>
-    public static string RandomFour(int targetTokens, int seed) => RandomFourList(targetTokens, seed).Prompt;
-
-    /// <summary>同上，但返回原始数字列表（复用测试要对「第 N 个数字」打分）。</summary>
+    /// <summary>随机四位数语料（不可预测输出 ⇒ 投机头最差情形）。返回原始数字列表（复用测试要对「第 N 个数字」打分）。</summary>
     public static (string Prompt, int[] Numbers) RandomFourList(int targetTokens, int seed)
     {
         var n = Math.Max(8, targetTokens / 3);

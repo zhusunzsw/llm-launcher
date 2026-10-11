@@ -47,7 +47,6 @@ public sealed class BenchScenarioResult
     public int Concurrency { get; set; } = 1;
     public int Rounds { get; set; }                  // 有效轮数
     public double TtftMed { get; set; } = -1;
-    public double TtftP95 { get; set; } = -1;
     public double PrefillMed { get; set; } = -1;
     public double DecodeMed { get; set; } = -1;
     public double DecodeBest { get; set; } = -1;
@@ -64,11 +63,6 @@ public sealed class BenchScenarioResult
     public int SelectLines { get; set; } = -1;       // 换页场景：kvmem SELECT 行数（-1 = 未统计）
     /// <summary>实际完成 token 中位（区别于 OutTokens 上限；早停时会远小于上限）。</summary>
     public int CompletionMed { get; set; } = -1;
-
-    // 复用测试专用
-    public double TtftRound2 { get; set; } = -1;
-    public double CachePctRound2 { get; set; } = -1;
-    public bool ReuseHit { get; set; }
 }
 
 /// <summary>基准矩阵编排：预热 + 多轮统计（中位/最优/p95）+ 三语料 + 长度阶梯 + 并发 +
@@ -267,7 +261,6 @@ public sealed class BenchmarkRunner
             Rounds = rounds.Count,
             PromptTokens = (int)Median(rounds.Select(x => (double)x.PromptTokens).ToList()),
             TtftMed = Median(rounds.Select(x => x.TtftMs).ToList()),
-            TtftP95 = P95(rounds.Select(x => x.TtftMs).ToList()),
             PrefillMed = Median(rounds.Select(x => x.PrefillTokS).ToList()),
             DecodeMed = decodeValid ? Median(fullRounds.Select(x => x.DecodeTokS).ToList()) : -1,
             DecodeBest = decodeValid ? fullRounds.Max(x => x.DecodeTokS) : -1,
@@ -328,7 +321,7 @@ public sealed class BenchmarkRunner
     private string BuildPrompt(Scenario sc) => sc.Corpus switch
     {
         BenchCorpus.Counting    => CorpusGen.Counting(sc.TargetPromptTokens),
-        BenchCorpus.RandomDigits => CorpusGen.RandomFour(sc.TargetPromptTokens, _seed),
+        BenchCorpus.RandomDigits => CorpusGen.RandomFourList(sc.TargetPromptTokens, _seed).Prompt,
         BenchCorpus.Prose       => CorpusGen.ProsePrompt,
         _                       => _opt.CustomPrompt,
     };
@@ -383,7 +376,7 @@ public sealed class BenchmarkRunner
         if (!r1.Ok) return Failed("复用测试", "第一轮失败：" + r1.Error);
         var a1 = r1.OutputText.Trim();
         var hit1 = a1.Contains(nums[6].ToString(), StringComparison.Ordinal);
-        Log($"  第一轮（冷）: TTFT {r1.TtftMs:N0}ms · prefill {r1.PrefillTokS:N0} tok/s · 针答 {(hit1 ? "对" : "错")}（{a1.Truncate(20)}）");
+        Log($"  第一轮（冷）: TTFT {r1.TtftMs:N0}ms · prefill {r1.PrefillTokS:N0} tok/s · 针答 {(hit1 ? "对" : "错")}（{BenchmarkService.Truncate(a1, 20)}）");
 
         var msg2 = new JsonArray(
             new JsonObject { ["role"] = "user", ["content"] = prompt + "\n" + q1 },
@@ -412,9 +405,6 @@ public sealed class BenchmarkRunner
             PrefillMed = r1.PrefillTokS,
             DecodeMed = r1.DecodeTokS,
             Source = r1.Source,
-            TtftRound2 = r2.TtftMs,
-            CachePctRound2 = r2.CachePct,
-            ReuseHit = reuseOk,
             Notes = $"第二轮 TTFT {r2.TtftMs:N0}ms · cache {Math.Max(r2.CachePct, 0):N1}% ⇒ {(reuseOk ? "复用生效（判据：cache≥90% 且 TTFT 塌缩过半）" : "复用未生效/不确定")}"
                   + (notes.Count > 0 ? "；" + string.Join("；", notes) : ""),
         };
@@ -544,7 +534,7 @@ public sealed class BenchmarkRunner
             using (var w = new StreamWriter(path, append: true, new UTF8Encoding(true)))
             {
                 if (newFile)
-                    w.WriteLine("时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注");
+                    w.WriteLine(HistoryHeader);
                 // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
                 // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
                 // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
@@ -582,9 +572,4 @@ public sealed class BenchmarkRunner
     }
 
     private void Log(string line) => LogLine?.Invoke(line);
-}
-
-internal static class StringExt
-{
-    public static string Truncate(this string s, int n) => s.Length <= n ? s : s[..n] + "…";
 }

@@ -8,8 +8,6 @@ namespace LlmLauncher;
 /// 布局不写死缩放坐标：选项区 x 由 OnLoad 的 LayoutOptionRows() 按实测宽度流式排（见 BenchForm.cs）。</summary>
 partial class BenchForm
 {
-    private System.ComponentModel.IContainer components = null;
-
     // 主题色（与 MainForm.Designer 一致）
     private static readonly Color FormBg  = Color.FromArgb(16, 19, 24);
     private static readonly Color Surface = Color.FromArgb(23, 27, 34);
@@ -80,8 +78,6 @@ partial class BenchForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && (components != null))
-            components.Dispose();
         base.Dispose(disposing);
     }
 

@@ -9,8 +9,6 @@ namespace LlmLauncher;
 /// 功能层（每秒刷新读数、实时解析、配色判据）全在 MonitorForm.cs —— 与 MainForm 同构。</summary>
 partial class MonitorForm
 {
-    private System.ComponentModel.IContainer components = null;
-
     // 主题色（与 MainForm.Designer / BenchForm 一致）
     private static readonly Color FormBg  = Color.FromArgb(16, 19, 24);
     private static readonly Color Surface = Color.FromArgb(23, 27, 34);
@@ -45,8 +43,6 @@ partial class MonitorForm
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing && (components != null))
-            components.Dispose();
         base.Dispose(disposing);
     }
 

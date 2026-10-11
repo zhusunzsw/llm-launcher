@@ -55,8 +55,17 @@ partial class MonitorForm
         Font = UiFont;
         BackColor = FormBg;
         ForeColor = TextC;
-        ClientSize = new Size(640, 600);
-        MinimumSize = new Size(560, 560);
+        // 12 块瓷砖排 6 行，每行得放得下「标题 18 + 数值 26 + 条 10 + 备注 14 + 间距」整摞
+        // —— 见 MakeTile 的纵向重排：备注贴底、条在其上、数值在标题与条之间居中。
+        // 行高不够时 bar.Top 被钳到 titleLbl.Bottom(=26)，条落进数值 Label 的矩形里（30..56）；
+        // 数值 Label 是不透明底且 z 序在上，重绘时用父面板底色把条整个盖掉
+        // —— 屏幕上一条都看不到。这就是「进度条没有了」：不是代码被删，是行高不够。
+        // 阈值：条顶 = H-22(备注顶) -8(间距) -10(条高) = H-40，要求 ≥ 数值底 56 → 行高 H ≥ 96。
+        // 旧默认 640×600 时实测行高只有 78（差 18px）—— d062d7c 改了纵向堆叠却没跟着抬高窗体。
+        ClientSize = new Size(640, 740);   // 实测行高 ~101，条与数值间距舒适
+        // 下限必须锁在放得下的高度，否则用户一缩窗口条又会消失。
+        // 这是**窗口**尺寸（含标题栏与边框，比 ClientSize 高），留出 chrome 的余量而不是卡在 96 的临界值。
+        MinimumSize = new Size(560, 778);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
 

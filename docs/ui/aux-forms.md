@@ -105,13 +105,17 @@
 `existingLog` 是主窗当前日志快照
 （先喂一遍，tok/s 行约每 3s 一条，不预热就白等一个周期）。
 
-窗体 `ClientSize = 640×600`、`MinimumSize = 560×560`。布局与线程模型详见
+窗体 `ClientSize = 640×740`、`MinimumSize = 560×778`。布局与线程模型详见
 [`../modules/monitor.md`](../modules/monitor.md)。
 
 **瓷砖纵向自适应**：`MakeTile` 的 `SizeChanged` 里按瓷砖高度重排
 `note → bar → 值` 三者位置（`note.Top = p.Height - 14 - 8` 起算，`bar.Top = note.Top - 8 - bar.Height`，
 值在标题与进度条之间垂直居中）。进度条轨道用 `TrackC`（**不是** `Well` —— 它在瓷砖底上，
 `Well` 与瓷砖底几乎同色，空槽会被读成「0%」）。有进度条的格子，数值色 = 条色（`LoadColor`）。
+
+**行高必须 ≥96px**：自适应把条压在值 Label 的矩形里时，不透明底的值 Label 会用父面板底色
+把条整个盖掉，屏幕上一条都看不到（「进度条消失了」的真因）。窗体尺寸就是按这个下限配的，
+改纵向堆叠时两者要一起改。
 
 ## 4. `EnvDialog` —— 环境变量编辑器
 
@@ -135,6 +139,7 @@
 | 区块标题看不见 | 是否用了浮动 Label 而不是 `Top` 停靠条 |
 | 按钮行被切掉一半 | 顶栏高度是否 ≥140px |
 | 进度条/瓷砖宽度是 0 | 宽度是否只在 `SizeChanged` 里补 |
+| 监控窗进度条整条看不见 | 瓷砖行高是否 <96px（条被不透明底的值 Label 盖掉）；`ClientSize`/`MinimumSize` 是否够高 |
 | 监控窗空槽被读成 0% | 轨道色是否误用 `Well`（应 `TrackC`）；无上限的格子是否传了 `null` 走 `SetBar` |
 | 结果表表头截断 | 列宽是否只按 96dpi 写死、漏了 `DeviceDpi/96` 缩放 |
 | 环境变量保存后变少 | 是否有一行缺 `=`（`Parse` 会整体返回 `null`，等于没保存） |

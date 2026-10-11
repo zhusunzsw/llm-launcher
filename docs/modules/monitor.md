@@ -95,7 +95,7 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 ## 3. `MonitorForm` 显示
 
 `TableLayoutPanel` 2 列 × 8 行（6 个 `100F/6F` 行 + 状态行 26px + 副标题行 20px），
-`ClientSize = 640×600`、`MinimumSize = 560×560`。
+`ClientSize = 640×740`、`MinimumSize = 560×778`。
 
 | 行 | 左列 | 右列 |
 |---|---|---|
@@ -108,11 +108,18 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 | 6 | 状态行（跨两列） | |
 | 7 | 副标题（跨两列） | |
 
-**瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderC` 边框）内含
-标题 `Label`(BoldFont, 12,6) + 值 `Label`(Consolas 15F Bold, 12,24, 高 26, `AutoEllipsis`)
-+ 进度条 `Bar`(12,52, 高 6) + 备注 `Label`(SmallFont, 12,60, 高 14, `TextAlign=MiddleRight`)。
+**瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
+标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,26, 高 26, `AutoEllipsis`)
++ 进度条 `Bar`(12,54, 高 10) + 备注 `Label`(SmallFont, 12,68, 高 14, `TextAlign=MiddleRight`)。
 `Panel.SizeChanged` 里统一把宽度设为 `Math.Max(10, p.Width - 24)` ——
-**瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**。
+**瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**；纵向也在同一处重排（备注贴底、
+条在其上、值在标题与条之间居中），所以上面的 y 只是初始值。
+
+**行高下限 96px，否则进度条会被值 Label 盖掉**：条顶 = `H - 22 - 8 - 10`，必须 ≥ 值 Label 底边
+`26 + 26 = 52`（实测取 56）→ `H ≥ 96`。行高不足时 `bar.Top` 被钳到标题底、落进值 Label 的
+矩形内，而值 Label 是不透明底且 z 序在上，重绘会用父面板底色把条整个抹掉 ——
+屏幕上**一条都看不到**（这正是「进度条消失了」的真实原因，代码从未被删）。
+窗体的 `ClientSize`/`MinimumSize` 必须按这个下限配，改纵向堆叠时要一起改。
 
 **进度条只画有天然上限的项**：`fraction == null` 时**整条隐藏** ——
 功耗 / 速度 / 存活时间没有上限，画个空槽会被读成「0%」。

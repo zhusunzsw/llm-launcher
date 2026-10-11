@@ -1,8 +1,13 @@
 # 图标资产
 
-设计源 = 本目录 `.svg`（改设计改它们）；`.png` / `.ico` 是产物，由
-`.temp/iconcheck/build_icons.py` 那套流程生成（headless Edge 按**目标像素尺寸原生渲染**，
-不做位图缩放），需要重生成时让 AI 照本目录 SVG 重跑一次即可。
+设计源 = 本目录 `.svg`（改设计改它们）；`.ico` / `.png` 是产物，由本目录
+`build_icons.py` 生成（headless Edge 按**目标像素尺寸原生渲染**，不做位图缩放）：
+
+```
+python LlmLauncher\Assets\Icons\build_icons.py
+```
+
+改完 SVG（或脚本里同步的几何）重跑一次 + `dotnet build` 即可。
 
 ## 母题
 终端提示符 `>_`：`>` = 启动，`_` = 光标（服务常驻、等你下一条指令）。
@@ -30,4 +35,4 @@
 ## 16px 不糊的规矩
 端点坐标全整数、笔画全偶数（2px 起，中心线压整数格 = 覆盖两个完整像素列）。
 改 `tray-*.svg` / `app-glyph.svg` 时守住这条；空闲环 r=4.5/描边 3（环壁 3px）是实测下限，
-再细就退化成毛边灰点。
+再细就退化成毛边灰点。渲染的两个坑（32 帧 viewBox、inline svg 基线偏移）见 `build_icons.py` 头注释。

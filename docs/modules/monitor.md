@@ -13,12 +13,12 @@
 
 ## 1. `SystemSampler` —— 硬件采样
 
-**唯一的 NuGet 依赖**：`LibreHardwareMonitorLib` **0.9.6**（用户 2026-10-10 明确放行打破零依赖）。
+**唯一的 NuGet 依赖**：`LibreHardwareMonitorLib` **0.9.6**。
 
 > ⚠️ **必须 ≥0.9.6**：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0（管理员也一样）。
 > 且它**不 P/Invoke `PawnIOLib.dll`**，直接 `CreateFile` 设备 —— 「预加载 DLL 就能修」是错方向。
 
-选它而不是每秒 spawn `nvidia-smi`：后者在 WinExe 下每秒闪一个黑窗（参考项目 README 六.5 的原话教训），
+选它而不是每秒 spawn `nvidia-smi`：后者在 WinExe 下每秒闪一个黑窗，
 而 LHM 在进程内读传感器，无子进程、无窗口。
 
 **线程模型**：后台线程 `Loop`（`IsBackground = true`，`Name = "sys-sampler"`）每秒 `Update()` 一次传感器，
@@ -37,8 +37,7 @@ public readonly record struct Snapshot(
 **读不到的项一律 `null`，绝不用 0 顶替**。`Read()` 不阻塞（采样线程没跟上时给的是上一帧）。
 
 > **CPU 温度 / 功耗额外加 `> 0` 守卫**：PawnIO 不通时 LHM 返回 **0 而非 null**。
-> 这是本项目「null 不用 0 顶替」规则的唯一例外补丁。提权实测已确认 PawnIO 通道可通
-> （2026-10-10，见 [`../decisions.md`](../decisions.md)）。
+> 这是本项目「null 不用 0 顶替」规则的唯一例外补丁。
 
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
@@ -66,7 +65,7 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 - `Live` = 引擎**周期性**打印的实时窗口（llama 的 `n_gen=… tg=… t/s, tg_3s=…` 每次 decode 刷新；
   Strata 的 `thinking/answering` 进度行约 1s 一条）；
 - `LastRequest` = **只在该请求结束时打印一次**（llama.cpp 的 prefill 只在请求结束行出现 ——
-  实测 9k token 长 prompt 全程无中间进度行；NInfer 的 prefill / draft 也是请求末一行；
+  长 prompt 全程无中间进度行；NInfer 的 prefill / draft 也是请求末一行；
   Strata 的 `prefill` 同理）；
 - `None` = 本族不产这个读数。
 

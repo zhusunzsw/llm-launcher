@@ -36,7 +36,7 @@
 
 **`null` 节点兜底**（`config.json` 里显式写 `null` 会绕过 C# 默认值）：`引擎` / `模型` 为 null → 换成空字典；
 某个引擎项为 `null` → 跳过；`默认参数` 为 `null` → 换成空数组；`环境变量` 为 `null` → 换成空字典；
-**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速窗读 `Rounds` 会 NRE，2026-10-10 修复）。
+**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速窗读 `Rounds` 会 NRE）。
 这些分支都由 `ConfigService.Load` 处理，全部不抛异常。
 
 ## 2. `引擎.<名>` 的字段
@@ -51,7 +51,7 @@
 | `默认参数` | **token 数组**。仅当模型**没有**同名 `.txt` 时使用（**二选一，不叠加**） |
 
 **`exe路径` 为什么必须显式写**：引擎目录下同名 exe 重名是真实情况 ——
-`ninfer-serve.exe` 曾在 `build/apps/` 与 `build-vision/apps/` 下各有一个（字节不同、`--help` 完全一致）。
+`ninfer-serve.exe` 在不同构建子目录下各有一份（字节不同、`--help` 完全一致）。
 同名文件无法靠搜索决定用哪个。留空则退化为「递归搜索 + 命中多个时取**字典序第一个**」并在 UI 报警告。
 
 **当前引擎表（6 个，本机实际）**：
@@ -75,8 +75,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 - 所以 `exe路径` 指向引擎目录里现成的转发壳 `run-strata.bat`（`cd /d "%~dp0"` +
   `.venv\Scripts\python.exe serve\server.py %*`）。实测 `ProcessStartInfo` 直接跑 `.bat` 可用：
   `ArgumentList` 的参数逐个到达、退出码透传、`WorkingDirectory`（= exe 所在目录）生效，无需改 C#。
-- **「模型」= strata 自己的运行配置 JSON**（原本是 `strata-swift-iq2_xs.json`，含 `exe`/`args`/`cwd`/
-  `tokenizer`/`model_name`/`vision` 等）。复制到 `模型目录` 下并把扩展名改成 `.strata`，才能被
+- **「模型」= strata 自己的运行配置 JSON**（含 `exe`/`args`/`cwd`/`tokenizer`/`model_name`/`vision` 等）。
+  复制到 `模型目录` 下并把扩展名改成 `.strata`，才能被
   `*.{模型格式}` 扫到；`server.py` 只按 JSON 解析，换名无碍。故 `模型参数` = `--config`。
 - `默认参数` 只留 `--engine strata --host 127.0.0.1 --port 8080`。**`--port` 必须由启动器传**：
   `server.py` 的 `--port` 是 CLI 参数，**没有从 config 读 `port` 的分支**（`cfg["port"]` 只给网页用）。
@@ -93,10 +93,10 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   prefill 取请求末行 `[strata] request ... prefill X tok/s`（需 `STRATA_REQUEST_LINES=1`），标「上一请求」。
   **Strata 的 draft 命中率恒为 `—`**：该数只在 HTTP 响应 `timings.draft_n/draft_n_accepted` 里，
   控制台行不含 → 引擎不吐，不是解析失败。
-- ⚠️ **`STRATA_REQUEST_LINES=1` 不是实时 tok/s 的前提**（曾误记为「加它才亮」，已更正）：
+- ⚠️ **`STRATA_REQUEST_LINES=1` 不是实时 tok/s 的前提**：
   该环境变量只多打一条**每请求一行**的汇总
   （`[strata] request prompt ... prefill X tok/s decode Y tok/s`），实时进度行**本来就有**。
-  它现在的唯一用途是给面板提供 prefill 读数（否则 prefill 瓷砖为空）。
+  它的唯一用途是给面板提供 prefill 读数（否则 prefill 瓷砖为空）。
 - **只有 swift 那份配置可跑**：`coder-iq1_m` 的 `--native` 指向 `Strata-data\models\coder-IQ1_M\`，
   该目录本机不存在。
 
@@ -106,12 +106,12 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 - NInfer 系（`Kvmem_NInfer_SSS` / `Kvmem_NInfer`）：
   `--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2 --max-context 195000
   --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1`。
-  **不含 `--cors`**（2026-10-10 评审后删除：本地单机使用，引擎不需要跨域；开着会让任意网页
+  **不含 `--cors`**（本地单机使用，引擎不需要跨域；开着会让任意网页
   JS 无认证打本机 `/v1/chat/completions` 白耗 GPU）。
 - Strata（`strata`）：`--engine strata --host 127.0.0.1 --port 8080`。引擎参数（模型/上下文/KV 等）
   全在「模型」那份 JSON 的 `args` 数组里，不进 `默认参数`。
 
-> ⚠️ 旧文档里的 NInfer 默认参数还含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
+> ⚠️ 某些历史文档里的 NInfer 默认参数含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。
 
 ## 3. `模型.<相对路径>.环境变量`
@@ -149,8 +149,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 `temperature=0` 在代码里固定，不进配置。其余场景选项（语料 / 阶梯 / 并发 / 专项）在测速窗勾选，也不进配置。
 
 **历史裁剪**（`historyRuns`）：`BenchmarkRunner.TrimHistoryFile` 按「同一时间戳 = 同一次运行（一次运行写多行场景）」
-取末 N 组，每次落盘后重写整个文件 —— 重写同时归一化老行的时间列、清掉列错位修复留下的空行/残行。
-写入侧一次运行只取一次 `DateTime.Now`（原先逐行取，跨秒即被切成两次运行）。
+取末 N 组，每次落盘后重写整个文件 —— 重写同时归一化老行的时间列、清掉列错位残留的空行/残行。
+写入侧一次运行**只取一次** `DateTime.Now`（逐行取会跨秒被切成两次运行）。
 
 > 当前 `config.json` **没有** `测速` 节点，全部走默认值。
 

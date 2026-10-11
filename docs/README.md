@@ -28,7 +28,7 @@
 | [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs` |
 | [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `1.窗体界面/BenchForm.cs`、`1.窗体界面/BenchForm.Designer.cs`、`1.窗体界面/MonitorForm.cs`、`1.窗体界面/MonitorForm.Designer.cs`、`1.窗体界面/EnvDialog.cs`、`1.窗体界面/EnvDialog.Designer.cs` |
-| [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项（含未决项） | 全局 |
+| [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 

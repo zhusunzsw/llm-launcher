@@ -39,8 +39,8 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 **确认框与实际启动共用同一份 `BuildArgs`**：`Preview()` 也是调它，所以「看到的 = 执行的」不可能不一致。
 `Preview()` 只为 UI 展示，加了 `Quote()` 转义；**真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
 
-> 旧版曾自写一个 `DisplayCommand()` 重算命令行，**无同名 `.txt` 时把默认参数整个丢掉**，
-> 造成确认框与实际执行不一致。不要重犯。
+> **`DisplayCommand()` 式的自写重算必须避免**：另写一份命令行拼装会在**无同名 `.txt` 时把默认参数整个丢掉**，
+> 造成确认框与实际执行不一致。命令行只有 `BuildArgs` 一份来源。
 
 ## 2. `Start` 的前置检查
 
@@ -95,9 +95,9 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 - `OnExited`：取 `ExitCode`（失败记 `-1`）→ 判 `userRequested`（`ReferenceEquals(_stopRequestedFor, p)`）→
   清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→ 触发 `Exited`。
 
-> **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**（实测 `logs/`
-> 全部 10 个日志都是 1，含跑满 5–40 分钟的正常长会话）。只按 `code != 0` 判失败，会让每次「停止」都以
-> 红点 + 失败文案收场。`_stopRequestedFor` 用 **Process 实例**比对而非布尔量：布尔量在新旧进程交接时
+> **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**
+> （实测 `taskkill` 掉的进程退出码就是 1，正常跑满几十分钟的长会话也一样）。只按 `code != 0` 判失败，
+> 会让每次「停止」都以红点 + 失败文案收场。`_stopRequestedFor` 用 **Process 实例**比对而非布尔量：布尔量在新旧进程交接时
 > 会串味（旧进程的 `Exited` 晚到，会把新进程的崩溃误判成主动停止）。登记在 `Stop()` 里**动手杀之前**完成
 > —— `Exited` 可能在 taskkill 返回前后任意时刻到达，晚登记就会漏标。
 

@@ -92,7 +92,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `5.性能监控/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft | [`modules/monitor.md`](modules/monitor.md) |
 
 **exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
-同名 exe 重名问题真实存在（历史上 `engines/ninfer/` 下曾有两个 `ninfer-serve.exe`），
+同名 exe 重名问题真实存在（引擎目录下同名 exe 各有一份、字节不同），
 所以各引擎的 `exe路径` 显式钉到具体目录。
 
 > **引擎与模型不在仓库内**：本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的
@@ -109,18 +109,18 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | 配置 | `System.Text.Json` | 强类型反序列化 |
 | 参数 | `File.ReadAllText`（UTF-8） | 只读 `.txt`；**绝不写回** |
 | 进程 | `System.Diagnostics.Process` | 启动 / 停 / 流式日志 |
-| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；**唯一的 NuGet 包**（2026-10-10 经用户放行引入） |
-| 测试 | **（已移除）** | 原为「零包引用控制台程序」；`Tests/` 已于 2026-09-24 移除 |
+| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；**唯一的 NuGet 包** |
+| 测试 | 无（`Tests/` 不恢复） | 交付判据 = `dotnet build` 0 警告 0 错误 + 功能验证 |
 
-**依赖极简**：.NET 标准库 + WinForms + 1 个 NuGet 包。原「零 NuGet」卖点在 2026-10-10 按用户明确放行打破 ——
-进程内读传感器比每秒 spawn `nvidia-smi` 好（后者会闪黑窗）。详见 [`decisions.md`](decisions.md)。
+**依赖极简**：.NET 标准库 + WinForms + 1 个 NuGet 包。引 LHM 是为了**进程内读传感器**，
+而不是每秒 spawn `nvidia-smi`（后者在 WinExe 下每秒闪一个黑窗）。详见 [`decisions.md`](decisions.md)。
 
 **编码与行尾**：全程 UTF-8。真实 `.txt` 是 **CRLF 且行尾可能带空格**，解析时每个 token 先 `Trim()`。
 
 **`ImplicitUsings` 已关闭** → 每个 `.cs` 文件顶部都要显式写 `using`。
 
-**`Directory.Build.props`**：`TreatWarningsAsErrors=true`，把「0 警告」由构建强制（此前两处 CS8602 一路留到交付，
-因为没人拦）。放在 `LlmLauncher/` 而**不是仓库根** —— 仓库根的 props 会沿目录树被引擎目录下 vendored
+**`Directory.Build.props`**：`TreatWarningsAsErrors=true`，把「0 警告」由构建强制
+（否则 CS8602 这类可空警告会一路留到交付）。放在 `LlmLauncher/` 而**不是仓库根** —— 仓库根的 props 会沿目录树被引擎目录下 vendored
 的第三方源码继承，不该拿本项目的规则去卡它们。
 
 ## 4. 端到端启动流程

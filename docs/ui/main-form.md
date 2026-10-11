@@ -47,8 +47,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > 它的 `BackColor` 必须是 `Well`（与日志井同色）而不是 `Transparent` —— 透明 Label 透出的是
 > **父面板**的 `FormBg`，会在这块 Well 上露出一个异色方块。
 >
-> **不要用 `LogBox.Paint` 画空态**：`RichTextBox` 是原生控件，`Paint` 里画的内容会被原生重绘立刻擦掉
-> （实测完全看不见）。空态提示只能叠独立 Label。
+> **不要用 `LogBox.Paint` 画空态**：`RichTextBox` 是原生控件，`Paint` 里画的内容会被原生重绘立刻擦掉。
+> 空态提示只能叠独立 Label。
 
 > **Tab 顺序**：`Controls.Add` 的加入顺序同时决定自动 `TabIndex` 编号，而这里**必须**逆 z 序加入，
 > 于是自动编号恰好与视觉相反（Tab 从日志区起步、往上跳到底部按钮再到命令卡，最后才轮到最上面的
@@ -91,7 +91,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
 
 **「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行，
-否则会被下面的参数明细挤出 168px 框的可视区（实测只看得见 1/7 内容）。
+否则会被下面的参数明细挤出 168px 框的可视区。
 该行加粗提亮（`CmdLineFont` + `TextC`），与下面的元数据拉开层次。
 
 内容顺序：
@@ -128,8 +128,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
 不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
-让用户自己从引擎日志的 bind 失败里反推（实测 `logs/engine-20261010-155557.log` 启动 **37 毫秒**即
-`couldn't bind HTTP server socket ... port: 8080` 退出；11 个参数文件里 9 个用 8080）：
+让用户自己从引擎日志的 bind 失败里反推（端口撞车时引擎毫秒级即 `couldn't bind HTTP server socket` 退出）：
 
 1. `FindFreePort(host, port)` 从 `port+1` 起试到 `+50`，找到一个**确实空闲**的端口（找不到返回 null）。
 2. `OccupierOf(port)` 用系统自带 `netstat -ano -p TCP` 解析出占用者「进程名 (PID N)」，失败静默返回 null。
@@ -149,9 +148,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 `Stop()` 放 `Task.Run`（最多等 5 秒 taskkill），别冻住 UI。
 
 **停止后的状态灯**（`OnEngineExited(int code, bool userRequested)`）：引擎被 taskkill 杀掉时退出代码
-同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场
-（实测 `logs/` 全部 10 个日志退出码都是 1，含 4 次跑满 5–40 分钟的正常长会话）。
-判据改为 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
+同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场。
+判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
 ### 5.3 测速（`OnBenchClick`）
@@ -204,22 +202,21 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
    从 `LogBox.Lines` 快照里回头找是不行的：capacity 行会被 2000 行裁切或「清空」冲掉。
 3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。一次删掉最旧的 `LogTrimChunk` 行，
    摊还到每行只承担 `1/LogTrimChunk` 次原生删除。
-   > 旧实现是每来一行就取全文 `Split` + `Join` 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
+   > **别用「取全文 `Split` + `Join` 重建」**：每来一行就重建全文是 O(n²)（2000 行时每行约 200KB 字符串）。
 4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
    （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
 
 着色逻辑**只有一份**，在 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:Classify`，
-主窗与测速窗共用（原先两份已分叉：测速窗缺单字母级别与 ` ready` 前导空格判据）。分两级：
+主窗与测速窗共用（两份各自维护必然分叉：一份缺单字母级别与 ` ready` 前导空格判据）。分两级：
 
 1. **引擎级别标记优先**：行首 40 字符内扫「空格 + 单字母 + 空格 + 小写子系统名」，
    `E` → 红、`W` → 黄。llama.cpp 在时间戳后打的就是这种单字母级别（`E srv` / `W common`），
-   纯关键词表**匹配不到**它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告曾被着成普通灰。
+   纯关键词表**匹配不到**它。
 2. **关键词**：含「错误/失败/error/exception」→ 红；「警告/warn/⚠/取消」→ 黄；
    「就绪/完成/` ready`/结束/复用生效」→ 绿；其余灰。
 
 > `ready` 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
-> 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
-> 修后全量日志统计：绿 86 → 28、黄 12、红 5。
+> 而 `decode-ready` 是每 5 秒一次的心跳，不带前导空格会把心跳整片着成绿。
 
 ### 6.1 查找 / 导出 / 日志目录 / 快捷键
 
@@ -261,7 +258,6 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 > **ESC / 右上角 × 的坑**：`TaskDialogPage` **没有** `CancelButton` 属性，取消语义由 `AllowCancel = true` 接管，
 > 而它返回的是**静态** `TaskDialogButton.Cancel`（Text 恒为英文 `Cancel`），**不是**我们自己 new 的「取消」按钮。
 > 所以判定必须写成 `r == btnNone || r == TaskDialogButton.Cancel`，漏掉后者会让 ESC 静默无响应。
-
 引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`，用户未点名，保持原样）确认强制停止。
 
 `ShowBalloon(title, body, icon = Info)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件与
@@ -279,7 +275,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 显示主窗口 | `ShowFromTray()` |
 | 退出 | `ExitFromTray()`（`_trayExit = true` → 真退出） |
 
-「性能监控」**不需要**先 `ShowFromTray()`：实测主窗 `Hide()` 或最小化时，子窗
+「性能监控」**不需要**先 `ShowFromTray()`：主窗 `Hide()` 或最小化时，子窗
 `Show(owner)` 仍可见且在前台（见下表），所以从托盘开面板不会把主窗一起弹出来。
 
 | 主窗状态 | 子窗 `Show(owner)` | 结果 |
@@ -304,7 +300,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时确认框点完就没了，这是唯一反馈 |
 | 服务就绪（`ProbeReadyAsync`） | 「服务已就绪 · host:port 已可连接」 | 是上一条的收尾 |
 | 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
-| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（`ToolTipIcon.Error`） | 缩托盘时原先完全无感；用户主动停的那次不报，避免与上一条重复 |
+| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（`ToolTipIcon.Error`） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
 
 ## 8. 单实例保护（`Program.cs`）
 

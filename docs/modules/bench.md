@@ -42,8 +42,7 @@ public sealed class BenchmarkService
 ```
 
 > `ParseKvCapacity` 的调用方是**主窗**（`MainForm.OnLogLine` 边收边解析一次并常驻），不是测速窗 ——
-> 测速窗后开，它手上的日志快照可能已被 2000 行裁切或「清空」冲掉。原先的 `SnapshotLines()`
-> 只服务于测速窗自己解析，已随之删除。
+> 测速窗后开，它手上的日志快照可能已被 2000 行裁切或「清空」冲掉。
 
 全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
 （每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，
@@ -117,8 +116,8 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
   TTFT 1.6s | total 3.6s | prefill 715.8 tok/s | decode 101.5 tok/s | mtp accepted 173/176 (98.3%)
 ```
 
-> ⚠️ **不能 `^` 锚定**（2026-10-08 实测踩坑）：真实行带时间戳 + `INFO  ` 前缀。早期版本锚了 `^` →
-> `req#` 行全部匹配不上，读数**静默**退回响应 timings（cache% / 投机接受 / 结束原因全丢）。
+> ⚠️ **不能 `^` 锚定**：真实行带时间戳 + `INFO  ` 前缀，锚了 `^` 则 `req#` 行全部匹配不上，
+> 读数**静默**退回响应 timings（cache% / 投机接受 / 结束原因全丢）。
 > 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
 
 **收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，**封顶 4096 行、超出裁前 1/4**）
@@ -153,9 +152,9 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 
 **复用测试**：随机四位数长题面问两针，判据 `cache ≥90%` 且第二轮 TTFT 塌缩过半，针答打分不只数 token。
 
-**GPU 采样已移除**：原先 spawn `nvidia-smi -l 1` 采显存/温度/功耗/利用率，现已删除。
-要看这些数，用并行的性能监控窗 —— 它走 `SystemSampler` 进程内传感器，见 [`monitor.md`](monitor.md)。
-热降频会让后几轮变慢，没监控会误判成引擎问题，这条建议依然成立。
+**测速窗不采 GPU 数**：要看显存/温度/功耗/利用率，用并行的性能监控窗 —— 它走 `SystemSampler`
+进程内传感器，见 [`monitor.md`](monitor.md)。热降频会让后几轮变慢，没监控会误判成引擎问题，
+这条建议依然成立。
 
 ### 6.3 语料（`CorpusGen`）
 
@@ -177,9 +176,9 @@ public static class CorpusGen
 | 随机四位数 | 种子随机列表 + 复述指令（返回数字列表供复用测试打分） | 不可预测 ⇒ 投机头最差情形 |
 | 散文 | 固定题面（~100 token） | 居中对照 |
 
-> ⚠️ **数数字指令必须带终点**：无界的「接着往下数」会被部分模型（实测 Swift-RCO IQ3_S，贪心）
-> 理解成一问一答，输出「301」就 EOS —— **4/1000 未跑满、decode 全废**。带终点后同模型同参数跑满、
-> finish=length。三者一起才能说清投机解码的真实收益（白皮书实测 600 vs 184 tok/s）。
+> ⚠️ **数数字指令必须带终点**：无界的「接着往下数」会被部分模型（如 Swift-RCO IQ3_S，贪心）
+> 理解成一问一答，输出几百 token 就 EOS —— decode 全废、跑不满。带终点后同模型同参数跑满、
+> finish=length。三者一起才能说清投机解码的真实收益。
 
 真实题面 token 以**引擎自报**为准，不靠客户端估算。
 
@@ -201,16 +200,13 @@ public static class CorpusGen
 - 归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`）—— 同列两种写法会让 Excel 排序把它们分成两组；
 - 丢弃脏行/残行 —— **真特征是「时间列为空」**，不是「没有逗号」（列错位残留行逗号一个不少）。
 
-> **裁剪必须在写入器释放之后调用**：`AppendHistoryCsv` 原先用 `using var w = …` 把写入器留在方法作用域里，
-> 却在同一作用域内调 `TrimHistoryFile`；后者 `File.WriteAllLines` 同一路径撞上未释放的句柄，抛
-> `IOException` 后被自身 `catch { }` 吞掉 —— 裁剪、归一化、丢脏行**三项一起静默失效**，文件无上限增长。
-> 现改为 `using (…) { … }` 块，裁剪移到块外；`TrimHistoryFile` 返回失败原因（空串 = 成功），
+> **裁剪必须在写入器释放之后调用**：`AppendHistoryCsv` 里若把写入器留在方法作用域内又同域调
+> `TrimHistoryFile`，后者 `File.WriteAllLines` 同一路径撞上未释放的句柄会抛 `IOException` 并被自身
+> `catch { }` 吞掉 —— 裁剪、归一化、丢脏行**三项一起静默失效**，文件无上限增长。故写入器用
+> `using (…) { … }` 块包住，裁剪移到块外；`TrimHistoryFile` 返回失败原因（空串 = 成功），
 > 调用点把非空原因记进日志，不再无声。
 
-写入侧一次运行只调一次 `DateTime.Now`（原先逐行取，跨秒即被切成两次运行）。
-
-> 2026-10-08 修复：b36246a 起数据行漏写题面 tok（整行相对表头左移一格），已补列并把存量 24 行错位数据
-> 脚本右移修复（题面列留空 —— 该值当时未落盘）。
+写入侧一次运行只调一次 `DateTime.Now`（逐行取会跨秒被切成两次运行）。
 
 ## 7. 排查清单
 

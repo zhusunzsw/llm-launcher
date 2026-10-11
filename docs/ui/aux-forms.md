@@ -15,21 +15,21 @@
 | 建窗体 | 功能层 `.cs` 只留行为，界面层 `.Designer.cs` 放色板/字体/控件字段/工厂/`InitializeComponent`；静态复用字体（`UiFont` / `BoldFont` / `MonoFont` / `SmallFont`）避免 GDI 句柄累积 |
 | 构造函数 | 第一句 `InitializeComponent()`，之后只做依赖注入与事件接线（同 `MainForm`） |
 | 只读字段 | 控件字段**不能 `readonly`** —— `InitializeComponent` 不是构造函数，赋只读字段编译报 CS0191 |
-| 配色 | 同一套色板：`FormBg #101318` / `Surface #171b22` / `Well #12151c` / `BorderC #2a303b` / `TextC #d6dbe3` / `DimC #8b94a3` / `GreenC #3fb950` / `RedC #f85149`；**2026-10-10 新增五个**（见下方「色板扩充」） |
+| 配色 | 同一套色板：`FormBg #101318` / `Surface #171b22` / `Well #12151c` / `BorderC #2a303b` / `TextC #d6dbe3` / `DimC #8b94a3` / `GreenC #3fb950` / `RedC #f85149`；**外加五个**（见下方「色板扩充」） |
 | 布局 | `Fill` 先加（z 序最前）；区块标题用独立 `Top` 停靠条 |
 | 后台回调 | 一律 `Ui(() => ...)` 回 UI 线程；窗体 `IsDisposed` 后成为 no-op |
 | 布局时机 | 瓷砖/面板在布局前宽度是 0，**只能在 `SizeChanged` 里补宽度** |
 
-> **布局三铁律**（2026-10-08 修窗体错位时固化）：
+> **布局三铁律**：
 > ① `DataGridView` 必须 `Dock = Fill` —— 漏了它就以默认尺寸（≈240×150）浮在左上角盖住选项区；
 > ② 区块标题用独立 `Top` 停靠条（同主窗 `LogHead` 结构），不能用浮动 Label + `Fill` 内衬
 > （`Fill` 先加入 = z 序最前，会把浮动标题整个盖住）；
 > ③ 顶栏高度要容得下按钮行（140px：32 高按钮在 y=104 + 4px 底距）。
 
-### 色板扩充（2026-10-10，可读性实算后定）
+### 色板扩充（可读性实算后定）
 
-原色板 `BorderC #2a303b` 对 `FormBg` 的对比度只有 **1.40**（等于没画），
-主按钮字色 `#f5f7fa` 压 `#238636` 只有 **3.33**（不达 WCAG AA 4.5）。实算后新增：
+`BorderC #2a303b` 对 `FormBg` 的对比度只有 **1.40**（等于没画），
+主按钮字色 `#f5f7fa` 压 `#238636` 只有 **3.33**（不达 WCAG AA 4.5）。故新增：
 
 | token | 值 | 用途 | 对比度 |
 |---|---|---|---|
@@ -55,7 +55,7 @@
 
 **构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`host` / `port`
 （主窗从最终参数解析）、**`isLlamaFamily`**（`Engine.IsLlamaFamily`；`true` ⇒ 请求带
-`stream_options.include_usage`。**不再靠「引擎名含 `llama`」判** —— 判据只有一份）、
+`stream_options.include_usage`。**不靠「引擎名含 `llama`」判** —— 判据只有一份）、
 模型显示名、`BenchmarkConfig`、`AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照
 （喂收行器用）、**`kvCapacity`**（可空，主窗启动期边收边解析的 KV 池大小；`null` 才退回默认
 16384 并在就绪日志里说明）、`ApiKey`。
@@ -77,14 +77,14 @@
 | 结果表（Fill） | `DataGridView` **13 列**：场景 / 题面tok / 出tok（实际完成中位）/ 并发 / 轮数 / TTFT中位 / prefill中位 / decode中位·最优·p95 / 投机接受 / cache% / 备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄；备注全文 Tooltip |
 | 曲线（Bottom 188px = 标题条 24 + 曲线 164） | 标题条 + `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
 
-> 结果表的「语料」列已删 —— 场景名以语料开头，信息重复。
+> 结果表不设「语料」列 —— 场景名以语料开头，信息重复。
 
-**空态**（2026-10-10 加）：结果表无行时 `_grid.Paint` 居中画「尚未运行 · 点「开始」后每个场景一行结果」，
+**空态**：结果表无行时 `_grid.Paint` 居中画「尚未运行 · 点「开始」后每个场景一行结果」，
 曲线区同样居中画提示；此时 `LayoutCurveArea()` 把 `curveWrap` 收到 **96px**（有行时恢复 188px），
 免得空窗里一块 164px 的空白曲线区占着地方。
 
-**DPI 列宽**（2026-10-10 加）：列宽按 96dpi 逻辑值写死（`_colWidth96` 首次 `LayoutGridArea()` 时抄下），
-再按 `DeviceDpi / 96` 缩放，总宽 1022（原 1066）。**表头高维持 `AutoSizeMode` 不写死** ——
+**DPI 列宽**：列宽按 96dpi 逻辑值写死（`_colWidth96` 首次 `LayoutGridArea()` 时抄下），
+再按 `DeviceDpi / 96` 缩放，总宽 1022。**表头高维持 `AutoSizeMode` 不写死** ——
 写死会改动 `LayoutGridArea()` 里 143 这个已记进文档的锚点数。
 
 **运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
@@ -108,7 +108,7 @@
 窗体 `ClientSize = 640×600`、`MinimumSize = 560×560`。布局与线程模型详见
 [`../modules/monitor.md`](../modules/monitor.md)。
 
-**瓷砖纵向自适应**（2026-10-10）：`MakeTile` 的 `SizeChanged` 里按瓷砖高度重排
+**瓷砖纵向自适应**：`MakeTile` 的 `SizeChanged` 里按瓷砖高度重排
 `note → bar → 值` 三者位置（`note.Top = p.Height - 14 - 8` 起算，`bar.Top = note.Top - 8 - bar.Height`，
 值在标题与进度条之间垂直居中）。进度条轨道用 `TrackC`（**不是** `Well` —— 它在瓷砖底上，
 `Well` 与瓷砖底几乎同色，空槽会被读成「0%」）。有进度条的格子，数值色 = 条色（`LoadColor`）。

@@ -439,7 +439,7 @@ public sealed partial class BenchForm : Form
     private void AppendLog(string line)
     {
         _log.SelectionStart = _log.TextLength;
-        _log.SelectionColor = Classify(line);
+        _log.SelectionColor = LogClassify.Classify(line);
         _log.AppendText(line + Environment.NewLine);
         _logLineCount++;
 
@@ -463,8 +463,6 @@ public sealed partial class BenchForm : Form
         _log.SelectionStart = _log.TextLength;
         _log.ScrollToCaret();
     }
-
-    private static Color Classify(string line) => LogClassify.Classify(line);
 
     private void SetStatus(string text, Color color)
     {

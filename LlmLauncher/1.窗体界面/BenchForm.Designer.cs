@@ -30,6 +30,7 @@ partial class BenchForm
     private static readonly Color BorderStrong = Color.FromArgb(58, 68, 83); // #3a4453 容器轮廓
 
     private static readonly Font UiFont    = new("Microsoft YaHei UI", 9F);
+    private static readonly Font MidFont   = new("Microsoft YaHei UI", 9.5F);
     private static readonly Font BoldFont  = new("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
     private static readonly Font MonoFont  = new("Consolas", 9.5F);
     private static readonly Font SmallFont = new("Microsoft YaHei UI", 8F);
@@ -278,7 +279,7 @@ partial class BenchForm
         {
             Text = text, Size = new Size(w, 28),
             FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
-            Font = new Font("Microsoft YaHei UI", 9.5F),   // 9→9.5：对齐主窗按钮字号
+            Font = MidFont,   // 9.5：与主窗按钮字号同档
         };
         b.FlatAppearance.BorderColor = bd;
         // 悬停/按下反馈：SetColorMode(Dark) 会连 Flat 按钮的系统悬停高亮一起接管掉（同 MainForm

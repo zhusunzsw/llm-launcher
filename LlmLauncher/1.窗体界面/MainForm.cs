@@ -283,7 +283,7 @@ public partial class MainForm : Form
 
         _warnCount    = warn.Count;
         _cfgWarnText  = string.Join("\n", warn);
-        SetStatus($"已加载 {_engines.Count} 个引擎", warn.Count > 0 ? CWarn : CDim);
+        SetStatus($"已加载 {_engines.Count} 个引擎", warn.Count > 0 ? CWarn : DimC);
 
         SetRunning();
     }
@@ -469,7 +469,7 @@ public partial class MainForm : Form
             // 元信息（模型/大小/文件/参数/token 串/环境变量/警告）整段压到 BodyC：
             // 它们原先和首行同为 #c9d1dc，7 行同权重地糊在一起，真正要核对的命令反而淹没在中间。
             ParamBox.Select(firstLineEnd, ParamBox.TextLength - firstLineEnd);
-            ParamBox.SelectionColor = CBody;
+            ParamBox.SelectionColor = BodyC;
             ParamBox.Select(0, 0);           // 收起选区：只读框也会把选区画成高亮
         }
     }
@@ -689,10 +689,6 @@ public partial class MainForm : Form
     }
 
     // ---------------- 全局状态 ----------------
-    private static readonly Color CDim = Color.FromArgb(139, 148, 163);
-    /// <summary>正文级文字（参数卡元信息等）。与 Designer 的 BodyC 同值：DimC 留给字段标签，
-    /// 内容用 BodyC，两者才拉得开层次。</summary>
-    private static readonly Color CBody = Color.FromArgb(163, 173, 187);
 
     /// <summary>按引擎的真实运行状态刷新按钮与状态灯。
     /// 不再接收调用方传入的 running：那个形参与 <c>_launch.IsRunning</c> 恒等
@@ -705,15 +701,15 @@ public partial class MainForm : Form
         // （#070a0c 压 Surface 仅 1.15），看起来像渲染坏了 —— 与「停止/测速」用 ForeColor 表示
         // 不可用是同一套做法。Start 自身有「已有引擎在运行」守卫，OnStartClick 首行也有空选守卫。
         StartBtn.BackColor = ready ? StartBg : Surface;
-        StartBtn.ForeColor = ready ? Color.White : CDim;
+        StartBtn.ForeColor = ready ? Color.White : DimC;
         // 「停止」故意不置灰：禁用态文字不可读（见 OnStopClick），未运行时由 _stopping/IsRunning 守成 no-op。
         // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
-        StopBtn.ForeColor = busy ? RedC : CDim;
+        StopBtn.ForeColor = busy ? RedC : DimC;
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
-        BenchBtn.ForeColor = busy ? TextC : CDim;
+        BenchBtn.ForeColor = busy ? TextC : DimC;
         // 「网页对话」与测速同一档：还多一个条件 —— 启动参数里没 host/port 时不知道开哪个地址
-        WebBtn.ForeColor = busy && _benchSnapshot != null ? TextC : CDim;
-        StatusDot.ForeColor = busy ? COk : CDim;
+        WebBtn.ForeColor = busy && _benchSnapshot != null ? TextC : DimC;
+        StatusDot.ForeColor = busy ? COk : DimC;
 
         // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
         // 禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑 —— 所以这里可以放心 Enabled=false）
@@ -744,7 +740,7 @@ public partial class MainForm : Form
 
     /// <summary>状态文字默认灰（提示类文案）；强调型状态用带色重载——过渡黄、运行绿、失败红。
     /// 原先文字恒灰、只有圆点变色，运行中/启动失败都得靠圆点间接读。</summary>
-    private void SetStatus(string text) => SetStatus(text, CDim);
+    private void SetStatus(string text) => SetStatus(text, DimC);
 
     private void SetStatus(string text, Color color)
     {
@@ -1022,7 +1018,7 @@ public partial class MainForm : Form
         SetStatus(userRequested ? "已停止（用户请求）"
                 : failed       ? $"引擎异常退出（代码 {code}），详见日志"
                                : "引擎已退出（代码 0）",
-                  failed ? CErr : CDim);
+                  failed ? CErr : DimC);
 
         // 缩在托盘时引擎崩了原先完全无感（状态行在看不见的窗口里）。只报用户没主动停的那次：
         // 主动停止在 OnStopClick 已经报过，再报一条是重复。

@@ -156,7 +156,7 @@ public partial class MainForm : Form
         _trayIcon = new NotifyIcon
         {
             Text   = BaseTitle,   // 运行后由 UpdateTitle() 追加模型名
-            Icon   = Icon ?? SystemIcons.Application,
+            Icon   = IconService.TrayIdle,   // 状态图标由 SetDot() 跟着状态灯切换
             ContextMenuStrip = menu,
             Visible = true,
         };
@@ -536,7 +536,7 @@ public partial class MainForm : Form
         ClearLog();
         _logFile.Begin(_cfg.AppRoot, _selEngine.Display);   // 一次启动一个日志文件
         if (_logFile.Path.Length > 0) OnLogLine("[日志] 本次输出的磁盘副本：" + _logFile.Path);
-        StatusDot.ForeColor = CWarn;   // 启动中 → 黄
+        SetDot(CWarn);   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
 
         if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err, portOverride))
@@ -564,7 +564,7 @@ public partial class MainForm : Form
         else
         {
             SetRunning();
-            StatusDot.ForeColor = CErr;    // 启动失败 → 红，不再回落成「已停止」的灰
+            SetDot(CErr);    // 启动失败 → 红，不再回落成「已停止」的灰
             SetStatus("启动失败：" + err, CErr);
             MessageBox.Show(err, "启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
@@ -709,7 +709,7 @@ public partial class MainForm : Form
         BenchBtn.ForeColor = busy ? TextC : DimC;
         // 「网页对话」与测速同一档：还多一个条件 —— 启动参数里没 host/port 时不知道开哪个地址
         WebBtn.ForeColor = busy && _benchSnapshot != null ? TextC : DimC;
-        StatusDot.ForeColor = busy ? COk : DimC;
+        SetDot(busy ? COk : DimC);
 
         // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
         // 禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑 —— 所以这里可以放心 Enabled=false）
@@ -737,6 +737,19 @@ public partial class MainForm : Form
     }
 
     private const string BaseTitle = "本地大模型启动器";
+
+    /// <summary>状态灯与托盘图标**一次设色同步两处**：主窗缩进托盘后，托盘图标就是状态灯本身，
+    /// 两者各写一套必然漂移。色值即状态（与 StatusDot 现有口径一致）：绿=运行、黄=启动中、红=失败、灰=未运行。
+    /// 图标是 IconService 的静态实例，换引用不新建 GDI 句柄。</summary>
+    private void SetDot(Color color)
+    {
+        StatusDot.ForeColor = color;
+        if (_trayIcon != null)
+            _trayIcon.Icon = color == COk   ? IconService.TrayRun
+                           : color == CWarn ? IconService.TrayWarn
+                           : color == CErr  ? IconService.TrayError
+                           : IconService.TrayIdle;
+    }
 
     /// <summary>状态文字默认灰（提示类文案）；强调型状态用带色重载——过渡黄、运行绿、失败红。
     /// 原先文字恒灰、只有圆点变色，运行中/启动失败都得靠圆点间接读。</summary>
@@ -1014,7 +1027,7 @@ public partial class MainForm : Form
         // 「停止」都以红点 + 失败文案收场（实测 logs/ 全部 10 个日志退出码都是 1）。
         // 只有引擎自己退出且非 0 才是真失败信号。
         var failed = !userRequested && code != 0;
-        if (failed) StatusDot.ForeColor = CErr;
+        if (failed) SetDot(CErr);
         SetStatus(userRequested ? "已停止（用户请求）"
                 : failed       ? $"引擎异常退出（代码 {code}），详见日志"
                                : "引擎已退出（代码 0）",

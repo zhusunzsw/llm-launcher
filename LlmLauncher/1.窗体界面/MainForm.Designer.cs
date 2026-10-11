@@ -281,6 +281,8 @@ partial class MainForm
         this.ForeColor = TextC;
         this.StartPosition = FormStartPosition.CenterScreen;
         this.Text = "本地大模型启动器";
+        // 标题栏/任务栏图标（exe 文件图标由 csproj 的 ApplicationIcon 决定，两者同源 Assets/Icons/app.ico）
+        this.Icon = IconService.App;
         // 让 Ctrl+F / F3 在**任意焦点位置**都生效（否则焦点在日志正文里时快捷键失灵）
         this.KeyPreview = true;
 

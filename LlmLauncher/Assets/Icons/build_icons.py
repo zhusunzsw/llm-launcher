@@ -10,6 +10,10 @@
    只改渲染 width/height，几何永远居中。
 2. 渲染页里 svg 必须 display:block：inline 时它坐在文字基线上，整幅图被行盒往下顶
    ~3px，16px 帧底部被裁（托盘图标「看不全」的真实原因）。
+3. APP 的值是 (viewBox, lambda) 元组，取用时必须 f() 调用。曾写 render(*APP[k], s)
+   把 lambda 对象本身当 inner 传进去，f-string 输出 "<function <lambda> at 0x...>"，
+   Edge 渲染出**全透明帧**——app.ico 七个尺寸全空，图标「消失」。托盘与预览 PNG
+   当时都写了 f()，所以只有 app.ico 中招。校验办法：解 IDAT 看是否全零字节。
 """
 import os, struct, subprocess, sys, tempfile
 from io import BytesIO
@@ -77,8 +81,13 @@ def pack_ico(path, frames):  # frames: [(size, Image)]，PNG 压缩帧（Vista+ 
     print("wrote", os.path.basename(path), [s for s, _ in frames])
 
 # app.ico：每个尺寸用各自的简化变体（16/24/32 无框，48+ 带框）
-app_frames = [(s, render(*APP[k], s)) for k in ("16", "24", "32", "48", "256")
-              for s in ([int(k)] if k != "256" else [64, 128, 256])]
+# 注意 f() 必须调用：APP[k] 是 (viewBox, lambda)，直接 render(*APP[k], s) 会把 lambda
+# 对象本身当 inner 传进去，f-string 写成 "<function <lambda> at 0x...>"，渲染出全透明帧。
+app_frames = []
+for k in ("16", "24", "32", "48", "256"):
+    vb, f = APP[k]
+    for s in ([int(k)] if k != "256" else [64, 128, 256]):
+        app_frames.append((s, render(vb, f(), s)))
 pack_ico(os.path.join(HERE, "app.ico"), app_frames)
 
 for name in TRAY:

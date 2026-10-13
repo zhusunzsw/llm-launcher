@@ -1,0 +1,122 @@
+# 新引擎 / 新模型导入指南
+
+> 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
+> 校对：a9e7bd6
+
+## 0. 一句话
+
+新加引擎 = **改 `config.json` 一个文件**，运行时读取，**不改代码、不重新编译**。
+唯一有难度的一步是问出「这个引擎怎么收模型、怎么给参数」—— §1 让二进制自己回答，**不要去读它的仓库源码**。
+
+本文只讲导入流程；字段逐个的语义在 [`config.md`](config.md) §2，参数文件规则在 [`params.md`](params.md)。
+
+## 1. 三步探针（先问二进制，再动配置）
+
+```bash
+# 1) 多数引擎自带帮助，直接看它要什么
+"C:\Local_Llm\engines\<新引擎>\xxx.exe" --help
+# 2) 没有帮助就空跑一次，报错信息通常直接点名必填参数
+"C:\Local_Llm\engines\<新引擎>\xxx.exe"
+# 3) 只有 2) 明确说「没有 serve / 需要前端」时，才去看它的仓库
+```
+
+### 1.1 按探针输出对号入座
+
+| 探针里看到 | 形态 | 怎么填 |
+|---|---|---|
+| 有 `--host`/`--port`，模型是 `-m` / `--model <路径>` | OpenAI 兼容服务 | `exe路径` = 该 exe；`模型参数` = `-m` |
+| 有 `--host`/`--port`，模型是裸位置参数 | 同上，位置传参 | `模型参数` = `""`（**空串，不是删掉这个键**） |
+| 只吃一个 `--config X.json` | 配置文件驱动 | 把它的运行配置**改名**放进 `模型目录`；`模型参数` = `--config` |
+| 没有 `--host`/`--port` | 纯 CLI，无 HTTP 层 | 见 §1.2 与 §2 |
+| 启动脚本是 `.py` / `.bat` | 脚本 serve 层 | `exe路径` 指向转发壳，见 §1.2 |
+
+### 1.2 转发壳：脚本型引擎唯一正确的接法
+
+启动器只做一个动作：用 `ProcessStartInfo` 起 `exe路径`，把参数列表追加在后面，
+工作目录 = exe 所在目录（参数由 `LauncherService.BuildArgs` 产出，`UseShellExecute=false`，不起 shell）。
+所以脚本型引擎要一个把参数**原样转交**的 `.bat`，放在引擎自己的目录里（**不要**放进本仓库）：
+
+```bat
+@echo off
+cd /d "%~dp0"
+"C:\Local_Llm\engines\<新引擎>\.venv\Scripts\python.exe" "serve\server.py" %*
+```
+
+- `%*` 原样转交是全部关键：启动器传的每个参数**已经单独转义**，壳里不要再拼引号、不要重排顺序。
+- `cd /d "%~dp0"` 同样关键：脚本要按自己的目录找 `serve\` 与 `.venv\`。
+- 实测 `ProcessStartInfo` 直接跑 `.bat` 可用（参数逐个到达、退出码透传）。
+
+## 2. 功能矩阵：你的引擎能拿到哪些功能
+
+这张表决定「加完之后哪些窗能用」。**不是 HTTP 服务的引擎，测速窗一定不可用** ——
+测速窗发的是 OpenAI 请求（`BenchmarkService.RunOnce` → `POST /v1/chat/completions`）：
+
+| 引擎具备 | 依据 | 因此得到 |
+|---|---|---|
+| 参数里有 `--host` + `--port` | `LaunchProbe.FindHostPort` | 启动前端口占用检查、换空闲端口启动、WebUI 按钮 |
+| `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速窗**（三级基准、速度曲线、历史 CSV） |
+| 响应里有 `usage` / `timings` | 同上 | 测速读数与「来源」标注（没有就是空读数，不是失败） |
+| stdout 吐下面任一族格式 | `LiveGenParser` | **监控窗实时 tok/s**、draft 命中率 |
+
+监控窗认识的三种 stdout 行（三族正则同时生效，**不需要任何配置**）：
+
+```
+n_gen = 128, tg = 42.5 t/s, tg_3s = 40.1 t/s
+INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
+[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s
+```
+
+> 一条都不满足也能加、也能启动、也能看日志 —— 只是没有读数和测速。
+> **这是可接受的结果，不是失败**，但导入时要提前告知使用者，别让人以为坏了。
+
+## 3. 填 `config.json`（四处）
+
+1. **放模型**：模型必须落在 `模型目录` 下（递归扫描）。不在里面，下拉里就没有它 ——
+   `ModelService.GetModels` 扫的是 `*.{模型格式}`，`模型格式` 就是扩展名本身（无点，如 `gguf` / `ninfer`）。
+2. **`引擎` 加一项**：6 个字段的语义见 [`config.md`](config.md) §2。两条导入专属的坑：
+   - `模型格式` 是**引擎↔模型的唯一连接键**。新引擎给一个**新**格式名，否则两个引擎会互相扫到对方的模型。
+   - `exe名` 按**文件名**识别引擎，不依赖目录名；而引擎目录下同名 exe 是真实情况 ⇒
+     **一律显式写 `exe路径`**。留空会退化成递归搜索 + 命中多个时取字典序第一个，
+     只由 `EngineService.ResolveBinary` 发一条警告，很容易漏看。
+3. **`默认参数` 或同名 `.txt` 二选一，不叠加**（[`params.md`](params.md) §0）。
+   `--host`/`--port` 必须出现在其中之一，否则丢掉 §2 的前两行能力。
+4. **`模型.<相对路径>.环境变量`**：只在引擎需要按模型注入变量时才加（[`config.md`](config.md) §3）。
+
+## 4. 验证（4 步，从便宜到贵）
+
+1. 打开启动器 → 引擎下拉里出现该引擎。**没出现**就去看界面提示的警告，文案只有两种：
+   `引擎 <名>：未找到 <exe名>，不列入列表`（拼错或不在 `引擎目录` 下）、
+   `引擎 <名>：exe路径 不存在（…），改为按 exe名 搜索`（走了搜索兜底）。
+2. 选引擎 → 模型下拉里出现目标模型。**空的** = 扩展名与 `模型格式` 不匹配，或模型不在 `模型目录` 下。
+3. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LauncherService.BuildArgs`，
+   不可能不一致）。对照 §1 的结论检查模型参数的位置与 flag 对不对。
+4. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>/`；
+   再开监控窗看实时 tok/s 有没有数（依据 §2）。
+
+> 改完 `config.json` 记得同步 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example) ——
+> `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher/` 筛选时**只认模板**。
+
+## 5. 照抄范例：现有 7 条引擎
+
+| 键 | `模型格式` | `模型参数` | 为什么这么填 |
+|---|---|---|---|
+| `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp` | gguf | `-m` | 标准 HTTP 服务，flag 传模型路径 |
+| `Kvmem_NInfer_SSS` / `Kvmem_NInfer` | ninfer | `""` | 位置参数传模型 |
+| `strata` | strata | `--config` | 「模型」是 serve 层的运行配置 JSON，改名 `.strata` 放进 `模型目录` |
+| `cyber-strata` | cyber | `--config` | 同形但引擎实现不同，故单列 + 换格式名 + 换端口 |
+
+三条最容易踩的：
+
+- **`strata` 与 `cyber-strata` 的 `exe名` 都是 `run-strata.bat`** —— 这正是 §3 里「一律显式写 `exe路径`」的真实原因。
+- **不同引擎别共用 `--port`**：本机 `strata` = 8080、`cyber-strata` = 8091；同卡双引擎会互相挤出显存。
+- **客户端声明的上下文窗口**要与引擎实际 `--max-context` 一致，别往大了声明。
+
+## 6. 收尾
+
+- 仓库根与引擎 / 模型路径**全 ASCII**（中文路径会让部分引擎读不到模型文件，见 [`AGENTS.md`](../../AGENTS.md)）。
+- 只改了 `config.json`：它不进 git，**没有代码 / 文档改动就不需要 commit**；
+  同步了 `config.json.example` 或动了代码，才按 [`AGENTS.md`](../../AGENTS.md) 硬性规定 1 提交。
+- 交付前跑 `dotnet build LlmLauncher/LlmLauncher.csproj`（纯配置改动也跑一次，确认没顺手改坏代码）。
+
+> AI生成

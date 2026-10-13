@@ -22,6 +22,10 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 实测 `ProcessStartInfo` 直接跑 `.bat` 可用 —— `ArgumentList` 的参数逐个到达、退出码透传、
 `WorkingDirectory`（= exe 所在目录）生效，无需改 C#。故该引擎的「模型」= 它自己的运行配置 JSON。
 
+`cyber-strata`（格式 `cyber`）走**同一条链**、同样以 `--config` 传运行配置，只是它那份
+`run-strata.bat` 转发的是分发包自带源码检出里的 `serve\server.py`（见 `docs/reference/config.md` §2），
+默认端口 8091 与 `strata` 分开。C# 侧无分支：两者都只是 `ModelArgFlag = "--config"` 的引擎。
+
 拼装顺序（`LauncherService.BuildArgs`）：
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。
 2. 加 `model.Path`（模型**永远由 UI 选中项决定**，只加这一次）。

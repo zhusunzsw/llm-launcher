@@ -25,7 +25,7 @@
 | 键 | 类型 | 含义 |
 |---|---|---|
 | `引擎目录` | string | 引擎根目录。**本机写绝对路径**（本机为 `C:\Local_Llm\engines`），避免相对路径歧义 |
-| `模型目录` | string | 模型根目录，`.gguf` + `.ninfer` + `.strata` **同一根**，递归扫描 |
+| `模型目录` | string | 模型根目录，`.gguf` + `.ninfer` + `.strata` + `.cyber` **同一根**，递归扫描 |
 | `模板目录` | string | chat 模板目录（`--chat-template-file` 的重写目标之一） |
 | `引擎` | object | **字典**，键 = 引擎内部名（可任意增删）。每项见 §2 |
 | `模型` | object | **字典**，键 = 相对 `模型目录` 的路径（`/` 分隔、含扩展名）。每项见 §3 |
@@ -44,7 +44,7 @@
 | 字段 | 含义 |
 |---|---|
 | `显示名` | UI 下拉里显示的名字 |
-| `模型格式` | `gguf` / `ninfer` / `strata`。选引擎后模型列表只列该格式 |
+| `模型格式` | `gguf` / `ninfer` / `strata` / `cyber`。选引擎后模型列表只列该格式 |
 | `exe名` | 搜索用文件名（如 `llama-server.exe`）。按**文件名**识别引擎，**不依赖目录名** |
 | `exe路径` | **显式指定优先**；留空则按 `exe名` 递归搜索 |
 | `模型参数` | `-m` = 用 `-m <路径>` 传模型；**空串 = 位置参数** `<路径>` |
@@ -54,7 +54,7 @@
 `ninfer-serve.exe` 在不同构建子目录下各有一份（字节不同、`--help` 完全一致）。
 同名文件无法靠搜索决定用哪个。留空则退化为「递归搜索 + 命中多个时取**字典序第一个**」并在 UI 报警告。
 
-**当前引擎表（6 个，本机实际）**：
+**当前引擎表（7 个，本机实际）**：
 
 | 键 | 显示名 | 格式 | exe名 |
 |---|---|---|---|
@@ -64,6 +64,7 @@
 | `Kvmem_NInfer_SSS` | Kvmem_NInfer_SSS | ninfer | `ninfer-serve-120a.exe` |
 | `Kvmem_NInfer` | Kvmem_NInfer | ninfer | `ninfer-kvmem-server.exe` |
 | `strata` | Strata | strata | `run-strata.bat` |
+| `cyber-strata` | Cyber-Strata (beta v3) | cyber | `run-strata.bat` |
 
 CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` 钉到不同目录区分。
 
@@ -100,6 +101,28 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 - **只有 swift 那份配置可跑**：`coder-iq1_m` 的 `--native` 指向 `Strata-data\models\coder-IQ1_M\`，
   该目录本机不存在。
 
+**`cyber-strata` 与 `strata` 同形但**不是**同一个引擎**（`C:\Local_Llm\engines\cyber-on-strata-beta-v3-20261010`）：
+
+- 分发包只带 C++ 引擎（`engine\strata.exe` + 打包好的 `cublas64_13.dll` 等 CUDA 13 DLL）与模型资产
+  （`pack\iq-native` / `profile\` / `models\...MTP-UD-Q4_K_XL.gguf`），**不含 python 前端**；
+  前端取自包内源码检出 `_src\cyber-on-strata-main\serve\server.py`，`run-strata.bat` 负责转发
+  （`cd /d "%~dp0_src\cyber-on-strata-main"` + 复用 Strata-main 的 `.venv`，两者 `requirements.txt` 钉同一批版本）。
+- **不能挂到 `strata` 引擎下**：上游那份 serve 层在 `--native` 下硬拒 `--no-ple`，而这台模型
+  （`qwen35moe`，无 PLE n-gram 表）必须 `--no-ple`，否则引擎索要 `--ple-gguf` 并**静默改变所有下游数字**。
+  故单列一条引擎 + 单列 `模型格式 = cyber`，避免两个引擎互相扫到对方的运行配置。
+- 「模型」同样是运行配置 JSON，扩展名 `.cyber`、放 `模型目录` 下（本机 `C:\Local_Llm\models\cyber\`），
+  `模型参数` = `--config`。`默认参数` = `--engine strata --host 127.0.0.1 --port 8091`
+  （**与 `strata` 分开端口**，两个引擎同一时刻只能跑一个 —— 同卡双引擎会把 18.32 GiB 专家缓存挤出显存）。
+- **运行配置里的 `args` 有两条是硬性的**：`--no-ple`（见上）与 `--kv-resident 0`
+  （非 0 时引擎只把常驻的 N 格交给注意力、其余 cell 被 mask ⇒ **丢上下文**）。
+  **不开 `--mtp` 草稿器**：该模型的 MTP 块与 MTP 运行时目录的几何不兼容，serve 模式下第一次请求
+  prompt 阶段就 `exit(1)`；`--spec 2 --suffix-draft 0 --mtp-max-t 1` 保留 verify 窗口、不带草稿。
+  `--vram-reserve-mib` 是**唯一必须按卡改**的参数（本机 16 GB 取 500，与 `本机调优结论-20261013.md` 一致）。
+- `模型格式 = cyber` ⇒ 非 ninfer ⇒ `IsLlamaFamily = true`，测速/监控走与 `strata` 同一条路
+  （`server.py` 同一份代码，`[strata] ` 前缀的进度行与响应 `timings` 都在）。
+- ⚠️ **客户端的上下文窗口必须等于运行配置里的 `--max-context`**（本机 16384）。声明得比引擎大，
+  客户端会按更大的窗口算 `max_tokens` 把上下文撑爆。
+
 **默认参数来源 = 本机真实 bat**，不是凭感觉写的：
 - llama 系（`llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`）：
   `--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`；
@@ -110,6 +133,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   JS 无认证打本机 `/v1/chat/completions` 白耗 GPU）。
 - Strata（`strata`）：`--engine strata --host 127.0.0.1 --port 8080`。引擎参数（模型/上下文/KV 等）
   全在「模型」那份 JSON 的 `args` 数组里，不进 `默认参数`。
+- Cyber-Strata（`cyber-strata`）：同形，端口改 8091（`--engine strata --host 127.0.0.1 --port 8091`）。
 
 > ⚠️ 某些历史文档里的 NInfer 默认参数含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。

@@ -69,6 +69,16 @@
       "exe路径": "C:\\Local_Llm\\engines\\strata\\Strata-main\\run-strata.bat",
       "模型参数": "--config",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8080"]
+    },
+    // Cyber-Strata（cyber-on-strata 分发包）：同一套 python 前端，但引擎是分发包里的 strata.exe，
+    // 上游主线 serve 层硬拒这个模型的 --no-ple，故用包内 _src\ 的源码；运行配置扩展名 .cyber。
+    "cyber-strata": {
+      "显示名": "Cyber-Strata (beta v3)",
+      "模型格式": "cyber",
+      "exe名": "run-strata.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\cyber-on-strata-beta-v3-20261010\\run-strata.bat",
+      "模型参数": "--config",
+      "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
     }
   },
   // 键 = 相对 模型目录 的路径（/ 分隔、含扩展名）；由 EnvBtn 写入，通常留空。

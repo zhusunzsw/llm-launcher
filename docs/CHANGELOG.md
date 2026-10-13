@@ -6,6 +6,32 @@
 
 ---
 
+## 2026-10-13 — 新增引擎：Cyber-Strata（`cyber-on-strata-beta-v3-20261010`）
+
+- **来源**：用户原话「我又安装了一个引擎，现在修改我的配置文件，让我可以在我的启动器中使用
+  `C:\Local_Llm\engines\cyber-on-strata-beta-v3-20261010`」，并提供源码仓库
+  `github.com/1314521gjy/cyber-on-strata`（分发包不含 python 前端）。
+- **改动**：`config.json` 引擎表加第 7 条 `cyber-strata`（`模型格式 = cyber`、`exe路径` 指向包内新写的
+  转发壳 `run-strata.bat`、`模型参数 = --config`、`默认参数` 用端口 **8091** 与 `strata` 分开）；
+  `config.json.example` 同步；文档 `reference/config.md` §2、`modules/discovery.md`、`modules/launch.md` 更新。
+  **C# 侧零改动** —— 引擎表由配置驱动。
+- **为什么单列一条引擎而不是挂到现有 `strata` 下**：上游那份 serve 层在 `--native` 下硬拒 `--no-ple`，
+  而这个模型（`qwen35moe`）没有 PLE n-gram 表，必须 `--no-ple`（否则引擎索要 `--ple-gguf`
+  并静默改变所有下游数字）。两个引擎必须各自扫各自的运行配置，故用独立扩展名 `.cyber`。
+- **包外落地（不进仓库）**：`run-strata.bat`（转发到 `_src\cyber-on-strata-main\serve\server.py`，
+  复用 `Strata-main` 的 `.venv`，两者 `requirements.txt` 钉同一批版本）；
+  运行配置 `C:\Local_Llm\models\cyber\cyber-tiel-coder-35b-a3b.cyber`
+  （`args` 取包内 `本机调优结论-20261013.md`：`-Reserve 500 -Context 16384 -Prefill 4096 -Workers 4
+  -Affinity all -PcieFrac 0.35`，外加两条硬性项 `--no-ple`、`--kv-resident 0`，且不开 `--mtp` 草稿器）。
+- **踩过的坑（值得记）**：一度判定「这个构建没有 serve」，因为试的是 `strata.exe serve --help`
+  —— `--serve` 是**选项不是子命令**，`strata.exe generate --help` 里才有一堆 `--serve:` 开头的条目。
+  分发包 README 说的「本包不含服务端」指的是**不带 python 前端**，不是引擎没有 `--serve`。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj` 0 错误 0 警告；
+  端到端实跑 `run-strata.bat --engine strata --config <运行配置> --host 127.0.0.1 --port 8091`：
+  `GET /health` → `{"status":"ok","max_context":16384,"model":"cyber-tiel-coder-35b-a3b","loaded":true}`；
+  `GET /v1/models` 返回该 `model_name`；`POST /v1/chat/completions` 真答一次
+  （prompt 195 tok / 313.8 tok/s，completion 15 tok / 55.1 tok/s，`finish_reason=stop`）。
+
 ## 2026-10-11 — 修复：监控窗进度条整条看不见（行高不够被值 Label 盖掉）
 
 - **来源**：用户原话「我发现原来类似进度条的图形化显示余量和占用没有了，现在给他加回来吧」。

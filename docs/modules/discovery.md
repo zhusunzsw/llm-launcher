@@ -7,7 +7,7 @@
 ## 0. 一句话
 
 `config.json` 的「引擎」节点 → 补全 exe 路径 → `Engine` 列表；选中的 `Engine` → 递归扫模型根 → 按格式过滤 → `Model` 列表。
-**引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer` / `strata`），不是靠名字。
+**引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer` / `strata` / `cyber`），不是靠名字。
 
 ## 1. `2.全局变量/Engine.cs`
 
@@ -17,13 +17,13 @@
 |---|---|
 | `Name` | 引擎标识，与 `config.json` 键一致（如 `llama_cpp_CUDA`） |
 | `Display` | 显示名（UI 下拉用） |
-| `ModelFormat` | `gguf` / `ninfer` / `strata`（小写，不含点） |
+| `ModelFormat` | `gguf` / `ninfer` / `strata` / `cyber`（小写，不含点） |
 | `BinaryPath` | 可执行文件绝对路径 |
 | `BinaryName` | exe 主名（去扩展名），用于剔除 `.txt` 首行的 exe 名 |
 | `ModelArgFlag` | 传模型的 flag：`-m`；**空串 = 位置参数** |
 | `DefaultArgs` | 默认参数，**无同名 `.txt` 或 `.txt` 没解析出参数时**才用 |
 | `IsLlamaFamily` | `!ModelFormat.Equals("ninfer", OrdinalIgnoreCase)`。**引擎族判据的唯一来源** —— 测速窗的 `stream_options.include_usage`、监控窗的实时读数解析、`LiveGenParser` 都读它，不再各自按引擎名/格式名重判 |
-| `ModelIsConfigFile` | `ModelArgFlag.Equals("--config", OrdinalIgnoreCase)`。**模型文件即配置文件**（strata：`--config <json>`，引擎参数在那个 json 的 `args` 里，没有同名 `.txt` 这一说）。判据同样取自 flag 而非引擎名/格式名。`MainForm` 的「打开参数文件」与参数卡据此分支：直接开模型文件本身（记事本），不弹「新建 .txt」 |
+| `ModelIsConfigFile` | `ModelArgFlag.Equals("--config", OrdinalIgnoreCase)`。**模型文件即配置文件**（strata / cyber-strata：`--config <json>`，引擎参数在那个 json 的 `args` 里，没有同名 `.txt` 这一说）。判据同样取自 flag 而非引擎名/格式名。`MainForm` 的「打开参数文件」与参数卡据此分支：直接开模型文件本身（记事本），不弹「新建 .txt」 |
 
 ## 2. `2.全局变量/Model.cs`
 

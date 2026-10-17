@@ -6,6 +6,18 @@
 
 ---
 
+## 2026-10-17 — 监控窗最后两行瓷砖换位
+
+- **来源**：用户原话「再更新一下布局，pcie和draft换一下位置，然后draft再和上下文换一下位置」。
+- **结果**：第 4 行 = 实时生成速度 / prefill 速度 / **PCIe**；第 5 行 = **draft 命中** / **上下文填充** / 模型存活时间。
+  只改 `MonitorForm.Designer.cs` 里那串 `Add(root, 标题, 下标, 列, 行)` —— 瓷砖下标只用于
+  `SetValue/SetBar/SetNote` 取值，与摆在哪一格无关，故 `MonitorForm.cs` 零改动。
+- **验证**：`EnumChildWindows` + `GetWindowRect` 实测属性文字坐标（第 4 行 y=625：实时生成速度 / prefill 速度 / PCIe；
+  第 5 行 y=774：draft 命中 / 上下文填充 / 模型存活时间），另用 `PrintWindow(hwnd, hdc, 2)` 实拍确认。
+- **文档**：`docs/modules/monitor.md` §4 布局表两行。
+
+---
+
 ## 2026-10-17 — 主窗/测速窗排查缩放残影：主窗无、测速窗有（已修）
 
 - **来源**：用户要求「主窗和测速窗也确认一下」（承接同日监控窗梳齿白条的修复）。

@@ -104,10 +104,11 @@ partial class MonitorForm
 
         Add(root, "实时生成速度", T_TPS, 0, 4);
         Add(root, "prefill 速度", T_PREFILL, 1, 4);
-        Add(root, "draft 命中", T_DRAFT, 2, 4);
+        Add(root, "PCIe", T_PCIE, 2, 4);
 
-        Add(root, "上下文填充", T_CTX, 0, 5);
-        Add(root, "PCIe", T_PCIE, 1, 5);
+        // 第 5 行：draft 命中 / 上下文填充 / 模型存活时间
+        Add(root, "draft 命中", T_DRAFT, 0, 5);
+        Add(root, "上下文填充", T_CTX, 1, 5);
         Add(root, "模型存活时间", T_UP, 2, 5);
 
         // 缩放时 Windows 只把「新露出来」的窄带标记为待重绘，瓷砖挪走后留下的旧描边没人擦 ——

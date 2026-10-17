@@ -143,8 +143,8 @@ public readonly record struct Snapshot(
 | 1 | CPU 占用 | CPU 温度 | CPU 功耗 |
 | 2 | GPU 利用率 | GPU 温度 | GPU 功耗 |
 | 3 | 显存 | 内存 | 磁盘读 |
-| 4 | 实时生成速度 | prefill 速度 | draft 命中 |
-| 5 | 上下文填充 | PCIe | 模型存活时间 |
+| 4 | 实时生成速度 | prefill 速度 | PCIe |
+| 5 | draft 命中 | 上下文填充 | 模型存活时间 |
 | 6 | 状态行（跨三列） | | |
 | 7 | 副标题（跨三列） | | |
 

@@ -214,7 +214,6 @@ public readonly record struct Snapshot(
 
 ```csharp
 // 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
-// 服务已停则立刻撤下（不等 6s）：死进程的读数一分钟都不该留在屏幕上。
 // _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
 var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
             || DateTime.Now - tpsAt > StaleAfter;
@@ -222,6 +221,21 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 
 `StaleAfter = 6s`。prefill 的 `Live` 分支同判据；draft 与 prefill 的 `LastRequest` 分支**只判
 `!_launch.IsRunning`** —— 它们天然不新鲜，用文字写明「上一请求」而不是靠过期灰掉。
+
+**陈旧 = 转灰 + 小字标来路，绝不置空**（`LiveGenParser` 从不清值，只有「从没读到过」才是 `—`）：
+生成停下 / 服务已停 / 过期，都继续显示最后一次读数，只是转 `DimC` 并把 note 写成 `上次`，
+`LastRequest` 用 `CInfo` + `上一请求 · …`。照 strata 面板的摆法 ——
+生成一结束就把刚测出来的 tok/s 抹成「空闲」，等于这一趟白测。
+（早期版本是「服务已停立刻撤下」，用户看到测完的数一闪就没，要求改成保留。）
+
+| 瓷砖 | 实时 | 陈旧 |
+|---|---|---|
+| 实时 tok/s | 绿 | 灰 + `上次` |
+| prefill | 绿 / `CInfo` | 灰 + `上次` / `CInfo` + `上一请求 · N tok` |
+| draft 命中 | 绿 | 灰 + `上次` / `CInfo` + `上一请求 · a/g` |
+
+曲线（`SetBar`）不跟着保留：`value` 传 null 记断点，所以数留在屏幕上、线在该秒断开 ——
+不然一条陈旧的线会跟当前状态连成一条看起来连续的曲线。
 
 **限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`1,177 tok` 放 note。
 数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
@@ -264,9 +278,9 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 |---|---|
 | CPU 温度/功耗恒 0 | LHM 版本是否 ≥0.9.6；是否管理员运行；PawnIO 是否装了 |
 | 所有读数恒空 | `ModelFormat` 是否传对（族选错）；引擎行是否根本没进 `Feed` |
-| tok/s 停在最后一次不归零 | 陈旧守卫是否被删 |
+| 速度类读数是灰的、旁边写着「上次」 | 正常：停下后刻意保留最后一次读数，不是实时（想确认是不是还在测就开一次生成） |
+| 速度类读数从没出现、一直是 `—` | `_liveSinceOpen` 是否挡住（历史回灌行不算），或该引擎的日志行压根没进 `Feed` |
 | 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
-| 实时速度不显示 | `_liveSinceOpen` 是否挡住（历史回灌行不算） |
 | 状态/PCIe/磁盘恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
 | 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |

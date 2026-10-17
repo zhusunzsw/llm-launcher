@@ -225,9 +225,16 @@ public sealed partial class MonitorForm : Form
             SetValue(T_TPS, $"{et:F1} tok/s", GreenC);
             SetNote(T_TPS, "引擎自报");
         }
+        else if (tps is { } last)
+        {
+            // 停下不清数：灰显 + 「上次」。生成一结束就把刚测出来的 tok/s 抹成「空闲」等于白测一趟，
+            // strata 的面板也是把最后一次读数留在界面上。
+            SetValue(T_TPS, $"{last:F1} tok/s", DimC);
+            SetNote(T_TPS, "上次");
+        }
         else
         {
-            SetValue(T_TPS, _launch.IsRunning ? "空闲" : "—", DimC);
+            SetValue(T_TPS, "—", DimC);
             SetNote(T_TPS, string.Empty);
         }
         SetBar(T_TPS, null, GreenC, T_TPS, (tps is { } tv && !stale ? tv : engineTps), null);
@@ -238,18 +245,18 @@ public sealed partial class MonitorForm : Form
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
-                // 与 tok/s 同一条判据：过期或服务已停就不算实时（服务停的那一刻就该撤，不必等 6s）。
+                // 与 tok/s 同一条判据：过期或服务已停就不算实时；不实时的留数灰显、标「上次」（同 tok/s）。
                 var pfStale = !_liveSinceOpen || !_launch.IsRunning || DateTime.Now - pfAt > StaleAfter;
-                SetValue(T_PREFILL, pfStale ? (_launch.IsRunning ? "空闲" : "—") : prefill is { } p1 ? $"{p1:F1} tok/s" : "—",
+                SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—",
                     pfStale ? DimC : GreenC);
-                SetNote(T_PREFILL, pfTok is { } pt && !pfStale ? $"{pt:N0} tok" : string.Empty);
+                SetNote(T_PREFILL, pfStale ? (prefill is null ? string.Empty : "上次")
+                    : pfTok is { } pt ? $"{pt:N0} tok" : string.Empty);
                 break;
             case LiveGenParser.Freshness.LastRequest:
-                // 「上一请求」的读数属于已经结束的那个请求，但进程可能已经不在了 ——
-                // 服务停了还挂着上一条读数，就是把死进程的数据当现状展示。
-                SetValue(T_PREFILL, !_launch.IsRunning ? "—"
-                    : prefill is { } p2 ? $"{p2:F1} tok/s" : "—", CInfo);
-                SetNote(T_PREFILL, _launch.IsRunning && pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : string.Empty);
+                // 「上一请求」的读数属于已经结束的那个请求，所以固定用非绿色的 CInfo + 小字写明来路。
+                // 进程停了也保留（与 strata 一致）：靠颜色和小字区分「不是实时」，而不是靠清空。
+                SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", CInfo);
+                SetNote(T_PREFILL, pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : "上一请求");
                 break;
             default:
                 SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s"
@@ -263,19 +270,17 @@ public sealed partial class MonitorForm : Form
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
-                // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿；服务停了也撤下。
-                SetValue(T_DRAFT, !_launch.IsRunning ? "—" : draft is { } d ? $"{d:F1} %" : "—",
-                    _liveSinceOpen && _launch.IsRunning && draft is > 0 ? GreenC : DimC);
-                SetNote(T_DRAFT, string.Empty);
+                // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿；停下一律留数标「上次」。
+                var dLive = _liveSinceOpen && _launch.IsRunning && draft is > 0;
+                SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—", dLive ? GreenC : DimC);
+                SetNote(T_DRAFT, !dLive && draft is not null ? "上次" : string.Empty);
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 // NInfer 的实时行里没有 draft 字段，只能取请求结束行 —— 必须写明不是实时。
-                // 同 prefill：服务停了就撤下，别把死进程的读数当现状；限定词放小字行，
+                // 同 prefill：固定 CInfo 色 + 小字标来路，进程停了也保留；限定词放小字行，
                 // 数值行加长会被 AutoEllipsis 截成「99.0 %（上一请...」。
-                SetValue(T_DRAFT, !_launch.IsRunning ? "—"
-                    : draft is { } d3 ? $"{d3:F1} %" : "—", CInfo);
-                SetNote(T_DRAFT, _launch.IsRunning && dAcc is { } a && dGen is { } g
-                    ? $"上一请求 · {a}/{g}" : string.Empty);
+                SetValue(T_DRAFT, draft is { } d3 ? $"{d3:F1} %" : "—", CInfo);
+                SetNote(T_DRAFT, dAcc is { } a && dGen is { } g ? $"上一请求 · {a}/{g}" : "上一请求");
                 break;
             default:
                 SetValue(T_DRAFT, "—", DimC);

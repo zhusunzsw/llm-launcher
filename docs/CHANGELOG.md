@@ -6,6 +6,35 @@
 
 ---
 
+## 2026-10-14 — 监控窗搬入 Strata 面板读数（第一步：硬件与状态）
+
+- **来源**：用户原话「我现在安装的 strata 引擎里有自带的监控面板，你看看他这些是怎么实现的，
+  看能不能搬到我们的启动器测速里面来，先给个方案吧」；随后收口为
+  「搬到监控窗，测速窗不用加也行，但监控窗要全加上」，批准后开工。
+- **调研结论**：Strata 面板三层 —— `serve/telemetry.py`（daemon 线程 1s 采样，ctypes 直连 `nvml.dll`
+  + psutil）→ `serve/server.py` 的 `metrics()` 聚合成 `GET /metrics` JSON → `serve/web/app.js` 自己
+  画 sparkline。**不抄 telemetry.py**：启动器已有 LHM，直接读 `/metrics` JSON 即可。
+- **新增 `LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`**：后台线程每秒 `GET /metrics`
+  （**必须带 `Accept: application/json`**，否则引擎回 Prometheus 文本），失败整帧置空并退避 5s。
+  只补 LHM 拿不到的部分：模型状态/阶段、上下文占用、专家缓存、PCIe 代数宽度与吞吐、磁盘吞吐、功耗上限。
+- **`MonitorForm` 由 12 块瓷砖（2 列 × 6 行，640×740）改为 16 块（3 列 × 8 行，900×760）**：
+  新增跨三列的「模型状态」横幅（状态 + 进度条 + 阶段文字）、磁盘读、上下文填充、PCIe；
+  显存 note 改显示专家缓存，GPU 功耗按引擎自报上限画占比。
+  **行高下限从 96px 抬到 100px**（曲线高 20 后曲线顶降到 `H-48`，必须 ≥ 值 Label 底 52）。
+- **`Bar` 扩成两用**：比例填充 + 60 点 sparkline（`History` 环形缓冲，UI 侧自攒）；
+  有曲线时填充压暗到 alpha 70 让折线浮上来；`value` 为 null 的那一秒记断点，不拉到 0。
+- **第三路可缺失**：非 strata 引擎、服务未启动、端点没取到时对应瓷砖全显「—」，
+  副标题追加一句说明，不影响硬件与实时两路。
+- **端点不停死值**：`MonitorForm` 第 5 个实参是端点工厂，每次刷新现取 `_benchSnapshot` 的
+  host/port/apiKey，端点变了才重建轮询线程。进程一退立刻撤下（不沿用死进程的读数）。
+- **明确不做**：不搬「最近请求」表格（列为第二步）；不改测速窗。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj` 0 错误 0 警告；
+  `EngineMetrics` 用假 `/metrics` 服务单文件实测 —— 字段映射正确、
+  `Accept: application/json` 分支正确、服务停掉后 `Available=False` 不沿用旧帧；
+  监控窗用 `PrintWindow(hwnd, hdc, 2)` 抓真窗口并读 `Label.Text` 确认 16 块瓷砖与底栏文字。
+
+---
+
 ## 2026-10-13 — 新增引擎：Cyber-Strata（`cyber-on-strata-beta-v3-20261010`）
 
 - **来源**：用户原话「我又安装了一个引擎，现在修改我的配置文件，让我可以在我的启动器中使用

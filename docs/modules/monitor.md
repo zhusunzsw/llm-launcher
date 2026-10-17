@@ -1,15 +1,22 @@
 # 模块：性能监控采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：112d7bf（Strata 规则加入 LiveGenParser.cs，本页 §2 已同步）
+> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
+> 校对：0971d36（加入 EngineMetrics 与 16 块瓷砖，本页 §3/§4 已重写）
 
 ## 0. 一句话
 
-两条独立数据源：**硬件**走 `SystemSampler`（进程内 LHM 传感器，每秒一帧），
-**生成速度**走 `LiveGenParser`（喂引擎控制台行）。两者在 `MonitorForm` 的 1 秒定时器里合成显示。
+三条独立数据源，在 `MonitorForm` 的 1 秒定时器里合成显示：
+
+| 路 | 来源 | 采样 | 覆盖 |
+|---|---|---|---|
+| 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗，**所有引擎** |
+| 实时 | `LiveGenParser`（喂引擎控制台行） | 事件驱动 | tok/s / prefill / draft 命中 |
+| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/PCIe/磁盘/功耗上限，**仅 strata 家族** |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
+第三路不可用时对应瓷砖显「—」并在副标题说明，不报错、不影响另外两路。
+
 
 ## 1. `SystemSampler` —— 硬件采样
 
@@ -92,48 +99,109 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 > ⚠️ **不 `^` 锚定**：引擎行带时间戳 + 级别前缀（`2026-10-08 09:55:13.353  INFO  …`），
 > 锚定会**静默失配**。数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`。
 
-## 3. `MonitorForm` 显示
+## 3. `EngineMetrics` —— 引擎自报（仅 strata 家族）
 
-`TableLayoutPanel` 2 列 × 8 行（6 个 `100F/6F` 行 + 状态行 26px + 副标题行 20px），
-`ClientSize = 640×740`、`MinimumSize = 560×778`。
+照 `SystemSampler` 的骨架：后台线程 + 锁 + 快照 + `ManualResetEventSlim`，UI 只 `Read()`。
 
-| 行 | 左列 | 右列 |
-|---|---|---|
-| 0 | CPU 占用 | 内存 |
-| 1 | CPU 温度 | CPU 功耗 |
-| 2 | GPU 利用率 | 显存 |
-| 3 | GPU 温度 | GPU 功耗 |
-| 4 | 实时生成速度 | prefill 速度 |
-| 5 | draft 命中 | 模型存活时间 |
-| 6 | 状态行（跨两列） | |
-| 7 | 副标题（跨两列） | |
+```csharp
+public EngineMetrics(string host, int port, string? apiKey);   // 端点由 MonitorForm 每次刷新现取
+public readonly record struct Snapshot(
+    string? State, string? Phase,
+    long? PromptRead, long? PromptTotal, long? PromptTokens, long? Generated,
+    double? TokSPerSec, double? PrefillTokSPerSec, long? MaxTokens,
+    long? MaxContext, long? ExpertSlots, double? ExpertCacheMib, double? ExpertCacheFullMib,
+    double? GpuPowerLimitW, int? PcieGen, int? PcieWidth,
+    double? PcieRxMbs, double? PcieTxMbs, double? DiskReadMbs, double? DiskWriteMbs,
+    bool Available);
+```
+
+**为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
+自己采一遍硬件，而启动器已经有 LHM 了。这里只取 LHM 给不出来的那几项 —— 模型状态、上下文占用、
+专家缓存、PCIe、磁盘吞吐、功耗上限。
+
+> ⚠️ **必须带 `Accept: application/json`**：`serve/server.py` 的 `/metrics` 在 `Accept` 含 `text/plain`
+> 或 `openmetrics`、或 query 含 `format=prometheus` 时走 Prometheus 文本分支（`serve/prometheus.py`
+> 的 `wants_prometheus`），不带这个头就拿到一坨非 JSON。
+> 鉴权只在引擎设了 `--api-key` 时才要：`Authorization: Bearer <key>` 或 `x-api-key`，空 key 直接放行。
+
+**失败即整帧置空，绝不沿用上一帧**：连不上 / 404 / 解析失败 / 顶层没有 `live` 块 —— 一律 `Snapshot.None`。
+死进程的读数一分钟都不该留在屏幕上。失败后退避到 **5s** 一次（非 strata 引擎根本没有这个端点，
+不该每秒撞一次）。
+
+**`live` 块与 counter 的区别**（容易踩）：`LiveGenParser.cs` 的类注释写过「`/metrics` 的 counter
+在请求结束前不更新，不能做实时读数」—— 那说的是**计数器类**指标；`live` 块是引擎每帧现填的状态，
+`s.engine == generating` 时 `tok_s` 就是实时值，可以用。
+
+## 4. `MonitorForm` 显示
+
+`TableLayoutPanel` **3 列 × 8 行**（行 0 是跨三列的「模型状态」Absolute 88px，行 1–5 各 `100F/5F`，
+行 6 状态 26px，行 7 副标题 20px）。`ClientSize = 900×760`、`MinimumSize = 760×798`。
+
+| 行 | 左列 | 中列 | 右列 |
+|---|---|---|---|
+| 0 | 模型状态（跨三列：状态 + 进度条 + 阶段文字） | | |
+| 1 | CPU 占用 | 内存 | GPU 利用率 |
+| 2 | CPU 温度 | CPU 功耗 | GPU 温度 |
+| 3 | 显存 | GPU 功耗 | 磁盘读 |
+| 4 | 实时生成速度 | prefill 速度 | draft 命中 |
+| 5 | 上下文填充 | PCIe | 模型存活时间 |
+| 6 | 状态行（跨三列） | | |
+| 7 | 副标题（跨三列） | | |
+
+瓷砖下标是常量 `T_STATE=0, T_CPU=1 … T_UP=15`（`Add()` 与 `SetValue/SetBar/SetNote` 共用，
+**不许裸数字**）。
+
+**新增瓷砖的数据来源**（其余 9 块仍是 `SystemSampler` / `LiveGenParser`）：
+
+| 瓷砖 | 口径 |
+|---|---|
+| 模型状态 | `live.state` → reading/generating/idle/unloaded 中文；进度条 reading 用 `prompt_read/prompt_total`，否则 `generated/max_tokens`；note 放 `live.phase` |
+| 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；非 strata 回退余量 |
+| GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
+| 磁盘读 | `disk_read_mb`，note 放 `disk_write_mb` |
+| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
+| PCIe | 速率 `gpu_pcie_rx_mb`；note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
+| 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 
 **瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
 标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,26, 高 26, `AutoEllipsis`)
-+ 进度条 `Bar`(12,54, 高 10) + 备注 `Label`(SmallFont, 12,68, 高 14, `TextAlign=MiddleRight`)。
++ `Bar`(12,58, **高 20**) + 备注 `Label`(SmallFont, 12,84, 高 14, `TextAlign=MiddleRight`)。
 `Panel.SizeChanged` 里统一把宽度设为 `Math.Max(10, p.Width - 24)` ——
 **瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**；纵向也在同一处重排（备注贴底、
 条在其上、值在标题与条之间居中），所以上面的 y 只是初始值。
 
-**行高下限 96px，否则进度条会被值 Label 盖掉**：条顶 = `H - 22 - 8 - 10`，必须 ≥ 值 Label 底边
-`26 + 26 = 52`（实测取 56）→ `H ≥ 96`。行高不足时 `bar.Top` 被钳到标题底、落进值 Label 的
+**行高下限 100px，否则条会被值 Label 盖掉**：曲线顶 = `H - 22(备注顶) - 6(间距) - 20(曲线高) = H-48`，
+必须 ≥ 值 Label 底边 `52` → `H ≥ 100`。行高不足时 `bar.Top` 被钳到标题底、落进值 Label 的
 矩形内，而值 Label 是不透明底且 z 序在上，重绘会用父面板底色把条整个抹掉 ——
 屏幕上**一条都看不到**（这正是「进度条消失了」的真实原因，代码从未被删）。
 窗体的 `ClientSize`/`MinimumSize` 必须按这个下限配，改纵向堆叠时要一起改。
 
-**进度条只画有天然上限的项**：`fraction == null` 时**整条隐藏** ——
+**`Bar` 两用**：有 `fraction` 画比例填充（有曲线时压暗到 alpha 70，让折线浮在上面），
+同时叠加 60 点 sparkline。两者都为 null 时 `Visible = false` ——
 功耗 / 速度 / 存活时间没有上限，画个空槽会被读成「0%」。
 
+**60 点历史在 UI 侧自攒**（`History` 环形缓冲，每块瓷砖一条，= 最近 60 秒），**不读引擎自报的
+`history`** —— 那样只对 strata 家族有效，而 LHM 本来就在出数，两条路混着画会得出不同时间基准。
+`SetBar(index, fraction, fill, seriesIndex, value, max)` 的 `max` 是曲线刻度：百分比给 100、
+显存给总量、功耗给上限，没有绝对上限的给 null → 按窗口峰值自适应。`value` 为 null 时该秒记一个
+**断点**（曲线断开而不是拉到 0）。
+
 **配色 / 格式辅助**：`LoadColor(pct)` = ≥90 红 / ≥70 黄 / 其余绿；`TempColor(c)` 同档；
+`CtxColor(pct)` = **≥95 红 / ≥85 黄**（上下文满了不是「慢」而是直接截断，阈值必须更早）；
 `Fmt(TimeSpan)` = ≥1 天 `"{d}天 hh:mm:ss"`，否则 `hh:mm:ss`。
 
-### 3.1 线程模型（与 `BenchForm` 同规矩）
+### 4.1 线程模型（与 `BenchForm` 同规矩）
 
 - `_launch.LogLine += OnEngineLine` —— **后台线程触发，只 `lock (_liveGate) _live.Feed(line)`，绝不碰控件**；
-- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()` 快照 + 读解析器属性 → `SetValue/SetBar/SetNote`；
-- `FormClosed`：`_timer.Stop()` + `_launch.LogLine -= OnEngineLine` + `_sampler.Dispose()`。
+- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()` + `Engine()?.Read()` 快照
+  + 读解析器属性 → `SetValue/SetBar/SetNote`；
+- `FormClosed`：`_timer.Stop()` + `_launch.LogLine -= OnEngineLine` + `_sampler.Dispose()` + `_engine?.Dispose()`。
 
-### 3.2 陈旧读数守卫
+**`Engine()` 只在端点变化时才重建轮询线程**：每次 `Refresh_()` 都 `new EngineMetrics(...)` 等于每秒
+起一个新线程再扔掉一个。端点由 ctor 注入的 `Func<...>` 现取，取到的值和 `_engineTarget` 不同才动手 ——
+引擎重启换了端口，面板不会继续连旧服务。
+
+### 4.2 陈旧读数守卫
 
 ```csharp
 // 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
@@ -153,9 +221,10 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 运行中 → 绿色 `Fmt(up)` + note `启动于 {st:HH:mm:ss}`；未运行 → `—` + note `服务未运行`。
 
 **副标题**（诚实措辞）：`s.CpuTempC == null && s.CpuPowerW == null` 时追加
-`" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`。
+`" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`；第三路不可用时再追加
+`" · 该引擎不提供 /metrics，状态与 PCIe 等读数不可用"`。
 
-## 4. 主窗接线
+## 5. 主窗接线
 
 `MainForm.OnMonitorClick`：非模态单实例（`_monitorForm is { IsDisposed: false }` 则只置前）；
 **不加 `IsRunning` 前置判据**（与「测速」不同）。
@@ -163,16 +232,24 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 未启动时按当前下拉选中的引擎给，够用 —— **面板起来后引擎重启也不换族**（用户重开面板即可）。
 `LogBox.Lines` 作为 `existingLog` 快照先喂一遍（tok/s 行约每 3s 一条，不预热就白等一个周期）。
 
+**端点工厂**（第 5 个实参）：读 `_benchSnapshot` 的 `Host`/`Port`/`ApiKey` —— 那是启动成功那一刻
+定格的快照（与测速口径同一个来源，见 [`bench.md`](bench.md)），进程一退就置 `null`。
+所以面板不自己解析命令行，也不缓存端点。
+
 底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，
 `StatusLbl` 占余下宽度。
 
-## 5. 验证方法
+## 6. 验证方法
 
 `Control.DrawToBitmap` **会漏画后加入 / 自绘的控件**（进度条会拍成空白），
 必须用 `PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`）抓真窗口。
 判定读数是否真的显示要**读控件的 `Label.Text`**，不能靠截图肉眼判断。
 
-## 6. 排查清单
+**`EngineMetrics` 可以脱离引擎验**：起一个返回 strata 形状 JSON 的假 HTTP 服务（要认
+`Accept: application/json`，否则回 Prometheus 文本），把 `EngineMetrics` 单文件编进一个临时控制台
+程序跑断言 —— 字段映射、退出后的整帧置空都能这样测，不必真的拉起模型。
+
+## 7. 排查清单
 
 | 现象 | 查什么 |
 |---|---|
@@ -181,5 +258,8 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | tok/s 停在最后一次不归零 | 陈旧守卫是否被删 |
 | 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
 | 实时速度不显示 | `_liveSinceOpen` 是否挡住（历史回灌行不算） |
+| 状态/PCIe/磁盘恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
+| 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
+| 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |
 
 > AI生成

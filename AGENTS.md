@@ -7,7 +7,8 @@
 - 工程目录：`LlmLauncher/LlmLauncher.csproj`
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型 → 读取同名参数文件 → 确认 → 启动 → 流式日志 → 停止；
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + bench-history.csv 历史回归）；
-  可开独立性能监控窗（CPU/内存/GPU 占用与余量 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间）
+  可开独立性能监控窗（CPU/内存/GPU/显存 占用与余量 + 温度/功耗 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间；
+  引擎侧另读 `GET /metrics`：模型状态与进度、上下文填充、专家缓存、PCIe、磁盘吞吐 —— 仅 strata 家族有该端点，其余引擎这几格显「—」）
 - 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 6 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份 `LlmLauncher/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
   - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 只记 `Warnings` 按空配置继续

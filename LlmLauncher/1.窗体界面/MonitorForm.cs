@@ -237,16 +237,20 @@ public sealed partial class MonitorForm : Form
             SetValue(T_TPS, "—", DimC);
             SetNote(T_TPS, string.Empty);
         }
-        SetBar(T_TPS, null, GreenC, T_TPS, (tps is { } tv && !stale ? tv : engineTps), null);
+        // 曲线不跟着文字保留：停下喂 0 —— 时间轴继续走、线落到基线，而不是断开留白；
+        // 从没读到过才留 null（断点），否则会平白画出一条「一直是 0」的假线。
+        SetBar(T_TPS, null, GreenC, T_TPS,
+            tps is { } tv ? (stale ? 0 : tv) : engineTps, null);
 
         // prefill 速度：llama.cpp 只在请求结束给（LastRequest），NInfer 在 5s 窗口行给（Live）。
         // 「上一请求」这个限定词放小字行，不放数值行 —— 数值行宽度有限，加长会被省略号截掉。
         var enginePf = _launch.IsRunning ? e.PrefillTokSPerSec : null;
+        // 「算不算实时」与 tok/s 同一条判据；曲线那行也要用，所以在 switch 外先算出来。
+        var pfStale = !_liveSinceOpen || !_launch.IsRunning || DateTime.Now - pfAt > StaleAfter;
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
-                // 与 tok/s 同一条判据：过期或服务已停就不算实时；不实时的留数灰显、标「上次」（同 tok/s）。
-                var pfStale = !_liveSinceOpen || !_launch.IsRunning || DateTime.Now - pfAt > StaleAfter;
+                // 不实时的留数灰显、标「上次」（同 tok/s）。
                 SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—",
                     pfStale ? DimC : GreenC);
                 SetNote(T_PREFILL, pfStale ? (prefill is null ? string.Empty : "上次")
@@ -265,13 +269,15 @@ public sealed partial class MonitorForm : Form
                 break;
         }
         SetBar(T_PREFILL, null, GreenC, T_PREFILL,
-            pfFresh == LiveGenParser.Freshness.Live && prefill is { } pv ? pv : enginePf, null);
+            prefill is { } pv
+                ? (pfFresh == LiveGenParser.Freshness.Live && !pfStale ? pv : 0)
+                : enginePf, null);
 
+        var dLive = _liveSinceOpen && _launch.IsRunning && draft is > 0;   // 曲线那行也要用
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
                 // 同 tok/s：开窗前回灌的历史行不算实时，只灰显数值不加绿；停下一律留数标「上次」。
-                var dLive = _liveSinceOpen && _launch.IsRunning && draft is > 0;
                 SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—", dLive ? GreenC : DimC);
                 SetNote(T_DRAFT, !dLive && draft is not null ? "上次" : string.Empty);
                 break;
@@ -290,7 +296,7 @@ public sealed partial class MonitorForm : Form
         SetBar(T_DRAFT, _launch.IsRunning && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
             ? dd / 100.0 : null,
             draft is { } dd2 ? LoadColor(100 - dd2) : GreenC,
-            T_DRAFT, draft, 100);
+            T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
 
         // ── 上下文填充：拿引擎自报的 max_context 算，满了会静默截断，所以 >85% 转黄、>95% 转红 ──
         var ctxTokens = e.PromptTokens is { } ept && e.Generated is { } eg ? ept + eg : (long?)null;

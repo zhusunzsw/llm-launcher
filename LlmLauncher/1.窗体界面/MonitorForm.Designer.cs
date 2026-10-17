@@ -91,15 +91,15 @@ partial class MonitorForm
         Add(root, "模型状态", T_STATE, 0, 0, 3);
 
         Add(root, "CPU 占用", T_CPU, 0, 1);
-        Add(root, "内存", T_MEM, 1, 1);
-        Add(root, "GPU 利用率", T_GPUL, 2, 1);
+        Add(root, "CPU 温度", T_CPUT, 1, 1);
+        Add(root, "CPU 功耗", T_CPUP, 2, 1);
 
-        Add(root, "CPU 温度", T_CPUT, 0, 2);
-        Add(root, "CPU 功耗", T_CPUP, 1, 2);
-        Add(root, "GPU 温度", T_GPUT, 2, 2);
+        Add(root, "GPU 利用率", T_GPUL, 0, 2);
+        Add(root, "GPU 温度", T_GPUT, 1, 2);
+        Add(root, "GPU 功耗", T_GPUP, 2, 2);
 
         Add(root, "显存", T_VRAM, 0, 3);
-        Add(root, "GPU 功耗", T_GPUP, 1, 3);
+        Add(root, "内存", T_MEM, 1, 3);
         Add(root, "磁盘读", T_DISK, 2, 3);
 
         Add(root, "实时生成速度", T_TPS, 0, 4);

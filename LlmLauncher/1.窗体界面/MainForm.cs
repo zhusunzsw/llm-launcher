@@ -625,8 +625,11 @@ public partial class MainForm : Form
 
         // 引擎族决定解析哪一族实时格式串（gguf = llama.cpp 系 / ninfer = NInfer）；
         // 未启动时按当前下拉选中的引擎给，够用——面板起来后引擎重启也不换族（用户重开面板即可）。
+        // 端点传的是取值函数而非值：引擎重启换端口后，面板下一次刷新就自己连到新服务，
+        // 不用重开窗（测速窗的教训见 OnBenchClick 里那段 CloseForRecreate 注释）。
         _monitorForm = new MonitorForm(_launch, _selEngine?.IsLlamaFamily ?? true,
-            _selEngine?.Display ?? "未选择引擎", LogBox.Lines);
+            _selEngine?.Display ?? "未选择引擎", LogBox.Lines,
+            () => _benchSnapshot is { } bs ? (bs.Host, bs.Port, bs.ApiKey) : null);
         _monitorForm.Show(this);
         SetStatus("性能面板已打开");
     }

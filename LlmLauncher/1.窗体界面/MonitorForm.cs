@@ -6,18 +6,27 @@ using LlmLauncher.Core;
 namespace LlmLauncher;
 
 /// <summary>独立性能面板（点主窗「监控」进入）：电脑性能 + 引擎实时读数。
-/// 界面（配色/字体/瓷砖工厂/自绘进度条/布局）全在 MonitorForm.Designer.cs，本文件只管功能。
-/// 数据分两路，职责不混：
+/// 界面（配色/字体/瓷砖工厂/自绘进度条与迷你曲线/布局）全在 MonitorForm.Designer.cs，本文件只管功能。
+/// 数据分三路，职责不混：
 ///   ① 硬件（CPU/内存/GPU/显存/温度/功耗）← SystemSampler 后台线程每秒采，UI 只读快照；
-///   ② 引擎实时（tok/s、draft 命中）← 订阅 LauncherService.LogLine 喂 LiveGenParser。
-///   ③ 存活时间 ← LauncherService.Uptime（启动时刻由服务自己记，面板不自己数秒）。
-/// UI 侧只有一个 1s Timer 负责读快照 + 重画，绝不在 UI 线程做采样。</summary>
+///   ② 引擎实时（tok/s、draft 命中）← 订阅 LauncherService.LogLine 喂 LiveGenParser；
+///   ③ 引擎自报（模型状态/上下文占用/专家缓存/PCIe/磁盘/功耗上限）← EngineMetrics 每秒 GET /metrics，
+///      只有 strata 家族有这个端点，其余引擎整路不可用、对应瓷砖显「—」。
+///   ④ 存活时间 ← LauncherService.Uptime（启动时刻由服务自己记，面板不自己数秒）。
+/// UI 侧只有一个 1s Timer 负责读快照 + 攒曲线历史 + 重画，绝不在 UI 线程做采样。</summary>
 public sealed partial class MonitorForm : Form
 {
     private readonly LauncherService _launch;
     private readonly SystemSampler _sampler = new();
     private readonly LiveGenParser _live;
     private readonly object _liveGate = new();
+
+    /// <summary>引擎端点：每次刷新现取，引擎重启换端口后不会继续连旧服务。
+    /// 未启动 / 参数里没有 --host/--port 时返回 null（面板照常只看硬件）。</summary>
+    private readonly Func<(string Host, int Port, string? ApiKey)?> _endpoints;
+
+    private EngineMetrics? _engine;
+    private (string Host, int Port, string? ApiKey)? _engineTarget;
 
     // 实时 tok/s 超过这个时长没更新就视为「已停下」：数字不该在生成结束后继续亮着
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
@@ -27,10 +36,12 @@ public sealed partial class MonitorForm : Form
     /// 一个早已结束的请求留下的 tok/s 显示成绿色实时值，自相矛盾。</summary>
     private volatile bool _liveSinceOpen;
 
-    public MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog)
+    public MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog,
+        Func<(string Host, int Port, string? ApiKey)?> endpoints)
     {
         _launch = launch;
         _live = new LiveGenParser(isLlamaFamily);
+        _endpoints = endpoints;
 
         // 窗体后开：先把引擎启动期的日志喂一遍（tok/s 行约每 3s 一条，错过就白等一个周期）
         foreach (var l in existingLog) _live.Feed(l);
@@ -46,6 +57,7 @@ public sealed partial class MonitorForm : Form
             _timer.Stop();
             _launch.LogLine -= OnEngineLine;
             _sampler.Dispose();
+            _engine?.Dispose();
         };
 
         Refresh_();   // 首帧先画上（否则头一秒是空白）
@@ -59,13 +71,58 @@ public sealed partial class MonitorForm : Form
         lock (_liveGate) _live.Feed(line);
     }
 
+    /// <summary>端点变了才重建轮询线程：否则每秒 Dispose+new 一个线程。</summary>
+    private EngineMetrics? Engine()
+    {
+        var target = _endpoints();
+        if (target != _engineTarget)
+        {
+            _engine?.Dispose();
+            _engine = target is { } t ? new EngineMetrics(t.Host, t.Port, t.ApiKey) : null;
+            _engineTarget = target;
+        }
+        return _engine;
+    }
+
     private void Refresh_()
     {
         var s = _sampler.Read();
+        var e = Engine()?.Read() ?? EngineMetrics.Snapshot.None;
+
+        // ── 模型状态（跨列）：状态 + 阶段文字 + 进度条 ──
+        // 进度条口径照 strata 自己的面板：读提示词时用 prompt_read/prompt_total，生成时用 generated/max_tokens。
+        double? progress = null;
+        string phase = string.Empty;
+        if (e.State == "reading" && e.PromptRead is { } pr && e.PromptTotal is > 0)
+        {
+            progress = pr / (double)e.PromptTotal.Value;
+            phase = $"{pr:N0} / {e.PromptTotal:N0} tokens";
+        }
+        else if (e.Generated is { } gen && e.MaxTokens is > 0)
+        {
+            progress = gen / (double)e.MaxTokens.Value;
+            phase = $"{gen:N0} / {e.MaxTokens.Value:N0} tokens";
+        }
+
+        var stateText = e.State switch
+        {
+            "reading"    => "读取提示词",
+            "generating" => "生成中",
+            "idle"       => "空闲",
+            "unloaded"   => "未载入",
+            _            => null,
+        };
+        SetValue(T_STATE, stateText ?? (e.Available ? "—" : "无引擎读数"),
+            stateText is "generating" or "reading" ? GreenC : stateText != null ? TextC : DimC);
+        SetNote(T_STATE, progress is { } pg
+            ? $"{phase} · {pg * 100:F0} %" + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
+            : e.Phase ?? string.Empty);
+        SetBar(T_STATE, progress, GreenC, T_STATE, progress * 100, 100);
 
         // ── CPU / 内存 ──
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextC);
-        SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadColor(s.CpuLoadPct ?? 0));
+        SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadColor(s.CpuLoadPct ?? 0),
+            T_CPU, s.CpuLoadPct, 100);
         SetNote(T_CPU, s.CpuLoadPct is { } cl3 ? $"空闲 {100 - cl3:F1} %" : string.Empty);
 
         var memUsed = s.MemUsedGb; var memTotal = s.MemTotalGb;
@@ -74,20 +131,23 @@ public sealed partial class MonitorForm : Form
         // 深色界面里颜色是唯一的告警通道，不该在这里断掉。读不到时退回 DimC 的「—」。
         SetValue(T_MEM, memUsed is { } u && memTotal is { } tot ? $"{u:F1} / {tot:F1} GB" : "—",
             memFrac is { } mfc ? LoadColor(mfc * 100) : DimC);
-        SetBar(T_MEM, memFrac, LoadColor(memFrac is { } mf ? mf * 100 : 0));
+        SetBar(T_MEM, memFrac, LoadColor(memFrac is { } mf ? mf * 100 : 0),
+            T_MEM, memFrac * 100, 100);
         SetNote(T_MEM, memFrac is { } mf2 ? $"余 {memTotal!.Value - memUsed!.Value:F1} GB" : string.Empty);
 
         SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimC);
-        SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempColor(s.CpuTempC ?? 0));
+        SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempColor(s.CpuTempC ?? 0), T_CPUT, s.CpuTempC, 100);
         SetNote(T_CPUT, string.Empty);
 
+        // 功耗：有了引擎自报的上限就按上限画占比，否则不画条（没有天然上限时一根满格条毫无意义）。
         SetValue(T_CPUP, s.CpuPowerW is { } cp ? $"{cp:F1} W" : "—", s.CpuPowerW is null ? DimC : TextC);
-        SetBar(T_CPUP, null, GreenC);
+        SetBar(T_CPUP, null, GreenC, T_CPUP, s.CpuPowerW, null);
         SetNote(T_CPUP, string.Empty);
 
         // ── GPU ──
         SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextC);
-        SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadColor(s.GpuLoadPct ?? 0));
+        SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadColor(s.GpuLoadPct ?? 0),
+            T_GPUL, s.GpuLoadPct, 100);
         SetNote(T_GPUL, s.GpuLoadPct is { } gl3 ? $"空闲 {100 - gl3:F1} %" : string.Empty);
 
         var vramUsed = s.GpuMemUsedMib; var vramTotal = s.GpuMemTotalMib;
@@ -95,17 +155,31 @@ public sealed partial class MonitorForm : Form
         SetValue(T_VRAM, vramUsed is { } v1 && vramTotal is { } v2
             ? $"{v1 / 1024.0:F1} / {v2 / 1024.0:F1} GB" : "—",
             vramFrac is { } vfc ? LoadColor(vfc * 100) : DimC);
-        SetBar(T_VRAM, vramFrac, LoadColor(vramFrac is { } vf ? vf * 100 : 0));
-        SetNote(T_VRAM, vramFrac is { } vf2
-            ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty);
+        SetBar(T_VRAM, vramFrac, LoadColor(vramFrac is { } vf ? vf * 100 : 0),
+            T_VRAM, vramFrac * 100, 100);
+        // 专家缓存是 strata 独有的 VRAM 构成，有就替掉「余量」那行 —— 否则「显存 14.9 GB」说不清里面装了什么。
+        SetNote(T_VRAM, e.ExpertCacheMib is { } ecm
+            ? (e.ExpertSlots is { } es
+                ? $"{es:N0} slots · {ecm / 1024.0:F1} GB"
+                : $"专家缓存 {ecm / 1024.0:F1} GB")
+            : vramFrac is { } vf2 ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty);
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimC);
-        SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempColor(s.GpuTempC ?? 0));
+        SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempColor(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
         SetNote(T_GPUT, string.Empty);
 
+        // GPU 功耗：上限（如 180 W）来自引擎自报，LHM 不暴露 → 非 strata 仍只有裸数字、无条。
+        var gpLimit = e.GpuPowerLimitW;
         SetValue(T_GPUP, s.GpuPowerW is { } gp ? $"{gp:F1} W" : "—", s.GpuPowerW is null ? DimC : TextC);
-        SetBar(T_GPUP, null, GreenC);
-        SetNote(T_GPUP, string.Empty);
+        SetBar(T_GPUP, s.GpuPowerW is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
+            gpLimit is { } lim3 ? LoadColor((s.GpuPowerW ?? 0) / lim3 * 100) : GreenC,
+            T_GPUP, s.GpuPowerW, gpLimit);
+        SetNote(T_GPUP, gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty);
+
+        // 磁盘读：LHM 0.9.6 没有 Throughput 传感器，只能靠引擎自报（strata 用 psutil 算的差值）。
+        SetValue(T_DISK, e.DiskReadMbs is { } dr ? $"{dr:F1} MB/s" : "—", e.DiskReadMbs is null ? DimC : TextC);
+        SetBar(T_DISK, null, GreenC, T_DISK, e.DiskReadMbs, null);
+        SetNote(T_DISK, e.DiskWriteMbs is { } dw ? $"写 {dw:F1} MB/s" : string.Empty);
 
         // ── 模型存活时间（服务自己记启动时刻，面板只读）──
         if (_launch.Uptime is { } up)
@@ -138,19 +212,29 @@ public sealed partial class MonitorForm : Form
         // _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
         var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
                     || DateTime.Now - tpsAt > StaleAfter;
+        // strata 的日志行不进 LiveGenParser，所以「解析器没有 + 引擎自报有」时用引擎那份，
+        // 并在小字行标明来源 —— 两个来源混着显示而不说，就没法判断该信哪个。
+        var engineTps = _launch.IsRunning && e.State == "generating" ? e.TokSPerSec : null;
         if (tps is { } t && !stale)
         {
             SetValue(T_TPS, $"{t:F1} tok/s", GreenC);
+            SetNote(T_TPS, string.Empty);
+        }
+        else if (engineTps is { } et)
+        {
+            SetValue(T_TPS, $"{et:F1} tok/s", GreenC);
+            SetNote(T_TPS, "引擎自报");
         }
         else
         {
             SetValue(T_TPS, _launch.IsRunning ? "空闲" : "—", DimC);
+            SetNote(T_TPS, string.Empty);
         }
-        SetBar(T_TPS, null, GreenC);
-        SetNote(T_TPS, string.Empty);
+        SetBar(T_TPS, null, GreenC, T_TPS, (tps is { } tv && !stale ? tv : engineTps), null);
 
         // prefill 速度：llama.cpp 只在请求结束给（LastRequest），NInfer 在 5s 窗口行给（Live）。
         // 「上一请求」这个限定词放小字行，不放数值行 —— 数值行宽度有限，加长会被省略号截掉。
+        var enginePf = _launch.IsRunning ? e.PrefillTokSPerSec : null;
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
@@ -168,11 +252,13 @@ public sealed partial class MonitorForm : Form
                 SetNote(T_PREFILL, _launch.IsRunning && pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : string.Empty);
                 break;
             default:
-                SetValue(T_PREFILL, _launch.IsRunning ? "空闲" : "—", DimC);
-                SetNote(T_PREFILL, string.Empty);
+                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s"
+                    : _launch.IsRunning ? "空闲" : "—", enginePf is null ? DimC : GreenC);
+                SetNote(T_PREFILL, enginePf != null ? "引擎自报" : string.Empty);
                 break;
         }
-        SetBar(T_PREFILL, null, GreenC);
+        SetBar(T_PREFILL, null, GreenC, T_PREFILL,
+            pfFresh == LiveGenParser.Freshness.Live && prefill is { } pv ? pv : enginePf, null);
 
         switch (draftFresh)
         {
@@ -198,7 +284,27 @@ public sealed partial class MonitorForm : Form
         }
         SetBar(T_DRAFT, _launch.IsRunning && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
             ? dd / 100.0 : null,
-            draft is { } dd2 ? LoadColor(100 - dd2) : GreenC);
+            draft is { } dd2 ? LoadColor(100 - dd2) : GreenC,
+            T_DRAFT, draft, 100);
+
+        // ── 上下文填充：拿引擎自报的 max_context 算，满了会静默截断，所以 >85% 转黄、>95% 转红 ──
+        var ctxTokens = e.PromptTokens is { } ept && e.Generated is { } eg ? ept + eg : (long?)null;
+        var ctxFrac = ctxTokens is { } ctok && e.MaxContext is > 0 ? ctok / (double)e.MaxContext.Value : (double?)null;
+        SetValue(T_CTX, e.MaxContext is { } mc
+            ? ctxTokens is { } used ? $"{used / 1024.0:F0}K / {mc / 1024.0:F0}K" : $"— / {mc / 1024.0:F0}K"
+            : "—",
+            ctxFrac is { } cf ? CtxColor(cf * 100) : DimC);
+        SetBar(T_CTX, ctxFrac, CtxColor((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
+        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : string.Empty);
+
+        // ── PCIe：带宽看速率，代数/宽度看瓶颈（Gen5 x8 才是重点，速率是结果）──
+        var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
+        SetValue(T_PCIE, e.PcieRxMbs is { } rx ? $"{rx:F1} MB/s" : link ?? "—",
+            e.PcieRxMbs is null && link is null ? DimC : TextC);
+        SetBar(T_PCIE, null, GreenC, T_PCIE, e.PcieRxMbs, null);
+        SetNote(T_PCIE, e.PcieTxMbs is { } tx
+            ? $"↑{tx:F1} · ↓{e.PcieRxMbs:F1} MB/s" + (link != null ? " · " + link : string.Empty)
+            : link ?? string.Empty);
 
         // ── 底栏 ──
         _statusLbl.Text = s.Error is { } err ? "⚠ " + err
@@ -211,12 +317,16 @@ public sealed partial class MonitorForm : Form
         var hint = s.CpuTempC == null && s.CpuPowerW == null
             ? " · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"
             : string.Empty;
-        _subLbl.Text = (s.GpuName is { } gn ? gn : "未检测到 GPU") + hint;
+        _subLbl.Text = (s.GpuName is { } gn ? gn : "未检测到 GPU")
+            + hint
+            + (e.Available ? string.Empty : " · 该引擎不提供 /metrics，状态与 PCIe 等读数不可用");
     }
 
-    /// <summary>占用率配色：越高越红。温度同理，按 70/85 两档。</summary>
+    /// <summary>占用率配色：越高越红。温度同理，按 70/85 两档。
+    /// 上下文填充单独一档（85/95）—— 它到 100% 不是「慢」而是直接截断，告警阈值必须更早。</summary>
     private static Color LoadColor(double pct) => pct >= 90 ? RedC : pct >= 70 ? CWarn : GreenC;
     private static Color TempColor(double c) => c >= 85 ? RedC : c >= 70 ? CWarn : GreenC;
+    private static Color CtxColor(double pct) => pct >= 95 ? RedC : pct >= 85 ? CWarn : GreenC;
 
     /// <summary>存活时长：过一天带上天数，否则 hh:mm:ss。</summary>
     private static string Fmt(TimeSpan t) => t.TotalDays >= 1
@@ -230,12 +340,28 @@ public sealed partial class MonitorForm : Form
         l.ForeColor = color ?? TextC;
     }
 
-    private void SetBar(int index, double? fraction, Color fill) => _tiles[index].Bar.Set(fraction, fill);
-
     private void SetNote(int index, string text)
     {
         var l = _tiles[index].Note;
         if (l.Text != text) l.Text = text;
+    }
+
+    /// <summary>条 + 曲线一次喂完：<paramref name="value"/> 是原始量（写进 60 点历史），
+    /// <paramref name="max"/> 是曲线的刻度上限（百分比给 100，显存给总量，功耗给上限，
+    /// 没有绝对上限的给 null → 按窗口峰值自适应）。value 为 null 时该秒记一个断点。</summary>
+    private void SetBar(int index, double? fraction, Color fill,
+        int seriesIndex = -1, double? value = null, double? max = null)
+    {
+        var series = seriesIndex >= 0 ? Feed(seriesIndex, value, max) : null;
+        _tiles[index].Bar.Set(fraction, fill, series);
+    }
+
+    /// <summary>把本帧读数推进 60 点历史，并按需归一化导出。曲线不足 2 点返回 null（画不出线）。</summary>
+    private double?[]? Feed(int index, double? value, double? max)
+    {
+        var h = _hist[index];
+        h.Push(value);
+        return h.Series(max);
     }
 
     private static string Pct(double? v) => v is { } x ? $"{x:F1} %" : "—";

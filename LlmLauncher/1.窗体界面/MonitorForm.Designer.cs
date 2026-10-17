@@ -1,5 +1,8 @@
+#nullable enable
+
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace LlmLauncher;
@@ -32,14 +35,21 @@ partial class MonitorForm
 
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
 
-    private readonly TileBox[] _tiles = new TileBox[12];
-    private Label _statusLbl;   // 非 readonly：InitializeComponent 不是构造函数，不能赋只读字段
-    private Label _subLbl;
+    private readonly TileBox[] _tiles = new TileBox[16];
+    private Label _statusLbl = null!;   // 非 readonly：InitializeComponent 不是构造函数，不能赋只读字段
+    private Label _subLbl = null!;
 
     // 瓷砖下标：Add() 与功能层的 SetValue/SetBar/SetNote 共用，必须是常量而非裸数字
-    private const int T_CPU = 0, T_MEM = 1, T_CPUT = 2, T_CPUP = 3, T_GPUL = 4,
-                      T_VRAM = 5, T_GPUT = 6, T_GPUP = 7, T_TPS = 8, T_PREFILL = 9,
-                      T_DRAFT = 10, T_UP = 11;
+    private const int T_STATE = 0,
+                      T_CPU = 1, T_MEM = 2, T_GPUL = 3,
+                      T_CPUT = 4, T_CPUP = 5, T_GPUT = 6,
+                      T_VRAM = 7, T_GPUP = 8, T_DISK = 9,
+                      T_TPS = 10, T_PREFILL = 11, T_DRAFT = 12,
+                      T_CTX = 13, T_PCIE = 14, T_UP = 15;
+
+    /// <summary>每块瓷砖一条 60 点历史（= 最近 60 秒），供 Bar 画迷你曲线。
+    /// 由 UI 侧每秒自己攒，不读引擎自报的 history —— 那样只对 strata 家族有效，而 LHM 本来就在出数。</summary>
+    private readonly History[] _hist = History.Make(16);
 
     protected override void Dispose(bool disposing)
     {
@@ -55,44 +65,50 @@ partial class MonitorForm
         Font = UiFont;
         BackColor = FormBg;
         ForeColor = TextC;
-        // 12 块瓷砖排 6 行，每行得放得下「标题 18 + 数值 26 + 条 10 + 备注 14 + 间距」整摞
-        // —— 见 MakeTile 的纵向重排：备注贴底、条在其上、数值在标题与条之间居中。
-        // 行高不够时 bar.Top 被钳到 titleLbl.Bottom(=26)，条落进数值 Label 的矩形里（30..56）；
-        // 数值 Label 是不透明底且 z 序在上，重绘时用父面板底色把条整个盖掉
-        // —— 屏幕上一条都看不到。这就是「进度条没有了」：不是代码被删，是行高不够。
-        // 阈值：条顶 = H-22(备注顶) -8(间距) -10(条高) = H-40，要求 ≥ 数值底 56 → 行高 H ≥ 96。
-        // 旧默认 640×600 时实测行高只有 78（差 18px）—— d062d7c 改了纵向堆叠却没跟着抬高窗体。
-        ClientSize = new Size(640, 740);   // 实测行高 ~101，条与数值间距舒适
-        // 下限必须锁在放得下的高度，否则用户一缩窗口条又会消失。
-        // 这是**窗口**尺寸（含标题栏与边框，比 ClientSize 高），留出 chrome 的余量而不是卡在 96 的临界值。
-        MinimumSize = new Size(560, 778);
+        // 瓷砖纵向排布（见 MakeTile 的纵向重排 + SizeChanged）：
+        // 「标题 18 + 数值 26 + 曲线 20 + 备注 14 + 间距」整摞至少 100px。
+        // 行高不够时 bar.Top 被钳到 titleLbl.Bottom，曲线落进数值 Label 的矩形里（26..52）；
+        // 数值 Label 是不透明底且 z 序在上，重绘时用父面板底色把曲线整个盖掉 —— 屏幕上一条都看不到。
+        // 阈值：曲线顶 = H-22(备注顶) -6(间距) -20(曲线高) = H-48，要求 ≥ 数值底 52 → 行高 H ≥ 100。
+        ClientSize = new Size(900, 760);   // 实测行高 ~117，曲线与数值间距舒适
+        // 下限锁在放得下的尺寸，否则用户一缩窗口曲线又会消失；留出标题栏/边框的余量而不是卡在 100 的临界值。
+        MinimumSize = new Size(760, 798);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, BackColor = FormBg,
-            ColumnCount = 2, RowCount = 8,
+            ColumnCount = 3, RowCount = 8,
             Padding = new Padding(16, 16, 16, 12),
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
-        for (var i = 0; i < 6; i++) root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 6F));
+        for (var i = 0; i < 3; i++) root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / 3F));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 88F));   // 模型状态（跨三列）
+        for (var i = 0; i < 5; i++) root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F / 5F));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));   // 状态行
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, 20F));   // 副标题行
 
-        Add(root, "CPU 占用", T_CPU, 0, 0);
-        Add(root, "内存", T_MEM, 1, 0);
-        Add(root, "CPU 温度", T_CPUT, 0, 1);
-        Add(root, "CPU 功耗", T_CPUP, 1, 1);
-        Add(root, "GPU 利用率", T_GPUL, 0, 2);
-        Add(root, "显存", T_VRAM, 1, 2);
-        Add(root, "GPU 温度", T_GPUT, 0, 3);
+        Add(root, "模型状态", T_STATE, 0, 0, 3);
+
+        Add(root, "CPU 占用", T_CPU, 0, 1);
+        Add(root, "内存", T_MEM, 1, 1);
+        Add(root, "GPU 利用率", T_GPUL, 2, 1);
+
+        Add(root, "CPU 温度", T_CPUT, 0, 2);
+        Add(root, "CPU 功耗", T_CPUP, 1, 2);
+        Add(root, "GPU 温度", T_GPUT, 2, 2);
+
+        Add(root, "显存", T_VRAM, 0, 3);
         Add(root, "GPU 功耗", T_GPUP, 1, 3);
+        Add(root, "磁盘读", T_DISK, 2, 3);
+
         Add(root, "实时生成速度", T_TPS, 0, 4);
         Add(root, "prefill 速度", T_PREFILL, 1, 4);
-        Add(root, "draft 命中", T_DRAFT, 0, 5);
-        Add(root, "模型存活时间", T_UP, 1, 5);
+        Add(root, "draft 命中", T_DRAFT, 2, 4);
+
+        Add(root, "上下文填充", T_CTX, 0, 5);
+        Add(root, "PCIe", T_PCIE, 1, 5);
+        Add(root, "模型存活时间", T_UP, 2, 5);
 
         _statusLbl = new Label
         {
@@ -105,20 +121,20 @@ partial class MonitorForm
             TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
         };
         root.Controls.Add(_statusLbl, 0, 6);
-        root.SetColumnSpan(_statusLbl, 2);
+        root.SetColumnSpan(_statusLbl, 3);
         root.Controls.Add(_subLbl, 0, 7);
-        root.SetColumnSpan(_subLbl, 2);
+        root.SetColumnSpan(_subLbl, 3);
 
         Controls.Add(root);
 
         ResumeLayout(false);
     }
 
-    private void Add(TableLayoutPanel root, string title, int index, int col, int row)
-    {
+    private void Add(TableLayoutPanel root, string title, int index, int col, int row, int span = 1)    {
         var tile = MakeTile(title);
         _tiles[index] = tile;
         root.Controls.Add(tile.Panel, col, row);
+        if (span > 1) root.SetColumnSpan(tile.Panel, span);
     }
 
     private static TileBox MakeTile(string title)
@@ -127,7 +143,7 @@ partial class MonitorForm
         p.Paint += (_, e) =>
         {
             // 描边用 BorderStrong：#2a303b 压在 Surface 上只有 1.38，瓷砖边界几乎看不见。
-            // 深色界面靠「面」分层，没有边界时 12 块瓷砖会糊成一整片。
+            // 深色界面靠「面」分层，没有边界时 16 块瓷砖会糊成一整片。
             using var pen = new Pen(BorderStrong);
             e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
         };
@@ -144,12 +160,12 @@ partial class MonitorForm
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
             AutoEllipsis = true,
         };
-        // 条高 6→10：15Bold 的大数字旁边 6px 细得读不出比例。
-        var bar = new Bar { Location = new Point(12, 54), Height = 10 };
+        // 曲线高 20：6px 的细条既读不出比例也画不出历史，12px 仍嫌窄。
+        var bar = new Bar { Location = new Point(12, 58), Height = 20 };
         var note = new Label
         {
             Text = string.Empty, AutoSize = false, ForeColor = DimC, Font = SmallFont,
-            Location = new Point(12, 68), Height = 14, TextAlign = ContentAlignment.MiddleRight,
+            Location = new Point(12, 84), Height = 14, TextAlign = ContentAlignment.MiddleRight,
             Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
         };
         p.Controls.Add(v);
@@ -157,9 +173,9 @@ partial class MonitorForm
         p.Controls.Add(note);
 
         // 值/条/备注宽度随瓷砖伸缩：瓷砖尺寸在布局前是 0，只能在 SizeChanged 里补。
-        // 纵向也在这里重算：TableLayoutPanel 的 6 行是百分比，窗口一拉大每行都变高，
+        // 纵向也在这里重算：TableLayoutPanel 的行是百分比，窗口一拉大每行都变高，
         // 而 y 是写死的 —— 多出来的高度全堆在瓷砖底部（截图里「瓷砖留白多、数值与条间距不匀」）。
-        // 改成：备注与条贴着底边，数值在标题与条之间垂直居中，把余量吸收在数字上下而不是底部。
+        // 改成：备注与曲线贴着底边，数值在标题与曲线之间垂直居中，把余量吸收在数字上下而不是底部。
         p.SizeChanged += (_, _) =>
         {
             var w = Math.Max(10, p.Width - 24);
@@ -167,16 +183,16 @@ partial class MonitorForm
             bar.Width = w;
             note.Width = w;
 
-            const int noteH = 14, gap = 8;
+            const int noteH = 14, gap = 6;
             note.Top = Math.Max(titleLbl.Bottom, p.Height - noteH - 8);
             bar.Top  = Math.Max(titleLbl.Bottom, note.Top - gap - bar.Height);
-            var top = titleLbl.Bottom + 4;
+            var top = titleLbl.Bottom + 2;
             v.Top = Math.Max(top, top + (bar.Top - top - v.Height) / 2);
         };
         return new TileBox(p, v, note, bar);
     }
 
-    /// <summary>瓷砖 = 标题 + 数值 + 细进度条 + 右侧小字（余量/说明）。</summary>
+    /// <summary>瓷砖 = 标题 + 数值 + 细进度条/迷你曲线 + 右侧小字（余量/说明）。</summary>
     private sealed class TileBox(Panel panel, Label value, Label note, Bar bar)
     {
         public Panel Panel { get; } = panel;
@@ -185,11 +201,13 @@ partial class MonitorForm
         public Bar Bar { get; } = bar;
     }
 
-    /// <summary>细进度条：Fraction=null（读不到）时只留槽底不画填充，避免把「没有数据」画成「0% 占用」。</summary>
+    /// <summary>细进度条 + 迷你曲线：Fraction 画填充比例，Series 画 60 点历史折线。
+    /// 两者都可为 null —— 读不到就留空槽，绝不把「没有数据」画成「0% 占用」。</summary>
     private sealed class Bar : Panel
     {
         private double? _fraction;
         private Color _fill = GreenC;
+        private double?[]? _series;
 
         public Bar()
         {
@@ -199,28 +217,99 @@ partial class MonitorForm
                      | ControlStyles.OptimizedDoubleBuffer, true);
         }
 
-        public void Set(double? fraction, Color fill)
+        public void Set(double? fraction, Color fill, double?[]? series = null)
         {
             _fraction = fraction;
             _fill = fill;
-            // 没有比例的项（功耗/速度/存活时间没有天然上限）干脆不画条：
-            // 留一根空槽会被读成「0%」，比不显示更误导。
-            Visible = fraction != null;
+            _series = series;
+            // 有曲线就显示；只有比例时按老规矩（功耗/速度/存活时间没有天然上限，不画条，
+            // 留一根空槽会被读成「0%」，比不显示更误导）。
+            Visible = fraction != null || series != null;
             Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(TrackC);
+
+            // 有曲线时填充压暗，让折线浮在上面而不是糊成一团。
             if (_fraction is { } f)
             {
                 var w = (int)Math.Round(Math.Clamp(f, 0.0, 1.0) * Width);
                 if (w > 0)
                 {
-                    using var b = new SolidBrush(_fill);
+                    using var b = new SolidBrush(_series != null ? Color.FromArgb(70, _fill) : _fill);
                     e.Graphics.FillRectangle(b, 0, 0, w, Height);
                 }
             }
+
+            if (_series is not { Length: >= 2 } s) return;
+
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var pen = new Pen(_fill, 1.4f);
+            PointF? prev = null;
+            var last = s.Length - 1;
+            var span = Math.Max(1, Width - 1);
+            for (var i = 0; i <= last; i++)
+            {
+                if (s[i] is not { } v) { prev = null; continue; }   // null = 那一秒没读数，断开而不是拉到 0
+                var pt = new PointF(i * span / (float)last, (float)((Height - 1) - Math.Clamp(v, 0.0, 1.0) * (Height - 3) - 1));
+                if (prev is { } p0) e.Graphics.DrawLine(pen, p0, pt);
+                prev = pt;
+            }
+        }
+    }
+
+    /// <summary>60 点环形历史。归一化到 0..1 再交给 Bar；显式 max 给出可比刻度（百分比恒 100、
+    /// 显存用总量、功耗用上限），不给则按窗口内最大值自适应（tok/s 这类没有绝对上限的量）。</summary>
+    private sealed class History
+    {
+        private readonly double?[] _buf;
+        private int _next;
+        private int _count;
+
+        private History(int capacity)
+        {
+            _buf = new double?[capacity];
+        }
+
+        public static History[] Make(int n)
+        {
+            var arr = new History[n];
+            for (var i = 0; i < n; i++) arr[i] = new History(60);
+            return arr;
+        }
+
+        public void Push(double? value)
+        {
+            _buf[_next] = value;
+            _next = (_next + 1) % _buf.Length;
+            if (_count < _buf.Length) _count++;
+        }
+
+        /// <summary>按时间顺序导出归一化后的 60 点；不足 2 个有效点返回 null（画不出线就不是曲线）。</summary>
+        public double?[]? Series(double? max)
+        {
+            if (_count < 2) return null;
+
+            var raw = new double?[_count];
+            var start = (_next - _count + _buf.Length) % _buf.Length;
+            var valid = 0;
+            var peak = 0.0;
+            for (var i = 0; i < _count; i++)
+            {
+                var v = _buf[(start + i) % _buf.Length];
+                raw[i] = v;
+                if (v is { } d) { valid++; if (d > peak) peak = d; }
+            }
+            if (valid < 2) return null;
+
+            // 刻度：显式上限优先；否则窗口峰值；全 0 时用 1 兜底，免得除零把整条线拉成 NaN。
+            var scale = max is { } m && m > 0 ? m : peak > 0 ? peak : 1.0;
+            var outp = new double?[_count];
+            for (var i = 0; i < _count; i++)
+                outp[i] = raw[i] is { } d2 ? d2 / scale : null;
+            return outp;
         }
     }
 }

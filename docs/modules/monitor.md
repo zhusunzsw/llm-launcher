@@ -168,17 +168,22 @@ public readonly record struct Snapshot(
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 
 **瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
-标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,26, 高 26, `AutoEllipsis`)
-+ `Bar`(12,58, **高 20**) + 备注 `Label`(SmallFont, 12,84, 高 14, `TextAlign=MiddleRight`)。
-`Panel.SizeChanged` 里统一把宽度设为 `Math.Max(10, p.Width - 24)` ——
-**瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**；纵向也在同一处重排（备注贴底、
-条在其上、值在标题与条之间居中），所以上面的 y 只是初始值。
+标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,28, 高 26) + `Bar`(12, `值底+8`，**高 = 瓷砖剩余高度**)
++ 备注 `Label`(SmallFont, **与值同一行**紧贴值右边缘 +8, 高 14, `TextAlign=MiddleLeft`, `AutoEllipsis`)。
+`Panel.SizeChanged` 与「值文字变化」两处都调同一个 `Layout()` ——
+**瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**，所以上面的坐标只是初始值。
 
-**行高下限 100px，否则条会被值 Label 盖掉**：曲线顶 = `H - 22(备注顶) - 6(间距) - 20(曲线高) = H-48`，
-必须 ≥ 值 Label 底边 `52` → `H ≥ 100`。行高不足时 `bar.Top` 被钳到标题底、落进值 Label 的
-矩形内，而值 Label 是不透明底且 z 序在上，重绘会用父面板底色把条整个抹掉 ——
+**值 `Label` 不用 `AutoSize`，宽度由 `TextRenderer.MeasureText` 现量**：
+`AutoSize` 的宽度要等 `TextChanged` 走完才落定，在事件里读到的还是旧宽度 ——
+实测「`—`」→「`99.0 %`」时备注停在 22px 处，跟大字叠成 `99.0 % %`（其余格子因为没撞上这个时序而正常）。
+量完立刻定位备注，`TileBox.Reorder` 由 `SetValue` 在改完文字后调用，不依赖事件先后。
+
+**备注与值同一行，把整条下沿让给曲线**：行高下限因此从 100px 降到 **≈82px**
+（标题 18 + 间距 2 + 值 26 + 间距 8 + 曲线 ≥10 + 底边距 10）。实测 900×760 下曲线高 **44px**，
+窗体的 `ClientSize`/`MinimumSize` 仍按这个下限配，改纵向堆叠时要一起改。
+曾经踩过：曲线顶写死、备注钉在底行时，行高不足会让曲线落进值 Label 的矩形内，
+而值 Label 是不透明底且 z 序在上，重绘会用父面板底色把曲线整个抹掉 ——
 屏幕上**一条都看不到**（这正是「进度条消失了」的真实原因，代码从未被删）。
-窗体的 `ClientSize`/`MinimumSize` 必须按这个下限配，改纵向堆叠时要一起改。
 
 **`Bar` 两用**：有 `fraction` 画比例填充（有曲线时压暗到 alpha 70，让折线浮在上面），
 同时叠加 60 点 sparkline。两者都为 null 时 `Visible = false` ——

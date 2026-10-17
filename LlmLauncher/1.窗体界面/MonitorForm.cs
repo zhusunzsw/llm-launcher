@@ -335,9 +335,13 @@ public sealed partial class MonitorForm : Form
 
     private void SetValue(int index, string text, Color? color = null)
     {
-        var l = _tiles[index].Value;
-        if (l.Text != text) l.Text = text;
-        l.ForeColor = color ?? TextC;
+        var tile = _tiles[index];
+        if (tile.Value.Text != text)
+        {
+            tile.Value.Text = text;
+            tile.Reorder();   // 大字宽度是自己量的：改完文字立刻重排，备注才跟得上
+        }
+        tile.Value.ForeColor = color ?? TextC;
     }
 
     private void SetNote(int index, string text)

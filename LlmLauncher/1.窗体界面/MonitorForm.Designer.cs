@@ -65,13 +65,13 @@ partial class MonitorForm
         Font = UiFont;
         BackColor = FormBg;
         ForeColor = TextC;
-        // 瓷砖纵向排布（见 MakeTile 的纵向重排 + SizeChanged）：
-        // 「标题 18 + 数值 26 + 曲线 20 + 备注 14 + 间距」整摞至少 100px。
-        // 行高不够时 bar.Top 被钳到 titleLbl.Bottom，曲线落进数值 Label 的矩形里（26..52）；
+        // 瓷砖纵向排布（见 MakeTile 的 Layout）：
+        // 「标题 18 + 间距 2 + 数值 26 + 间距 8 + 曲线 + 底边距 10」，曲线拿剩余全部高度。
+        // 备注与大字数同一行，所以不再参与纵向分配，行高下限从 100 降到 ~82（曲线至少 10px）。
+        // 曾经踩过：曲线顶写死、备注钉在底行时，行高不够会让曲线落进数值 Label 的矩形里；
         // 数值 Label 是不透明底且 z 序在上，重绘时用父面板底色把曲线整个盖掉 —— 屏幕上一条都看不到。
-        // 阈值：曲线顶 = H-22(备注顶) -6(间距) -20(曲线高) = H-48，要求 ≥ 数值底 52 → 行高 H ≥ 100。
-        ClientSize = new Size(900, 760);   // 实测行高 ~117，曲线与数值间距舒适
-        // 下限锁在放得下的尺寸，否则用户一缩窗口曲线又会消失；留出标题栏/边框的余量而不是卡在 100 的临界值。
+        ClientSize = new Size(900, 760);   // 实测行高 ~117 → 曲线高约 46px，够画出一段趋势
+        // 下限锁在放得下的尺寸，否则用户一缩窗口曲线又会消失；留出标题栏/边框的余量而不是卡在临界值。
         MinimumSize = new Size(760, 798);
         AutoScaleMode = AutoScaleMode.Dpi;
         AutoScaleDimensions = new SizeF(96F, 96F);
@@ -155,50 +155,55 @@ partial class MonitorForm
 
         var v = new Label
         {
+            // 不用 AutoSize：它的宽度要等 TextChanged 走完才落定，备注在那之前读到的是旧宽度
+            // （实测「—」→「99.0 %」时备注停在 22px 处，跟大字叠成「99.0 % %」）。
+            // 自己量文字宽度，量完立刻定位备注，不依赖 TextChanged/Layout 的先后。
             Text = "—", AutoSize = false, ForeColor = TextC, Font = ValueFont,
-            Location = new Point(12, 26), Height = 26,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
-            AutoEllipsis = true,
+            Location = new Point(12, 28), Height = 26,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
         };
-        // 曲线高 20：6px 的细条既读不出比例也画不出历史，12px 仍嫌窄。
-        var bar = new Bar { Location = new Point(12, 58), Height = 20 };
+        // 备注紧跟在大字右边同一行（照 strata 的摆法：限定词跟着读数走，不占一整行）。
         var note = new Label
         {
             Text = string.Empty, AutoSize = false, ForeColor = DimC, Font = SmallFont,
-            Location = new Point(12, 84), Height = 14, TextAlign = ContentAlignment.MiddleRight,
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right,
+            Height = 14, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+            Anchor = AnchorStyles.Top | AnchorStyles.Left,
         };
+        var bar = new Bar { Location = new Point(12, 62) };
         p.Controls.Add(v);
         p.Controls.Add(bar);
         p.Controls.Add(note);
 
-        // 值/条/备注宽度随瓷砖伸缩：瓷砖尺寸在布局前是 0，只能在 SizeChanged 里补。
-        // 纵向也在这里重算：TableLayoutPanel 的行是百分比，窗口一拉大每行都变高，
-        // 而 y 是写死的 —— 多出来的高度全堆在瓷砖底部（截图里「瓷砖留白多、数值与条间距不匀」）。
-        // 改成：备注与曲线贴着底边，数值在标题与曲线之间垂直居中，把余量吸收在数字上下而不是底部。
-        p.SizeChanged += (_, _) =>
+        // 值/备注/条随瓷砖伸缩：瓷砖尺寸在布局前是 0，只能在 SizeChanged 里补。
+        // 大字与备注占同一行，**下沿整块留给曲线**（先前的备注钉在底行，行高再高曲线也只有 20px）。
+        void Layout()
         {
             var w = Math.Max(10, p.Width - 24);
-            v.Width = w;
-            bar.Width = w;
-            note.Width = w;
+            v.Width = Math.Min(TextRenderer.MeasureText(v.Text, v.Font).Width + 2, Math.Max(10, w - 40));
+            note.Left = v.Left + v.Width + 8;
+            note.Width = Math.Max(10, p.Width - 12 - note.Left);
+            note.Top = v.Top + (v.Height - note.Height) / 2;
 
-            const int noteH = 14, gap = 6;
-            note.Top = Math.Max(titleLbl.Bottom, p.Height - noteH - 8);
-            bar.Top  = Math.Max(titleLbl.Bottom, note.Top - gap - bar.Height);
-            var top = titleLbl.Bottom + 2;
-            v.Top = Math.Max(top, top + (bar.Top - top - v.Height) / 2);
-        };
-        return new TileBox(p, v, note, bar);
+            bar.Left = 12;
+            bar.Width = w;
+            bar.Top = v.Bottom + 8;
+            bar.Height = Math.Max(10, p.Height - bar.Top - 10);
+        }
+
+        p.SizeChanged += (_, _) => Layout();
+        return new TileBox(p, v, note, bar, Layout);
     }
 
-    /// <summary>瓷砖 = 标题 + 数值 + 细进度条/迷你曲线 + 右侧小字（余量/说明）。</summary>
-    private sealed class TileBox(Panel panel, Label value, Label note, Bar bar)
+    /// <summary>瓷砖 = 标题 + 数值 + 细进度条/迷你曲线 + 同行右侧小字（余量/说明）。</summary>
+    private sealed class TileBox(Panel panel, Label value, Label note, Bar bar, Action reorder)
     {
         public Panel Panel { get; } = panel;
         public Label Value { get; } = value;
         public Label Note { get; } = note;
         public Bar Bar { get; } = bar;
+
+        /// <summary>数值文字变了之后重排一次：大字宽度是自己量的，必须量完再定位备注。</summary>
+        public Action Reorder { get; } = reorder;
     }
 
     /// <summary>细进度条 + 迷你曲线：Fraction 画填充比例，Series 画 60 点历史折线。

@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-10-17 — 监控窗瓷砖：小字挪到读数旁边，下沿让给曲线
+
+- **来源**：用户原话「把每个瓷砖右下角的小字挪到上面大字的旁边，下方留出更多的空间给比例条，参考strata自带的版本」。
+- **改动**：`MonitorForm.Designer.cs` 的 `MakeTile` —— 备注从小字行（原来钉在底行、`TextAlign=MiddleRight`）
+  改为**与值同一行**紧贴值右边缘（`TextAlign=MiddleLeft`、`AutoEllipsis`）；`Bar` 不再固定 20px，
+  而是「值底 +8」起、吃满瓷砖剩余高度。实测 900×760 下曲线从 20px 变 **44px**；
+  行高下限随之从 100px 降到 ≈82px。`MonitorForm.cs` 的 `SetValue` 走 `TileBox.Reorder` 重排一次。
+- **修掉一个真 bug**：值 `Label` 用 `AutoSize` 时宽度要等 `TextChanged` 走完才落定，
+  在事件里读 `v.Right` 拿到的是旧宽度 —— 实测「GPU 利用率」的备注停在 22px 处，
+  与大字叠成 `99.0 % %`（其余格子没撞上这个时序所以正常，差点当成偶发）。
+  改为 `AutoSize=false` + `TextRenderer.MeasureText` 现量宽度，量完立刻定位，不依赖事件先后。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj` 0 错误 0 警告；
+  `PrintWindow` 实拍 + `EnumChildWindows/GetWindowRect` 抓控件真实矩形，
+  确认每块瓷砖「备注左边缘 > 值右边缘」、曲线高 44、客户区 900×760 内 16 块瓷砖无裁切
+  （最后一排 581..691、状态行 700、副标题 726，留 12px 底边距）。
+
+---
+
 ## 2026-10-17 — 监控窗瓷砖按器件分行
 
 - **来源**：用户原话「优化一下摆放顺序，CPU的放在第一行，GPU的放在第二行，第三行依次放显存，内存，磁盘」。

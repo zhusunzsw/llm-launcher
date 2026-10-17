@@ -123,7 +123,8 @@ public sealed partial class MonitorForm : Form
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextC);
         SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadColor(s.CpuLoadPct ?? 0),
             T_CPU, s.CpuLoadPct, 100);
-        SetNote(T_CPU, s.CpuLoadPct is { } cl3 ? $"空闲 {100 - cl3:F1} %" : string.Empty);
+        // 占用率不再报「空闲 X %」补数（用户 2026-10-17：没必要，占位一律用 —）
+        SetNote(T_CPU, "—");
 
         var memUsed = s.MemUsedGb; var memTotal = s.MemTotalGb;
         var memFrac = memUsed is { } mu && memTotal is { } mt && mt > 0 ? mu / mt : (double?)null;
@@ -148,7 +149,7 @@ public sealed partial class MonitorForm : Form
         SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextC);
         SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadColor(s.GpuLoadPct ?? 0),
             T_GPUL, s.GpuLoadPct, 100);
-        SetNote(T_GPUL, s.GpuLoadPct is { } gl3 ? $"空闲 {100 - gl3:F1} %" : string.Empty);
+        SetNote(T_GPUL, "—");
 
         var vramUsed = s.GpuMemUsedMib; var vramTotal = s.GpuMemTotalMib;
         var vramFrac = vramUsed is { } vu && vramTotal is { } vt && vt > 0 ? vu / vt : (double?)null;
@@ -176,10 +177,18 @@ public sealed partial class MonitorForm : Form
             T_GPUP, s.GpuPowerW, gpLimit);
         SetNote(T_GPUP, gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty);
 
-        // 磁盘读：LHM 0.9.6 没有 Throughput 传感器，只能靠引擎自报（strata 用 psutil 算的差值）。
-        SetValue(T_DISK, e.DiskReadMbs is { } dr ? $"{dr:F1} MB/s" : "—", e.DiskReadMbs is null ? DimC : TextC);
+        // 磁盘：读写是平级的两个数，并排放在同一个粗体读数里，小字只标哪边是哪边 ——
+        // 不把「写」降级成小号灰字旁注（用户 2026-10-17：读写平级、都加粗）。
+        // 数据源仍是引擎自报（LHM 0.9.6 没有 Throughput 传感器，strata 用 psutil 算差值）。
+        double? dr = e.DiskReadMbs, dw = e.DiskWriteMbs;
+        SetValue(T_DISK,
+            dr is { } r && dw is { } w ? $"{r:F1} / {w:F1} MB/s"
+                : dr is { } r2 ? $"{r2:F1} MB/s"
+                : dw is { } w2 ? $"{w2:F1} MB/s" : "—",
+            dr is null && dw is null ? DimC : TextC);
         SetBar(T_DISK, null, GreenC, T_DISK, e.DiskReadMbs, null);
-        SetNote(T_DISK, e.DiskWriteMbs is { } dw ? $"写 {dw:F1} MB/s" : string.Empty);
+        SetNote(T_DISK, dr is not null && dw is not null ? "读 / 写"
+            : dr is not null ? "读" : dw is not null ? "写" : string.Empty);
 
         // ── 模型存活时间（服务自己记启动时刻，面板只读）──
         if (_launch.Uptime is { } up)
@@ -263,8 +272,8 @@ public sealed partial class MonitorForm : Form
                 SetNote(T_PREFILL, pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : "上一请求");
                 break;
             default:
-                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s"
-                    : _launch.IsRunning ? "空闲" : "—", enginePf is null ? DimC : GreenC);
+                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—",
+                    enginePf is null ? DimC : GreenC);
                 SetNote(T_PREFILL, enginePf != null ? "引擎自报" : string.Empty);
                 break;
         }

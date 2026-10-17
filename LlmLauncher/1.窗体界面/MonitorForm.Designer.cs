@@ -100,7 +100,7 @@ partial class MonitorForm
 
         Add(root, "显存", T_VRAM, 0, 3);
         Add(root, "内存", T_MEM, 1, 3);
-        Add(root, "磁盘读", T_DISK, 2, 3);
+        Add(root, "磁盘", T_DISK, 2, 3);
 
         Add(root, "实时生成速度", T_TPS, 0, 4);
         Add(root, "prefill 速度", T_PREFILL, 1, 4);

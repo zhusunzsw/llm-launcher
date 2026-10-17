@@ -142,7 +142,7 @@ public readonly record struct Snapshot(
 | 0 | 模型状态（跨三列：状态 + 进度条 + 阶段文字） | | |
 | 1 | CPU 占用 | CPU 温度 | CPU 功耗 |
 | 2 | GPU 利用率 | GPU 温度 | GPU 功耗 |
-| 3 | 显存 | 内存 | 磁盘读 |
+| 3 | 显存 | 内存 | 磁盘 |
 | 4 | 实时生成速度 | prefill 速度 | PCIe |
 | 5 | draft 命中 | 上下文填充 | 模型存活时间 |
 | 6 | 状态行（跨三列） | | |
@@ -162,7 +162,7 @@ public readonly record struct Snapshot(
 | 模型状态 | `live.state` → reading/generating/idle/unloaded 中文；进度条 reading 用 `prompt_read/prompt_total`，否则 `generated/max_tokens`；note 放 `live.phase` |
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；非 strata 回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
-| 磁盘读 | `disk_read_mb`，note 放 `disk_write_mb` |
+| 磁盘 | `disk_read_mb` / `disk_write_mb` **并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
 | 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
 | PCIe | 速率 `gpu_pcie_rx_mb`；note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
@@ -244,6 +244,11 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 
 **限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`1,177 tok` 放 note。
 数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
+
+**不报「空闲 X %」补数**：占用率瓷砖的 note 恒为 `—`，不再显示 `100 - load` 的余量（用户 2026-10-17：
+没必要）；prefill 没有读数时也直接是 `—`，不再分「服务在跑就写 `空闲`」。**只有模型状态横幅里的
+`空闲` 保留** —— 那是引擎状态名（`live.state` → 中文），不是可省掉的补数。
+（`显存` 的 `expert_cache_mib`、`内存` 的 `余 X GB`、磁盘的 `读 / 写`、PCIe 的 `↑tx · ↓rx` 都不受影响。）
 
 **存活时间**读 `_launch.Uptime`（`LauncherService.StartedAt`），**面板不自己数秒**。
 运行中 → 绿色 `Fmt(up)` + note `启动于 {st:HH:mm:ss}`；未运行 → `—` + note `服务未运行`。

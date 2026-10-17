@@ -110,6 +110,11 @@ partial class MonitorForm
         Add(root, "PCIe", T_PCIE, 1, 5);
         Add(root, "模型存活时间", T_UP, 2, 5);
 
+        // 缩放时 Windows 只把「新露出来」的窄带标记为待重绘，瓷砖挪走后留下的旧描边没人擦 ——
+        // 屏幕上就是一片梳齿状竖条，**松手静置也不消**（真实屏幕抓图看得见，PrintWindow 抓不到，
+        // 它会逼窗口重画）。每次布局完把整棵子树全量失效，让 16 块瓷砖各擦各的。
+        root.Resize += (_, _) => root.Invalidate(true);
+
         _statusLbl = new Label
         {
             Dock = DockStyle.Fill, ForeColor = DimC, Font = SmallFont,

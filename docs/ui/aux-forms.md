@@ -19,6 +19,7 @@
 | 布局 | `Fill` 先加（z 序最前）；区块标题用独立 `Top` 停靠条 |
 | 后台回调 | 一律 `Ui(() => ...)` 回 UI 线程；窗体 `IsDisposed` 后成为 no-op |
 | 布局时机 | 瓷砖/面板在布局前宽度是 0，**只能在 `SizeChanged` 里补宽度** |
+| 缩放重绘 | 自绘内容按当前 `ClientSize` **全幅重算**的窗体（监控窗的 `root`、测速窗整窗），必须在 `Resize` 里 `Invalidate(true)` 失效整棵子树 —— 否则 Windows 只重画新露出的窄带，旧内容留在屏幕上（§2 / §5） |
 
 > **布局三铁律**：
 > ① `DataGridView` 必须 `Dock = Fill` —— 漏了它就以默认尺寸（≈240×150）浮在左上角盖住选项区；
@@ -86,6 +87,14 @@
 **DPI 列宽**：列宽按 96dpi 逻辑值写死（`_colWidth96` 首次 `LayoutGridArea()` 时抄下），
 再按 `DeviceDpi / 96` 缩放，总宽 1022。**表头高维持 `AutoSizeMode` 不写死** ——
 写死会改动 `LayoutGridArea()` 里 143 这个已记进文档的锚点数。
+（列宽不跟着窗口拉伸，多出来的宽度交给横向滚动条；表格控件本身是满窗宽的。）
+
+**缩放时整棵子树要 `Invalidate(true)`**：`Resize += (_, _) => Invalidate(true);`。
+空态文案（`_grid.Paint` 按 `_grid.ClientSize.Width` 居中）与曲线网格线（`OnCurvePaint` 按
+`_curvePanel.ClientSize.Width` 铺满）都是**按当前尺寸全幅重算**的，而 Windows 缩放窗口只把新露出的
+那条带标为待重绘 → 旧位置的内容没人擦，屏幕上留下重影。实测：把窗宽从 1368 拖到 2068 后，
+空态文案停在放大前的中心 `x=700`（静置 3 秒不变），强制全量重绘才回到 `x=1037`（窗宽中点 1034）；
+加上这行后「静置图 vs 强制重绘图」逐像素比 **0/2 682 196**。见 §5。
 
 **运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 是窗体持有的 `BenchmarkService`，**跨次运行复用**、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
@@ -151,6 +160,7 @@
 | 进度条/瓷砖宽度是 0 | 宽度是否只在 `SizeChanged` 里补 |
 | 监控窗进度条整条看不见 | 瓷砖行高是否 <≈82px（条被不透明底的值 Label 盖掉）；`ClientSize`/`MinimumSize` 是否够高 |
 | 缩放监控窗时瓷砖里出现竖条、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`（`PrintWindow` 抓不到，得真实屏幕抓图） |
+| 缩放测速窗后空态文案/曲线网格线留重影（位置停在放大前） | 同上：`BenchForm` 的 `Resize += (_, _) => Invalidate(true);` 是否被删；判据 = 静置截图 vs `RedrawWindow(…, 0x0185)` 后重截逐像素比应为 0 |
 | 监控窗空槽被读成 0% | 轨道色是否误用 `Well`（应 `TrackC`）；无上限的格子是否传了 `null` 走 `SetBar` |
 | 结果表表头截断 | 列宽是否只按 96dpi 写死、漏了 `DeviceDpi/96` 缩放 |
 | 环境变量保存后变少 | 是否有一行缺 `=`（`Parse` 会整体返回 `null`，等于没保存） |

@@ -89,6 +89,11 @@ public sealed partial class BenchForm : Form
         _rbFull.CheckedChanged += (_, _) => UpdateLevelEnable();
         _grid.SelectionChanged += OnGridSelectionChanged;
         _curvePanel.Paint += OnCurvePaint;
+
+        // 缩放时整棵子树全量重绘。这两块的自绘内容是「按当前 ClientSize 全幅重算」的（表格空态文案居中、
+        // 曲线网格线按宽度铺满），而 Windows 缩放窗口只把新露出的那条带标为待重绘 → 旧位置的内容没人擦，
+        // 屏幕上留下重影（实测：放大后空态文案停在放大前的中心 x=700，强制重绘才回到 1034）。
+        Resize += (_, _) => Invalidate(true);
         // 结果表空态：DataGridView 没有内建占位文案，不画就是一块纯色井，用户不知道这里将来会出什么。
         // 只在 0 行时画，并在 AddRow / Rows.Clear 后 Invalidate。
         _grid.Paint += OnGridPaint;

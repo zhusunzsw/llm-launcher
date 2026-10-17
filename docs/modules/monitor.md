@@ -199,8 +199,12 @@ public readonly record struct Snapshot(
 `CtxColor(pct)` = **≥95 红 / ≥85 黄**（上下文满了不是「慢」而是直接截断，阈值必须更早）；
 `Fmt(TimeSpan)` = ≥1 天 `"{d}天 hh:mm:ss"`，否则 `hh:mm:ss`。
 
-### 4.1 线程模型（与 `BenchForm` 同规矩）
+**缩放时整棵子树全量重绘**（`InitializeComponent` 里的 `root.Resize += (_, _) => root.Invalidate(true);`）：
+Windows 在缩放时只把「新露出来」的窄带标记成待重绘，瓷砖挪走后留下的旧描边没人擦 ——
+屏幕上就是一片梳齿状竖条，**松手静置也不消**。`Invalidate(true)` 连子控件一起失效，
+16 块瓷砖各自重画一遍，梳齿就没了。真实屏幕抓图才看得见，`PrintWindow` 反而抓不到（它逼窗口重画）。
 
+### 4.1 线程模型（与 `BenchForm` 同规矩）
 - `_launch.LogLine += OnEngineLine` —— **后台线程触发，只 `lock (_liveGate) _live.Feed(line)`，绝不碰控件**；
 - 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()` + `Engine()?.Read()` 快照
   + 读解析器属性 → `SetValue/SetBar/SetNote`；
@@ -234,8 +238,9 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | prefill | 绿 / `CInfo` | 灰 + `上次` / `CInfo` + `上一请求 · N tok` |
 | draft 命中 | 绿 | 灰 + `上次` / `CInfo` + `上一请求 · a/g` |
 
-曲线（`SetBar`）不跟着保留：`value` 传 null 记断点，所以数留在屏幕上、线在该秒断开 ——
-不然一条陈旧的线会跟当前状态连成一条看起来连续的曲线。
+曲线（`SetBar`）**保留时间轴但值归零**：有读数却非实时（停下 / 过期 / 服务已停）就喂 `0`，
+线落到基线继续走；只有「从没读到过」才是 null（记断点）—— 否则会平白画出一条「一直是 0」的假线。
+数值行留旧数、曲线归零是刻意的：两者口径不同，一个说「上次测到多少」，一个说「这一秒没在生成」。
 
 **限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`1,177 tok` 放 note。
 数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
@@ -272,6 +277,10 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 `Accept: application/json`，否则回 Prometheus 文本），把 `EngineMetrics` 单文件编进一个临时控制台
 程序跑断言 —— 字段映射、退出后的整帧置空都能这样测，不必真的拉起模型。
 
+**重绘残影只能真实屏幕抓图验**：`PrintWindow` 会强制窗口重画，把「本该重绘却没重绘」的像素当场补上，
+所以缩放类残影用它抓等于没抓。做法是用 `MoveWindow` 连续小幅放大（模拟拖动），
+**拖动途中**和**静置 3 秒后**各 `Graphics.CopyFromScreen` 一张：静置那张若还有残留，就是真没重绘。
+
 ## 7. 排查清单
 
 | 现象 | 查什么 |
@@ -284,5 +293,6 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | 状态/PCIe/磁盘恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
 | 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |
+| 缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`；必须真实屏幕抓图复现，`PrintWindow` 抓不到 |
 
 > AI生成

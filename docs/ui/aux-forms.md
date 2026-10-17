@@ -111,15 +111,21 @@
 （行 0 是跨三列的「模型状态」横幅，Absolute 88px）。布局与线程模型详见
 [`../modules/monitor.md`](../modules/monitor.md)。
 
-**瓷砖纵向自适应**：`MakeTile` 的 `SizeChanged` 里按瓷砖高度重排
-`note → bar → 值` 三者位置（`note.Top = p.Height - 14 - 8` 起算，`bar.Top = note.Top - 8 - bar.Height`，
-值在标题与进度条之间垂直居中）。进度条轨道用 `TrackC`（**不是** `Well` —— 它在瓷砖底上，
-`Well` 与瓷砖底几乎同色，空槽会被读成「0%」）。有进度条的格子，数值色 = 条色（`LoadColor`）。
+**瓷砖纵向自适应**：`MakeTile` 的 `Layout()` 按瓷砖宽高重排（由 `p.SizeChanged` 与
+`SetValue` 触发的 `TileBox.Reorder` 两条路进来）：值 `Label` 自己量文字宽度
+（`AutoSize=false` + `TextRenderer.MeasureText`）→ 备注紧贴其右、**同一行** → `bar` 从「值底 +8」起、
+**吃满瓷砖剩余高度**（`bar.Height = p.Height - bar.Top - 10`）。备注不占纵向空间，
+所以行高下限从 100 降到 **≈82**（标题 18 + 间距 2 + 值 26 + 间距 8 + 曲线 ≥10 + 底边距 10）。
+曾经踩过两个：① 值 `Label` 用 `AutoSize=true` 时，宽度要等 `TextChanged` **走完**才落定，
+在那之前读到的是旧宽度（`—` 的 22px），备注会停在 22px 处跟大字叠成 `99.0 % %`；
+② 行高不足时条会落进值 `Label` 的矩形，而不透明底的值 Label z 序在上，重绘用父面板底色把条整个盖掉，
+屏幕上一条都看不到（「进度条消失」的真因）。
+进度条轨道用 `TrackC`（**不是** `Well` —— 它在瓷砖底上，`Well` 与瓷砖底几乎同色，空槽会被读成「0%」）。
+有进度条的格子，数值色 = 条色（`LoadColor`）。
 
-**行高必须 ≥100px**：自适应把条压在值 Label 的矩形里时，不透明底的值 Label 会用父面板底色
-把条整个盖掉，屏幕上一条都看不到（「进度条消失了」的真因）。曲线高 20 之后阈值从 96 抬到 **100**
-（曲线顶 = `H-22-6-20`，要求 ≥ 值 Label 底 52）。窗体尺寸就是按这个下限配的，
-改纵向堆叠时两者要一起改。
+**缩放时布局容器要 `Invalidate(true)`**：`MonitorForm` 的 `root.Resize += (_, _) => root.Invalidate(true);`
+—— 否则缩放时旧描边会留在屏幕上（梳齿状竖条，静置也不消）。详见
+[`../modules/monitor.md`](../modules/monitor.md) §4。
 
 ## 4. `EnvDialog` —— 环境变量编辑器
 
@@ -143,7 +149,8 @@
 | 区块标题看不见 | 是否用了浮动 Label 而不是 `Top` 停靠条 |
 | 按钮行被切掉一半 | 顶栏高度是否 ≥140px |
 | 进度条/瓷砖宽度是 0 | 宽度是否只在 `SizeChanged` 里补 |
-| 监控窗进度条整条看不见 | 瓷砖行高是否 <100px（条被不透明底的值 Label 盖掉）；`ClientSize`/`MinimumSize` 是否够高 |
+| 监控窗进度条整条看不见 | 瓷砖行高是否 <≈82px（条被不透明底的值 Label 盖掉）；`ClientSize`/`MinimumSize` 是否够高 |
+| 缩放监控窗时瓷砖里出现竖条、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`（`PrintWindow` 抓不到，得真实屏幕抓图） |
 | 监控窗空槽被读成 0% | 轨道色是否误用 `Well`（应 `TrackC`）；无上限的格子是否传了 `null` 走 `SetBar` |
 | 结果表表头截断 | 列宽是否只按 96dpi 写死、漏了 `DeviceDpi/96` 缩放 |
 | 环境变量保存后变少 | 是否有一行缺 `=`（`Parse` 会整体返回 `null`，等于没保存） |

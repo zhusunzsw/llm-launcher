@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：70ca1c4（新增 §5 末段：主窗自己那条运行指标条及其陈旧口径）
+> 校对：857f0f2（PCIe 大字取单向速率、实时 tok/s 的小字行峰值、右键菜单第三项「峰值清零」）
 
 ## 0. 一句话
 
@@ -210,10 +210,10 @@ public readonly record struct Snapshot(
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
 | 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
-| PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 非 strata 只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
+| PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 非 strata 只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
-| 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM |
+| 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存 / **实时 tok/s** 的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`、`峰 72.2 tok/s`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM，tok/s 峰值同时是那条自适应曲线的刻度上限（曲线不标刻度，「看形状」看不出是 30 还是 70） |
 | 内存 note | `余 X GB` 优先取 LHM 的 `Memory Available`（Windows 的可用内存，含 standby），拿不到才 `总量 − 已用` |
 
 **瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
@@ -291,7 +291,7 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 线落到基线继续走；只有「从没读到过」才是 null（记断点）—— 否则会平白画出一条「一直是 0」的假线。
 数值行留旧数、曲线归零是刻意的：两者口径不同，一个说「上次测到多少」，一个说「这一秒没在生成」。
 
-**限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`首 token 5.5 s · 1,177 tok` 放 note。
+**限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`首 token 5.5 s · 1,177 tok`、实时的 `峰 72.2 tok/s` 放 note。
 数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
 
 **不报「空闲 X %」补数**：占用率瓷砖的 note 恒为 `—`，不再显示 `100 - load` 的余量（用户 2026-10-17：
@@ -308,10 +308,11 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 
 ### 4.3 窗口状态（置顶 / 位置记忆）
 
-监控窗是「开着看」的常驻面板，所以两个开关放进**右键菜单**（`ContextMenuStrip`，在
+监控窗是「开着看」的常驻面板，所以三个开关放进**右键菜单**（`ContextMenuStrip`，在
 `MonitorForm.Designer.cs` 里建控件，行为接线在 `MonitorForm.cs` 的 ctor）：`窗口置顶`（`CheckOnClick`，
-直接写 `TopMost`）与 `重置窗口位置`（回默认 `ClientSize` 并居中于父窗）。
-不再加一排按钮 —— 会挤掉曲线高度，而这两个开关一辈子点不了几次。
+直接写 `TopMost`）、`重置窗口位置`（回默认 `ClientSize` 并居中于父窗）与 `峰值清零`
+（`Array.Clear(_peak)` 后立刻 `Refresh_()`，**从此刻重新累积**；峰值原先只能靠关窗重开重置）。
+不再加一排按钮 —— 会挤掉曲线高度，而这几个开关一辈子点不了几次。
 
 位置/大小/置顶存 `ui-state.json`（`UiState.MonitorWindow` 的 `{x,y,w,h}` + `UiState.MonitorTopMost`），
 在 `FormClosed` 里写、ctor 里还原：**只有矩形与某块屏幕的 `WorkingArea` 相交才沿用**，

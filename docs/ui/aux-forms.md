@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：2da05a2
+> 校对：499bdb5（测速窗新增「历史趋势」折线；§2 已同步）
 
 ## 0. 一句话
 
@@ -76,9 +76,17 @@
 | | `开始`（绿）/ `停止`（红）/ `打开历史CSV` + 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
 | 过程日志（Top 120px = 标题条 30 + 分隔线 1 + 日志 89） | 标题条 + RichTextBox（Consolas，按内容着色：失败红 / 警告黄 / 结束绿） | **封顶 2000 行批量裁切**（同主窗策略，一次删最旧 200 行） |
 | 结果表（Fill） | `DataGridView` **13 列**：场景 / 题面tok / 出tok（实际完成中位）/ 并发 / 轮数 / TTFT中位 / prefill中位 / decode中位·最优·p95 / 投机接受 / cache% / 备注 | 行随 `ScenarioDone` 追加并滚到最新；失败行红、取消行灰、含 ⚠ 备注黄；备注全文 Tooltip |
-| 曲线（Bottom 188px = 标题条 24 + 曲线 164） | 标题条 + `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线 |
+| 曲线（Bottom 188px = 标题条 24 + 曲线 164） | 标题条（右端 `_trendBtn`「历史趋势」）+ `Panel.Paint` 手绘折线 | 选中结果行 → 画该场景中位轮逐段 decode 速度（每 50 token 一段）；网格 3 档刻度 + 均值虚线。点「历史趋势」改画历次运行折线（见下） |
 
 > 结果表不设「语料」列 —— 场景名以语料开头，信息重复。
+
+**历史趋势**（`ToggleTrend` / `LoadTrend` / `PaintTrend`）：把同一**引擎 + 模型 + 场景**在
+`bench-history.csv` 里的历次运行画成折线 —— y = 第 11 列 decode 中位，x = **第几次运行等距排列**
+（不是时间轴：中间隔一周也不会把那一段拉宽，图上等距 = 「第 N 次」）。带均值虚线、首末 `MM-dd HH:mm` 刻度，
+以及最新一次相对上次的涨跌（tok/s + 百分比，绿涨红跌）。再点一次按钮、或点选任意结果行，即回到逐段曲线
+（`OnGridSelectionChanged` 里 `_trend = null`）；没选中行、或匹配到的点少于 2 个，只提示不切视图。
+CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',')` 会把带逗号的场景名切坏）；
+表头与坏行跳过，同一时间戳只留一行（一次运行的多场景共用同一时间戳）。
 
 **空态**：结果表无行时 `_grid.Paint` 居中画「尚未运行 · 点「开始」后每个场景一行结果」，
 曲线区同样居中画提示；此时 `LayoutCurveArea()` 把 `curveWrap` 收到 **96px**（有行时恢复 188px），

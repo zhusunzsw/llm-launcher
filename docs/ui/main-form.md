@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：067a9dd（新增参数档下拉 `PresetCb` 与启动前显存预检；§3/§4/§5.1/§10 已同步）
+> 校对：03ba4d3（新增「最近」菜单、日志等级过滤与跳错误；§3/§4/§5.1/§6/§9/§10 已同步）
 
 ## 0. 一句话
 
@@ -66,11 +66,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（标题行、「启动命令」右侧）：`默认` = 模型同名 `.txt`，其余 = 同目录 `模型名.档名.txt`。**没有预设档时两者都隐藏**（不常驻只有一个选项的下拉）。只决定「读哪一份」，参数文件仍然只读，见 [`../reference/params.md`](../reference/params.md) §1.1 |
+| ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
+| ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只决定「显示哪些行」，**不清空缓冲**；切过滤按缓冲整体重画，所以缓冲行号与可见行号分开记账（`_logLines` / `_logView`），`ClearLog()` 两处一起清。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「引擎输出会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。见 §2 的 z 序与 `Paint` 说明 |
-| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
+| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**（裁切后按缓冲整体重画，见 §6.2）。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | Button | 启动 / 停止 / 测速 / 监控 / 网页对话 |
 | 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
@@ -120,7 +122,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
 5. `_launch.Start(...)`：
    - 成功 → `_benchRunGen++`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
-     → `ProbeReadyAsync`（若解析出 host/port）。
+     → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
 **测速口径定格在启动这一瞬**：`_benchSnapshot = (IsLlamaFamily, EngineDisplay, ModelDisplay, Host, Port, ApiKey)`，
@@ -213,8 +215,10 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
    同一步顺带 `if (_kvCapacity == null) _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });`
    —— KV 池容量**边收边解析**并常驻，测速窗直接读这个值（见 [`aux-forms.md`](aux-forms.md) §2）。
    从 `LogBox.Lines` 快照里回头找是不行的：capacity 行会被 2000 行裁切或「清空」冲掉。
-3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。一次删掉最旧的 `LogTrimChunk` 行，
-   摊还到每行只承担 `1/LogTrimChunk` 次原生删除。
+3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。先把行存进**缓冲**（`_logLines`：行文本 + 颜色），
+   超过 `MaxUiLogLines`（2000）时一次删掉最旧的 `LogTrimChunk` 行，摊还到每行只承担 `1/LogTrimChunk` 次原生删除，
+   再调 `RebuildLog()` 按缓冲重画（有了等级过滤后，可见行号与缓冲行号不再一一对应，**必须**能整体重画）。
+   > 原来的「逐行 `SelectedText = ""` 裁切」已废弃：那是按**可见行**删，过滤开着时删的是错的行。
    > **别用「取全文 `Split` + `Join` 重建」**：每来一行就重建全文是 O(n²)（2000 行时每行约 200KB 字符串）。
 4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
    （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
@@ -245,6 +249,19 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 - ⚠ **导出的是 UI 缓冲，不是完整历史**：`LogBox` 封顶 2000 行、且「清空」一键即清，
   还混有 `[cmd]`/`[日志]` 这类界面行；`logs/` 下轮转保留的 10 个 `engine-*.log` 才是历次启动的完整副本。
   要完整历史走「日志目录」。
+
+### 6.2 等级过滤与跳错误
+
+- **过滤**（`LogFilterCb` → `PassFilter(Color)`）：三档 —— 全部等级 / 警告+错误 / 仅错误。
+  判据是 `LogClassify.Classify` 算出的**颜色**，不是再匹配一遍关键词：着色逻辑仍然只有一份（§6）。
+- **切过滤 = 整体重画**（`RebuildLog()`）：`LogBox.Clear()` 后按 `_logLines` 逐行重画，颜色与左内边距
+  由 `AppendRendered` 重给（`SelectionColor` + `SelectionIndent`，与首画同一段代码，不复制一份绘制路径）。
+  `_logView` 记「第几可见行 = 缓冲第几行」，`_logLineCount` 取 `_logView.Count`。
+- **过滤不清空缓冲**：切回「全部等级」时被藏起来的行原样回来。所以 `ClearLog()` 必须**同时清 `_logLines` 与 `_logView`**，
+  否则清空后切一次过滤，旧行会从缓冲里冒回来。
+- **跳下一条错误**（`ErrNavBtn` → `OnLogErrClick`）：从当前选区所在行的下一行往下找第一条颜色 == `LogClassify.Err` 的行，
+  **到底回绕**；命中后选中整行（`GetFirstCharIndexFromLine`）并 `ScrollToCaret`，状态行写行号与前 60 字。
+  找不到（日志里一条错误都没有）只在状态行说明，不动选区。
 
 ## 7. 托盘（`SetupTray`）
 
@@ -340,6 +357,11 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 - 选择变化时 `_ui.Save(_cfg.AppRoot)`，**只在真的选中模型时才写**
   （重扫/清空下拉会途经 `_selModel == null`，那时写盘等于把记忆擦掉）。
 - `_ui.Model` 存 `ConfigService.ModelKey(ModelDir, modelPath)`（相对路径，`/` 分隔）。
+- **`Recents`（最近使用）**：`List<UiState.Recent>`，每条 = 引擎名 + 模型相对键 + 参数档名，
+  最多 5 条。写入只在**启动成功后**（`RememberRecent()`）—— 只是选来选去不算「用过」；
+  同组合先 `RemoveAll` 再 `Insert(0)`（去重 + 置顶），超长截断。读回时 `ApplyRecent` 先 `RestoreSelection`
+  再把参数档选回去，与手工选一遍走**同一条路径**（所以档名已消失 / 模型已删时也只会退回默认档，不会报错）。
+  菜单条目按可用性**置灰**：引擎不在 `_engines` → 「（引擎已不在配置里）」；`PathFromModelKey` 返回 null →「（模型文件已不在）」。
 
 ## 10. 排查清单
 
@@ -350,6 +372,10 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 日志清空后裁切位置错乱 | `ClearLog()` 是否归零 `_logLineCount` |
 | 日志空态提示不显示 | `LogHintLbl` 是否 `BringToFront()`；`BackColor` 是否误用 `Transparent`；是否误改成 `LogBox.Paint`（原生控件画不上） |
 | 日志删不掉旧行 | 删除期间是否临时摘掉 `ReadOnly` |
+| 切过滤后行少了 / 清空后旧行又冒回来 | 是否还在按「可见行」删（应删 `_logLines` 缓冲）；`ClearLog()` 是否同时清了 `_logLines` 与 `_logView` |
+| 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
+| 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
+| 切回「最近」某一组后参数档不对 | 档名已不存在（`_presetTags.IndexOf` 越界回默认档）或记档时还没选档 |
 | 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 参数档下拉不出现 | 同目录有没有 `模型名.档名.txt`（`FillPresets` 在 `OnModelChanged` 里跑）；**只认换扩展名的配对**，`X.gguf.档名.txt` 不算 |

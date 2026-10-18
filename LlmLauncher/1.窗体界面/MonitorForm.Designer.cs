@@ -42,6 +42,7 @@ partial class MonitorForm
     // 行为接线在 MonitorForm.cs（本文件只管建控件）。
     private readonly ToolStripMenuItem _topItem = new("窗口置顶") { CheckOnClick = true };
     private readonly ToolStripMenuItem _resetItem = new("重置窗口位置");
+    private readonly ToolStripMenuItem _peaksItem = new("峰值清零");
 
     /// <summary>默认窗口尺寸（ClientSize）。「重置窗口位置」回到这个大小，别和 InitializeComponent 里的字面量写两处。</summary>
     private static readonly Size DefaultClientSize = new(900, 760);
@@ -144,6 +145,7 @@ partial class MonitorForm
         ContextMenuStrip = new ContextMenuStrip { Font = UiFont };
         ContextMenuStrip.Items.Add(_topItem);
         ContextMenuStrip.Items.Add(_resetItem);
+        ContextMenuStrip.Items.Add(_peaksItem);
 
         ResumeLayout(false);
     }

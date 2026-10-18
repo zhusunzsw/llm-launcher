@@ -69,6 +69,9 @@ public sealed partial class MonitorForm : Form
         _topItem.CheckedChanged += (_, _) => TopMost = _topItem.Checked;
         _topItem.Checked = TopMost = _ui.MonitorTopMost;
         _resetItem.Click += (_, _) => ResetBounds();
+        // 峰值只在开窗时累积，原先唯一的清零办法是关掉重开。换一个模型想单独看这一轮的
+        // 温度/显存峰值（决定下一轮会不会 OOM）时，清一次比关窗重来顺手。
+        _peaksItem.Click += (_, _) => { Array.Clear(_peak, 0, _peak.Length); Refresh_(); };
         RestoreBoundsFromState();
 
         FormClosed += (_, _) =>
@@ -254,7 +257,9 @@ public sealed partial class MonitorForm : Form
         if (tps is { } t && !stale)
         {
             SetValue(T_TPS, $"{t:F1} tok/s", GreenC);
-            SetNote(T_TPS, string.Empty);
+            // 小字行填**本窗峰值**：一是「这一轮最快多少」本来就要看，二是它正是下方那条
+            // 自适应曲线的刻度上限 —— 曲线不标刻度，「看形状」看不出到底是 30 还是 70。
+            SetNote(T_TPS, Peak(T_TPS, t) is { } pk ? $"峰 {pk:F1} tok/s" : string.Empty);
         }
         else if (engineTps is { } et)
         {
@@ -349,8 +354,10 @@ public sealed partial class MonitorForm : Form
         // 代数/宽度只有引擎自报有（LHM 不暴露），非 strata 就只显示速率。
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
         double? prx = s.PcieRxMbs ?? e.PcieRxMbs, ptx = s.PcieTxMbs ?? e.PcieTxMbs;
-        SetValue(T_PCIE, prx is { } rx ? $"{rx:F1} MB/s" : link ?? "—",
-            prx is null && link is null ? DimC : TextC);
+        // 大字取**任一个有速率的方向**：LHM 只报得到单向时（实测有只有 Tx 的情况），原先大字退成代数或「—」，
+        // 小字行却在报 ↑速率 —— 同一块瓷砖两个数互相矛盾，读的人不知道该信哪个。
+        var rate = prx is { } rx ? $"{rx:F1} MB/s" : ptx is { } tx ? $"{tx:F1} MB/s" : null;
+        SetValue(T_PCIE, rate ?? link ?? "—", rate is null && link is null ? DimC : TextC);
         SetBar(T_PCIE, null, GreenC, T_PCIE, prx, null);
         // 单向缺失时只打那一边：原写法在 prx 为 null 时会吐出「↑3.6 · ↓ MB/s」。
         var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F1} · ↓{rx2:F1} MB/s"

@@ -16,6 +16,21 @@ public sealed class UiState
     /// <summary>相对 模型目录 的键（<see cref="ConfigService.ModelKey"/>），换模型根目录也不失效。</summary>
     [JsonPropertyName("模型")] public string Model { get; set; } = string.Empty;
 
+    /// <summary>监控窗上次的位置与大小；null = 没开过（按居中显示）。</summary>
+    [JsonPropertyName("监控窗")] public Rect? MonitorWindow { get; set; }
+
+    /// <summary>监控窗是否置顶（常驻看的时候开）。</summary>
+    [JsonPropertyName("监控窗置顶")] public bool MonitorTopMost { get; set; }
+
+    /// <summary>窗口矩形。存像素而非比例：换分辨率后由窗口自己判「还在不在屏幕上」再决定是否沿用。</summary>
+    public sealed class Rect
+    {
+        [JsonPropertyName("x")] public int X { get; set; }
+        [JsonPropertyName("y")] public int Y { get; set; }
+        [JsonPropertyName("w")] public int Width { get; set; }
+        [JsonPropertyName("h")] public int Height { get; set; }
+    }
+
     private static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,

@@ -38,6 +38,13 @@ partial class MonitorForm
     private readonly TileBox[] _tiles = new TileBox[16];
     private Label _statusLbl = null!;   // 非 readonly：InitializeComponent 不是构造函数，不能赋只读字段
     private Label _subLbl = null!;
+    // 右键菜单（置顶 / 重置位置）：监控窗是常驻面板，这两个开关比任何新瓷砖都值。
+    // 行为接线在 MonitorForm.cs（本文件只管建控件）。
+    private readonly ToolStripMenuItem _topItem = new("窗口置顶") { CheckOnClick = true };
+    private readonly ToolStripMenuItem _resetItem = new("重置窗口位置");
+
+    /// <summary>默认窗口尺寸（ClientSize）。「重置窗口位置」回到这个大小，别和 InitializeComponent 里的字面量写两处。</summary>
+    private static readonly Size DefaultClientSize = new(900, 760);
 
     // 瓷砖下标：Add() 与功能层的 SetValue/SetBar/SetNote 共用，必须是常量而非裸数字
     private const int T_STATE = 0,
@@ -70,7 +77,7 @@ partial class MonitorForm
         // 备注与大字数同一行，所以不再参与纵向分配，行高下限从 100 降到 ~82（曲线至少 10px）。
         // 曾经踩过：曲线顶写死、备注钉在底行时，行高不够会让曲线落进数值 Label 的矩形里；
         // 数值 Label 是不透明底且 z 序在上，重绘时用父面板底色把曲线整个盖掉 —— 屏幕上一条都看不到。
-        ClientSize = new Size(900, 760);   // 实测行高 ~117 → 曲线高约 46px，够画出一段趋势
+        ClientSize = DefaultClientSize;   // 900×760：实测行高 ~117 → 曲线高约 46px，够画出一段趋势
         // 下限锁在放得下的尺寸，否则用户一缩窗口曲线又会消失；留出标题栏/边框的余量而不是卡在临界值。
         MinimumSize = new Size(760, 798);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -132,6 +139,11 @@ partial class MonitorForm
         root.SetColumnSpan(_subLbl, 3);
 
         Controls.Add(root);
+
+        // 置顶 / 重置位置放右键菜单：面板上再加一排按钮会挤掉曲线高度，而这两个开关一辈子点不了几次。
+        ContextMenuStrip = new ContextMenuStrip { Font = UiFont };
+        ContextMenuStrip.Items.Add(_topItem);
+        ContextMenuStrip.Items.Add(_resetItem);
 
         ResumeLayout(false);
     }

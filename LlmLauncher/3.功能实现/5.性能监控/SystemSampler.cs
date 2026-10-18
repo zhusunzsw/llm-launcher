@@ -26,6 +26,7 @@ public sealed class SystemSampler : IDisposable
         double? CpuPowerW,
         double? MemUsedGb,
         double? MemTotalGb,
+        double? MemAvailGb,
         double? GpuLoadPct,
         double? GpuMemUsedMib,
         double? GpuMemTotalMib,
@@ -107,14 +108,14 @@ public sealed class SystemSampler : IDisposable
     }
 
     private static Snapshot Fail(string error) => new(
-        null, null, null, null, null, null, null, null, null, null, null,   // CPU/内存/GPU + 名字
-        null, null, null, null,                                            // 磁盘读写 / PCIe 收发
+        null, null, null, null, null, null, null, null, null, null, null, null,   // CPU/内存(3)/GPU + 名字
+        null, null, null, null,                                                   // 磁盘读写 / PCIe 收发
         false, error);
 
     private static Snapshot Build(Computer pc)
     {
         double? cpuLoad = null, cpuTemp = null, cpuPower = null;
-        double? memUsed = null, memTotal = null;
+        double? memUsed = null, memTotal = null, memAvail = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
         string? gpuName = null;
         // 以下是 LHM 的 Throughput 传感器原值，单位 **字节/秒**（不是 MiB/s，换算放在返回处）。
@@ -142,7 +143,10 @@ public sealed class SystemSampler : IDisposable
                     // 只取物理，否则面板显示的是页面文件大小（本机 11.9/55.6 GB 而非 8.5/31.6 GB）。
                     if (hw.Name != "Total Memory") break;
                     memUsed ??= Sensor(hw, SensorType.Data, "Memory Used");
-                    if (memTotal == null && memUsed is { } used && Sensor(hw, SensorType.Data, "Memory Available") is { } free)
+                    // Available 就是 Windows 的「可用」（含 standby），比「总量 − 已用」更贴近任务管理器那一栏；
+                    // 面板的「余 X GB」优先用它。拿不到时面板退回相减。
+                    memAvail ??= Sensor(hw, SensorType.Data, "Memory Available");
+                    if (memTotal == null && memUsed is { } used && memAvail is { } free)
                         memTotal = used + free;
                     break;
 
@@ -170,7 +174,7 @@ public sealed class SystemSampler : IDisposable
         }
 
         // B/s → MiB/s（面板按「MB/s」显示；strata 自报也是 KB/1024 折出来的同一量级）。
-        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal,
+        return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memAvail,
                             gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
                             diskReadBps / 1048576.0, diskWriteBps / 1048576.0,
                             pcieRxBps / 1048576.0, pcieTxBps / 1048576.0,

@@ -29,6 +29,14 @@ public sealed partial class MonitorForm : Form
     private EngineMetrics? _engine;
     private (string Host, int Port, string? ApiKey)? _engineTarget;
 
+    /// <summary>开窗以来各瓷砖的最大值（下标同瓷砖）。瞬时值答不了「这一轮显存/温度峰值冲到多少」，
+    /// 而小字行本来就空着 —— 用它填，不再加格子。</summary>
+    private readonly double?[] _peak = new double?[16];
+
+    /// <summary>窗口位置/大小/置顶存这（跨重启记住），AppRoot 是 ui-state.json 所在目录。</summary>
+    private readonly UiState _ui;
+    private readonly string _appRoot;
+
     // 实时 tok/s 超过这个时长没更新就视为「已停下」：数字不该在生成结束后继续亮着
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
 
@@ -38,11 +46,13 @@ public sealed partial class MonitorForm : Form
     private volatile bool _liveSinceOpen;
 
     public MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog,
-        Func<(string Host, int Port, string? ApiKey)?> endpoints)
+        Func<(string Host, int Port, string? ApiKey)?> endpoints, UiState ui, string appRoot)
     {
         _launch = launch;
         _live = new LiveGenParser(isLlamaFamily);
         _endpoints = endpoints;
+        _ui = ui;
+        _appRoot = appRoot;
 
         // 窗体后开：先把引擎启动期的日志喂一遍（tok/s 行约每 3s 一条，错过就白等一个周期）
         foreach (var l in existingLog) _live.Feed(l);
@@ -53,12 +63,21 @@ public sealed partial class MonitorForm : Form
 
         _launch.LogLine += OnEngineLine;
         _timer.Tick += (_, _) => Refresh_();
+
+        // 置顶与窗口几何：监控窗是「开着看」的常驻面板，每次弹回中央、被别的窗口盖住都很烦。
+        // 右键菜单给两个开关；几何与置顶存进 ui-state.json（改过分辨率/拔了副屏就退回居中）。
+        _topItem.CheckedChanged += (_, _) => TopMost = _topItem.Checked;
+        _topItem.Checked = TopMost = _ui.MonitorTopMost;
+        _resetItem.Click += (_, _) => ResetBounds();
+        RestoreBoundsFromState();
+
         FormClosed += (_, _) =>
         {
             _timer.Stop();
             _launch.LogLine -= OnEngineLine;
             _sampler.Dispose();
             _engine?.Dispose();
+            SaveWindowState();
         };
 
         Refresh_();   // 首帧先画上（否则头一秒是空白）
@@ -135,11 +154,14 @@ public sealed partial class MonitorForm : Form
             memFrac is { } mfc ? LoadColor(mfc * 100) : DimC);
         SetBar(T_MEM, memFrac, LoadColor(memFrac is { } mf ? mf * 100 : 0),
             T_MEM, memFrac * 100, 100);
-        SetNote(T_MEM, memFrac is { } mf2 ? $"余 {memTotal!.Value - memUsed!.Value:F1} GB" : string.Empty);
+        // 「余」优先用 LHM 的 Memory Available（Windows 的可用内存，含 standby），拿不到才相减。
+        var memFree = s.MemAvailGb
+                   ?? (memTotal is { } mt2 && memUsed is { } mu2 ? mt2 - mu2 : (double?)null);
+        SetNote(T_MEM, memFree is { } mf2 ? $"余 {mf2:F1} GB" : string.Empty);
 
         SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimC);
         SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempColor(s.CpuTempC ?? 0), T_CPUT, s.CpuTempC, 100);
-        SetNote(T_CPUT, string.Empty);
+        SetNote(T_CPUT, Peak(T_CPUT, s.CpuTempC) is { } ctp ? $"峰值 {ctp:F0} °C" : string.Empty);
 
         // 功耗：有了引擎自报的上限就按上限画占比，否则不画条（没有天然上限时一根满格条毫无意义）。
         SetValue(T_CPUP, s.CpuPowerW is { } cp ? $"{cp:F1} W" : "—", s.CpuPowerW is null ? DimC : TextC);
@@ -160,15 +182,17 @@ public sealed partial class MonitorForm : Form
         SetBar(T_VRAM, vramFrac, LoadColor(vramFrac is { } vf ? vf * 100 : 0),
             T_VRAM, vramFrac * 100, 100);
         // 专家缓存是 strata 独有的 VRAM 构成，有就替掉「余量」那行 —— 否则「显存 14.9 GB」说不清里面装了什么。
-        SetNote(T_VRAM, e.ExpertCacheMib is { } ecm
+        var vramNote = e.ExpertCacheMib is { } ecm
             ? (e.ExpertSlots is { } es
                 ? $"{es:N0} slots · {ecm / 1024.0:F1} GB"
                 : $"专家缓存 {ecm / 1024.0:F1} GB")
-            : vramFrac is { } vf2 ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty);
+            : vramFrac is { } vf2 ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+        SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk
+            ? Append(vramNote, $"峰 {vpk / 1024.0:F1} GB") : vramNote);
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimC);
         SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempColor(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
-        SetNote(T_GPUT, string.Empty);
+        SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
 
         // GPU 功耗：上限（如 180 W）来自引擎自报，LHM 不暴露 → 非 strata 仍只有裸数字、无条。
         var gpLimit = e.GpuPowerLimitW;
@@ -176,7 +200,8 @@ public sealed partial class MonitorForm : Form
         SetBar(T_GPUP, s.GpuPowerW is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
             gpLimit is { } lim3 ? LoadColor((s.GpuPowerW ?? 0) / lim3 * 100) : GreenC,
             T_GPUP, s.GpuPowerW, gpLimit);
-        SetNote(T_GPUP, gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty);
+        SetNote(T_GPUP, Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
+            Peak(T_GPUP, s.GpuPowerW) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty));
 
         // 磁盘：读写是平级的两个数，并排放在同一个粗体读数里，小字只标哪边是哪边 ——
         // 不把「写」降级成小号灰字旁注（用户 2026-10-17：读写平级、都加粗）。
@@ -207,13 +232,13 @@ public sealed partial class MonitorForm : Form
 
         // ── 引擎实时读数 ──
         double? tps; LiveGenParser.Freshness tpsFresh; DateTime tpsAt;
-        double? prefill; LiveGenParser.Freshness pfFresh; DateTime pfAt; long? pfTok;
+        double? prefill; LiveGenParser.Freshness pfFresh; DateTime pfAt; long? pfTok; double? ttft;
         double? draft; LiveGenParser.Freshness draftFresh; long? dAcc; long? dGen;
         lock (_liveGate)
         {
             tps = _live.TokSPerSec; tpsFresh = _live.TokSFreshness; tpsAt = _live.TokSAt;
             prefill = _live.PrefillTokSPerSec; pfFresh = _live.PrefillFreshness;
-            pfAt = _live.PrefillAt; pfTok = _live.PrefillTokens;
+            pfAt = _live.PrefillAt; pfTok = _live.PrefillTokens; ttft = _live.PrefillMs;
             draft = _live.DraftPct; draftFresh = _live.DraftFreshness;
             dAcc = _live.DraftAccepted; dGen = _live.DraftGenerated;
         }
@@ -265,13 +290,13 @@ public sealed partial class MonitorForm : Form
                 SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—",
                     pfStale ? DimC : GreenC);
                 SetNote(T_PREFILL, pfStale ? (prefill is null ? string.Empty : "上次")
-                    : pfTok is { } pt ? $"{pt:N0} tok" : string.Empty);
+                    : TtftNote(ttft, pfTok, null));
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 // 「上一请求」的读数属于已经结束的那个请求，所以固定用非绿色的 CInfo + 小字写明来路。
                 // 进程停了也保留（与 strata 一致）：靠颜色和小字区分「不是实时」，而不是靠清空。
                 SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", CInfo);
-                SetNote(T_PREFILL, pfTok is { } pt2 ? $"上一请求 · {pt2:N0} tok" : "上一请求");
+                SetNote(T_PREFILL, TtftNote(ttft, pfTok, "上一请求"));
                 break;
             default:
                 SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—",
@@ -327,9 +352,11 @@ public sealed partial class MonitorForm : Form
         SetValue(T_PCIE, prx is { } rx ? $"{rx:F1} MB/s" : link ?? "—",
             prx is null && link is null ? DimC : TextC);
         SetBar(T_PCIE, null, GreenC, T_PCIE, prx, null);
-        SetNote(T_PCIE, ptx is { } tx
-            ? $"↑{tx:F1} · ↓{prx:F1} MB/s" + (link != null ? " · " + link : string.Empty)
-            : link ?? string.Empty);
+        // 单向缺失时只打那一边：原写法在 prx 为 null 时会吐出「↑3.6 · ↓ MB/s」。
+        var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F1} · ↓{rx2:F1} MB/s"
+                : prx is { } rx3 ? $"↓{rx3:F1} MB/s"
+                : ptx is { } tx3 ? $"↑{tx3:F1} MB/s" : string.Empty;
+        SetNote(T_PCIE, Append(dir, link ?? string.Empty));
 
         // ── 底栏 ──
         _statusLbl.Text = s.Error is { } err ? "⚠ " + err
@@ -339,7 +366,7 @@ public sealed partial class MonitorForm : Form
 
         // 读不到 CPU 温度/功耗时补一句为什么 —— 这条以前写成「非管理员才读不到」，是错的：
         // 真正的门是 PawnIO 驱动通道（LHM ≥0.9.6 才打得开 PawnIO 2.x 设备），且仍需管理员权限。
-        var hint = s.CpuTempC == null && s.CpuPowerW == null
+        var hint = s.CpuTempC == null || s.CpuPowerW == null
             ? " · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"
             : string.Empty;
         _subLbl.Text = (s.GpuName is { } gn ? gn : "未检测到 GPU")
@@ -383,6 +410,62 @@ public sealed partial class MonitorForm : Form
     {
         var series = seriesIndex >= 0 ? Feed(seriesIndex, value, max) : null;
         _tiles[index].Bar.Set(fraction, fill, series);
+    }
+
+    /// <summary>推进并返回开窗以来的最大值。看瞬时值答不了「这一轮冲到多少」——
+    /// 显存峰值决定下一轮会不会 OOM，温度峰值决定有没有撞墙。</summary>
+    private double? Peak(int index, double? value)
+    {
+        if (value is not { } v) return _peak[index];
+        if (_peak[index] is not { } old || v > old) _peak[index] = v;
+        return _peak[index];
+    }
+
+    /// <summary>首 token 延迟：≥1 s 用秒、否则用毫秒 —— 长上下文的 5.5 s 与预热后的 412 ms 都要读得懂。</summary>
+    private static string FmtTtft(double ms) => ms >= 1000 ? $"{ms / 1000:F1} s" : $"{ms:F0} ms";
+
+    /// <summary>prefill 瓷砖的小字行：来路（可选）+ 首 token 延迟 + token 数，缺哪段跳哪段。</summary>
+    private static string TtftNote(double? ms, long? tokens, string? prefix) =>
+        Append(Append(prefix ?? string.Empty, ms is { } m ? $"首 token {FmtTtft(m)}" : string.Empty),
+               tokens is { } t ? $"{t:N0} tok" : string.Empty);
+
+    /// <summary>拼小字行：空段不收、不留下孤零零的分隔点。</summary>
+    private static string Append(string head, string tail) =>
+        head.Length == 0 ? tail : tail.Length == 0 ? head : head + " · " + tail;
+
+    /// <summary>还原上次的窗口位置/大小；落在任何一块屏幕的可见区域内才用，否则维持居中。</summary>
+    private void RestoreBoundsFromState()
+    {
+        if (_ui.MonitorWindow is not { } r || r.Width <= 0 || r.Height <= 0) return;
+        var rect = new Rectangle(r.X, r.Y, r.Width, r.Height);
+        foreach (var sc in Screen.AllScreens)
+            if (sc.WorkingArea.IntersectsWith(rect))
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = rect;
+                return;
+            }
+    }
+
+    /// <summary>存几何与置顶。最小化时 Bounds 是屏外值，取 RestoreBounds。</summary>
+    private void SaveWindowState()
+    {
+        var b = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        _ui.MonitorWindow = new UiState.Rect { X = b.X, Y = b.Y, Width = b.Width, Height = b.Height };
+        _ui.MonitorTopMost = TopMost;
+        _ui.Save(_appRoot);
+    }
+
+    /// <summary>右键菜单的「重置窗口位置」：回到默认尺寸并居中于父窗。</summary>
+    private void ResetBounds()
+    {
+        WindowState = FormWindowState.Normal;
+        ClientSize = DefaultClientSize;
+        StartPosition = FormStartPosition.Manual;
+        if (Owner is { } owner)
+            Location = new Point(owner.Left + (owner.Width - Width) / 2, owner.Top + (owner.Height - Height) / 2);
+        else
+            CenterToScreen();
     }
 
     /// <summary>把本帧读数推进 60 点历史，并按需归一化导出。曲线不足 2 点返回 null（画不出线）。</summary>

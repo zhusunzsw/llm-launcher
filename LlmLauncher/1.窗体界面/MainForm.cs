@@ -629,7 +629,8 @@ public partial class MainForm : Form
         // 不用重开窗（测速窗的教训见 OnBenchClick 里那段 CloseForRecreate 注释）。
         _monitorForm = new MonitorForm(_launch, _selEngine?.IsLlamaFamily ?? true,
             _selEngine?.Display ?? "未选择引擎", LogBox.Lines,
-            () => _benchSnapshot is { } bs ? (bs.Host, bs.Port, bs.ApiKey) : null);
+            () => _benchSnapshot is { } bs ? (bs.Host, bs.Port, bs.ApiKey) : null,
+            _ui, _cfg.AppRoot);
         _monitorForm.Show(this);
         SetStatus("性能面板已打开");
     }

@@ -30,7 +30,9 @@ public sealed class LiveGenParser
 
     // llama.cpp 的 prefill 速度**只在请求结束行**里出现（`prompt eval time = ...`），
     // 实测 9k token 的长 prompt 全程没有任何中间进度行 → 只能标「上一请求」，不能冒充实时。
-    private static readonly Regex RxLlamaPromptEval = new(@"prompt eval time\s*=\s*[\d.]+\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)", RegexOptions.Compiled);
+    // 第 1 组是这行最前面的毫秒数 —— 那就是首 token 延迟（处理完 prompt 才出第一个字，
+    // 无缓存时 prompt eval 用时 ≈ TTFT）。以前只用 [\d.]+ 匹配、不捕获，白丢了一个读数。
+    private static readonly Regex RxLlamaPromptEval = new(@"prompt eval time\s*=\s*([\d.]+)\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)", RegexOptions.Compiled);
 
     // ── NInfer ──
     private static readonly Regex RxNInferDecode = new(@"\|\s*decode\s+([\d.]+)\s*tok/s", RegexOptions.Compiled);
@@ -50,7 +52,7 @@ public sealed class LiveGenParser
     //   `[strata] request prompt 58 cached 0 output 32 prompt_read 5472 ms total 7488 ms prefill 10.6 tok/s decode 15.9 tok/s`
     // 引擎自己的 prefill 速率只在这里出现一次 → 标 LastRequest（decode 那一项不取：见 FeedLlama 的注释）。
     private static readonly Regex RxStrataRequest = new(
-        @"\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+[\d.]+\s+ms\s+total\s+[\d.]+\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s",
+        @"\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+([\d.]+)\s+ms\s+total\s+([\d.]+)\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s",
         RegexOptions.Compiled);
 
     /// <summary>本次读数来自实时行还是「上一请求结束」的汇总行。</summary>
@@ -85,6 +87,12 @@ public sealed class LiveGenParser
     /// <summary>本次 prefill 处理的 token 数（NInfer 的 `(N tok)` / llama.cpp 的 prompt tokens）。</summary>
     public long? PrefillTokens { get; private set; }
 
+    /// <summary>首 token 延迟（毫秒）：处理完提示词、吐出第一个字之前等了多久。
+    /// llama.cpp 取 `prompt eval time` 的毫秒数；strata 取请求末行的 `prompt_read`；
+    /// NInfer 没有毫秒字段，用「prefill token 数 ÷ prefill 速率」折算。
+    /// 与 <see cref="PrefillTokSPerSec"/> 同源同行，所以新鲜度/采集时刻共用 <see cref="PrefillFreshness"/> 与 <see cref="PrefillAt"/>。</summary>
+    public double? PrefillMs { get; private set; }
+
     public void Feed(string line)
     {
         if (string.IsNullOrEmpty(line)) return;
@@ -107,10 +115,11 @@ public sealed class LiveGenParser
 
         // prompt eval time 只在请求结束那一下打印 → 一律标 LastRequest（实测长 prompt 也没有中间行）。
         m = RxLlamaPromptEval.Match(line);
-        if (m.Success && D(m.Groups[2].Value) is { } pf)
+        if (m.Success && D(m.Groups[3].Value) is { } pf)
         {
             PrefillTokSPerSec = pf;
-            PrefillTokens = L(m.Groups[1].Value);
+            PrefillTokens = L(m.Groups[2].Value);
+            PrefillMs = D(m.Groups[1].Value);
             PrefillFreshness = Freshness.LastRequest;
             PrefillAt = DateTime.Now;
         }
@@ -148,9 +157,11 @@ public sealed class LiveGenParser
         // 不取该行的 decode：实时进度行已经在给同一件事，且标成 LastRequest 会让面板在请求结束那刻
         // 从绿色读数跳成「空闲」，丢掉本可继续显示的实时值。
         m = RxStrataRequest.Match(line);
-        if (m.Success && D(m.Groups[3].Value) is { } spf)
+        if (m.Success && D(m.Groups[5].Value) is { } spf)
         {
             PrefillTokSPerSec = spf;
+            // prompt_read 是「读完提示词」的毫秒数，即首 token 延迟；total 是整个请求，不取。
+            PrefillMs = D(m.Groups[3].Value);
             // 第 1 组是 prompt 总 token 数、第 2 组是缓存命中数 —— 本次真正读入的是两者之差，
             // 与 llama.cpp 的 prompt tokens 口径一致（命中部分没被重新处理）。
             var total = L(m.Groups[1].Value);
@@ -176,6 +187,9 @@ public sealed class LiveGenParser
         {
             PrefillTokSPerSec = p;
             PrefillTokens = L(m.Groups[2].Value);
+            // NInfer 的窗口行不给毫秒，只有「速率 + token 数」—— 两者一除就是这批 token 用了多久，
+            // 与 llama.cpp 的 prompt eval time 同口径（同一次 prefill 的吞吐 × 数量）。
+            PrefillMs = p > 0 && PrefillTokens is { } pt && pt > 0 ? pt / p * 1000.0 : null;
             PrefillFreshness = Freshness.Live;
             PrefillAt = DateTime.Now;
         }
@@ -230,6 +244,7 @@ public sealed class LiveGenParser
         Check("ninfer prefill", p.PrefillTokSPerSec is { } pf && Math.Abs(pf - 235.9) < 0.001);
         Check("ninfer prefill 应标 Live", p.PrefillFreshness == Freshness.Live);
         Check("ninfer prefill token 数", p.PrefillTokens == 1177);
+        Check("ninfer 首 token 延迟（token 数 ÷ 速率）", p.PrefillMs is { } nms && Math.Abs(nms - 1177 / 235.9 * 1000) < 0.5);
 
         // llama.cpp 的 prefill 只在请求结束行里 —— 必须标 LastRequest，不能冒充实时
         p = new LiveGenParser(true);
@@ -237,6 +252,7 @@ public sealed class LiveGenParser
         Check("llama prefill", p.PrefillTokSPerSec is { } lp && Math.Abs(lp - 5847.30) < 0.01);
         Check("llama prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
         Check("llama prefill token 数", p.PrefillTokens == 2410);
+        Check("llama 首 token 延迟", p.PrefillMs is { } lms && Math.Abs(lms - 412.16) < 0.01);
 
         p = new LiveGenParser(false);
         p.Feed("req#7 done | openai-chat | stop | mixed speculation accepted 4,057/9,096 (44.6%) | ngram 863/2,933 accepted, 107 rounds");
@@ -271,6 +287,7 @@ public sealed class LiveGenParser
         Check("strata prefill", p.PrefillTokSPerSec is { } sp && Math.Abs(sp - 10.6) < 0.001);
         Check("strata prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
         Check("strata prefill token 数（总-缓存）", p.PrefillTokens == 58);
+        Check("strata 首 token 延迟取 prompt_read", p.PrefillMs is { } sms && Math.Abs(sms - 5472) < 0.01);
         Check("strata 末行不覆盖实时 tok/s", p.TokSPerSec == null);
 
         p = new LiveGenParser(true);

@@ -237,6 +237,7 @@ partial class MainForm
             ForeColor = BodyC, Anchor = AnchorStyles.Left | AnchorStyles.Right,
         };
         StatusTip = new ToolTip();
+        StatusLbl.Click += (_, _) => ShowConfigWarnings();   // 只在有警告时是手型（见 SetStatus）
         // 主操作 32 高、幽灵按钮 28：拉开 4px 才是能被看见的主次分层（原 30 vs 28 的 2px 只是显得不齐）
         // 文字用纯白而非 #f5f7fa：#f5f7fa 压在 StartBg 上对比度 3.33（不达 AA 4.5），
         // 全屏唯一的 CTA 反而比旁边幽灵按钮更难读 —— 纯白是 4.63。

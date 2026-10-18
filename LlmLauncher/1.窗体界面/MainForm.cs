@@ -314,7 +314,7 @@ public partial class MainForm : Form
         _models = new List<Model>();
         ModelCards.Clear();
         _selEngine = null; _selModel = null; _selParam = null;
-        ParamBox.Clear();
+        ShowParamEmpty();
 
         var warn = new List<string>();
         warn.AddRange(_cfg.Warnings);      // 缺 config.json / 解析失败
@@ -436,7 +436,7 @@ public partial class MainForm : Form
         _selEngine = EngineCb.SelectedIndex >= 0 ? _engines[EngineCb.SelectedIndex] : null;
         _selModel = null; _selParam = null;
 
-        ParamBox.Clear();
+        ShowParamEmpty();
 
         _models = _selEngine == null
             ? new List<Model>()
@@ -444,9 +444,11 @@ public partial class MainForm : Form
 
         // 换引擎 = 换一整套模型：不保留旧选中（旧的属于另一个引擎，留着只会指错）。
         ModelCards.SetCards(_models.Select(BuildCard));
+        // 空态统一（UI 评审 S4）：一处只说「为什么空」，另两处只说「怎么办」—— 三处口径合为
+        // 「为什么空 —— 怎么办」，同一句读法，DimC 同一档颜色（见 LogHintLbl / ParamEmptyHint）。
         ModelCards.EmptyText = _selEngine == null
-            ? "先选择引擎"
-            : $"该引擎下没有 *.{_selEngine.ModelFormat} 模型";
+            ? "还没选择引擎 —— 用上面「引擎」下拉挑一个"
+            : $"该引擎下没有 *.{_selEngine.ModelFormat} 模型 —— 放进模型目录后点右上角「重新扫描」";
         FillPresets();                       // _selModel 已清空 → 档位下拉隐藏
 
         // 三个读数按引擎族解析（llama.cpp 与 NInfer 的日志完全不同）；换引擎必须换解析器，
@@ -554,9 +556,21 @@ public partial class MainForm : Form
         UpdateParamCard();
     }
 
+    /// <summary>参数卡空态。原先三处直接 Clear()，168px 高的井里一片纯黑、一个字都不说（UI 评审 S4）：
+    /// 用户分不清「还没选模型」和「这个模型没有参数文件」。</summary>
+    private const string ParamEmptyHint = "还没选择引擎与模型 —— 参数来自模型同名的 .txt 文件（只读，行首 # 为注释）";
+
+    private void ShowParamEmpty()
+    {
+        ParamBox.Clear();
+        ParamBox.SelectionColor = DimC;       // 空态是说明文字、不是内容，用 DimC 与正文的 BodyC 拉开
+        ParamBox.SelectedText   = ParamEmptyHint;
+        ParamBox.Select(0, 0);                // 收起插入点：只读框也会把选区画成高亮
+    }
+
     private void UpdateParamCard()
     {
-        if (_selModel == null) { ParamBox.Clear(); return; }
+        if (_selModel == null) { ShowParamEmpty(); return; }
 
         var sb = new StringBuilder();
 
@@ -1115,6 +1129,9 @@ public partial class MainForm : Form
             TabStop   = true;
             BackColor = FormBg;      // 与外层同色：卡片之间露出的就是窗体底色
             Enabled   = false;       // 没卡片时不接受焦点 / 键盘
+            // 自绘控件对屏幕阅读器是完全不透明的：给一条固定的名字/角色，否则读屏只报「面板」（UI 评审 S2）。
+            AccessibleName = "模型列表";
+            AccessibleRole = AccessibleRole.List;
         }
 
         /// <summary>没有卡片时显示的一行字（没选引擎 / 该引擎下没模型 —— 两种情况说法不同）。
@@ -1263,12 +1280,19 @@ public partial class MainForm : Form
                 return;
             }
 
-            var cw = Px(CardW);
+            var cw  = Px(CardW);
+            // 焦点在整条面板上（TabStop），所以得自己指出「当前是哪张卡」：没选中时算第一张，
+            // 与 OnKeyDown 里 Right 键从 -1 起跳到 0 的口径一致。
+            var cur = _sel >= 0 ? _sel : 0;
             for (var i = 0; i < _cards.Count; i++)
             {
                 var x = Px(PadX) + i * (cw + Px(Gap)) - _scroll;
                 if (x + cw < 0 || x > Width) continue;           // 滚出可视区的不画（模型多时省一半绘制）
-                DrawCard(g, _cards[i], new Rectangle(x, Px(PadY), cw, Px(CardH)), i == _sel, i == _hover);
+                var r = new Rectangle(x, Px(PadY), cw, Px(CardH));
+                DrawCard(g, _cards[i], r, i == _sel, i == _hover);
+                // UI 评审 S2：原先 OnGotFocus 只 Invalidate，画面没有任何变化 —— Tab 进来后
+                // 用户看不出焦点在卡片条上（WCAG 2.4.7 不达标）。
+                if (Focused && i == cur) DrawFocusRing(g, r);
             }
 
             DrawScrollBar(g);
@@ -1313,6 +1337,15 @@ public partial class MainForm : Form
             var tierW = g.MeasureString(tier, UiFont).Width;
             using (var b = new SolidBrush(DimC))
                 g.DrawString(tier, UiFont, b, new PointF(r.Right - pad - tierW, fy + Px(2)));
+        }
+
+        /// <summary>焦点圈画在卡片**外侧** 2px：卡片自身已有 1px 边框和选中时的 3px 绿条，
+        /// 圈套在里头会和它们糊成一团。近白色 1px，与选中绿/悬停底都不撞色。</summary>
+        private void DrawFocusRing(Graphics g, Rectangle r)
+        {
+            using var path = Rounded(Rectangle.Inflate(r, Px(2), Px(2)), Px(7));
+            using var pen  = new Pen(TextC);
+            g.DrawPath(pen, path);
         }
 
         private void DrawScrollBar(Graphics g)
@@ -1368,7 +1401,17 @@ public partial class MainForm : Form
         var warn = _cfgWarnText.Length > 0;
         StatusLbl.Text = warn ? $"⚠ {_warnCount} 项配置警告 · {text}" : text;
         StatusLbl.ForeColor = color;
+        // 全文既在 ToolTip 里、也能点开（UI 评审 S4）：只挂 ToolTip 的话鼠标不悬停就看不到
+        // 到底哪几项出了问题，而状态行本身被 AutoEllipsis 截断。
+        StatusLbl.Cursor = warn ? Cursors.Hand : Cursors.Default;
         StatusTip.SetToolTip(StatusLbl, warn ? _cfgWarnText + "\n\n当前状态：" + text : text);
+    }
+
+    /// <summary>配置警告全文：与状态行 ToolTip 同一份 _cfgWarnText，避免两处各写一套。</summary>
+    private void ShowConfigWarnings()
+    {
+        if (_cfgWarnText.Length == 0) return;
+        MessageBox.Show(this, _cfgWarnText, $"{_warnCount} 项配置警告", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     /// <summary>把动作切回 UI 线程（事件来自后台线程）。</summary>

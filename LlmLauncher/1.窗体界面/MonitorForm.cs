@@ -164,12 +164,14 @@ public sealed partial class MonitorForm : Form
 
         SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimC);
         SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempColor(s.CpuTempC ?? 0), T_CPUT, s.CpuTempC, 100);
-        SetNote(T_CPUT, Peak(T_CPUT, s.CpuTempC) is { } ctp ? $"峰值 {ctp:F0} °C" : string.Empty);
+        // 空态归因（UI 评审 S4）：读不到也给一句为什么，不让整格只留一个「—」。
+        // 措辞沿用底栏那句（真正的门是 PawnIO 驱动通道，且仍需管理员）。
+        SetNote(T_CPUT, Peak(T_CPUT, s.CpuTempC) is { } ctp ? $"峰值 {ctp:F0} °C" : "需管理员");
 
         // 功耗：有了引擎自报的上限就按上限画占比，否则不画条（没有天然上限时一根满格条毫无意义）。
         SetValue(T_CPUP, s.CpuPowerW is { } cp ? $"{cp:F1} W" : "—", s.CpuPowerW is null ? DimC : TextC);
         SetBar(T_CPUP, null, GreenC, T_CPUP, s.CpuPowerW, null);
-        SetNote(T_CPUP, string.Empty);
+        SetNote(T_CPUP, s.CpuPowerW is null ? "需管理员" : string.Empty);
 
         // ── GPU ──
         SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextC);
@@ -218,7 +220,7 @@ public sealed partial class MonitorForm : Form
             dr is null && dw is null ? DimC : TextC);
         SetBar(T_DISK, null, GreenC, T_DISK, dr, null);
         SetNote(T_DISK, dr is not null && dw is not null ? "读 / 写"
-            : dr is not null ? "读" : dw is not null ? "写" : string.Empty);
+            : dr is not null ? "读" : dw is not null ? "写" : "需管理员");   // 非管理员时 LHM 枚举不到盘（S4 空态归因）
 
         // ── 模型存活时间（服务自己记启动时刻，面板只读）──
         if (_launch.Uptime is { } up)
@@ -276,7 +278,8 @@ public sealed partial class MonitorForm : Form
         else
         {
             SetValue(T_TPS, "—", DimC);
-            SetNote(T_TPS, string.Empty);
+            // 空态归因（UI 评审 S4）：这一格原先只有一个「—」，看不出是「服务没开」还是「开了但还没生成过」。
+            SetNote(T_TPS, _launch.IsRunning ? "还没生成过" : "服务未运行");
         }
         // 曲线不跟着文字保留：停下喂 0 —— 时间轴继续走、线落到基线，而不是断开留白；
         // 从没读到过才留 null（断点），否则会平白画出一条「一直是 0」的假线。
@@ -364,6 +367,14 @@ public sealed partial class MonitorForm : Form
                 : prx is { } rx3 ? $"↓{rx3:F1} MB/s"
                 : ptx is { } tx3 ? $"↑{tx3:F1} MB/s" : string.Empty;
         SetNote(T_PCIE, Append(dir, link ?? string.Empty));
+
+        // ── 空态归因 ──
+        // 引擎不提供 /metrics 时，只有引擎这一个数据源的四格只剩一个「—」，而原因原先只写在底栏
+        // 8pt 小字里说一次 —— 用户盯着一排「—」无从判断。与上面「服务未运行」「上次」同一套写法：
+        // 原因就写在读数同一行的小字上（UI 评审 S4）。有 LHM 兜底的格子（显存/功耗上限）不在此列。
+        if (!e.Available)
+            foreach (var ti in new[] { T_CTX, T_PREFILL, T_DRAFT, T_PCIE })
+                if (_tiles[ti].Value.Text == "—") SetNote(ti, "该引擎无 /metrics");
 
         // ── 底栏 ──
         _statusLbl.Text = s.Error is { } err ? "⚠ " + err

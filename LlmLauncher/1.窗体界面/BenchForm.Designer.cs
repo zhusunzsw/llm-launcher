@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -281,21 +282,32 @@ partial class BenchForm
 
     private static Button MakeBtn(string text, int w, Color bg, Color fg, Color bd)
     {
-        var b = new Button
+        var b = new ThemedButton
         {
             Text = text, Size = new Size(w, 28),
             FlatStyle = FlatStyle.Flat, BackColor = bg, ForeColor = fg,
             Font = MidFont,   // 9.5：与主窗按钮字号同档
+            Rim = bd,
         };
-        b.FlatAppearance.BorderColor = bd;
         // 悬停/按下反馈：SetColorMode(Dark) 会连 Flat 按钮的系统悬停高亮一起接管掉（同 MainForm
         // 的 MakeGhostButton）。只改 BackColor，_stopBtn 的 ForeColor 由运行状态控制，不能被覆盖。
-        b.MouseEnter += (_, _) => b.BackColor = RaiseHi;
+        // 只调亮度、不换色相（UI 评审 S3）：原先悬停无条件改 RaiseHi，绿色主按钮「开始」一悬停就变成
+        // 幽灵按钮的深灰 —— 主/次/危险三级只剩填充色差，悬停不该把它抹平。
+        var hi = Lighten(bg, 1.18);
+        var lo = Lighten(bg, 0.85);
+        b.MouseEnter += (_, _) => b.BackColor = hi;
         b.MouseLeave += (_, _) => b.BackColor = bg;
-        b.MouseDown  += (_, _) => b.BackColor = RaiseLo;
-        b.MouseUp    += (_, _) => b.BackColor = RaiseHi;
+        b.MouseDown  += (_, _) => b.BackColor = lo;
+        b.MouseUp    += (_, _) => b.BackColor = hi;
         return b;
     }
+
+    /// <summary>按倍率缩放明度（保持色相）。用于 hover/按下：幽灵按钮底 Raise 提亮 1.18 ≈ RaiseHi、
+    /// 压暗 0.85 ≈ RaiseLo，与既有观感一致；绿色主按钮则得到亮绿/暗绿，而不是变成灰色。</summary>
+    private static Color Lighten(Color c, double k) => Color.FromArgb(
+        Math.Clamp((int)Math.Round(c.R * k), 0, 255),
+        Math.Clamp((int)Math.Round(c.G * k), 0, 255),
+        Math.Clamp((int)Math.Round(c.B * k), 0, 255));
 
     private static void StyleNum(NumericUpDown n)
     {

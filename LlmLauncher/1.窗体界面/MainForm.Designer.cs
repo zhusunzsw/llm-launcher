@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -239,22 +240,18 @@ partial class MainForm
         // 主操作 32 高、幽灵按钮 28：拉开 4px 才是能被看见的主次分层（原 30 vs 28 的 2px 只是显得不齐）
         // 文字用纯白而非 #f5f7fa：#f5f7fa 压在 StartBg 上对比度 3.33（不达 AA 4.5），
         // 全屏唯一的 CTA 反而比旁边幽灵按钮更难读 —— 纯白是 4.63。
-        StartBtn = new Button {
+        StartBtn = new ThemedButton {
             Text = "启动服务", Size = new Size(110, 32), Location = new Point(1020 - 16 - 110, 12),
             Anchor = AnchorStyles.Right,
             FlatStyle = FlatStyle.Flat, BackColor = StartBg, ForeColor = Color.White,
-            Font = MidBoldFont
+            Font = MidBoldFont, Rim = StartBd
         };
-        StartBtn.FlatAppearance.BorderColor = StartBd;
-        StartBtn.FlatAppearance.BorderSize = 1;
-        StopBtn = new Button {
+        StopBtn = new ThemedButton {
             Text = "停止", Size = new Size(76, 32), Location = new Point(1020 - 16 - 110 - 8 - 76, 12),
             Anchor = AnchorStyles.Right,
             FlatStyle = FlatStyle.Flat, BackColor = Surface, ForeColor = RedC,
-            Font = MidFont
+            Font = MidFont, Rim = StopBd
         };
-        StopBtn.FlatAppearance.BorderColor = StopBd;
-        StopBtn.FlatAppearance.BorderSize = 1;
         BenchBtn = MakeGhostButton("测速", 70);
         BenchBtn.Location = new Point(1020 - 16 - 110 - 8 - 76 - 8 - 70 - 8 - 70, 14);   // 「监控」左侧
         BenchBtn.Anchor = AnchorStyles.Right;
@@ -298,7 +295,8 @@ partial class MainForm
         // 不用 LogBox.Paint：RichTextBox 是原生控件，Paint 里画的会被原生重绘立刻擦掉。
         LogHintLbl = new Label
         {
-            Text = "引擎输出会实时显示在这里（点「启动服务」后开始）",
+            // 空态统一（UI 评审 S4）：「为什么空 —— 怎么办」，与卡片条 / 参数井同一句读法。
+            Text = "还没启动引擎 —— 点「启动服务」后日志会实时显示在这里",
             // BackColor 用 Well 而不是 Transparent：Transparent 的 Label 透出的是**父面板**的 FormBg，
             // 而它压在 Well 色的日志井上，会露出一块颜色不同的方块。
             AutoSize = true, ForeColor = DimC, BackColor = Well,
@@ -351,12 +349,37 @@ partial class MainForm
         this.ResumeLayout(false);
     }
 
-    private static ComboBox MakeDarkCombo() => new()
+    /// <summary>深色下拉框。为什么必须自绘（UI 评审 S1）：SetColorMode(Dark) 会接管原生 ComboBox 的绘制，
+    /// 这里设的 BackColor=Surface 被静默忽略，实测底色是系统的 #333333 —— 全屏唯一一块不是这套皮肤的方块。
+    /// OwnerDrawFixed 之后条目矩形由我们填色（框内与展开列表同一套），系统只剩右侧那 17px 箭头是原生的。</summary>
+    private static ComboBox MakeDarkCombo()
     {
-        DropDownStyle = ComboBoxStyle.DropDownList,
-        BackColor = Surface, ForeColor = TextC,
-        Font = UiFont
-    };
+        var cb = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Surface, ForeColor = TextC,
+            DrawMode = DrawMode.OwnerDrawFixed,
+            Font = UiFont
+        };
+        cb.DrawItem += (_, e) => PaintComboItem(cb, e);
+        return cb;
+    }
+
+    /// <summary>下拉条目自绘。框内（收起）与展开列表要分开判：收起时选中项同样带 Selected 位，
+    /// 只认 Selected 会让收起的下拉永远停在 hover 色上。ComboBoxEdit 位正是「这一笔画在框里」。</summary>
+    private static void PaintComboItem(ComboBox cb, DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;                       // 空列表：让系统画，别填一块自己的色
+        var inList = (e.State & DrawItemState.ComboBoxEdit) == 0;
+        var hot    = inList && (e.State & DrawItemState.Selected) != 0;
+        using (var bg = new SolidBrush(hot ? RaiseHi : Surface))
+            e.Graphics.FillRectangle(bg, e.Bounds);
+        TextRenderer.DrawText(e.Graphics, cb.Items[e.Index]?.ToString() ?? string.Empty, cb.Font,
+            new Rectangle(e.Bounds.X + 4, e.Bounds.Y, Math.Max(0, e.Bounds.Width - 4), e.Bounds.Height),
+            cb.Enabled ? TextC : DimC,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
 
     /// <summary>幽灵按钮：底色提到 Raise（#1f242e）才看得见边界，并挂上手写的 hover / 按下反馈。
     /// 为什么手写而不用 FlatAppearance.MouseOverBackColor：SetColorMode(Dark) 会接管 Flat 按钮的系统绘制，
@@ -364,13 +387,12 @@ partial class MainForm
     /// 「停止 / 测速」的 ForeColor 由 SetRunning() 按运行状态改，不能被悬停覆盖。</summary>
     private static Button MakeGhostButton(string text, int width)
     {
-        var b = new Button
+        var b = new ThemedButton
         {
             Text = text, Width = width, Height = 28,
             FlatStyle = FlatStyle.Flat, BackColor = Raise, ForeColor = TextC,
-            Font = UiFont
+            Font = UiFont, Rim = BorderStrong
         };
-        b.FlatAppearance.BorderColor = BorderStrong;
         b.MouseEnter += (_, _) => b.BackColor = RaiseHi;
         b.MouseLeave += (_, _) => b.BackColor = Raise;
         b.MouseDown  += (_, _) => b.BackColor = RaiseLo;

@@ -6,6 +6,29 @@
 
 ---
 
+## 2026-10-17 — 磁盘 / PCIe 吞吐改本机采样（不再等引擎起来）
+
+- **来源**：用户原话「你再看一下我们的监控窗体里的磁盘和pcie只能等引擎起起来才能监控吗，strata是怎么实现的，
+  有没有办法本机实时监控呢」，随后选定方案 A（走 LHM，先确认管理员下能不能枚举到磁盘）。
+- **勘察**：strata 的 `serve/telemetry.py` 用 `ctypes` 直连 `nvml.dll` 取 PCIe（`nvmlDeviceGetPcieThroughput`
+  返回 KB/s，÷1024 得 MB/s）、用 `psutil.disk_io_counters()` 差商取磁盘；采样线程在 HTTP 服务起来时就启动
+  （`serve/server.py` 的 `serve()` 里 `start_telemetry()`），所以只要服务在听就有硬件读数，与模型是否加载无关。
+  这些数全在本机采，只是采样代码住在引擎进程里 —— 启动器绕 HTTP 去拿，才造成了「引擎不在就没有」。
+- **改动**（`SystemSampler.cs` + `MonitorForm.cs`）：
+  ① `SystemSampler` 打开 LHM 的 `IsStorageEnabled`，取 `SensorType.Throughput` 的 `Read Rate`/`Write Rate`
+  （每个物理盘一条，全盘相加，与 psutil 合计口径一致）；GPU 取 `GPU PCIe Rx`/`GPU PCIe Tx`；
+  ② 单位在采样器返回处一次换成 MiB/s（LHM 给的是 B/s），UI 拿到的与 `EngineMetrics` 同量级；
+  ③ `MonitorForm` 的磁盘 / PCIe 速率改成**本机优先、引擎自报兜底**；PCIe 的代数/宽度仍只有引擎自报有；
+  ④ 副标题措辞：「该引擎不提供 /metrics，状态与 PCIe 等读数不可用」→「模型状态等引擎读数不可用」
+  （PCIe/磁盘已不依赖该端点）。
+- **实测**（非管理员、引擎未启动，临时控制台工程直接引用 `SystemSampler.cs`）：
+  `pcieRx=19.79 / pcieTx=2.57`、`pcieRx=11.92 / pcieTx=3.63` MB/s 逐秒变化；`diskR/diskW=null` ——
+  与预期一致：LHM 的 Storage 组需要管理员（SMART 走物理盘句柄），非管理员枚举不到盘。
+  另用 `nvml.dll` P/Invoke 对拍过同一时刻的 PCIe 读数（13.5 MB/s ↔ LHM 12211200 B/s），两条路一致。
+- **已知前提**：磁盘那一格要**以管理员运行**才有数（这也是 CPU 温度/功耗的既有前提）；
+  确认不了就走方案 B（`IOCTL_DISK_PERFORMANCE`，非管理员可用，已实测 `\\.\PhysicalDrive0` 读到写速率）。
+- **文档**：`docs/modules/monitor.md` §0/§1.1/§3/§4/§7，`AGENTS.md` 监控窗一句。
+
 ## 2026-10-17 — 监控窗瓷砖文案：去「空闲」补数、磁盘读写平级
 
 - **来源**：用户原话「监控界面的"空闲"都没必要了，可以都用"-"表示就行，磁盘瓷砖标题用"磁盘"就行不用"

@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：0971d36（加入 EngineMetrics 与 16 块瓷砖，本页 §3/§4 已重写）
+> 校对：34c2ae8（磁盘/PCIe 改本机采样，§1.1 与 §4 已重写）
 
 ## 0. 一句话
 
@@ -10,12 +10,13 @@
 
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
-| 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗，**所有引擎** |
+| 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
 | 实时 | `LiveGenParser`（喂引擎控制台行） | 事件驱动 | tok/s / prefill / draft 命中 |
-| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/PCIe/磁盘/功耗上限，**仅 strata 家族** |
+| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**仅 strata 家族** |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
 第三路不可用时对应瓷砖显「—」并在副标题说明，不报错、不影响另外两路。
+**磁盘与 PCIe 速率两条路都有**（本机 LHM 采 + 引擎自报），本机优先 —— 引擎没启动时这两格照样有数（§1.1）。
 
 
 ## 1. `SystemSampler` —— 硬件采样
@@ -33,15 +34,36 @@ UI 只读快照。`_pc` **惰性打开**：`Open()` 失败要能重试（失败�
 非 NVIDIA / 无驱动也不抛给 UI。
 
 ```csharp
+// 接口草图，非源码副本
 public readonly record struct Snapshot(
     double? CpuLoadPct, double? CpuTempC, double? CpuPowerW,
-    double? MemUsedGb, double? MemTotalGb, double? MemLoadPct,
+    double? MemUsedGb, double? MemTotalGb,
     double? GpuLoadPct, double? GpuMemUsedMib, double? GpuMemTotalMib,
     double? GpuTempC, double? GpuPowerW, string? GpuName,
+    double? DiskReadMbs, double? DiskWriteMbs, double? PcieRxMbs, double? PcieTxMbs,
     bool Available, string? Error);
 ```
 
 **读不到的项一律 `null`，绝不用 0 顶替**。`Read()` 不阻塞（采样线程没跟上时给的是上一帧）。
+
+### 1.1 磁盘与 PCIe —— 本机就能采，不必等引擎
+
+这两项原先只有引擎自报（`GET /metrics`），于是非 strata 引擎、或引擎没启动时恒「—」。
+现在同一台机器的 `SystemSampler` 自己采，**面板不依赖服务在跑**：
+
+| 读数 | LHM 传感器 | 权限 | 口径 |
+|---|---|---|---|
+| 磁盘读/写 | `HardwareType.Storage` 的 `SensorType.Throughput`：`Read Rate` / `Write Rate` | **需要管理员**（SMART 走物理盘句柄，非管理员枚举不到盘） | 每个物理盘一条，**全盘相加** = `psutil.disk_io_counters()` 的合计口径 |
+| PCIe 收发 | GPU 的 `SensorType.Throughput`：`GPU PCIe Rx` / `GPU PCIe Tx` | 不需要 | 单卡；多卡只取第一张 |
+
+**单位是字节/秒，不是 MiB/s** —— 换算（`/1048576`）在 `SystemSampler` 的返回处一次做完，
+面板拿到的就是 MiB/s，与 `EngineMetrics` 的 KB/1024 同一量级。
+
+> 别被 `EngineMetrics` 旧注释误导：LHM 0.9.6 **有** `SensorType.Throughput`，GPU 的 PCIe 收发实测出数。
+> 「LHM 没有 Throughput 传感器」是错的。
+>
+> 非管理员下 Storage 组为空 → 磁盘回退引擎自报（strata 有），PCIe 仍由本机供给。
+> 所以「磁盘恒 —」最可能是没以管理员运行，而不是没开引擎。
 
 > **CPU 温度 / 功耗额外加 `> 0` 守卫**：PawnIO 不通时 LHM 返回 **0 而非 null**。
 > 这是本项目「null 不用 0 顶替」规则的唯一例外补丁。
@@ -116,8 +138,9 @@ public readonly record struct Snapshot(
 ```
 
 **为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
-自己采一遍硬件，而启动器已经有 LHM 了。这里只取 LHM 给不出来的那几项 —— 模型状态、上下文占用、
-专家缓存、PCIe、磁盘吞吐、功耗上限。
+自己采一遍硬件，而启动器已经有 LHM 了。这里只取引擎侧的语义读数 —— 模型状态、上下文占用、
+专家缓存、功耗上限，以及 PCIe 的代数/宽度（LHM 只出吞吐，不出 link 规格）。
+速率类（磁盘读/写、PCIe 收发）本机也采得到，见 §1.1，**本机优先、引擎兜底**。
 
 > ⚠️ **必须带 `Accept: application/json`**：`serve/server.py` 的 `/metrics` 在 `Accept` 含 `text/plain`
 > 或 `openmetrics`、或 query 含 `format=prometheus` 时走 Prometheus 文本分支（`serve/prometheus.py`
@@ -162,9 +185,9 @@ public readonly record struct Snapshot(
 | 模型状态 | `live.state` → reading/generating/idle/unloaded 中文；进度条 reading 用 `prompt_read/prompt_total`，否则 `generated/max_tokens`；note 放 `live.phase` |
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；非 strata 回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
-| 磁盘 | `disk_read_mb` / `disk_write_mb` **并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
+| 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
 | 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
-| PCIe | 速率 `gpu_pcie_rx_mb`；note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
+| PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 非 strata 只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 
 **瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
@@ -295,7 +318,9 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | 速度类读数是灰的、旁边写着「上次」 | 正常：停下后刻意保留最后一次读数，不是实时（想确认是不是还在测就开一次生成） |
 | 速度类读数从没出现、一直是 `—` | `_liveSinceOpen` 是否挡住（历史回灌行不算），或该引擎的日志行压根没进 `Feed` |
 | 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
-| 状态/PCIe/磁盘恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
+| 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
+| 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
+| PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
 | 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |
 | 缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`；必须真实屏幕抓图复现，`PrintWindow` 抓不到 |

@@ -63,6 +63,8 @@
 | 测速读数被 KV 缓存命中污染 | prompt 首部拼随机盐（复用测试除外，它就是要测缓存） |
 | 引擎控制台行解析静默失配 | 正则**一律不 `^` 锚定**（行带时间戳 + 级别前缀） |
 | 测速窗/CSV 记录错误口径 | 启动那一刻定格快照 + `_benchRunGen`/`_benchFormGen` 代数比对 |
+| 深色配色模式下代码赋的控件配色静默失效（`Application.SetColorMode(Dark)`） | 被接管的只有**原生绘制那一层**：`FlatAppearance.BorderColor` 赋过值也不上屏。下拉框走 `OwnerDrawFixed` + `DrawItem`，按钮描边走 `ThemedButton.Rim` 自绘；**以 `PrintWindow` 取的像素为准**，别信赋过值 |
+| 空态只留一个「—」/ 一片空白，不说为什么 | 统一口径**「为什么空 —— 怎么办」**：原因写在读数同一行的 `DimC` 小字上（卡片条 `EmptyText`／日志 `LogHintLbl`／参数井 `ParamEmptyHint`／监控瓷砖 note） |
 | 文档与实现漂移 | 见 [`README.md`](README.md) 的 R1–R7；**冲突时先改代码跑通，再回改文档** |
 
 ## 3. 已定项（用户已答）

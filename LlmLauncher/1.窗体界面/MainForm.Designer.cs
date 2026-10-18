@@ -5,10 +5,12 @@ namespace LlmLauncher;
 
 partial class MainForm
 {
-    // 控件（命名与旧版保持兼容：RefreshBtn / EngineCb / ModelCb / ParamBox / StartBtn / StopBtn / LogBox / StatusLbl）
+    // 控件（命名与旧版保持兼容：RefreshBtn / EngineCb / ParamBox / StartBtn / StopBtn / LogBox / StatusLbl）
     private Button        RefreshBtn;
     private ComboBox      EngineCb;
-    private ComboBox      ModelCb;
+    /// <summary>模型卡片条（替换原模型下拉）：格式 / 大小 / 档数在点选之前就看得见。
+    /// 类型是 MainForm.cs 里的嵌套类 —— 嵌套才能直接复用本文件的调色板与字体常量。</summary>
+    private ModelCardStrip ModelCards;
     private RichTextBox   ParamBox;
     private Button        StartBtn;
     private Button        StopBtn;
@@ -38,9 +40,19 @@ partial class MainForm
     private ComboBox      LogFilterCb;
     /// <summary>从当前位置往下跳下一条错误行（到底回绕），红框标出。</summary>
     private Button        ErrNavBtn;
+    private Label         SelTitleLbl;
     private Label         EngineLbl;
-    private Label         ModelLbl;
     private Label         CmdTitleLbl;
+    /// <summary>运行指标条（日志标题下方一条）：解码 / prefill / draft 命中。
+    /// 只放引擎自己在日志里报的三个数，不需要额外采样线程；显存余量要开 LHM（实测 250ms 左右），
+    /// 每秒在主线程跑一次会卡界面，那项仍归「性能监控」窗。</summary>
+    private Panel         MetricsBar;
+    private Label         MTpsK;
+    private Label         MTpsV;
+    private Label         MPfK;
+    private Label         MPfV;
+    private Label         MDraftK;
+    private Label         MDraftV;
     /// <summary>参数档选择：模型同名 .txt 是「默认档」，旁边 `模型.xxxx.txt` 是各预设档。
     /// 无预设档时两者都隐藏（不占位、不留空下拉）。</summary>
     private ComboBox      PresetCb;
@@ -92,7 +104,7 @@ partial class MainForm
     private static readonly Font MonoFont    = new("Consolas", 10F);
     private static readonly Font MonoSmFont  = new("Consolas", 9.5F);
 
-    /// <summary>布局：① 引擎/模型下拉 + 重新扫描 ② 启动命令（可滚动）③ 日志 ④ 底栏（状态 + 停止/启动服务）。
+    /// <summary>布局：① 引擎下拉 + 模型卡片条 + 重新扫描 ② 启动命令（可滚动）③ 日志（标题行 + 指标条 + 正文）④ 底栏（状态 + 停止/启动服务）。
     /// 原顶栏（品牌名 + 重新扫描）已去掉：品牌名与窗口标题栏重复，省下的 52px 全归日志区。
     /// 左右边距统一 16px（原先左 18/右 16 不对称）。
     /// 文字类控件（Label）的 Y：与同一行里「有边框控件内的文字」按笔画光学中心对齐来定，不是按控件框居中——
@@ -102,23 +114,22 @@ partial class MainForm
         this.SuspendLayout();
 
         // ────────── 引擎 / 模型下拉行 + 重新扫描 ──────────
-        SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 48), BackColor = FormBg };
-        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(16, 15), ForeColor = DimC };
+        SelectPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 130), BackColor = FormBg };
+        SelTitleLbl = new Label { Text = "1 选择引擎与模型", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = UiBoldFont };
+        EngineLbl = new Label { Text = "引擎", AutoSize = true, Location = new Point(176, 15), ForeColor = DimC };
         EngineCb = MakeDarkCombo();
-        EngineCb.Location = new Point(56, 10);
-        EngineCb.Width = 190;
-        ModelLbl = new Label { Text = "模型", AutoSize = true, Location = new Point(262, 15), ForeColor = DimC };
-        ModelCb = MakeDarkCombo();
-        ModelCb.Location = new Point(302, 10);
-        ModelCb.Width = 1020 - 302 - 96 - 8 - 16;   // 右侧给「重新扫描」留位
-        ModelCb.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        EngineCb.Location = new Point(216, 10);
+        EngineCb.Width = 200;
         RefreshBtn = MakeGhostButton("重新扫描", 96);
         RefreshBtn.Location = new Point(1020 - 16 - 96, 10);
         RefreshBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;   // 随窗口宽度贴右，避免缩窗后被挤出可视区
+        // 满宽（与参数井/日志井同一条左右基准），左右内边距由卡片条自己按 16px 画。
+        ModelCards = new ModelCardStrip { Location = new Point(0, 40), Size = new Size(1020, 84),
+                                          Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
 
         // ────────── 启动命令 ──────────
         CmdPanel = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 212), BackColor = FormBg };
-        CmdTitleLbl = new Label { Text = "启动命令", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = UiBoldFont };
+        CmdTitleLbl = new Label { Text = "2 确认启动命令", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = UiBoldFont };
         CopyBtn = MakeGhostButton("复制", 70);
         CopyBtn.Location = new Point(1020 - 16 - 70, 5);
         CopyBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -162,7 +173,7 @@ partial class MainForm
         LogPanel = new Panel { Dock = DockStyle.Fill, BackColor = FormBg };
         // 与「启动命令」同为扁平标题（原先一条 Surface 凸起底板，两个区块标题处理不一致）
         LogHead = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = FormBg };
-        LogTitleLbl = new Label { Text = "运行日志", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = UiBoldFont };
+        LogTitleLbl = new Label { Text = "3 运行日志", AutoSize = true, Location = new Point(16, 10), ForeColor = TextC, Font = UiBoldFont };
         ClearLogBtn = MakeGhostButton("清空", 70);
         ClearLogBtn.Location = new Point(1020 - 16 - 70, 4);
         ClearLogBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
@@ -189,6 +200,21 @@ partial class MainForm
         LogFilterCb.SelectedIndex = 0;
         ErrNavBtn = MakeGhostButton("下一条错误", 100);
         ErrNavBtn.Location = new Point(416, 4);
+        // 指标条：日志标题行正下方的一条。放在这里而不是底栏 —— 它和日志是同一件事
+        // （看引擎当下跑成什么样），底栏是「服务状态 + 按钮」，两者混在一行会被按钮抢掉宽度。
+        MetricsBar = new Panel { Dock = DockStyle.Top, Size = new Size(1020, 34), BackColor = FormBg };
+        MTpsK = new Label { Text = "解码", AutoSize = true, Location = new Point(16, 4), ForeColor = DimC };
+        MTpsV = new Label { Text = "—", AutoSize = true, Location = new Point(16, 17), ForeColor = DimC, Font = MidBoldFont };
+        MPfK = new Label { Text = "prefill", AutoSize = true, Location = new Point(176, 4), ForeColor = DimC };
+        MPfV = new Label { Text = "—", AutoSize = true, Location = new Point(176, 17), ForeColor = DimC, Font = MidBoldFont };
+        MDraftK = new Label { Text = "draft 命中", AutoSize = true, Location = new Point(336, 4), ForeColor = DimC };
+        MDraftV = new Label { Text = "—", AutoSize = true, Location = new Point(336, 17), ForeColor = DimC, Font = MidBoldFont };
+        MetricsBar.Controls.Add(MTpsK);
+        MetricsBar.Controls.Add(MTpsV);
+        MetricsBar.Controls.Add(MPfK);
+        MetricsBar.Controls.Add(MPfV);
+        MetricsBar.Controls.Add(MDraftK);
+        MetricsBar.Controls.Add(MDraftV);
         LogBox = new RichTextBox {
             Dock = DockStyle.Fill,
             BackColor = Well, ForeColor = BodyC,
@@ -242,10 +268,10 @@ partial class MainForm
         WebBtn.Anchor = AnchorStyles.Right;
 
         // ────────── 组装 ──────────
+        SelectPanel.Controls.Add(SelTitleLbl);
         SelectPanel.Controls.Add(EngineLbl);
         SelectPanel.Controls.Add(EngineCb);
-        SelectPanel.Controls.Add(ModelLbl);
-        SelectPanel.Controls.Add(ModelCb);
+        SelectPanel.Controls.Add(ModelCards);
         SelectPanel.Controls.Add(RefreshBtn);
 
         CmdPanel.Controls.Add(CmdTitleLbl);
@@ -266,7 +292,8 @@ partial class MainForm
         LogHead.Controls.Add(ExportBtn);
         LogHead.Controls.Add(ClearLogBtn);
         LogPanel.Controls.Add(LogBox);      // Fill 先加
-        LogPanel.Controls.Add(LogHead);     // Top 后加
+        LogPanel.Controls.Add(MetricsBar);  // 再指标条
+        LogPanel.Controls.Add(LogHead);     // Top 最后加 → 最靠上：标题行压在指标条之上
         // 空态提示：叠在 LogBox 之上的浮动 Label（Fill 先加 → 它在最上层，不会被盖）。
         // 不用 LogBox.Paint：RichTextBox 是原生控件，Paint 里画的会被原生重绘立刻擦掉。
         LogHintLbl = new Label
@@ -275,7 +302,7 @@ partial class MainForm
             // BackColor 用 Well 而不是 Transparent：Transparent 的 Label 透出的是**父面板**的 FormBg，
             // 而它压在 Well 色的日志井上，会露出一块颜色不同的方块。
             AutoSize = true, ForeColor = DimC, BackColor = Well,
-            Location = new Point(10, 42), Font = UiFont
+            Location = new Point(10, 76), Font = UiFont   // 日志正文起点 = 标题行 34 + 指标条 34 + 8
         };
         LogPanel.Controls.Add(LogHintLbl);
         LogHintLbl.BringToFront();   // LogBox 是 Fill，按 z 序规则会盖住后加的浮动 Label，必须显式提到最前
@@ -309,8 +336,8 @@ partial class MainForm
         this.Font = UiFont;
         this.AutoScaleMode = AutoScaleMode.Dpi;
         this.AutoScaleDimensions = new SizeF(96F, 96F);
-        this.ClientSize = new Size(1020, 640);
-        // 下拉行 48 + 命令 212 + 底栏 56 = 316 固定高度，再小日志区会被挤没、按钮被裁掉
+        this.ClientSize = new Size(1020, 720);
+        // 选择区 130（标题行 + 卡片条）+ 命令 212 + 底栏 56 = 398 固定高度，再小日志区会被挤没、按钮被裁掉
         this.MinimumSize = new Size(820, 600);
         this.BackColor = FormBg;
         this.ForeColor = TextC;

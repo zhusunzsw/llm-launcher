@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
+using System.Linq;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -61,6 +64,14 @@ public partial class MainForm : Form
     private readonly Dictionary<string, string> _presetPick = new();         // 模型路径 → 选中的档（空串 = 默认档）
     private bool _presetFilling;                                            // 下拉回填中，别把回填当用户操作
 
+    // ---------------- 运行指标条（日志标题下方一条）----------------
+    // 数据源是**引擎自己打印的日志行**（LiveGenParser 解析），所以不运行/没输出时自然没有读数。
+    // 为什么不在主窗每秒跑 LHM 取显存：实测一次采样 250ms 左右，放主线程每秒一次会明显卡界面；
+    // 显存余量那类读数继续归「性能监控」窗（它有独立线程与 1s 节拍）。
+    private LiveGenParser _live = new(true);            // 解析引擎日志里的 tok/s、prefill、draft 命中
+    private readonly object _liveGate = new();           // _live 由后台线程 Feed、UI 线程读，必须串起来
+    private readonly System.Windows.Forms.Timer _metricsTimer = new() { Interval = 1000 };
+
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
     // 日志缓冲：无论当前过滤成什么样，最近 MaxUiLogLines 行原文都留在这里（含颜色，不重算正则）。
@@ -103,7 +114,7 @@ public partial class MainForm : Form
 
         RefreshBtn.Click              += (_, _) => RefreshAll();
         EngineCb.SelectedIndexChanged += (_, _) => OnEngineChanged();
-        ModelCb.SelectedIndexChanged  += (_, _) => OnModelChanged();
+        ModelCards.SelectedIndexChanged += (_, _) => OnModelChanged();
         PresetCb.SelectedIndexChanged += (_, _) =>
         {
             if (_presetFilling || _selModel == null) return;
@@ -138,6 +149,11 @@ public partial class MainForm : Form
             _copyTimer.Stop();
             if (!IsDisposed) CopyBtn.Text = "复制";
         };
+
+        // 指标条：每秒取一次解析快照（解析本身在后台线程，见 OnLogLine）。
+        // 常开：未运行时只是把三格刷成「—」，一次属性比较开销，没有可感知成本。
+        _metricsTimer.Tick += (_, _) => UpdateMetrics();
+        _metricsTimer.Start();
 
         // 这两个事件在**后台线程**触发（见 docs/modules/launch.md），必须切回 UI 线程
         _launch.LogLine += OnLogLine;
@@ -296,8 +312,7 @@ public partial class MainForm : Form
         EngineCb.Enabled = _engines.Count > 0;
 
         _models = new List<Model>();
-        ModelCb.Items.Clear();
-        ModelCb.Enabled = false;
+        ModelCards.Clear();
         _selEngine = null; _selModel = null; _selParam = null;
         ParamBox.Clear();
 
@@ -326,13 +341,13 @@ public partial class MainForm : Form
 
         var ei = _engines.FindIndex(e => e.Name == engineName);
         if (ei < 0) return;                     // 该引擎已从 config.json 拿掉 → 保持未选
-        EngineCb.SelectedIndex = ei;            // → OnEngineChanged：填 _models 与 ModelCb
+        EngineCb.SelectedIndex = ei;            // → OnEngineChanged：填 _models 与卡片条
 
         if (modelPath == null) return;
 
         var mi = _models.FindIndex(m => m.Path == modelPath);
         if (mi < 0) return;                     // 模型文件已不在 → 停在引擎级
-        ModelCb.SelectedIndex = mi;             // → OnModelChanged：读参数、刷参数卡
+        ModelCards.SelectedIndex = mi;          // → OnModelChanged：读参数、刷参数卡
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
@@ -421,17 +436,23 @@ public partial class MainForm : Form
         _selEngine = EngineCb.SelectedIndex >= 0 ? _engines[EngineCb.SelectedIndex] : null;
         _selModel = null; _selParam = null;
 
-        ModelCb.Items.Clear();
         ParamBox.Clear();
 
         _models = _selEngine == null
             ? new List<Model>()
             : _mod.GetModels(_cfg.Current.ModelDir, _selEngine);   // 传整个 Engine，不硬编码格式
 
-        foreach (var m in _models) ModelCb.Items.Add(m.Display);
-        ModelCb.SelectedIndex = -1;
-        ModelCb.Enabled = _models.Count > 0;
-        FillPresets();                       // _selModel 已清空 → 下拉隐藏
+        // 换引擎 = 换一整套模型：不保留旧选中（旧的属于另一个引擎，留着只会指错）。
+        ModelCards.SetCards(_models.Select(BuildCard));
+        ModelCards.EmptyText = _selEngine == null
+            ? "先选择引擎"
+            : $"该引擎下没有 *.{_selEngine.ModelFormat} 模型";
+        FillPresets();                       // _selModel 已清空 → 档位下拉隐藏
+
+        // 三个读数按引擎族解析（llama.cpp 与 NInfer 的日志完全不同）；换引擎必须换解析器，
+        // 否则切到另一个族后读数会一直停在上一族的旧值上。
+        lock (_liveGate) _live = new LiveGenParser(_selEngine?.IsLlamaFamily ?? true);
+        UpdateMetrics();
 
         if (_selEngine == null)       SetStatus("请选择引擎");
         else if (_models.Count == 0)  SetStatus($"「{_selEngine.Display}」下未找到 *.{_selEngine.ModelFormat} 模型");
@@ -443,18 +464,9 @@ public partial class MainForm : Form
     // ---------------- 选模型 → 读参数 ----------------
     private void OnModelChanged()
     {
-        _selModel = ModelCb.SelectedIndex >= 0 ? _models[ModelCb.SelectedIndex] : null;
+        _selModel = ModelCards.SelectedIndex >= 0 ? _models[ModelCards.SelectedIndex] : null;
 
-        if (_selModel != null)
-        {
-            // 惰性取一次文件元信息（单个文件，切换选择时一次 stat，不扫目录）
-            try
-            {
-                var fi = new FileInfo(_selModel.Path);
-                if (fi.Exists) { _selModel.SizeBytes = fi.Length; _selModel.Modified = fi.LastWriteTime; }
-            }
-            catch { /* 取不到就留空，参数卡少显示一行而已 */ }
-        }
+        // 文件元信息（大小/修改时间）已在 BuildCard 建卡时取过并回填 _selModel —— 这里不再 stat。
 
         FillPresets();                       // 换模型 = 换一整套档位，必须在读参数之前
         ReloadParam();
@@ -629,6 +641,12 @@ public partial class MainForm : Form
             ParamBox.SelectionColor = BodyC;
             ParamBox.Select(0, 0);           // 收起选区：只读框也会把选区画成高亮
         }
+
+        // 参数串三色：开关 / 路径 / 其它。命令行是插值后的整段，
+        // `--n-gpu-layers 99` 与 `-m C:\Local_Llm\models\...` 同色时，扫一眼分不出谁是开关、谁被改过。
+        // 只染参数串：上面的元信息（模型/大小/环境变量/警告）保持 BodyC 一色，
+        // 否则「分层」又退回所有行同权重。
+        if (_selParam is { HasFile: true, Args.Count: > 0 } pa) ColorArgs(pa.Args);
     }
 
     // ---------------- 启动 / 停止 ----------------
@@ -727,6 +745,8 @@ public partial class MainForm : Form
                 : (_selEngine.IsLlamaFamily, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
                    LaunchProbe.FindApiKey(args));
             _kvCapacity = null;   // 新一代运行：容量行重新等（上一代的容量不适用于新进程）
+            lock (_liveGate) _live = new LiveGenParser(_selEngine.IsLlamaFamily);   // 读数从零开始，不继承上一次运行
+            UpdateMetrics();
             _runningModelDisplay = _selModel.Display;
             RememberRecent();     // 真跑起来了才记「最近」，失败的组合不进菜单
 
@@ -920,6 +940,405 @@ public partial class MainForm : Form
 
     private const string BaseTitle = "本地大模型启动器";
 
+    // ---------------- 指标条读数 ----------------
+    private const string Dash = "—";
+
+    /// <summary>读数「还算实时」的窗口。**新鲜度不说明「多久以前」**：生成停下后 tok/s 就停在最后一次读数上，
+    /// 光判 Freshness 会让那个数一直亮着冒充实时。过了这个窗口一律「—」，与监控窗的 StaleAfter 同一口径。</summary>
+    private static readonly TimeSpan MetricStaleAfter = TimeSpan.FromSeconds(6);
+
+    /// <summary>每秒把日志里解析到的三个数刷到指标条。**读不到一律显示「—」**，不用 0 顶替
+    /// （0 tok/s 与「这次请求还没报数」是两件事）。完整 16 格读数（显存/温度/PCIe/磁盘）仍在「性能监控」窗。</summary>
+    private void UpdateMetrics()
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+
+        double? tps, pf, draft;
+        LiveGenParser.Freshness ft, fp, fd;
+        DateTime tpsAt, pfAt;
+        lock (_liveGate)
+        {
+            tps   = _live.TokSPerSec;         ft   = _live.TokSFreshness;   tpsAt = _live.TokSAt;
+            pf    = _live.PrefillTokSPerSec;  fp   = _live.PrefillFreshness;
+            draft = _live.DraftPct;           fd   = _live.DraftFreshness;
+            pfAt  = _live.PrefillAt;          // draft 与 prefill 同一行到达，解析器只有这一个时刻
+        }
+
+        // 未运行时不看解析器的残留：上一次运行的最后一行可能还躺在里面。
+        var running = _launch.IsRunning;
+        var now     = DateTime.Now;
+        var tpsOk   = running && ft == LiveGenParser.Freshness.Live && now - tpsAt <= MetricStaleAfter;
+        var pfOk    = running && fp != LiveGenParser.Freshness.None && now - pfAt <= MetricStaleAfter;
+        var draftOk = running && fd != LiveGenParser.Freshness.None && now - pfAt <= MetricStaleAfter;
+
+        SetMetric(MTpsV,   tpsOk   && tps   is { } a ? $"{a:0.0} tok/s" : Dash);
+        SetMetric(MPfV,    pfOk    && pf    is { } b ? $"{b:0.0} tok/s" : Dash);
+        SetMetric(MDraftV, draftOk && draft is { } c ? $"{c:0} %" : Dash);
+    }
+
+    private static void SetMetric(Label lbl, string text)
+    {
+        if (lbl.Text == text) return;      // 值没变就不碰控件：每秒一次 SetText 会白引一次重绘
+        lbl.Text = text;
+        lbl.ForeColor = text == Dash ? DimC : COk;
+    }
+
+    /// <summary>卡片所需的三项元信息一次取全：格式、大小、参数档数。
+    /// 顺手把 SizeBytes / Modified 回填进 Model —— 参数卡的「大小」行与显存预检都要用，
+    /// 在这里填过，选中时就不必再读一次盘（原实现是在 OnModelChanged 里惰性 stat）。</summary>
+    private ModelCardStrip.Card BuildCard(Model m)
+    {
+        long bytes = -1;
+        try
+        {
+            var fi = new FileInfo(m.Path);
+            if (fi.Exists) { bytes = fi.Length; m.SizeBytes = bytes; m.Modified = fi.LastWriteTime; }
+        }
+        catch { /* 取不到就显示「—」，参数卡少一行而已 —— 不为一次 stat 失败拦住整个列表 */ }
+
+        var tiers = 1 + CountPresetTiers(m.Path);
+        var dir   = _cfg.Current.ModelDir;
+        var rel   = dir.Length > 0 && m.Path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)
+            ? m.Path[dir.Length..].TrimStart('\\', '/')
+            : string.Empty;
+        // 副标题只写**子目录**：模型就在 模型目录 根下时，写文件名等于把标题重复一遍，那条小字就白占了。
+        // 有子目录（例如 models\Qwen\）才显示，用来区分重名模型。
+        var slash = rel.LastIndexOfAny(new[] { '\\', '/' });
+        var sub   = slash > 0 ? rel[..slash] : string.Empty;
+
+        return new ModelCardStrip.Card(
+            m.Display,
+            sub,
+            "." + (_selEngine?.ModelFormat ?? string.Empty),
+            bytes < 0 ? Dash : FormatSize(bytes),
+            tiers,
+            m.Path + (tiers > 1 ? $"\n{tiers} 套参数：默认档 + {tiers - 1} 个预设档" : "\n只有默认档（模型同名 .txt）"));
+    }
+
+    /// <summary>该模型有几个预设档（不含默认档）。与 FillPresets 用同一条命名约定
+    /// （`模型名.档名.txt`），但不共用代码：这里只要个数、那里要档名与排序。</summary>
+    private static int CountPresetTiers(string modelPath)
+    {
+        try
+        {
+            var baseName = Path.GetFileNameWithoutExtension(modelPath);
+            var dir = Path.GetDirectoryName(modelPath);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
+            return Directory.GetFiles(dir, baseName + ".*.txt").Length;
+        }
+        catch { return 0; }
+    }
+
+    private static string FormatSize(long bytes)
+    {
+        var gb = bytes / 1073741824.0;
+        return gb >= 1 ? $"{gb:0.00} GB" : $"{bytes / 1048576.0:0} MB";
+    }
+
+    // ---------------- 参数串三色 ----------------
+    // 开关用蓝（与绿=路径、BodyC=值三档区分）；BodyC 与绿都是既有常量，蓝色是本项新加的：
+    // 四色日志里已经用了绿/黄/红，「开关」需要与「值」拉开但不能撞上任何级别色。
+    private static readonly Color ArgFlagC = Color.FromArgb(159, 208, 255);
+
+    /// <summary>把参数串里的每个 token 按类上色（开关 / 路径 / 值）。
+    /// 只改 SelectionColor，不改文本 —— 复制、导出、启动传给引擎的都是原文。</summary>
+    private void ColorArgs(IReadOnlyList<string> args)
+    {
+        var text = string.Join(" ", args);
+        if (text.Length == 0) return;
+
+        // 必须从「参数文件:」之后开始找：同一串 token 在首行「将执行」里已经出现过一次
+        // （预览 = exe + 同一个参数列表）。直接全串查找会命中最上面那行，
+        // 结果是元信息行被染色、真正的参数段反而还是 BodyC。
+        var anchor = ParamBox.Text.IndexOf("参数文件:", StringComparison.Ordinal);
+        var start  = anchor < 0 ? -1 : ParamBox.Text.IndexOf(text, anchor + 5, StringComparison.Ordinal);
+        if (start < 0) return;   // 找不到（例如正文被换行拆开）就整段保持 BodyC，不算错
+
+        var pos = 0;
+        foreach (var tok in args)
+        {
+            var at = text.IndexOf(tok, pos, StringComparison.Ordinal);
+            if (at < 0) break;
+            ParamBox.Select(start + at, tok.Length);
+            ParamBox.SelectionColor = IsFlag(tok) ? ArgFlagC : LooksLikePath(tok) ? GreenC : BodyC;
+            pos = at + tok.Length;
+        }
+
+        ParamBox.Select(0, 0);   // 收起选区：只读框也会把选区画成高亮
+    }
+
+    /// <summary>是不是开关。必须排除 \`-1\` 这类**负数值**（测速/种子参数里很常见）：
+    /// 只看首字符会把 \`--seed -1\` 的 \`-1\` 也染成蓝色开关。</summary>
+    private static bool IsFlag(string tok) =>
+        tok.Length > 1 && tok[0] == '-' && (char.IsLetter(tok[1]) || tok[1] == '-');
+
+    private static bool LooksLikePath(string tok) =>
+        tok.Contains('\\') || tok.Contains('/') || (tok.Length > 1 && tok[1] == ':');
+
+    // ---------------- 模型卡片条（替代原模型下拉）----------------
+    /// <summary>一排横向卡片（横向滚轮 / ←→ 翻）。为什么不用下拉：下拉只给一个名字，
+    /// 而「这个 .ninfer 属于哪个引擎、多大、有几套参数」得点开再逐个看 —— 卡片把这三项放在
+    /// **点下去之前**，选错引擎/模型这类错误在点下去之前就能发现。
+    /// 嵌套在 MainForm 内：直接复用 Designer 的调色板与字体常量，不另造一份副本。</summary>
+    private sealed class ModelCardStrip : Panel
+    {
+        internal sealed record Card(string Title, string Sub, string Format, string Size, int Tiers, string Tip);
+
+        private const int CardW = 236;
+        private const int CardH = 72;
+        private const int Gap   = 8;
+        private const int PadX  = 16;
+        private const int PadY  = 6;
+
+        private readonly List<Card> _cards = new();
+        private readonly ToolTip _tip = new() { InitialDelay = 500 };
+        private int _sel = -1, _hover = -1, _scroll;
+
+        // 下面的常量全按 96 DPI 写。窗体的 AutoScaleMode.Dpi 只缩控件几何，缩不到自绘内容，
+        // 而字体（pt）是 GDI+ 按实际 DPI 渲染的 —— 不换算就是「字变大、卡片不变大」，
+        // 150%/200% 下卡片里的字会被裁掉。绘制与命中判定都过一遍 Px。
+        private float K => DeviceDpi / 96f;
+        private int Px(int v) => (int)Math.Round(v * K);
+
+        internal event EventHandler? SelectedIndexChanged;
+
+        internal ModelCardStrip()
+        {
+            // UserPaint 才走 OnPaint，DoubleBuffer 防滚动/悬停时闪
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                   | ControlStyles.UserPaint | ControlStyles.Selectable, true);
+            TabStop   = true;
+            BackColor = FormBg;      // 与外层同色：卡片之间露出的就是窗体底色
+            Enabled   = false;       // 没卡片时不接受焦点 / 键盘
+        }
+
+        /// <summary>没有卡片时显示的一行字（没选引擎 / 该引擎下没模型 —— 两种情况说法不同）。
+        /// 它和 SelectedIndex 都只在代码里设：对设计器隐藏，否则 WinForms 分析器要求给出序列化方式（WFO1000）。</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal string EmptyText { get; set; } = "先选择引擎";
+
+        internal int Count => _cards.Count;
+        internal Card? Selected => _sel >= 0 && _sel < _cards.Count ? _cards[_sel] : null;
+
+        internal void SetCards(IEnumerable<Card> cards)
+        {
+            _cards.Clear();
+            _cards.AddRange(cards);
+            _scroll  = 0;
+            _sel     = -1;      // 列表整体换过：旧下标对新列表没有意义，一律全不选（要还原由 RestoreSelection 再点一次）
+            Enabled  = _cards.Count > 0;
+            Invalidate();
+        }
+
+        internal void Clear()
+        {
+            _cards.Clear();
+            _sel = -1; _hover = -1; _scroll = 0;
+            Enabled = false;
+            Invalidate();
+        }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal int SelectedIndex
+        {
+            get => _sel;
+            set
+            {
+                var v = value >= 0 && value < _cards.Count ? value : -1;
+                if (v == _sel) return;      // 同值不触发：重扫回填时不必白读一遍参数
+                _sel = v;
+                EnsureVisible();
+                Invalidate();
+                SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private int ContentW
+        {
+            get
+            {
+                var n = _cards.Count;
+                return Px(PadX) * 2 + n * Px(CardW) + Math.Max(0, n - 1) * Px(Gap);
+            }
+        }
+
+        private void ClampScroll() => _scroll = Math.Max(0, Math.Min(_scroll, Math.Max(0, ContentW - Width)));
+
+        /// <summary>面板是 Anchor=Left|Right，窗口一拉宽夹取范围就变了 —— 不重夹的话 _scroll 会停在
+        /// 一个现在超范围的值上：左端几张卡被推到屏幕外，而滚动条因「内容不再溢出」已经收起，
+        /// 鼠标就没有任何回去的路（只有键盘的 EnsureVisible 还能救）。跨屏改 DPI 同理（Px 全变）。</summary>
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            ClampScroll();
+            Invalidate();
+            base.OnSizeChanged(e);
+        }
+
+        /// <summary>键盘选中后把卡滚进可视区（←→ 到头时不会走出屏幕）。</summary>
+        private void EnsureVisible()
+        {
+            if (_sel < 0) return;
+            var cw = Px(CardW);
+            var x  = Px(PadX) + _sel * (cw + Px(Gap));
+            if (x < _scroll) _scroll = x;
+            else if (x + cw > _scroll + Width) _scroll = x + cw - Width;
+            ClampScroll();
+        }
+
+        private int HitTest(int x)
+        {
+            var raw = x + _scroll - Px(PadX);
+            if (raw < 0) return -1;
+            var step = Px(CardW) + Px(Gap);
+            var i = raw / step;
+            return i < _cards.Count && raw % step <= Px(CardW) ? i : -1;   // 落在卡片间隙 = 没命中
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            // 横向滚：一格 120 → 约半张卡。竖向滚轮在这里没有别的含义（卡片条只有一行）。
+            if (ContentW > Width) { _scroll -= (int)Math.Round(e.Delta * K); ClampScroll(); Invalidate(); }
+            base.OnMouseWheel(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            var hit = HitTest(e.X);
+            if (hit != _hover)
+            {
+                _hover = hit;
+                _tip.SetToolTip(this, hit >= 0 ? _cards[hit].Tip : string.Empty);   // 全路径只在悬停里给
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Focus();                       // 先拿焦点：拿到后 ←→ / Home / End 才能用
+            var hit = HitTest(e.X);
+            if (hit >= 0) SelectedIndex = hit;
+            base.OnMouseDown(e);
+        }
+
+        // 方向键会被父容器当焦点导航吃掉，必须先声明为输入键
+        protected override bool IsInputKey(Keys keyData) =>
+            keyData is Keys.Left or Keys.Right or Keys.Home or Keys.End || base.IsInputKey(keyData);
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (_cards.Count > 0)
+            {
+                switch (e.KeyCode)
+                {
+                    case Keys.Left:  SelectedIndex = _sel <= 0 ? 0 : _sel - 1; e.Handled = true; break;
+                    case Keys.Right: SelectedIndex = _sel < 0 ? 0 : Math.Min(_cards.Count - 1, _sel + 1); e.Handled = true; break;
+                    case Keys.Home:  SelectedIndex = 0; e.Handled = true; break;
+                    case Keys.End:   SelectedIndex = _cards.Count - 1; e.Handled = true; break;
+                }
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e)  { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(FormBg);
+
+            if (_cards.Count == 0)
+            {
+                using var empty = new SolidBrush(DimC);
+                g.DrawString(EmptyText, UiFont, empty, Px(PadX), Px(PadY + 22));
+                return;
+            }
+
+            var cw = Px(CardW);
+            for (var i = 0; i < _cards.Count; i++)
+            {
+                var x = Px(PadX) + i * (cw + Px(Gap)) - _scroll;
+                if (x + cw < 0 || x > Width) continue;           // 滚出可视区的不画（模型多时省一半绘制）
+                DrawCard(g, _cards[i], new Rectangle(x, Px(PadY), cw, Px(CardH)), i == _sel, i == _hover);
+            }
+
+            DrawScrollBar(g);
+        }
+
+        private void DrawCard(Graphics g, Card card, Rectangle r, bool selected, bool hover)
+        {
+            using (var path = Rounded(r, 6))
+            using (var bg = new SolidBrush(selected || hover ? Raise : Surface))
+            using (var bd = new Pen(selected ? GreenC : BorderC))
+            {
+                g.FillPath(bg, path);
+                g.DrawPath(bd, path);
+            }
+
+            // 选中再加一条左侧 3px 绿条：只靠边框色区分，在 125% DPI 下几乎看不出来。
+            if (selected)
+                using (var bar = new SolidBrush(GreenC))
+                    g.FillRectangle(bar, r.X + 1, r.Y + 1, Px(3), r.Height - 2);
+
+            var pad  = Px(12);
+            var tx   = r.X + pad;
+            var tw   = r.Width - pad * 2;
+            using (var b = new SolidBrush(selected ? TextC : BodyC))
+                g.DrawString(card.Title, MidBoldFont, b, new RectangleF(tx, r.Y + Px(8), tw, Px(18)), Ellipsis);
+            // 副标题只在有子目录时才有意义（同目录的模型，副标题就是文件名的重复）；
+            // 空串时 DrawString 画不出任何东西，正好。
+            using (var b = new SolidBrush(DimC))
+                g.DrawString(card.Sub, UiFont, b, new RectangleF(tx, r.Y + Px(27), tw, Px(15)), Ellipsis);
+
+            // 底部一行：格式徽章 + 大小 + 右对齐档数
+            var fy = r.Y + Px(47);
+            var fw = (int)Math.Ceiling(g.MeasureString(card.Format, MonoSmFont).Width) + Px(12);
+            using (var path = Rounded(new Rectangle(tx, fy, fw, Px(18)), Px(4)))
+            using (var bd = new Pen(BorderStrong)) g.DrawPath(bd, path);
+            using (var b = new SolidBrush(GreenC))
+                g.DrawString(card.Format, MonoSmFont, b, new PointF(tx + Px(6), fy + Px(1)));
+            using (var b = new SolidBrush(BodyC))
+                g.DrawString(card.Size, MonoSmFont, b, new PointF(tx + fw + Px(10), fy + Px(1)));
+
+            var tier  = card.Tiers > 1 ? $"{card.Tiers} 档参数" : "仅默认档";
+            var tierW = g.MeasureString(tier, UiFont).Width;
+            using (var b = new SolidBrush(DimC))
+                g.DrawString(tier, UiFont, b, new PointF(r.Right - pad - tierW, fy + Px(2)));
+        }
+
+        private void DrawScrollBar(Graphics g)
+        {
+            if (ContentW <= Width) return;
+            var h = Px(3);
+            var y = Height - Px(4);
+            using (var tb = new SolidBrush(BorderC)) g.FillRectangle(tb, new Rectangle(0, y, Width, h));
+            var thumbW    = Math.Max(Px(24), (int)((double)Width * Width / ContentW));
+            var maxScroll = Math.Max(1, ContentW - Width);
+            var thumbX    = (int)((Width - thumbW) * ((double)_scroll / maxScroll));
+            using var hb = new SolidBrush(BorderStrong);
+            g.FillRectangle(hb, new Rectangle(thumbX, y, thumbW, h));
+        }
+
+        private static readonly StringFormat Ellipsis = new(StringFormatFlags.NoWrap)
+        { Trimming = StringTrimming.EllipsisCharacter, Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Near };
+
+        private static GraphicsPath Rounded(Rectangle r, int radius)
+        {
+            var d = radius * 2;
+            var p = new GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
     /// <summary>状态灯与托盘图标**一次设色同步两处**：主窗缩进托盘后，托盘图标就是状态灯本身，
     /// 两者各写一套必然漂移。色值即状态（与 StatusDot 现有口径一致）：绿=运行、黄=启动中、红=失败、灰=未运行。
     /// 图标是 IconService 的静态实例，换引用不新建 GDI 句柄。</summary>
@@ -961,6 +1380,8 @@ public partial class MainForm : Form
         // 落盘留在**调用线程**（LauncherService 的后台线程）做：UI 线程不必等磁盘。
         // LogFile 内部加锁，且 AutoFlush —— 引擎崩溃时不丢最后几行，正是最想看的那几行。
         _logFile.Write(line);
+        // 实时读数在**调用线程**喂（引擎后台线程）：正则在后台跑，UI 线程每秒只取一次快照。
+        lock (_liveGate) _live.Feed(line);
         var color = LogClassify.Classify(line);   // 分级只算一次：过滤与着色共用同一个结果
         Ui(() =>
         {

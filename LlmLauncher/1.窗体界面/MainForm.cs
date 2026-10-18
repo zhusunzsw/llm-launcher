@@ -1001,13 +1001,15 @@ public partial class MainForm : Form
         var rel   = dir.Length > 0 && m.Path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)
             ? m.Path[dir.Length..].TrimStart('\\', '/')
             : string.Empty;
-        // 副标题只写**子目录**：模型就在 模型目录 根下时，写文件名等于把标题重复一遍，那条小字就白占了。
-        // 有子目录（例如 models\Qwen\）才显示，用来区分重名模型。
+        // 标题 = **文件名**，副标题 = **子目录**：真实仓库里模型多在子目录下
+        // （models\Qwen3.8-27B\kvmem_ninfer\xxx.ninfer），若标题直接用相对路径，
+        // 一是跟副标题重复、二是长名从右往左被截掉，几张卡只剩相同的前缀（区分全在被截掉那段）。
+        // 模型就在 模型目录 根下时子目录为空串，那条小字不占位；完整路径在 ToolTip 里。
         var slash = rel.LastIndexOfAny(new[] { '\\', '/' });
         var sub   = slash > 0 ? rel[..slash] : string.Empty;
 
         return new ModelCardStrip.Card(
-            m.Display,
+            Path.GetFileNameWithoutExtension(m.Path),
             sub,
             "." + (_selEngine?.ModelFormat ?? string.Empty),
             bytes < 0 ? Dash : FormatSize(bytes),
@@ -1031,6 +1033,9 @@ public partial class MainForm : Form
 
     private static string FormatSize(long bytes)
     {
+        // 1 MB 以下按 KB：strata 这类引擎的"模型文件"只是几百字节到几 KB 的描述符，
+        // 一律按 MB 取整会显示成 "0 MB"，看着像没读到文件。
+        if (bytes < 1048576) return $"{bytes / 1024.0:0.#} KB";
         var gb = bytes / 1073741824.0;
         return gb >= 1 ? $"{gb:0.00} GB" : $"{bytes / 1048576.0:0} MB";
     }

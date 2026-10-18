@@ -32,8 +32,12 @@ public sealed class Model
         get
         {
             if (SizeBytes < 0) return string.Empty;
-            var mb = SizeBytes / 1024.0 / 1024.0;
-            var size = mb >= 1024 ? $"{mb / 1024:0.00} GB" : $"{mb:0} MB";
+            // 与主窗 FormatSize 同一口径：1 MB 以下按 KB（strata 的描述符只有几 KB，按 MB 取整会是 "0 MB"）
+            var size = SizeBytes < 1048576
+                ? (SizeBytes / 1024.0).ToString("0.#") + " KB"
+                : SizeBytes / 1073741824.0 >= 1
+                    ? $"{SizeBytes / 1073741824.0:0.00} GB"
+                    : $"{SizeBytes / 1048576.0:0} MB";
             return Modified == DateTime.MinValue ? size : $"{size} · {Modified:yyyy-MM-dd}";
         }
     }

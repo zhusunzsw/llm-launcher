@@ -6,6 +6,28 @@
 
 ---
 
+## 2026-10-18 — 监控窗开着时每次「启动服务」都把面板永久打成整排「—」
+
+- **来源**：用户贴监控窗截图问「这是怎么回事」—— 整排硬件读数变「—」、底栏「⚠ Object reference not set to an instance of an object.」
+  +「未检测到 GPU」。代码 `e5ac66b`。
+- **根因**：`SystemSampler.ProbeVram()`（启动前显存预检）**自开自关**一只 GPU 专用 LHM `Computer`；
+  而 LHM 的 `Ring0` 是**进程级共享**状态 —— **任何** `Computer.Close()` 都会把它关掉，
+  于是同进程里还活着的、带 CPU 组的采样 `Computer` 之后每次 `hw.Update()` 都抛 `NullReferenceException`，
+  且**永不恢复**（`_pc` 不重建）。用户流程正好踩中：先开监控窗（采样线程在跑）→ 再点「启动服务」（触发预检）。
+- **复现（用真实产品代码，不是模拟）**：`.tmpbuild/probe2` 引用构建产物 `LlmLauncher.dll`，
+  起一个 `SystemSampler` 等它就绪 → 调一次 `SystemSampler.ProbeVram()` → 之后快照
+  `Available=False CpuLoad=null GpuName=null Error=Object reference not set to an instance of an object.`，
+  与截图逐字一致。另用同进程两只 `Computer` 做了对照实验：**关掉任一只**会让还活着的、带 CPU 组的那只永久 NRE；
+  而 GPU 专用那只反过来不怕别人关（CPU 组实例被关后它照样读），自开自关之后新开的实例也照常工作。
+- **修法**：那只 GPU 专用 `Computer` 提成静态 `_probe` —— **只开一次、进程内复用、绝不 `Close()`**；
+  采样线程本身不动。代价是这一个驱动句柄留到进程退出，相对「面板永久变瞎」不值一提。
+- **验证**：同一脚本修复后，连续 3 次 `ProbeVram()` 各返回 14734 / 16311 MiB，采样器始终
+  `Available=True`、`Error=null`、`GpuName` 正常。构建 0 错 0 警。
+- **顺带**：这条坑已写进 [`AGENTS.md`](../AGENTS.md) 已知坑第 6 条与 [`docs/modules/monitor.md`](modules/monitor.md)，
+  改 LHM 生命周期前先看 `SystemSampler.cs` 里 `_probe` 的注释。
+
+---
+
 ## 2026-10-18 — 界面评审落地：深色模式下改自绘（S1/S3）、卡片条焦点圈与空态统一（S2/S4）
 
 - **来源**：用户请「UI 设计师」评审四个窗体，判据「美观、易用、风格统一」，返回 S1–S4（严重）+ M1–M8 / L1–L5；用户先批准落地 S1–S4。

@@ -56,5 +56,6 @@
 3. **传感器读不到一律 `null`，绝不用 0 顶替**；CPU 温度/功耗额外加 `>0` 守卫（PawnIO 不通时 LHM 返回 0 而非 null）。
 4. **测速口径在启动那一刻定格为快照** —— 运行中改选会把另一个模型的显示名写进仍在跑的进程那几行。
 5. **UI 验证别用 `Control.DrawToBitmap`**（会漏画自绘控件），用 `PrintWindow(hwnd, hdc, 2)`；判读数要读控件真实文本，不能靠截图肉眼判断。
+6. **LHM 的 `Ring0` 是进程级共享，`Computer.Close()` 是毒药** —— 同进程里还活着的、带 CPU 组的 `Computer` 之后每次 `Update()` 都抛 `NullReferenceException` 且**永不恢复**。所以显存预检那只 GPU 专用 `Computer` **只开一次、进程内复用、绝不 Close**（监控窗开着时点「启动服务」曾把面板永久打成整排「—」）。
 
 > AI生成

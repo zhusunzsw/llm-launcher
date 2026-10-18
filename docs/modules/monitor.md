@@ -35,6 +35,13 @@
 UI 只读快照。`_pc` **惰性打开**：`Open()` 失败要能重试（失败后 5s 再试，别空转），
 非 NVIDIA / 无驱动也不抛给 UI。
 
+> ⚠️ **同进程只许有一个「带 CPU 组」的 `Computer`，且 `Close()` 是毒药**：LHM 的 `Ring0` 是**进程级共享**状态，
+> **任何** `Computer.Close()` 都会把它关掉 —— 同进程里还活着的采样 `Computer` 之后每次 `hw.Update()` 都抛
+> `NullReferenceException` 且**永不恢复**（面板整排「—」、底栏只剩一句 NRE、「未检测到 GPU」）。
+> 所以「启动前显存预检」`ProbeVram` 的那只 GPU 专用 `Computer` **只开一次、进程内复用、绝不 `Close()`**
+> （实测：CPU 组实例被关掉后它照样读，它自己不关就谁也伤不到；代价是这一个驱动句柄留到进程退出）。
+> 动这里之前先读 `SystemSampler.cs` 里 `_probe` 的注释。
+
 ```csharp
 // 接口草图，非源码副本
 public readonly record struct Snapshot(

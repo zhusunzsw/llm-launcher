@@ -6,9 +6,11 @@ using System.Threading;
 namespace LlmLauncher.Core;
 
 /// <summary>引擎自报指标（strata 的 <c>GET /metrics</c> JSON）：后台线程每秒取一帧，UI 只读快照。
-/// 只补 <see cref="SystemSampler"/> 拿不到的东西 —— 模型状态/上下文占用/专家缓存/PCIe/磁盘吞吐/功耗上限。
-/// LHM 0.9.6 没有 Throughput 传感器（只有 NVML 的 PcieThroughput 委托名，不是 SensorType），
-/// 所以磁盘吞吐也走这里，而不是再加一遍进程内采样。
+/// 只补 <see cref="SystemSampler"/> 拿不到的东西 —— 模型状态、上下文占用、专家缓存、功耗上限，
+/// 以及 PCIe 的代数/宽度（LHM 只出吞吐，不出 link 规格）。
+/// PCIe/磁盘**速率**本机也能采（见 SystemSampler 的 Throughput 传感器），那边优先；
+/// 这里留着是为了拿引擎侧的语义读数，不是速率的主来源。
+/// （旧注释说「LHM 0.9.6 没有 Throughput 传感器」是错的 —— 0.9.6 的 SensorType.Throughput 实测出数。）
 ///
 /// 端点只在 strata 家族有：请求失败（连不上 / 404 / 解析失败）一律把整帧置为不可用，
 /// 瓷砖照常显示「—」，**绝不沿用上一帧**（死进程的读数不该留在屏幕上）。

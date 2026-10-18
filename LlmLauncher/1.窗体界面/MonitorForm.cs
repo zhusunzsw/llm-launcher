@@ -8,10 +8,11 @@ namespace LlmLauncher;
 /// <summary>独立性能面板（点主窗「监控」进入）：电脑性能 + 引擎实时读数。
 /// 界面（配色/字体/瓷砖工厂/自绘进度条与迷你曲线/布局）全在 MonitorForm.Designer.cs，本文件只管功能。
 /// 数据分三路，职责不混：
-///   ① 硬件（CPU/内存/GPU/显存/温度/功耗）← SystemSampler 后台线程每秒采，UI 只读快照；
+///   ① 硬件（CPU/内存/GPU/显存/温度/功耗/磁盘吞吐/PCIe 吞吐）← SystemSampler 后台线程每秒采，UI 只读快照；
 ///   ② 引擎实时（tok/s、draft 命中）← 订阅 LauncherService.LogLine 喂 LiveGenParser；
-///   ③ 引擎自报（模型状态/上下文占用/专家缓存/PCIe/磁盘/功耗上限）← EngineMetrics 每秒 GET /metrics，
+///   ③ 引擎自报（模型状态/上下文占用/专家缓存/功耗上限/PCIe 代数宽度）← EngineMetrics 每秒 GET /metrics，
 ///      只有 strata 家族有这个端点，其余引擎整路不可用、对应瓷砖显「—」。
+///   磁盘/PCIe 速率两条路都有：本地采样优先，缺了才回退 ③（strata 的 psutil / NVML 口径）。
 ///   ④ 存活时间 ← LauncherService.Uptime（启动时刻由服务自己记，面板不自己数秒）。
 /// UI 侧只有一个 1s Timer 负责读快照 + 攒曲线历史 + 重画，绝不在 UI 线程做采样。</summary>
 public sealed partial class MonitorForm : Form
@@ -179,14 +180,15 @@ public sealed partial class MonitorForm : Form
 
         // 磁盘：读写是平级的两个数，并排放在同一个粗体读数里，小字只标哪边是哪边 ——
         // 不把「写」降级成小号灰字旁注（用户 2026-10-17：读写平级、都加粗）。
-        // 数据源仍是引擎自报（LHM 0.9.6 没有 Throughput 传感器，strata 用 psutil 算差值）。
-        double? dr = e.DiskReadMbs, dw = e.DiskWriteMbs;
+        // 数据源：本机 LHM 的 Storage 吞吐优先（所有引擎、引擎没起时也有），取不到才回退引擎自报
+        // （strata 的 psutil 差值；非管理员时 LHM 枚举不到盘，正是靠这条兜底）。
+        double? dr = s.DiskReadMbs ?? e.DiskReadMbs, dw = s.DiskWriteMbs ?? e.DiskWriteMbs;
         SetValue(T_DISK,
             dr is { } r && dw is { } w ? $"{r:F1} / {w:F1} MB/s"
                 : dr is { } r2 ? $"{r2:F1} MB/s"
                 : dw is { } w2 ? $"{w2:F1} MB/s" : "—",
             dr is null && dw is null ? DimC : TextC);
-        SetBar(T_DISK, null, GreenC, T_DISK, e.DiskReadMbs, null);
+        SetBar(T_DISK, null, GreenC, T_DISK, dr, null);
         SetNote(T_DISK, dr is not null && dw is not null ? "读 / 写"
             : dr is not null ? "读" : dw is not null ? "写" : string.Empty);
 
@@ -318,12 +320,15 @@ public sealed partial class MonitorForm : Form
         SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : string.Empty);
 
         // ── PCIe：带宽看速率，代数/宽度看瓶颈（Gen5 x8 才是重点，速率是结果）──
+        // 速率本机 LHM 的「GPU PCIe Rx / Tx」优先（不需要管理员），回退引擎自报；
+        // 代数/宽度只有引擎自报有（LHM 不暴露），非 strata 就只显示速率。
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
-        SetValue(T_PCIE, e.PcieRxMbs is { } rx ? $"{rx:F1} MB/s" : link ?? "—",
-            e.PcieRxMbs is null && link is null ? DimC : TextC);
-        SetBar(T_PCIE, null, GreenC, T_PCIE, e.PcieRxMbs, null);
-        SetNote(T_PCIE, e.PcieTxMbs is { } tx
-            ? $"↑{tx:F1} · ↓{e.PcieRxMbs:F1} MB/s" + (link != null ? " · " + link : string.Empty)
+        double? prx = s.PcieRxMbs ?? e.PcieRxMbs, ptx = s.PcieTxMbs ?? e.PcieTxMbs;
+        SetValue(T_PCIE, prx is { } rx ? $"{rx:F1} MB/s" : link ?? "—",
+            prx is null && link is null ? DimC : TextC);
+        SetBar(T_PCIE, null, GreenC, T_PCIE, prx, null);
+        SetNote(T_PCIE, ptx is { } tx
+            ? $"↑{tx:F1} · ↓{prx:F1} MB/s" + (link != null ? " · " + link : string.Empty)
             : link ?? string.Empty);
 
         // ── 底栏 ──
@@ -339,7 +344,7 @@ public sealed partial class MonitorForm : Form
             : string.Empty;
         _subLbl.Text = (s.GpuName is { } gn ? gn : "未检测到 GPU")
             + hint
-            + (e.Available ? string.Empty : " · 该引擎不提供 /metrics，状态与 PCIe 等读数不可用");
+            + (e.Available ? string.Empty : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
     }
 
     /// <summary>占用率配色：越高越红。温度同理，按 70/85 两档。

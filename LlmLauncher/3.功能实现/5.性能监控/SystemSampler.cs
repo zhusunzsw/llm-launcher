@@ -8,6 +8,11 @@ namespace LlmLauncher.Core;
 /// 用进程内传感器而非每秒 spawn nvidia-smi —— 后者会每秒闪一个黑窗（llama-monitor README 的坑），
 /// 且拿不到内存/CPU 分项。
 ///
+/// 磁盘读写 / PCIe 吞吐也在这里取：LHM 0.9.6 的 Storage 组给「Read Rate / Write Rate」、GPU 给
+/// 「GPU PCIe Rx / Tx」（都是 SensorType.Throughput，单位 B/s）—— 于是这两格不再依赖引擎自报，
+/// 非 strata 引擎、甚至引擎没启动时也有读数。**Storage 组需要管理员**（SMART 走物理盘句柄），
+/// 非管理员枚举不到盘 → 磁盘恒 null，面板回退引擎自报；GPU 的 PCIe 吞吐不需要管理员。
+///
 /// CPU 温度/功耗走 PawnIO 驱动通道。LHM 0.9.5 用 `\\.\PawnIO` 打开设备，在 PawnIO 2.x 上打不开；
 /// 0.9.6 改成 `\\?\GLOBALROOT\Device\PawnIO` —— 这是「以管理员运行仍读不到 CPU 温度」的根因
 /// （通道不通时 LHM 的 PawnIo.Execute() 静默返回全 0，所以表现为 0 而不是 null）。
@@ -27,6 +32,10 @@ public sealed class SystemSampler : IDisposable
         double? GpuTempC,
         double? GpuPowerW,
         string? GpuName,
+        double? DiskReadMbs,
+        double? DiskWriteMbs,
+        double? PcieRxMbs,
+        double? PcieTxMbs,
         bool Available,
         string? Error);
 
@@ -61,7 +70,11 @@ public sealed class SystemSampler : IDisposable
             {
                 try
                 {
-                    var pc = new Computer { IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true };
+                    var pc = new Computer
+                    {
+                        IsCpuEnabled = true, IsGpuEnabled = true, IsMemoryEnabled = true,
+                        IsStorageEnabled = true,   // 磁盘读写速率（Throughput「Read Rate / Write Rate」）只有这个组给
+                    };
                     pc.Open();
                     _pc = pc;
                 }
@@ -93,8 +106,10 @@ public sealed class SystemSampler : IDisposable
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }
     }
 
-    private static Snapshot Fail(string error) =>
-        new(null, null, null, null, null, null, null, null, null, null, null, false, error);
+    private static Snapshot Fail(string error) => new(
+        null, null, null, null, null, null, null, null, null, null, null,   // CPU/内存/GPU + 名字
+        null, null, null, null,                                            // 磁盘读写 / PCIe 收发
+        false, error);
 
     private static Snapshot Build(Computer pc)
     {
@@ -102,6 +117,8 @@ public sealed class SystemSampler : IDisposable
         double? memUsed = null, memTotal = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
         string? gpuName = null;
+        // 以下是 LHM 的 Throughput 传感器原值，单位 **字节/秒**（不是 MiB/s，换算放在返回处）。
+        double? diskReadBps = null, diskWriteBps = null, pcieRxBps = null, pcieTxBps = null;
 
         foreach (var hw in pc.Hardware)
         {
@@ -139,12 +156,24 @@ public sealed class SystemSampler : IDisposable
                     gpuMemUsed ??= Sensor(hw, SensorType.SmallData, "GPU Memory Used");
                     gpuPower ??= Sensor(hw, SensorType.Power, "GPU Package")
                               ?? Sensor(hw, SensorType.Power, "GPU Power");
+                    pcieRxBps ??= Sensor(hw, SensorType.Throughput, "GPU PCIe Rx");
+                    pcieTxBps ??= Sensor(hw, SensorType.Throughput, "GPU PCIe Tx");
+                    break;
+
+                case HardwareType.Storage:
+                    // 每个物理盘一条，全盘相加 —— 与 strata（psutil.disk_io_counters）的合计口径一致。
+                    // 非管理员时 LHM 枚举不到盘，这里恒 null，面板退回引擎自报（strata）或显「—」。
+                    if (Sensor(hw, SensorType.Throughput, "Read Rate") is { } rr) diskReadBps = (diskReadBps ?? 0) + rr;
+                    if (Sensor(hw, SensorType.Throughput, "Write Rate") is { } ww) diskWriteBps = (diskWriteBps ?? 0) + ww;
                     break;
             }
         }
 
+        // B/s → MiB/s（面板按「MB/s」显示；strata 自报也是 KB/1024 折出来的同一量级）。
         return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal,
                             gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
+                            diskReadBps / 1048576.0, diskWriteBps / 1048576.0,
+                            pcieRxBps / 1048576.0, pcieTxBps / 1048576.0,
                             cpuLoad != null || memUsed != null, null);
     }
 

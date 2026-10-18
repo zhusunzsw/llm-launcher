@@ -6,6 +6,24 @@
 
 ---
 
+## 2026-10-18 — 真配置冒烟：卡片标题与大小显示的两处修正
+
+- **来源**：用户「继续」→ 用真实 `LlmLauncher/config.json`（6 引擎 / `C:\Local_Llm\models`）跑一遍冒烟
+  （此前所有界面验证都跑在临时假 config 上），顺手截一张真实界面图。代码 `e59acd1`。
+- **卡片标题改用文件名**：真实模型都在子目录，`Model.Display`（相对路径）当标题会与副标题重复，
+  且长名从右边被截断后几张卡只剩相同前缀 —— 实测 `Kvmem_NInfer` 下三张卡都显示
+  `Qwen3.8-27B/kvmem_ninfer/…`，分不出 `gsq_rco_iq3_s_dflash2_prop` / `…-Q2LynnStyle-MTP` / `Ternary-Bonsai-…`。
+  改为文件名 + 子目录（合起来仍唯一，全路径在 ToolTip）。
+- **1 MB 以下按 KB**：`strata` 引擎的"模型文件"只是 1.7 KB / 2 KB 的描述符，`FormatSize`/`SizeText` 按 MB 取整
+  显示成 `0 MB`，看着像没读到文件。两处统一为 1 MB 以下按 KB（`SizeText` 的日期后缀原先会被 KB 分支丢掉，一并修）。
+- **顺带确认无误**：`ui-state.json` 真实还原（`引擎=strata`、`模型=strata/swift-iq3_s_vision.strata` → 2 张卡、选中第 1 张）；
+  重扫描后引擎数不变；`Cyber-Strata` / `llama.cpp_CPU` / `llama.cpp_CUDA` 在模型目录下确实没有对应格式文件 →
+  状态栏与卡片条都给「未找到 *.<格式> 模型」，不是崩或空白。
+- **验证方式**：临时 WinExe 工程（`.temp/realshot`，跑完即删）反射直插 `MainForm` 私有成员，
+  逐引擎打印卡片字段与参数卡；截图用 `PrintWindow`（`AGENTS.md` 坑 5）。
+
+---
+
 ## 2026-10-18 — 主窗改版：模型卡片条 + 运行指标条 + 参数串三色
 
 - **来源**：用户「优化前端界面显示、出几个 HTML 演示看看」→ 做了 4 版单文件设计稿（`.temp/ui-preview/`，未进仓库）

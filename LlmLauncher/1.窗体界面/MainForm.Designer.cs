@@ -40,6 +40,8 @@ partial class MainForm
     /// 无预设档时两者都隐藏（不占位、不留空下拉）。</summary>
     private ComboBox      PresetCb;
     private Label         PresetLbl;
+    /// <summary>最近使用的「引擎+模型+档」组合（ui-state.json，最多 5 条），点开是菜单。</summary>
+    private Button        RecentBtn;
     private Label         LogTitleLbl;
     private Label         StatusDot;
     /// <summary>日志空态占位文案。**必须是叠在 LogBox 之上的独立 Label** —— RichTextBox 是原生控件，
@@ -133,6 +135,10 @@ partial class MainForm
         PresetCb.Location = new Point(132, 5);
         PresetCb.Width = 250;
         PresetCb.Visible = false;
+        // 最近使用：紧挨参数档下拉（382 结束），到右侧那排按钮（608 起）之间还有富余。
+        // 左锚而不是右锚——这块空间在标题词与右锚按钮组之间，缩窗时先被挤的是它，不是按钮组。
+        RecentBtn = MakeGhostButton("最近", 70);
+        RecentBtn.Location = new Point(392, 5);
         ParamBox = new RichTextBox {
             // 满宽：与 LogBox 同一条左右基准（原先 14px 内缩，导致参数井/日志井两套井边距，
             // 且两条竖滚动条右缘差 13.6px 不在同一条竖线上）。标题与按钮仍是 18/16px 内缩。
@@ -232,6 +238,7 @@ partial class MainForm
         CmdPanel.Controls.Add(CmdTitleLbl);
         CmdPanel.Controls.Add(PresetLbl);
         CmdPanel.Controls.Add(PresetCb);
+        CmdPanel.Controls.Add(RecentBtn);
         CmdPanel.Controls.Add(CopyBtn);
         CmdPanel.Controls.Add(OpenParamBtn);
         CmdPanel.Controls.Add(EnvBtn);

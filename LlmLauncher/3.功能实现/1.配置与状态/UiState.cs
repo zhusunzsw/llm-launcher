@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -21,6 +22,19 @@ public sealed class UiState
 
     /// <summary>监控窗是否置顶（常驻看的时候开）。</summary>
     [JsonPropertyName("监控窗置顶")] public bool MonitorTopMost { get; set; }
+
+    /// <summary>最近用过的「引擎 + 模型 + 参数档」组合，最近一次在最前，最多 5 条。
+    /// 只是快捷入口：某条用不了（引擎从 config 拿掉、模型文件删了）就在菜单里置灰，不清理不报错。</summary>
+    [JsonPropertyName("最近使用")] public List<Recent> Recents { get; set; } = new();
+
+    public sealed class Recent
+    {
+        [JsonPropertyName("引擎")] public string Engine { get; set; } = string.Empty;
+        /// <summary>同 <see cref="UiState.Model"/>：相对模型目录的键。</summary>
+        [JsonPropertyName("模型")] public string Model { get; set; } = string.Empty;
+        /// <summary>参数档名（空串 = 默认档）。档文件后来被删了也不影响这条记录，只是回落到默认。</summary>
+        [JsonPropertyName("档")] public string Preset { get; set; } = string.Empty;
+    }
 
     /// <summary>窗口矩形。存像素而非比例：换分辨率后由窗口自己判「还在不在屏幕上」再决定是否沿用。</summary>
     public sealed class Rect

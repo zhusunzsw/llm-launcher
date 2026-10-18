@@ -44,6 +44,10 @@ public partial class MainForm : Form
     /// --host/--port 时恒为 null（无法测速），但引擎照样在跑，标题不能因此不显示模型名。</summary>
     private string? _runningModelDisplay;
 
+    /// <summary>「最近」菜单（引擎 + 模型 + 参数档，见 UiState.Recents）：每次点开按当前记录重建。
+    /// 最多 5 条，不值得缓存；重建才能立刻反映刚启动的那一次。</summary>
+    private readonly ContextMenuStrip _recentMenu = new() { Font = UiFont };
+
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
     private Engine? _selEngine;
@@ -101,6 +105,7 @@ public partial class MainForm : Form
             _presetPick[_selModel.Path] = CurrentParamPath();   // 记住本会话的选择，切回来还在
             ReloadParam();
         };
+        RecentBtn.Click               += OnRecentClick;
         StartBtn.Click                += OnStartClick;
         StopBtn.Click                 += OnStopClick;
         CopyBtn.Click                 += OnCopyClick;
@@ -328,6 +333,75 @@ public partial class MainForm : Form
         if (string.IsNullOrWhiteSpace(key)) return null;
         var full = Path.Combine(_cfg.Current.ModelDir, key.Replace('/', Path.DirectorySeparatorChar));
         return File.Exists(full) ? full : null;
+    }
+
+    // ---------------- 最近使用（引擎 + 模型 + 参数档） ----------------
+
+    /// <summary>启动成功后把当前组合记到最前（同一组合只留一条，最多 5 条）。
+    /// 记的是**真正启动过的**组合，不是「点过几次下拉」—— 否则一堆没跑起来的组合会把有用的挤掉。</summary>
+    private void RememberRecent()
+    {
+        if (_selEngine == null || _selModel == null) return;
+        var preset = PresetCb.Visible && PresetCb.SelectedIndex > 0 && PresetCb.SelectedItem is string tag
+            ? tag : string.Empty;
+        var key = ConfigService.ModelKey(_cfg.Current.ModelDir, _selModel.Path);
+
+        _ui.Recents.RemoveAll(r => r.Engine == _selEngine.Name && r.Model == key && r.Preset == preset);
+        _ui.Recents.Insert(0, new UiState.Recent { Engine = _selEngine.Name, Model = key, Preset = preset });
+        while (_ui.Recents.Count > 5) _ui.Recents.RemoveAt(_ui.Recents.Count - 1);
+        _ui.Save(_cfg.AppRoot);
+    }
+
+    /// <summary>点「最近」弹菜单。用不了的条目置灰留在原位，不静默清理：
+    /// 引擎被从 config.json 拿掉、模型文件被删都是「暂时」的事，用户把东西放回去就能点。</summary>
+    private void OnRecentClick(object? s, EventArgs e)
+    {
+        _recentMenu.Items.Clear();
+        if (_ui.Recents.Count == 0)
+            _recentMenu.Items.Add(new ToolStripMenuItem("（启动过一次后，这里记住最近 5 组）") { Enabled = false });
+
+        foreach (var r in _ui.Recents)
+        {
+            var engine = _engines.Find(en => en.Name == r.Engine);
+            var modelPath = PathFromModelKey(r.Model);
+
+            var item = new ToolStripMenuItem();
+            if (engine == null)
+            {
+                item.Text = $"{r.Engine} · （引擎已不在配置里）";
+                item.Enabled = false;
+            }
+            else if (modelPath == null)
+            {
+                item.Text = $"{engine.Display} · {r.Model}（模型文件已不在）";
+                item.Enabled = false;
+            }
+            else
+            {
+                item.Text = engine.Display + " · " + Path.GetFileNameWithoutExtension(modelPath)
+                          + (r.Preset.Length > 0 ? " · " + r.Preset : string.Empty);
+                var pick = r;                       // 闭包捕获：循环变量在 C# 里已是每轮新变量，这里显式取一份更清楚
+                item.Click += (_, _) => ApplyRecent(pick, modelPath);
+            }
+            _recentMenu.Items.Add(item);
+        }
+
+        _recentMenu.Show(RecentBtn, new Point(0, RecentBtn.Height));
+    }
+
+    /// <summary>切到记录里的组合：先走既有的 RestoreSelection（会级联刷模型列表与参数卡），再补参数档。
+    /// 档文件后来被删了 → 回落到默认档，而不是报错。</summary>
+    private void ApplyRecent(UiState.Recent r, string modelPath)
+    {
+        RestoreSelection(r.Engine, modelPath);
+        if (_selModel == null) return;
+
+        var idx = r.Preset.Length == 0 ? 0 : _presetTags.IndexOf(r.Preset) + 1;   // 0 = 默认档
+        if (idx < 0 || idx >= PresetCb.Items.Count) idx = 0;
+        _presetPick[_selModel.Path] = string.Empty;   // 以这条记录为准，覆盖该模型上次的会话记忆
+        PresetCb.SelectedIndex = idx;                 // → SelectedIndexChanged：写 _presetPick + ReloadParam
+
+        SetStatus($"已切到「{_selModel.Display}」" + (idx > 0 ? $" · 参数档 {r.Preset}" : string.Empty), DimC);
     }
 
     // ---------------- 选引擎 → 刷模型 ----------------
@@ -643,6 +717,7 @@ public partial class MainForm : Form
                    LaunchProbe.FindApiKey(args));
             _kvCapacity = null;   // 新一代运行：容量行重新等（上一代的容量不适用于新进程）
             _runningModelDisplay = _selModel.Display;
+            RememberRecent();     // 真跑起来了才记「最近」，失败的组合不进菜单
 
             SetRunning();
             SetStatus("运行中", COk);

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：03ba4d3（新增「最近」菜单、日志等级过滤与跳错误；§3/§4/§5.1/§6/§9/§10 已同步）
+> 校对：70ca1c4（模型卡片条 + 运行指标条 + 参数串三色；§1/§2/§3/§3.1/§3.2/§4 已同步）
 
 ## 0. 一句话
 
@@ -13,7 +13,7 @@
 | 属性 | 值 |
 |---|---|
 | `Text` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
-| `ClientSize` | `1020×640` |
+| `ClientSize` | `1020×720`（改造后：选择区 130 + 命令卡 212 + 底栏 56 = 398 固定高，余下给日志） |
 | `MinimumSize` | `820×600` |
 | `StartPosition` | `CenterScreen` |
 | DPI 感知 | `PerMonitorV2`（`Program.cs` 的 `Application.SetHighDpiMode`） |
@@ -33,7 +33,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 | 面板 | Dock | 高度 | 内容 |
 |---|---|---|---|
-| `SelectPanel` | `Top` | 48 | ① 引擎 / ② 模型选择 |
+| `SelectPanel` | `Top` | 130 | ① 引擎 + ② **模型卡片条**（原来 48 高、只放两个下拉） |
 | `CmdPanel` | `Top` | 212 | ③ 参数卡 |
 | `LogPanel` | `Fill` | 余下 | ④ 日志 |
 | `BottomPanel` | `Bottom` | 56 | ④ 操作按钮 + 状态 |
@@ -61,7 +61,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 |---|---|---|---|
 | ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：重读 `config.json` → 引擎 → 模型；**并保留原引擎/模型选择** |
 | ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
-| ② 模型 | `ModelLbl` `ModelCb` | Label + ComboBox | 只列**当前引擎格式**的模型；显示 `Model.Display`（相对模型根的路径，重名文件可区分） |
+| ② 模型 | `ModelCards` | **`ModelCardStrip`**（`MainForm.cs` 里的嵌套 `Panel`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 显示名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
@@ -70,6 +70,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
+| ④ | `MetricsBar` + `MTpsK` `MTpsV` `MPfK` `MPfV` `MDraftK` `MDraftV` | Panel + Label ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**，高 34）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从主窗自己的 `LiveGenParser` 快照取，未运行或没有新鲜读数一律 `—`。见 §3.2 |
 | ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只决定「显示哪些行」，**不清空缓冲**；切过滤按缓冲整体重画，所以缓冲行号与可见行号分开记账（`_logLines` / `_logView`），`ClearLog()` 两处一起清。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「引擎输出会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**（裁切后按缓冲整体重画，见 §6.2）。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
@@ -83,6 +84,44 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 `StatusLbl` 占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
 排在启停之后、离状态行最近的一档，不与启动前的选择动作混在一起。
 **启动与停止互斥**（测速、网页对话：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点）。
+
+### 3.1 模型卡片条（`ModelCardStrip`）
+
+原来是一个 `ComboBox`：不点开只看得到名字。而「选哪个模型」是整屏风险最高的决定（选错 = 显存爆或跑不起来），
+格式 / 大小 / 有几个参数档恰恰是**点之前**就得看见的三件事。所以换成横向卡片条。
+
+| 项 | 值 |
+|---|---|
+| 卡片尺寸 | 236×72，间距 8 —— 尺寸**按 96 DPI 写** |
+| 缩放 | 绘制与命中判定一律过 `Px(v) = round(v × DeviceDpi / 96)`。`AutoScaleMode.Dpi` 只缩控件外框，**不会缩自绘内容**；少了 `Px` 就是字变大卡不变大、字被裁 |
+| 卡上内容 | 标题 = `Model.Display`；副标题 = **相对模型目录的子目录**（模型就在模型目录根下时不写 —— 写文件名等于把标题重复一遍）；底行 = 格式徽章 + 大小 + `N 档参数`／「仅默认档」 |
+| 空态 | `EmptyText`：未选引擎写「先选择引擎」，选了引擎但一个模型都没有写「该引擎下没有 *.<格式> 模型」；此时整条 `Enabled = false` |
+| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条 |
+
+**索引即模型索引**：卡片按 `_models` 同序生成，`SelectedIndex` 直接当 `_models` 下标用（`OnModelChanged` 只有这一条映射）。
+所以卡片列表一变（换引擎、重新扫描）就整批重给：`SetCards(cards)` 一律**全不选**（旧下标对新列表没有意义）；
+`RestoreSelection` 把「上次选的模型」换算成下标再给回去，与手工点一次卡走同一条路径。
+
+**`SelectedIndex` setter 同值短路**：`RefreshAll()` 会用同样的下标重给一遍卡片，不短路就会连带白读一次参数文件。
+
+> **Designer 序列化**：`SelectedIndex` / `EmptyText` 是运行期状态、不是设计期属性，必须标
+> `[DesignerSerializationVisibility(Hidden)]` —— 否则 WinForms 分析器按「公开可写属性」检查时报 `WFO1000`，**编译直接失败**。
+
+### 3.2 运行指标条（`MetricsBar`）
+
+日志标题行**下面**一条 34 高的条，三组读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）。
+数据源是主窗**自己**的一份 `LiveGenParser`（不是监控窗那份），由 `OnLogLine` 在**日志落盘之后**顺带 `Feed` ——
+于是指标条与监控窗/测速窗吃的是同一族正则，判据只有一份（见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
+
+- **每秒刷一次**（`_metricsTimer`，1s）：锁内取一次快照 → 写 label 文本；文本与上次相同就直接返回（`SetMetric` 短路）。
+- **没有实时读数一律写 `—`**：`_launch.IsRunning` 为假、新鲜度不是 `Live`、**或者这条读数已经超过 6 秒没更新**
+  （`MetricStaleAfter`），三者占一个就写 `—` 转暗色；全通过才写 `{v:0.0} tok/s` / `{v:0} %` 转绿。
+  **绝不把上一趟的值留在屏幕上冒充实时** —— 新鲜度只说明「最后是从哪种行读到的」（实时行 / 请求末行），
+  **不说明「多久以前」**：生成一停，tok/s 几秒后照样是 `Live` 但早已过期。窗口取 6s，与监控窗的 `StaleAfter` 同口径。
+  draft 与 prefill 同一行到达，共用 `PrefillAt`（解析器只有这一个时刻）。
+- **换引擎 / 每次启动都重置解析器**：`new LiveGenParser(IsLlamaFamily)` —— 不重置就是拿上一族的解析器去读新引擎的行。
+- **线程**：跨线程只有两个入口 —— `OnLogLine`（后台线程）喂行、UI 线程读快照，两边走同一把 `_liveGate` 锁；
+  **替换解析器实例也在锁里**。
 
 ## 4. 参数卡（`UpdateParamCard`）
 
@@ -111,6 +150,11 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
    否则 → `（无同名 .txt → 启动时使用引擎默认参数）` + 默认参数。
 4. 环境变量（`GetModelEnv`，与启动时注入的是**同一份**）。
 5. 警告（**无条件渲染** —— 读失败时 `SourceFile` 清空但 `Warnings` 有内容）。
+
+**参数串三色**（`ColorArgs`）：那行 token 串按类型染色 —— **开关**（`-` 开头且第二个字符是字母或又一个 `-`）蓝、
+**路径**（含 `\` `/` 或 `X:`）绿、其余（数值 / 枚举）正文色。`-1` 这类负数**不是**开关。
+染色起点必须定在 `参数文件:` **之后**：首行「将执行」预览里带着同一串 token，
+按整篇查找会把上面那段元信息行也一起染了（已踩过）。
 
 ## 5. 事件
 

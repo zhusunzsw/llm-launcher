@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：067a9dd（新增 §1.3 一次性显存探测 `SystemSampler.ProbeVram`）
+> 校对：70ca1c4（新增 §5 末段：主窗自己那条运行指标条及其陈旧口径）
 
 ## 0. 一句话
 
@@ -337,6 +337,11 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 
 底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，
 `StatusLbl` 占余下宽度。
+
+**主窗自己的那条指标条**（`MetricsBar`，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）：主窗也从 `OnLogLine` 喂
+**自己的一份** `LiveGenParser`，每秒把 解码 / prefill / draft 命中 三格刷新到日志区顶上那条小条上。
+**故意不复用监控窗的解析器** —— 监控窗可开可不开，而主窗这条要一直在；两边各自吃同一批日志行、各自读快照，谁也不依赖谁。
+读写规则与面板一致（没有实时读数就 `—`，不把上一趟的值冒充实时），但没有面板那套陈旧转灰与小字来路（这条没有小字行）。
 
 ## 6. 验证方法
 

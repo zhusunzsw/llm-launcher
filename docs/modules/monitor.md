@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：cbb016d（首 token 延迟 / 峰值 / 窗口置顶与几何记忆 / 内存改用 Available）
+> 校对：067a9dd（新增 §1.3 一次性显存探测 `SystemSampler.ProbeVram`）
 
 ## 0. 一句话
 

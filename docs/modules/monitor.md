@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：34c2ae8（磁盘/PCIe 改本机采样，§1.1 与 §4 已重写）
+> 校对：cbb016d（首 token 延迟 / 峰值 / 窗口置顶与几何记忆 / 内存改用 Available）
 
 ## 0. 一句话
 
@@ -68,6 +68,13 @@ public readonly record struct Snapshot(
 > **CPU 温度 / 功耗额外加 `> 0` 守卫**：PawnIO 不通时 LHM 返回 **0 而非 null**。
 > 这是本项目「null 不用 0 顶替」规则的唯一例外补丁。
 
+### 1.2 内存「可用」
+
+LHM 的 `Total Memory` 节点给 `Memory Used` 与 `Memory Available` 两个 `Data` 传感器（单位 GB）。
+`Snapshot.MemAvailGb` 直接取 Available —— 那是 Windows 的「可用」（含 standby），
+比 `总量 − 已用` 更贴近任务管理器那一栏；拿不到时面板才退回相减。
+`MemTotalGb` 在 LHM 不给总量时用 `Used + Available` 拼出来。
+
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
 数据源是**引擎控制台行**（`LauncherService.LogLine`，后台线程），不额外开 HTTP 轮询。
@@ -88,6 +95,7 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 |---|---|
 | `TokSPerSec` / `TokSFreshness` / `TokSAt` | 实时生成速度（tok/s）+ 新鲜度 + 时刻 |
 | `PrefillTokSPerSec` / `PrefillFreshness` / `PrefillAt` / `PrefillTokens` | prefill 速度 + 新鲜度 + 时刻 + token 数 |
+| `PrefillMs` | **首 token 延迟**（毫秒）。与上两者同源同行，共用 `PrefillFreshness`/`PrefillAt` |
 | `DraftPct` / `DraftAccepted` / `DraftGenerated` / `DraftFreshness` | 投机接受率与计数 |
 
 **新鲜度**（`Freshness`）：
@@ -105,9 +113,9 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 | llama | 实时 tok/s | `n_gen\s*=\s*(\d+),\s*tg\s*=\s*([\d.]+)\s*t/s,\s*tg_3s\s*=\s*([\d.]+)\s*t/s` |
 | llama | draft 接受 | `draft acceptance\s*=\s*([\d.]+)\s*\(\s*([\d,]+)\s*accepted\s*/\s*([\d,]+)\s*generated\s*\)` |
 | llama | draft 计数 | `accepted\s+(\d+)/(\d+)\s+draft tokens` |
-| llama | prefill | `prompt eval time\s*=\s*[\d.]+\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)` |
+| llama | prefill + 首 token | `prompt eval time\s*=\s*([\d.]+)\s*ms\s*/\s*([\d,]+)\s*tokens\s*\(\s*[\d.]+\s*ms per token,\s*([\d.]+)\s*tokens per second\)`（组 1 = 毫秒，组 2 = token，组 3 = token/s） |
 | Strata | 实时 tok/s | `\[strata\]\s.*?\d[\d,]*\s+of max\s+\d[\d,]*\s+tokens,\s+([\d.]+)\s+tok/s` |
-| Strata | prefill | `\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+[\d.]+\s+ms\s+total\s+[\d.]+\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s` |
+| Strata | prefill + 首 token | `\[strata\]\s+request prompt\s+(\d[\d,]*)\s+cached\s+(\d[\d,]*)\s+output\s+\d[\d,]*\s+prompt_read\s+([\d.]+)\s+ms\s+total\s+([\d.]+)\s+ms\s+prefill\s+([\d.]+)\s+tok/s\s+decode\s+[\d.]+\s+tok/s`（组 3 = `prompt_read` 毫秒） |
 | NInfer | decode | `\|\s*decode\s+([\d.]+)\s*tok/s` |
 | NInfer | prefill | `\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)` |
 | NInfer | mtp 接受 | `mtp accepted\s+([\d,]+)/([\d,]+)` |
@@ -117,6 +125,11 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 > 无歧义的 `N of max M tokens, X tok/s`。`done:` 行（`[strata] done: 120 tokens in 10 s (20.0 tok/s)`）
 > **故意不匹配** —— 它没有 `of max` 结构，是全程均值而非瞬时窗口，命中会覆盖掉最后一条实时读数。
 > Strata 的 prefill token 数取 `prompt − cached`（缓存命中部分没被重新处理，与 llama.cpp 口径一致）。
+
+**首 token 延迟（`PrefillMs`）就是 prefill 那一行里的毫秒数**，不需要新数据源：
+llama.cpp 取 `prompt eval time = 412.16 ms`、Strata 取 `prompt_read 5472 ms`（`total` 是整个请求，不取）。
+NInfer 的窗口行只有「速率 + token 数」，用 `tokens / tok/s × 1000` 折算 —— 同一批 token 的吞吐 × 数量，
+与两族同口径。三族都是**请求粒度**，所以新鲜度跟着 prefill 走（多为 `LastRequest`）。
 
 > ⚠️ **不 `^` 锚定**：引擎行带时间戳 + 级别前缀（`2026-10-08 09:55:13.353  INFO  …`），
 > 锚定会**静默失配**。数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`。
@@ -189,6 +202,9 @@ public readonly record struct Snapshot(
 | 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
 | PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 非 strata 只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**） |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
+| prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
+| 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM |
+| 内存 note | `余 X GB` 优先取 LHM 的 `Memory Available`（Windows 的可用内存，含 standby），拿不到才 `总量 − 已用` |
 
 **瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
 标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,28, 高 26) + `Bar`(12, `值底+8`，**高 = 瓷砖剩余高度**)
@@ -258,14 +274,14 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | 瓷砖 | 实时 | 陈旧 |
 |---|---|---|
 | 实时 tok/s | 绿 | 灰 + `上次` |
-| prefill | 绿 / `CInfo` | 灰 + `上次` / `CInfo` + `上一请求 · N tok` |
+| prefill | 绿 / `CInfo` | 灰 + `上次` / `CInfo` + `上一请求 · 首 token 5.5 s · N tok` |
 | draft 命中 | 绿 | 灰 + `上次` / `CInfo` + `上一请求 · a/g` |
 
 曲线（`SetBar`）**保留时间轴但值归零**：有读数却非实时（停下 / 过期 / 服务已停）就喂 `0`，
 线落到基线继续走；只有「从没读到过」才是 null（记断点）—— 否则会平白画出一条「一直是 0」的假线。
 数值行留旧数、曲线归零是刻意的：两者口径不同，一个说「上次测到多少」，一个说「这一秒没在生成」。
 
-**限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`1,177 tok` 放 note。
+**限定词放小字行**：数值行只放 `{p:F1} tok/s` / `{d:F1} %`，`上一请求 · 101/102`、`首 token 5.5 s · 1,177 tok` 放 note。
 数值行加长会被 `AutoEllipsis` 截成 `99.0 %（上一请...`。
 
 **不报「空闲 X %」补数**：占用率瓷砖的 note 恒为 `—`，不再显示 `100 - load` 的余量（用户 2026-10-17：
@@ -276,9 +292,24 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 **存活时间**读 `_launch.Uptime`（`LauncherService.StartedAt`），**面板不自己数秒**。
 运行中 → 绿色 `Fmt(up)` + note `启动于 {st:HH:mm:ss}`；未运行 → `—` + note `服务未运行`。
 
-**副标题**（诚实措辞）：`s.CpuTempC == null && s.CpuPowerW == null` 时追加
+**副标题**（诚实措辞）：`s.CpuTempC == null || s.CpuPowerW == null`（任一缺失，PawnIO 半通时只缺一个）时追加
 `" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`；第三路不可用时再追加
-`" · 该引擎不提供 /metrics，状态与 PCIe 等读数不可用"`。
+`" · 该引擎不提供 /metrics，模型状态等引擎读数不可用"`（磁盘/PCIe 已由本机采样，不再算在这里面）。
+
+### 4.3 窗口状态（置顶 / 位置记忆）
+
+监控窗是「开着看」的常驻面板，所以两个开关放进**右键菜单**（`ContextMenuStrip`，在
+`MonitorForm.Designer.cs` 里建控件，行为接线在 `MonitorForm.cs` 的 ctor）：`窗口置顶`（`CheckOnClick`，
+直接写 `TopMost`）与 `重置窗口位置`（回默认 `ClientSize` 并居中于父窗）。
+不再加一排按钮 —— 会挤掉曲线高度，而这两个开关一辈子点不了几次。
+
+位置/大小/置顶存 `ui-state.json`（`UiState.MonitorWindow` 的 `{x,y,w,h}` + `UiState.MonitorTopMost`），
+在 `FormClosed` 里写、ctor 里还原：**只有矩形与某块屏幕的 `WorkingArea` 相交才沿用**，
+否则（改了分辨率、拔了副屏）老老实实回 `CenterParent` —— 否则窗口会跑到看不见的地方，且用户无法自愈。
+最小化时 `Bounds` 是屏外值，取 `RestoreBounds`。
+
+`MonitorForm` 因此多收两个实参（`UiState ui`、`string appRoot`），由 `MainForm.OnMonitorClick` 传
+`_ui` 与 `_cfg.AppRoot`。
 
 ## 5. 主窗接线
 
@@ -287,6 +318,8 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 `_selEngine?.ModelFormat ?? string.Empty` 传给 `MonitorForm` —— 引擎族决定解析哪一族实时格式串；
 未启动时按当前下拉选中的引擎给，够用 —— **面板起来后引擎重启也不换族**（用户重开面板即可）。
 `LogBox.Lines` 作为 `existingLog` 快照先喂一遍（tok/s 行约每 3s 一条，不预热就白等一个周期）。
+
+第 6、7 个实参是 `UiState` 与 `AppRoot`（窗口几何/置顶的读写，见 §4.3）。
 
 **端点工厂**（第 5 个实参）：读 `_benchSnapshot` 的 `Host`/`Port`/`ApiKey` —— 那是启动成功那一刻
 定格的快照（与测速口径同一个来源，见 [`bench.md`](bench.md)），进程一退就置 `null`。
@@ -322,6 +355,8 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
 | PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
+| 首 token 延迟恒不显示 | llama.cpp 只在**请求结束行**打 `prompt eval time`；Strata 的 `request` 末行要 `STRATA_REQUEST_LINES=1` 才打（否则整族都拿不到）；NInfer 要同一行里既有 `prefill X tok/s` 又有 `(N tok)` |
+| 峰值小字行一直空 | 该格本窗口还没读到过值（`_peak` 只在拿到读数时增长），或温度/功耗本身就没读通 |
 | 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |
 | 缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`；必须真实屏幕抓图复现，`PrintWindow` 抓不到 |
 

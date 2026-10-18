@@ -6,6 +6,30 @@
 
 ---
 
+## 2026-10-17 — 监控窗四项增强：首 token 延迟、峰值小字、窗口置顶与几何记忆、内存可用值
+
+- **来源**：用户问监控窗还能加什么，我列了优先清单（TTFT、峰值、置顶+几何、三处小修），用户原话「可以，按你的想法来」；
+  同时否掉了「每秒采样落 CSV」（原话「每秒采样落 CSV 就不用了」）。
+- **改动一 · 首 token 延迟（TTFT）**：数据本来就随 prefill 那一行走（`prompt eval time = 412.16 ms / 2410 tokens`），
+  但旧正则用 `[\d.]+` 把毫秒空匹配掉了。`LiveGenParser` 新增 `PrefillMs`，两条正则改捕获毫秒（组序相应后移），
+  NInfer 用 `tokens / prefillTokPerSec * 1000` 推；面板把 prefill 瓷砖的小字改成「上一请求 · 首 token 412 ms · 2,410 tok」。
+  ≥1 s 时写秒（`5.5 s`），否则毫秒。
+- **改动二 · 峰值**：`MonitorForm` 加 `_peak[16]`，温度/功耗/显存/GPU 功耗四格的小字追加「峰 22 W」这类读数。
+  只在真读到值时增长，所以「本窗口还没采样」时那一段是空的（`Append` 不留孤立分隔点）。
+- **改动三 · 窗口置顶 + 位置记忆**：右键菜单两项（`窗口置顶` 勾选、`重置窗口位置`），不进按钮行——会挤掉曲线高度。
+  几何/置顶存 `ui-state.json` 的 `监控窗` / `监控窗置顶`，`FormClosed` 写、ctor 还原，**还原前先判矩形是否仍落在某块屏幕**，
+  否则回 `CenterParent`（改分辨率、拔副屏时窗口不会跑到看不见又没法自愈）。`MonitorForm` 多收 `UiState`/`AppRoot` 两实参。
+- **改动四 · 三处小修**：① PCIe 小字行单向缺失时也能显示（原来 rx 为 null 就连 tx 一起丢）；
+  ② 副标题 hint 的 `&&` 改 `||`（温度或功耗只要缺一个就该提示，原来两个都缺才提示）；
+  ③ 内存「余」直接用 LHM 的 `Memory Available`（Windows 口径，含 standby，贴近任务管理器），拿不到才退回 `总量−已用`。
+- **实测**（临时控制台工程引用 `LlmLauncher.dll` + LibreHardwareMonitorLib 0.9.6，用完即删）：
+  PREFILL note = `上一请求 · 首 token 412 ms · 2,410 tok`；VRAM note = `余 14.6 GB · 峰 1.3 GB`、GPUP = `峰 22 W`；
+  MEM = `13.1 / 95.6 GB` + `余 82.5 GB`；PCIE note = `↑5.4 · ↓37.8 MB/s`；菜单勾选后 `TopMost` 跟随；
+  预置 `{x:120,y:140,w:820,h:830}` 后构造，`Bounds` 还原一致，`ui-state.json` 落盘含 `"监控窗"` 与 `"监控窗置顶"`。
+  自检新增三条 Check（llama 412.16 ms / strata 5472 ms / ninfer 1177 tok ÷ 235.9 tok/s）。
+- **坑**：引用 `LlmLauncher.exe` 报 `PE image does not have metadata`（apphost 是原生壳），验证工程必须引用 `LlmLauncher.dll`。
+- **文档**：`docs/modules/monitor.md` §1.2/§2/§4/§4.3/§5/§7，`docs/reference/config.md` §5，`docs/ui/aux-forms.md` §3。
+
 ## 2026-10-17 — 磁盘 / PCIe 吞吐改本机采样（不再等引擎起来）
 
 - **来源**：用户原话「你再看一下我们的监控窗体里的磁盘和pcie只能等引擎起起来才能监控吗，strata是怎么实现的，

@@ -109,12 +109,18 @@
 
 ## 3. `MonitorForm` —— 性能监控窗
 
-**构造签名**：`MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog, Func<(string Host, int Port, string? ApiKey)?> endpoints)`
+**构造签名**：`MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog, Func<(string Host, int Port, string? ApiKey)?> endpoints, UiState ui, string appRoot)`
 —— `isLlamaFamily` 决定 `LiveGenParser` 走哪族规则（同一个 `Engine.IsLlamaFamily`，不另判）；
 `existingLog` 是主窗当前日志快照
 （先喂一遍，tok/s 行约每 3s 一条，不预热就白等一个周期）；
 `endpoints` 是**每次刷新现取**的端点工厂（不传死值）—— 引擎重启换端口后不会继续连旧服务，
-未启动 / 参数里没有 `--host`/`--port` 时返回 `null`，面板就只显示硬件那半。
+未启动 / 参数里没有 `--host`/`--port` 时返回 `null`，面板就只显示硬件那半；
+`ui`/`appRoot` 用来读写窗口几何与置顶（存 `ui-state.json`）。
+
+**右键菜单**只有两项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）与 `重置窗口位置`。
+位置/大小/置顶在 `FormClosed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、
+拔了副屏就回 `CenterParent`，否则窗口会跑到看不见又没法自愈）。详见
+[`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
 窗体 `ClientSize = 900×760`、`MinimumSize = 760×798`，**3 列 × 8 行共 16 块瓷砖**
 （行 0 是跨三列的「模型状态」横幅，Absolute 88px）。布局与线程模型详见

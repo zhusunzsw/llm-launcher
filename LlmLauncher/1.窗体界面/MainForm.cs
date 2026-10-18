@@ -49,6 +49,14 @@ public partial class MainForm : Form
     private Engine? _selEngine;
     private Model?  _selModel;
     private Param?  _selParam;
+    // ---------------- 参数档（同一模型的几套 .txt）----------------
+    // 默认档 = 模型同名 .txt（Model.ParamPath）；预设档 = 同目录 `模型名.档名.txt`。
+    // 参数文件仍然只读：这里只是「选读哪一个」，不提供任何写回。
+    private readonly List<string> _presetTags = new();                      // 当前模型的预设档名（已排序）
+    private readonly Dictionary<string, string> _presetPaths = new();        // 档名 → .txt 绝对路径
+    private readonly Dictionary<string, string> _presetPick = new();         // 模型路径 → 选中的档（空串 = 默认档）
+    private bool _presetFilling;                                            // 下拉回填中，别把回填当用户操作
+
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
     private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
@@ -87,6 +95,12 @@ public partial class MainForm : Form
         RefreshBtn.Click              += (_, _) => RefreshAll();
         EngineCb.SelectedIndexChanged += (_, _) => OnEngineChanged();
         ModelCb.SelectedIndexChanged  += (_, _) => OnModelChanged();
+        PresetCb.SelectedIndexChanged += (_, _) =>
+        {
+            if (_presetFilling || _selModel == null) return;
+            _presetPick[_selModel.Path] = CurrentParamPath();   // 记住本会话的选择，切回来还在
+            ReloadParam();
+        };
         StartBtn.Click                += OnStartClick;
         StopBtn.Click                 += OnStopClick;
         CopyBtn.Click                 += OnCopyClick;
@@ -332,6 +346,7 @@ public partial class MainForm : Form
         foreach (var m in _models) ModelCb.Items.Add(m.Display);
         ModelCb.SelectedIndex = -1;
         ModelCb.Enabled = _models.Count > 0;
+        FillPresets();                       // _selModel 已清空 → 下拉隐藏
 
         if (_selEngine == null)       SetStatus("请选择引擎");
         else if (_models.Count == 0)  SetStatus($"「{_selEngine.Display}」下未找到 *.{_selEngine.ModelFormat} 模型");
@@ -356,6 +371,7 @@ public partial class MainForm : Form
             catch { /* 取不到就留空，参数卡少显示一行而已 */ }
         }
 
+        FillPresets();                       // 换模型 = 换一整套档位，必须在读参数之前
         ReloadParam();
         SetRunning();
 
@@ -368,6 +384,62 @@ public partial class MainForm : Form
         }
     }
 
+    /// <summary>列当前模型的参数档并回填上次的选择。没有预设档就把下拉整个隐藏 ——
+    /// 大多数模型只有一个同名 .txt，常驻一个只有一个选项的下拉只是噪声。</summary>
+    private void FillPresets()
+    {
+        _presetFilling = true;
+        PresetCb.Items.Clear();
+        _presetTags.Clear();
+        _presetPaths.Clear();
+
+        if (_selModel != null)
+        {
+            var dir = Path.GetDirectoryName(_selModel.Path) ?? string.Empty;
+            var baseName = Path.GetFileNameWithoutExtension(_selModel.Path);
+            try
+            {
+                // `模型名.*.txt`：注意真实文件是 `X.gguf` 配 `X.txt`（换扩展名），
+                // 所以档位形如 `X.低显存.txt`，而不是 `X.gguf.低显存.txt`。
+                foreach (var f in Directory.EnumerateFiles(dir, baseName + ".*.txt"))
+                {
+                    var name = Path.GetFileName(f);
+                    var tag = name.Substring(baseName.Length + 1, name.Length - baseName.Length - 5);
+                    if (tag.Length == 0) continue;
+                    _presetPaths[tag] = f;
+                    _presetTags.Add(tag);
+                }
+            }
+            catch { /* 目录读不动 → 当作没有预设档，不提示（参数卡里仍显示默认档） */ }
+            _presetTags.Sort(StringComparer.OrdinalIgnoreCase);
+        }
+
+        PresetCb.Items.Add("默认");
+        foreach (var tag in _presetTags) PresetCb.Items.Add(tag);
+        PresetLbl.Visible = PresetCb.Visible = _presetTags.Count > 0;
+
+        var want = _selModel != null && _presetPick.TryGetValue(_selModel.Path, out var v) ? v : string.Empty;
+        var idx = 0;
+        if (want.Length > 0)
+        {
+            foreach (var kv in _presetPaths)
+                if (kv.Value == want) { idx = PresetCb.Items.IndexOf(kv.Key); break; }
+        }
+        PresetCb.SelectedIndex = idx < 0 ? 0 : idx;
+
+        _presetFilling = false;
+    }
+
+    /// <summary>当前生效的参数文件路径：选了预设档就是那个文件，否则模型同名 .txt（可能为空）。
+    /// 档文件在选完之后被删掉时退回默认档 —— 与 ReloadParam 每次启动前重读的口径一致。</summary>
+    private string CurrentParamPath()
+    {
+        if (_selModel == null) return string.Empty;
+        if (PresetCb.SelectedItem is string tag && _presetPaths.TryGetValue(tag, out var path) && File.Exists(path))
+            return path;
+        return _selModel.ParamPath;
+    }
+
     /// <summary>重读当前选中模型的同名 .txt 并刷新参数卡。**唯一的读取入口**：
     /// 选中模型、启动前各调一次。参数文件在记事本里改完就点「启动」是最常见的用法，
     /// 若只在选中模型时读一次，改完不重选模型就会用**旧参数**启动 ——
@@ -376,7 +448,7 @@ public partial class MainForm : Form
     {
         _selParam = _selEngine != null && _selModel != null
             ? _ps.Read(
-                _selModel.ParamPath,          // 无同名 .txt 时为空 → 返回 HasFile = false
+                CurrentParamPath(),           // 选了预设档就是那个文件；都没有时为空 → HasFile = false
                 _cfg.Current.ModelDir,
                 _cfg.Current.TemplateDir,
                 _selEngine)                   // 契约：整个 Engine（用于剔除 exe 名与模型参数）
@@ -481,6 +553,25 @@ public partial class MainForm : Form
         ? s
         : s[..400] + "\n…（已截断；完整命令见主窗「启动命令」区，可复制）";
 
+    /// <summary>启动前的显存预算提示：**权重文件大小** vs 当前显存余量。只提示不拦截 ——
+    /// 比的是权重，KV 缓存与计算缓冲没有可靠的本地估算来源（层数/头数/GQA 都在引擎里、参数文件也不保证写全），
+    /// 所以措辞只说「权重放不放得下」，不说「跑不跑得起来」。读不到显卡时返回空串，绝不让这个检查挡住启动。</summary>
+    private string VramBudgetNote()
+    {
+        if (_selModel is not { SizeBytes: > 0 }) return string.Empty;
+        if (SystemSampler.ProbeVram() is not { } v) return string.Empty;
+
+        var modelGb = _selModel.SizeBytes / 1073741824.0;
+        var freeGb  = v.FreeMib / 1024.0;
+        var totalGb = v.TotalMib / 1024.0;
+        var verdict = modelGb > totalGb
+            ? "比整张卡还大，必须把一部分层 offload 到内存（-ngl）"
+            : modelGb > freeGb
+                ? "超出当前余量，多半要分层 offload（-ngl）才放得下"
+                : "权重放得下（不含 KV 缓存与计算缓冲）";
+        return $"显存预检：模型 {modelGb:0.00} GB ｜ 显存 {freeGb:0.00} GB 余 / {totalGb:0.00} GB 共 — {verdict}\n\n";
+    }
+
     private void OnStartClick(object? s, EventArgs e)
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
@@ -527,9 +618,10 @@ public partial class MainForm : Form
         }
 
         var portNote = portOverride is { } po ? $"⚠ 已改用端口 {po}（原端口被占用）\n\n" : string.Empty;
+        var vramNote = VramBudgetNote();
 
         var ans = MessageBox.Show(
-            $"即将执行：\n\n{Clip(cmd)}\n\n{envNote}参数来源：{src}\n\n{portNote}确认启动？",
+            $"即将执行：\n\n{Clip(cmd)}\n\n{envNote}参数来源：{src}\n\n{vramNote}{portNote}确认启动？",
             "确认启动", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
         if (ans != DialogResult.Yes) return;
 

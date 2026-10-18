@@ -36,6 +36,10 @@ partial class MainForm
     private Label         EngineLbl;
     private Label         ModelLbl;
     private Label         CmdTitleLbl;
+    /// <summary>参数档选择：模型同名 .txt 是「默认档」，旁边 `模型.xxxx.txt` 是各预设档。
+    /// 无预设档时两者都隐藏（不占位、不留空下拉）。</summary>
+    private ComboBox      PresetCb;
+    private Label         PresetLbl;
     private Label         LogTitleLbl;
     private Label         StatusDot;
     /// <summary>日志空态占位文案。**必须是叠在 LogBox 之上的独立 Label** —— RichTextBox 是原生控件，
@@ -122,6 +126,13 @@ partial class MainForm
         ConfigBtn = MakeGhostButton("打开配置", 96);
         ConfigBtn.Location = new Point(1020 - 16 - 70 - 8 - 110 - 8 - 96 - 8 - 96, 5);
         ConfigBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        // 参数档：右侧四个按钮占掉 616 起的位置，标题「启动命令」到 88 为止，中间这块原本空着。
+        // 放在这里而不是选择行：它属于「参数」这一块，且能与下面的参数文件路径上下呼应。
+        PresetLbl = new Label { Text = "参数档", AutoSize = true, Location = new Point(88, 10), ForeColor = DimC, Visible = false };
+        PresetCb = MakeDarkCombo();
+        PresetCb.Location = new Point(132, 5);
+        PresetCb.Width = 250;
+        PresetCb.Visible = false;
         ParamBox = new RichTextBox {
             // 满宽：与 LogBox 同一条左右基准（原先 14px 内缩，导致参数井/日志井两套井边距，
             // 且两条竖滚动条右缘差 13.6px 不在同一条竖线上）。标题与按钮仍是 18/16px 内缩。
@@ -219,6 +230,8 @@ partial class MainForm
         SelectPanel.Controls.Add(RefreshBtn);
 
         CmdPanel.Controls.Add(CmdTitleLbl);
+        CmdPanel.Controls.Add(PresetLbl);
+        CmdPanel.Controls.Add(PresetCb);
         CmdPanel.Controls.Add(CopyBtn);
         CmdPanel.Controls.Add(OpenParamBtn);
         CmdPanel.Controls.Add(EnvBtn);

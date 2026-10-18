@@ -75,6 +75,16 @@ LHM 的 `Total Memory` 节点给 `Memory Used` 与 `Memory Available` 两个 `Da
 比 `总量 − 已用` 更贴近任务管理器那一栏；拿不到时面板才退回相减。
 `MemTotalGb` 在 LHM 不给总量时用 `Used + Available` 拼出来。
 
+### 1.3 一次性显存探测（启动前预算）
+
+`SystemSampler.ProbeVram()` 是**静态**方法，与采样线程无关：自开自关一个只含 GPU 的 LHM `Computer`，
+读完 `GPU Memory Total/Used`（SmallData，MiB）就 `Close()`，返回 `(FreeMib, TotalMib)?`。
+不复用采样线程，因为那条线程归监控窗 —— 用户没开过监控窗时它压根不存在，而启动前的检查必须永远可用。
+
+耗时实测约 **250 ms**，所以只放在「确认启动」这种本来就停下来的路口（见
+[`../ui/main-form.md`](../ui/main-form.md) §5.1）。读不到一律返回 `null`（无显卡 / 驱动不给 SmallData /
+LHM 打不开）→ 调用方不显示那一行，**绝不让预算检查挡住启动**。
+
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
 数据源是**引擎控制台行**（`LauncherService.LogLine`，后台线程），不额外开 HTTP 轮询。

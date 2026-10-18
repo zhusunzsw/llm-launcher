@@ -190,6 +190,33 @@ public sealed class SystemSampler : IDisposable
         return null;
     }
 
+    /// <summary>一次性读显存（MiB）：启动前的预算检查用。自开自关一个只含 GPU 的 Computer ——
+    /// 不复用采样线程，那条线程归监控窗，用户没开过监控窗时它压根不存在。
+    /// 读不到一律 null（无显卡 / 驱动不给 SmallData / LHM 打不开），调用方据此**不提示**。
+    /// ponytail: 同步调用、约 0.3 s，只放在「确认启动」这种已经停下来的路口；要放到高频路径上就得改成后台。</summary>
+    public static (double FreeMib, double TotalMib)? ProbeVram()
+    {
+        Computer? pc = null;
+        try
+        {
+            pc = new Computer { IsGpuEnabled = true };
+            pc.Open();
+            foreach (var hw in pc.Hardware)
+            {
+                if (hw.HardwareType is not (HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel))
+                    continue;
+                hw.Update();
+                foreach (var sub in hw.SubHardware) sub.Update();
+                var total = Sensor(hw, SensorType.SmallData, "GPU Memory Total");
+                var used = Sensor(hw, SensorType.SmallData, "GPU Memory Used");
+                if (total is { } t && t > 0 && used is { } u) return (Math.Max(0, t - u), t);
+            }
+            return null;
+        }
+        catch { return null; }
+        finally { try { pc?.Close(); } catch { /* 关驱动句柄失败无所谓 */ } }
+    }
+
     public void Dispose()
     {
         _stop.Set();

@@ -65,6 +65,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
+| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（标题行、「启动命令」右侧）：`默认` = 模型同名 `.txt`，其余 = 同目录 `模型名.档名.txt`。**没有预设档时两者都隐藏**（不常驻只有一个选项的下拉）。只决定「读哪一份」，参数文件仍然只读，见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
@@ -83,8 +84,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 ## 4. 参数卡（`UpdateParamCard`）
 
-**读取入口只有 `ReloadParam()` 一个**：读同名 `.txt` + 刷参数卡。选中模型、点「启动」前、
-点「复制」前各调一次。
+**读取入口只有 `ReloadParam()` 一个**：读生效的参数文件 + 刷参数卡。选中模型、点「启动」前、
+点「复制」前各调一次。读哪一份由 `CurrentParamPath()` 决定：选了预设档 → 那个档文件；
+否则 → 模型同名 `.txt`。档文件在选完之后被删掉时退回同名 `.txt`（`File.Exists` 守卫）。
+
+**换模型 = 换一整套档位**：`OnModelChanged` 里先 `FillPresets()` 再 `ReloadParam()`。
+档位选择按模型路径记在 `_presetPick` 里（仅本次会话，不落 `ui-state.json`）——
+切回来还是上次那档，重启后回默认档。
 
 > 为什么启动前要重读：在记事本里改完 `.txt` 直接点「启动」是最常见的用法，**不会重选模型**。
 > 若只在选中模型时读一次，改完的参数既不会进确认框、也不会进真正执行的命令 ——
@@ -110,7 +116,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 1. 未选引擎或模型 → 提示返回。
 2. **`ReloadParam()`** —— 重读 `.txt`，让确认框与真正执行的命令都用改后的参数（见 §4）。
 3. 拼确认框内容：`Preview` 命令 + env 列表 + **参数来源**（`SourceFile` 或「无同名 .txt → 引擎默认参数」）
-   + **端口占用警告**。
+   + **显存预检** + **端口占用警告**。
 4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
 5. `_launch.Start(...)`：
    - 成功 → `_benchRunGen++`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
@@ -137,7 +143,14 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
    （`BuildArgs(..., portOverride)`）；**否** → 仍按原端口启动（用户可能故意要先起来）。
    只改这一次，**不写回 `.txt`**（参数文件只读）。
 
-**探活**（`ProbeReadyAsync`）：最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
+**显存预检**（`VramBudgetNote` → `SystemSampler.ProbeVram()`）：确认框里一行
+`显存预检：模型 12.40 GB ｜ 显存 14.74 GB 余 / 15.93 GB 共 — <结论>`。
+比的是**权重文件大小**与当前显存余量，三种结论：权重放得下（附「不含 KV 缓存与计算缓冲」）、
+超出余量多半要分层 offload、比整张卡还大必须 offload。
+**只提示不拦截**：KV 缓存与计算缓冲没有可靠的本地估算来源（层数/头数/GQA 在引擎里，参数文件也不保证写全），
+所以措辞只说权重；读不到显卡（`ProbeVram()` 返回 null）时这一行整段消失，绝不挡住启动。
+探测是**同步一次性**的（自开自关一个只含 GPU 的 LHM `Computer`，实测约 250 ms），
+放在「确认启动」这个本来就停下来的路口 —— 别挪到高频路径上。最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
 （两个引擎的健康端点未实测，进程可能只是还在加载权重）。代数比对保证期间又启动了一代/已停止时，
 晚到的结论直接丢弃。
 
@@ -339,6 +352,9 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 日志删不掉旧行 | 删除期间是否临时摘掉 `ReadOnly` |
 | 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
+| 参数档下拉不出现 | 同目录有没有 `模型名.档名.txt`（`FillPresets` 在 `OnModelChanged` 里跑）；**只认换扩展名的配对**，`X.gguf.档名.txt` 不算 |
+| 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
+| 确认框里没有显存预检那一行 | 模型 `SizeBytes` 是否为 -1（`FileInfo` 失败）；`ProbeVram()` 是否返回 null（无显卡/驱动不给 SmallData）；预检只提示、不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
 | 托盘里「打开网页对话」点不动 | 同上，且多一条：`.txt` 里没写 `--host`/`--port` 时快照为 null → 地址无从确定 |

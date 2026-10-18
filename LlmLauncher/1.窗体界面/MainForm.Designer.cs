@@ -33,6 +33,11 @@ partial class MainForm
     private Button        ExportBtn;
     private Button        LogDirBtn;
     private TextBox       LogFindBox;
+    /// <summary>日志等级过滤（全部 / 警告+错误 / 仅错误）。过滤只是「显示哪几行」，
+    /// 缓冲里始终留最近 2000 行原文 —— 切回「全部」时被藏起来的行原样回来。</summary>
+    private ComboBox      LogFilterCb;
+    /// <summary>从当前位置往下跳下一条错误行（到底回绕），红框标出。</summary>
+    private Button        ErrNavBtn;
     private Label         EngineLbl;
     private Label         ModelLbl;
     private Label         CmdTitleLbl;
@@ -176,6 +181,14 @@ partial class MainForm
             BackColor = Well, ForeColor = TextC, BorderStyle = BorderStyle.FixedSingle,
             Font = UiFont
         };
+        // 等级过滤 + 跳错误行：查找框右侧原本空着（到右锚那排按钮还有 450px）。
+        LogFilterCb = MakeDarkCombo();
+        LogFilterCb.Location = new Point(304, 4);
+        LogFilterCb.Width = 104;
+        LogFilterCb.Items.AddRange(new object[] { "全部等级", "警告+错误", "仅错误" });
+        LogFilterCb.SelectedIndex = 0;
+        ErrNavBtn = MakeGhostButton("下一条错误", 100);
+        ErrNavBtn.Location = new Point(416, 4);
         LogBox = new RichTextBox {
             Dock = DockStyle.Fill,
             BackColor = Well, ForeColor = BodyC,
@@ -247,6 +260,8 @@ partial class MainForm
 
         LogHead.Controls.Add(LogTitleLbl);
         LogHead.Controls.Add(LogFindBox);
+        LogHead.Controls.Add(LogFilterCb);
+        LogHead.Controls.Add(ErrNavBtn);
         LogHead.Controls.Add(LogDirBtn);
         LogHead.Controls.Add(ExportBtn);
         LogHead.Controls.Add(ClearLogBtn);

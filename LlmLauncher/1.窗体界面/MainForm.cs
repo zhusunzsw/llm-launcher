@@ -63,6 +63,11 @@ public partial class MainForm : Form
 
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
     private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
+    // 日志缓冲：无论当前过滤成什么样，最近 MaxUiLogLines 行原文都留在这里（含颜色，不重算正则）。
+    // _logView 是「显示中的行 → _logLines 下标」，跳错误行要靠它把可见行号映射回原文。
+    private readonly List<(string Line, Color Color)> _logLines = new();
+    private readonly List<int> _logView = new();
+    private int _logFilter;                   // 0 全部 / 1 警告+错误 / 2 仅错误
     private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
 
     // 配置/引擎类警告（缺 config.json、exe 找不到…）：常驻状态栏前缀 + ToolTip 全文。
@@ -116,6 +121,12 @@ public partial class MainForm : Form
         ExportBtn.Click               += OnExportClick;
         LogDirBtn.Click               += (_, _) => OnOpenLogsClick();
         LogFindBox.KeyDown            += OnLogFindKeyDown;
+        LogFilterCb.SelectedIndexChanged += (_, _) =>
+        {
+            _logFilter = Math.Max(0, LogFilterCb.SelectedIndex);
+            RebuildLog();                     // 被过滤掉的行一直在缓冲里，切回来就原样出现
+        };
+        ErrNavBtn.Click               += OnLogErrClick;
         KeyDown                       += OnMainKeyDown;
         // 日志空态提示用的是叠在 LogBox 之上的 LogHintLbl（Designer 里建）。不能用 LogBox.Paint：
         // RichTextBox 是原生控件，Paint 里画的会被原生重绘立刻擦掉，实测完全看不见。
@@ -950,47 +961,90 @@ public partial class MainForm : Form
         // 落盘留在**调用线程**（LauncherService 的后台线程）做：UI 线程不必等磁盘。
         // LogFile 内部加锁，且 AutoFlush —— 引擎崩溃时不丢最后几行，正是最想看的那几行。
         _logFile.Write(line);
+        var color = LogClassify.Classify(line);   // 分级只算一次：过滤与着色共用同一个结果
         Ui(() =>
         {
-            // 按内容分级着色：错误红 / 警告黄 / 就绪绿，其余默认灰
-            LogBox.SelectionStart = LogBox.TextLength;
-            LogBox.SelectionColor = LogClassify.Classify(line);
-            // 左内边距：LogBox 与 ParamBox 同为满宽井（Location.X = 0），不加就贴着窗体左缘（x=12），
-            // 比标题「运行日志」（x=34）还靠左。缩进是**段落**格式，新追加的行不会自动继承上面
-            // 设置过的那次缩进，所以必须在这里逐行设 —— 与上一行 SelectionColor 同一个位置、同一个道理。
-            LogBox.SelectionIndent = LogBox.LogicalToDeviceUnits(16);
-
             // KV 池容量在启动期打一次（capacity 行），之后可能被 2000 行裁切或「清空」冲掉，
             // 所以**边收边解析**并常驻。解析到了就不再重试（每行一次正则可接受，但没必要）。
             if (_kvCapacity == null)
                 _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });
-            LogBox.AppendText(line + Environment.NewLine);
-            _logLineCount++;
 
-            // RichTextBox 没有内建行数上限（缺陷#7），这里按**行**裁切：一次删掉最旧的
-            // LogTrimChunk 行，摊还到每行只承担 1/LogTrimChunk 次原生删除。旧实现是每来一行
-            // 就取全文 Split + Join 重建（2000 行时每行约 200KB 字符串 → O(n²)），已废弃。
-            if (_logLineCount >= MaxUiLogLines)
+            // 缓冲始终留原文（最近 MaxUiLogLines 行）：过滤只是不往面板里画，
+            // 切回「全部等级」时这些行原样回来 —— 所以不能像旧实现那样直接丢掉颜色算完的行。
+            _logLines.Add((line, color));
+            if (_logLines.Count > MaxUiLogLines)
             {
-                var keep = MaxUiLogLines - LogTrimChunk;
-                var cut  = LogBox.GetFirstCharIndexFromLine(_logLineCount - keep);
-                if (cut > 0)
-                {
-                    // ReadOnly 的 RichTextBox 会**吞掉** SelectedText = ""（实测：置空无效，
-                    // 反而写入非空内容会生效），所以删除期间临时摘掉 ReadOnly，删完立刻恢复。
-                    var readOnly = LogBox.ReadOnly;
-                    LogBox.ReadOnly = false;
-                    LogBox.Select(0, cut);              // 从行首起、含该行末尾换行符一起删
-                    LogBox.SelectedText = string.Empty;
-                    LogBox.ReadOnly = readOnly;
-                    _logLineCount = keep;
-                }
+                // 裁掉最旧一段后重画一次（每 200 行触发一次，摊还成本可忽略）。
+                // 旧实现是逐行原生 Select+SelectedText="" 删除，在「过滤后可见行与缓冲不同步」时
+                // 行号对不上，故选重画这条唯一不会错的口径。
+                _logLines.RemoveRange(0, Math.Min(LogTrimChunk, _logLines.Count));
+                RebuildLog();
             }
 
-            if (_logLineCount == 1) LogHintLbl.Visible = false;   // 有内容了，撤掉空态提示
+            if (PassFilter(color)) AppendRendered(_logLines.Count - 1);
+            if (_logLineCount > 0) LogHintLbl.Visible = false;   // 有内容了，撤掉空态提示
             LogBox.SelectionStart = LogBox.TextLength;
             LogBox.ScrollToCaret();
         });
+    }
+
+    /// <summary>当前等级过滤是否放行这一行。错误行在任何档位都可见（跳错误行依赖这一点）。</summary>
+    private bool PassFilter(Color color) => _logFilter switch
+    {
+        1 => color == LogClassify.Warn || color == LogClassify.Err,
+        2 => color == LogClassify.Err,
+        _ => true,
+    };
+
+    /// <summary>把缓冲里第 bufIdx 行追加到面板末尾（带分级色与左内边距，参数卡/日志井同一条边距）。</summary>
+    private void AppendRendered(int bufIdx)
+    {
+        var (line, color) = _logLines[bufIdx];
+        // 左内边距：LogBox 与 ParamBox 同为满宽井（Location.X = 0），不加就贴着窗体左缘（x=12），
+        // 比标题「运行日志」（x=34）还靠左。缩进是**段落**格式，新追加的行不会自动继承上面
+        // 设置过的那次缩进，所以必须逐行设 —— 与 SelectionColor 同一个位置、同一个道理。
+        LogBox.SelectionStart  = LogBox.TextLength;
+        LogBox.SelectionColor  = color;
+        LogBox.SelectionIndent = LogBox.LogicalToDeviceUnits(16);
+        LogBox.AppendText(line + Environment.NewLine);
+        _logView.Add(bufIdx);                 // 可见行号 → 缓冲下标，跳错误行靠它反查原文
+        _logLineCount = _logView.Count;
+    }
+
+    /// <summary>按当前过滤重建面板。切换过滤、以及缓冲裁切后调用 —— 唯一的口径是「从缓冲重画」。</summary>
+    private void RebuildLog()
+    {
+        LogBox.Clear();
+        _logView.Clear();
+        _logLineCount = 0;
+        for (var i = 0; i < _logLines.Count; i++)
+            if (PassFilter(_logLines[i].Color)) AppendRendered(i);
+        LogHintLbl.Visible = _logView.Count == 0;
+    }
+
+    /// <summary>从当前位置往下跳下一条错误行，到底回绕；命中的行在日志里选中并滚到可见。</summary>
+    private void OnLogErrClick(object? s, EventArgs e)
+    {
+        if (_logView.Count == 0) { SetStatus("日志里没有错误行", DimC); return; }
+
+        var cur = Math.Max(0, LogBox.GetLineFromCharIndex(LogBox.SelectionStart));
+        for (var i = cur + 1; i < _logView.Count; i++)
+            if (_logLines[_logView[i]].Color == LogClassify.Err) { SelectLogLine(i, false); return; }
+        for (var i = 0; i <= cur && i < _logView.Count; i++)
+            if (_logLines[_logView[i]].Color == LogClassify.Err) { SelectLogLine(i, true); return; }
+
+        SetStatus("日志里没有错误行", DimC);
+    }
+
+    private void SelectLogLine(int viewLine, bool wrapped)
+    {
+        var at = LogBox.GetFirstCharIndexFromLine(viewLine);
+        if (at < 0) return;
+        var text = _logLines[_logView[viewLine]].Line;
+        LogBox.Select(at, text.Length);
+        LogBox.ScrollToCaret();
+        var head = text.Length > 60 ? text[..60] + "…" : text;
+        SetStatus($"{(wrapped ? "已从头回绕到" : "定位到")}错误行 {viewLine + 1}/{_logView.Count}：{head}", CErr);
     }
 
     // ---------------- 复制命令 / 清空日志 ----------------
@@ -1010,6 +1064,8 @@ public partial class MainForm : Form
     private void ClearLog()
     {
         LogBox.Clear();
+        _logLines.Clear();           // 缓冲一起清：否则「清空」后切一次过滤，旧行又会冒回来
+        _logView.Clear();
         _logLineCount = 0;
         LogHintLbl.Visible = true;   // 回到空态提示
     }

@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.Globalization;
 using System.Linq;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LlmLauncher.Core;
@@ -30,6 +32,9 @@ public sealed partial class BenchForm : Form
 
     private readonly List<BenchScenarioResult> _results = new();
     private IReadOnlyList<(double AtTok, double TokS)>? _curve;
+    // 历史趋势：同一场景在 bench-history.csv 里历次运行的 decode 中位（按时间正序）。
+    // 只画同一引擎+模型+场景 —— 换模型/换档的数据混在一条线里没有可比性。
+    private List<(DateTime At, double TokS)>? _trend;
     private BenchmarkRunner? _runner;
     private bool _running;
     private bool _forceClose;                    // 主窗重建路径关窗：跳过「还在跑」确认
@@ -84,6 +89,7 @@ public sealed partial class BenchForm : Form
         _runBtn.Click += OnRunClick;
         _stopBtn.Click += (_, _) => { _runner?.Stop(); SetStatus("正在停止（当前请求收尾后结束）…", CWarn); };
         _histBtn.Click += OnHistClick;
+        _trendBtn.Click += (_, _) => ToggleTrend();
         _rbFast.CheckedChanged += (_, _) => UpdateLevelEnable();
         _rbStd.CheckedChanged  += (_, _) => UpdateLevelEnable();
         _rbFull.CheckedChanged += (_, _) => UpdateLevelEnable();
@@ -366,10 +372,101 @@ public sealed partial class BenchForm : Form
         var idx = _grid.CurrentRow?.Index ?? -1;
         if (idx >= 0 && idx < _results.Count)
         {
+            _trend = null;                       // 点选结果行 = 回到逐段速度视图
             _curve = _results[idx].Curve;
-            _curveTitle.Text = $"decode 逐段速度 — {_results[idx].Name}（每 50 token 一段，能看出换页塌陷/收尾掉速）";
         }
+        UpdateCurveTitle();
         _curvePanel.Invalidate();
+    }
+
+    private void UpdateCurveTitle()
+    {
+        var idx = _grid.CurrentRow?.Index ?? -1;
+        _curveTitle.Text = idx >= 0 && idx < _results.Count
+            ? $"decode 逐段速度 — {_results[idx].Name}（每 50 token 一段，能看出换页塌陷/收尾掉速）"
+            : "decode 逐段速度（选中上面的结果行）";
+    }
+
+    // ================= 历史趋势（bench-history.csv 同一场景的历次运行） =================
+
+    /// <summary>「历史趋势」是同一块面板的第二个视图：再点一次回到逐段曲线。
+    /// 画的是**同一引擎 + 同一模型 + 同一场景**的 decode 中位序列 —— 换模型或换档的数据混进一条线没有可比性。</summary>
+    private void ToggleTrend()
+    {
+        if (_trend != null)
+        {
+            _trend = null;
+            UpdateCurveTitle();
+            _curvePanel.Invalidate();
+            SetStatus("已回到逐段速度视图", DimC);
+            return;
+        }
+
+        var row = _grid.CurrentRow?.Index ?? -1;
+        if (row < 0 || row >= _results.Count) { SetStatus("先选中一行结果，再看该场景的历次趋势", CWarn); return; }
+        var name = _results[row].Name;
+
+        List<(DateTime At, double TokS)> pts;
+        try { pts = LoadTrend(name); }
+        catch (Exception ex) { SetStatus("读历史 CSV 失败：" + ex.Message, RedC); return; }
+        if (pts.Count < 2)
+        {
+            SetStatus($"「{name}」历史里只有 {pts.Count} 次运行，至少 2 次才画得出趋势", CWarn);
+            return;
+        }
+
+        _trend = pts;
+        _curveTitle.Text = $"历史趋势 — {name}（{pts.Count} 次运行 · decode 中位 tok/s）";
+        _curvePanel.Invalidate();
+        SetStatus($"历史趋势：{pts.Count} 次运行，最早 {pts[0].At:MM-dd HH:mm}", DimC);
+    }
+
+    /// <summary>取本引擎 + 本模型 + 该场景的历次 decode 中位，按时间正序。同一时间戳只留一行。
+    /// 表头与坏行靠「第 0 列能解析成时间」自然跳过，不另做列名匹配。</summary>
+    private List<(DateTime At, double TokS)> LoadTrend(string scenario)
+    {
+        var byStamp = new Dictionary<string, (DateTime At, double TokS)>();
+        if (!File.Exists(HistoryPath)) return new();
+
+        foreach (var line in File.ReadAllLines(HistoryPath))
+        {
+            if (line.Length == 0) continue;
+            var c = SplitCsv(line);
+            if (c.Count < 11) continue;
+            if (!DateTime.TryParseExact(c[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var at)) continue;
+            if (c[1] != _engineDisplay || c[2] != _modelDisplay || c[3] != scenario) continue;
+            if (!double.TryParse(c[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v <= 0) continue;
+            byStamp[c[0]] = (at, v);
+        }
+
+        return byStamp.Values.OrderBy(p => p.At).ToList();
+    }
+
+    /// <summary>拆一行 CSV（写入侧 Csv() 会对每格加引号并把内部引号翻倍，所以不能直接 Split(',')）。</summary>
+    private static List<string> SplitCsv(string line)
+    {
+        var cells = new List<string>();
+        var sb = new StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (quoted)
+            {
+                if (ch == '"')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
+                    else quoted = false;
+                }
+                else sb.Append(ch);
+            }
+            else if (ch == '"') quoted = true;
+            else if (ch == ',') { cells.Add(sb.ToString()); sb.Clear(); }
+            else sb.Append(ch);
+        }
+        cells.Add(sb.ToString());
+        return cells;
     }
 
     private void OnCurvePaint(object? s, PaintEventArgs e)
@@ -380,6 +477,8 @@ public sealed partial class BenchForm : Form
         var h = _curvePanel.ClientSize.Height;
         using (var bg = new SolidBrush(Well)) g.FillRectangle(bg, 0, 0, w, h);
         using (var border = new Pen(BorderC, 1)) g.DrawRectangle(border, 0, 0, w - 1, h - 1);
+
+        if (_trend != null) { PaintTrend(g, w, h); return; }
 
         if (_curve == null || _curve.Count < 2)
         {
@@ -435,6 +534,69 @@ public sealed partial class BenchForm : Form
         using (var linePen = new Pen(GreenC, 1.8f)) g.DrawLines(linePen, pts);
         using (var ptBrush = new SolidBrush(GreenC))
             g.FillEllipse(ptBrush, pts[^1].X - 2.5f, pts[^1].Y - 2.5f, 5, 5);
+    }
+
+    /// <summary>历史趋势折线：x = 第几次运行（按时间），y = decode 中位 tok/s。
+    /// 与逐段曲线共用同一块面板与配色，不另开窗口。</summary>
+    private void PaintTrend(Graphics g, int w, int h)
+    {
+        var pts = _trend!;
+        if (w < 160 || h < 70) return;
+
+        const int padL = 52, padR = 14, padT = 12, padB = 24;
+        var maxV = pts.Max(p => p.TokS);
+        var minV = Math.Max(0, pts.Min(p => p.TokS) * 0.85);
+        var span = Math.Max(maxV - minV, 1e-6);
+        double X(int i) => padL + (pts.Count <= 1 ? 0 : (double)i / (pts.Count - 1) * (w - padL - padR));
+        double Y(double v) => padT + (1 - (v - minV) / span) * (h - padT - padB);
+
+        using (var gridPen = new Pen(BorderC, 1) { DashStyle = DashStyle.Dot })
+        using (var dimBrush = new SolidBrush(DimC))
+        {
+            for (var i = 0; i <= 2; i++)
+            {
+                var v = minV + span * i / 2;
+                var y = (float)Y(v);
+                g.DrawLine(gridPen, padL, y, w - padR, y);
+                g.DrawString(v.ToString("N0"), SmallFont, dimBrush, 4, y - 7);
+            }
+            var topV = (minV + span).ToString("N0");
+            g.DrawString("tok/s", SmallFont, dimBrush,
+                4 + (float)g.MeasureString(topV, SmallFont).Width + 4, (float)Y(minV + span) - 7);
+
+            // 横轴只有「最早 / 最近」两个时间刻度：点是按运行次序等距排的，不是按时间等距
+            var first = pts[0].At.ToString("MM-dd HH:mm");
+            var last  = pts[^1].At.ToString("MM-dd HH:mm");
+            g.DrawString(first, SmallFont, dimBrush, padL - 4, h - padB + 6);
+            g.DrawString(last, SmallFont, dimBrush,
+                Math.Max(padL + 4, w - padR - g.MeasureString(last, SmallFont).Width), h - padB + 6);
+        }
+
+        var avg = pts.Average(p => p.TokS);
+        using (var avgPen = new Pen(CWarn, 1) { DashStyle = DashStyle.Dash })
+        {
+            var y = (float)Y(avg);
+            g.DrawLine(avgPen, padL, y, w - padR, y);
+            g.DrawLine(avgPen, w - padR - 92, 9, w - padR - 72, 9);
+            using var warnBrush = new SolidBrush(CWarn);
+            g.DrawString($"均值 {avg:N0}", SmallFont, warnBrush, w - padR - 68, 3);
+        }
+
+        // 最新一次相对上一次的涨跌：这才是「改完有没有变快」的直接答案
+        if (pts.Count >= 2)
+        {
+            var prev = pts[^2].TokS;
+            var d = pts[^1].TokS - prev;
+            var pct = prev > 0 ? d / prev * 100 : 0;
+            using var b = new SolidBrush(d >= 0 ? GreenC : RedC);
+            g.DrawString($"最新 {pts[^1].TokS:N0} tok/s（较上次 {(d >= 0 ? "+" : "")}{d:N0} / {pct:N1}%）",
+                SmallFont, b, padL + 4, 3);
+        }
+
+        var line = pts.Select((p, i) => new PointF((float)X(i), (float)Y(p.TokS))).ToArray();
+        using (var pen = new Pen(GreenC, 1.8f)) g.DrawLines(pen, line);
+        using (var dot = new SolidBrush(GreenC))
+            foreach (var p in line) g.FillEllipse(dot, p.X - 2f, p.Y - 2f, 4, 4);
     }
 
     // ================= 日志 / 状态 / 线程 =================

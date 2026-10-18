@@ -46,6 +46,7 @@ partial class BenchForm
     private Button        _runBtn;
     private Button        _stopBtn;
     private Button        _histBtn;
+    private Button        _trendBtn;
     private Label         _statusLbl;
     private Label         _lblLevel;
     private Label         _lblRounds;
@@ -190,6 +191,11 @@ partial class BenchForm
         _curveTitle.Location = new Point(16, 5);
         _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";
         curveHead.Controls.Add(_curveTitle);
+        // 历史趋势：同一场景在历次运行间的 decode 中位，画在同一块面板里（不另开窗）。
+        _trendBtn = MakeBtn("历史趋势", 96, Surface, TextC, BorderC);
+        _trendBtn.Location = new Point(1020 - 16 - 96, 2);
+        _trendBtn.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        curveHead.Controls.Add(_trendBtn);
         var curveSep = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = BorderStrong };
         curveWrap.Controls.Add(_curvePanel);   // Fill 先加
         curveWrap.Controls.Add(curveHead);     // Top 后加

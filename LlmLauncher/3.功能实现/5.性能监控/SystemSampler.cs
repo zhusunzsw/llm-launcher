@@ -190,17 +190,23 @@ public sealed class SystemSampler : IDisposable
         return null;
     }
 
-    /// <summary>一次性读显存（MiB）：启动前的预算检查用。自开自关一个只含 GPU 的 Computer ——
-    /// 不复用采样线程，那条线程归监控窗，用户没开过监控窗时它压根不存在。
+    /// <summary>「启动前显存预检」独占的 GPU 专用 Computer：**只开一次、进程内一直复用、绝不 Close**。
+    /// 这不是图省事 —— LHM 的 Ring0 是**进程级共享**状态，**任何** Computer.Close() 都会把它关掉，
+    /// 而同进程里还活着的、带 CPU 组的采样 Computer 之后每次 hw.Update() 都抛 NullReferenceException
+    /// 且**永不恢复**：监控窗开着时点「启动服务」，每次启动都把面板永久打成一排「—」、底栏只剩一句 NRE。
+    /// GPU 专用实例与别人互不伤害：实测 CPU 组实例被关掉后它照样读，它自己不关就谁也伤不到。
+    /// 代价是这个驱动句柄留到进程退出 —— 相对「面板永久变瞎」不值一提。
+    /// 只在 UI 线程调用（唯一调用点是「确认启动」），与采样线程不同步，故不加锁。</summary>
+    private static Computer? _probe;
+
+    /// <summary>一次性读显存（MiB）：启动前的预算检查用，复用 <see cref="_probe"/>（理由见上）。
     /// 读不到一律 null（无显卡 / 驱动不给 SmallData / LHM 打不开），调用方据此**不提示**。
     /// ponytail: 同步调用、约 0.3 s，只放在「确认启动」这种已经停下来的路口；要放到高频路径上就得改成后台。</summary>
     public static (double FreeMib, double TotalMib)? ProbeVram()
     {
-        Computer? pc = null;
         try
         {
-            pc = new Computer { IsGpuEnabled = true };
-            pc.Open();
+            var pc = _probe ??= OpenProbe();
             foreach (var hw in pc.Hardware)
             {
                 if (hw.HardwareType is not (HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel))
@@ -214,7 +220,14 @@ public sealed class SystemSampler : IDisposable
             return null;
         }
         catch { return null; }
-        finally { try { pc?.Close(); } catch { /* 关驱动句柄失败无所谓 */ } }
+        // 注意：这里**没有** Close —— 见 _probe 的说明，关掉它会打死还活着的监控窗采样线程。
+    }
+
+    private static Computer OpenProbe()
+    {
+        var pc = new Computer { IsGpuEnabled = true };
+        pc.Open();
+        return pc;
     }
 
     public void Dispose()

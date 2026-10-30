@@ -1,4 +1,6 @@
 using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -9,8 +11,17 @@ namespace LlmLauncher;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        // 解析器自检入口：`LlmLauncher.exe --selftest` 无界面跑一遍 LiveGenParser 的格式断言
+        // 并打印结果（评审票 T5：自检原先只藏在静态构造里，构建后没法主动验收）。
+        // 放在所有窗口/主题初始化之前 —— 这条路径不建任何窗体，直接带退出码结束。
+        if (args.Length > 0 && args[0] == "--selftest")
+        {
+            Environment.Exit(RunSelfTest());
+            return;
+        }
+
         // 高分屏（125% / 150% / 多显示器）下，若进程 DPI 不感知，
         // Windows 会把整窗按位图拉伸 → 界面发糊。
         // 声明 PerMonitorV2：WinForms 按当前显示器 DPI 原生渲染，并由 AutoScaleMode.Dpi 缩放布局。
@@ -75,6 +86,33 @@ static class Program
 
         Application.Run(form);
     }
+
+    /// <summary>
+    /// 显式触发 <see cref="Core.LiveGenParser"/> 的静态构造（自检断言就在那里面，
+    /// 见该文件「自检」段）。断言不过时静态构造抛 InvalidOperationException，
+    /// 运行时包成 TypeInitializationException —— 这里剥出内层消息打印，退出码 1。
+    /// </summary>
+    private static int RunSelfTest()
+    {
+        // WinExe 默认不挂控制台；挂回调用方的控制台，输出才能被脚本/终端看到。
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        try
+        {
+            RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
+            Console.WriteLine("selftest OK: LiveGenParser 解析断言全部通过");
+            return 0;
+        }
+        catch (TypeInitializationException e)
+        {
+            Console.WriteLine(e.InnerException?.Message ?? e.Message);
+            return 1;
+        }
+    }
+
+    private const int ATTACH_PARENT_PROCESS = -1;
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int dwProcessId);
 
     /// <summary>
     /// 按 exe 路径算一个稳定的短 id —— 「同一个程序」共用一个实例槽位，

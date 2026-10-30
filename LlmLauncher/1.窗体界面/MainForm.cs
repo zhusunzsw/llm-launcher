@@ -550,11 +550,21 @@ public partial class MainForm : Form
                 CurrentParamPath(),           // 选了预设档就是那个文件；都没有时为空 → HasFile = false
                 _cfg.Current.ModelDir,
                 _cfg.Current.TemplateDir,
-                _selEngine)                   // 契约：整个 Engine（用于剔除 exe 名与模型参数）
+                _selEngine,                   // 契约：整个 Engine（用于剔除 exe 名与模型参数）
+                AllModelFormats())            // 裸位置模型路径的剔除后缀 = 配置全部「模型格式」（T6）
             : null;
 
         UpdateParamCard();
     }
+
+    /// <summary>配置里全部「模型格式」值（已归一化，去重）。ParamService 剔除裸位置模型路径用；
+    /// 配置新增格式后无需改代码（T6：原先 ParamService 写死 .gguf/.ninfer）。</summary>
+    private List<string> AllModelFormats() =>
+        _cfg.Current.Engines.Values
+            .Where(v => v != null && v.ModelFormat.Length > 0)
+            .Select(v => v.ModelFormat)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     /// <summary>参数卡空态。原先三处直接 Clear()，168px 高的井里一片纯黑、一个字都不说（UI 评审 S4）：
     /// 用户分不清「还没选模型」和「这个模型没有参数文件」。</summary>

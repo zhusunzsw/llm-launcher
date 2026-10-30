@@ -25,7 +25,10 @@ public sealed class ParamService
     /// <param name="modelRoot">模型根：路径重写目标之一</param>
     /// <param name="templateRoot">模板根：路径重写目标之一</param>
     /// <param name="engine">当前引擎：提供 exe 名（去掉首 token 的 exe 名）与 模型参数 flag</param>
-    public Param Read(string paramPath, string modelRoot, string templateRoot, Engine engine)
+    /// <param name="modelFormats">配置里全部「模型格式」（已归一化）：裸位置模型路径按此后缀集合剔除
+    /// （T6：原先写死 .gguf/.ninfer，新格式如 .strata/.cyber 接不上）</param>
+    public Param Read(string paramPath, string modelRoot, string templateRoot, Engine engine,
+                     IReadOnlyCollection<string> modelFormats)
     {
         var p = new Param();
         if (string.IsNullOrWhiteSpace(paramPath) || !File.Exists(paramPath))
@@ -44,7 +47,7 @@ public sealed class ParamService
             }
 
             var args = StripEngineName(tokens, engine?.BinaryName);
-            args = StripModelArgs(args, engine?.ModelArgFlag);
+            args = StripModelArgs(args, engine?.ModelArgFlag, modelFormats);
             args = RewritePaths(args, modelRoot, templateRoot, p);
             p.Args.AddRange(args);
         }
@@ -93,7 +96,8 @@ public sealed class ParamService
     }
 
     /// <summary>剔除指向"模型"的参数，避免 txt 里的旧模型顶掉 UI 选中模型。</summary>
-    private static List<string> StripModelArgs(List<string> tokens, string? modelFlag)
+    private static List<string> StripModelArgs(List<string> tokens, string? modelFlag,
+                                               IReadOnlyCollection<string> modelFormats)
     {
         var modelFlags = new List<string>(ModelFlags);
         if (!string.IsNullOrWhiteSpace(modelFlag)) modelFlags.Add(modelFlag.Trim());
@@ -128,16 +132,24 @@ public sealed class ParamService
             }
 
             // 4) 裸位置模型路径（NInfer：`ninfer-serve.exe X.ninfer ...`）
-            if (LooksLikeModelPath(t)) continue;
+            if (LooksLikeModelPath(t, modelFormats)) continue;
 
             res.Add(t);
         }
         return res;
     }
 
-    private static bool LooksLikeModelPath(string t) =>
-        t.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase) ||
-        t.EndsWith(".ninfer", StringComparison.OrdinalIgnoreCase);
+    /// <summary>裸 token 是否像模型文件：后缀 ∈ 配置全部「模型格式」（T6：原先写死 .gguf/.ninfer）。
+    /// 格式串已由 ConfigService 归一化（小写去点），这里只补 "." 比较。</summary>
+    private static bool LooksLikeModelPath(string t, IReadOnlyCollection<string> formats)
+    {
+        foreach (var f in formats)
+        {
+            if (f.Length > 0 && t.EndsWith("." + f, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     /// <summary>把绝对路径重写到当前配置根目录（规则见 docs/reference/params.md 的「路径重写」）。</summary>
     private static List<string> RewritePaths(List<string> tokens, string modelRoot,

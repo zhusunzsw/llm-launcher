@@ -52,6 +52,10 @@ public sealed class EngineConfig
     [JsonPropertyName("exe路径")]  public string ExePath { get; set; } = string.Empty;       // 显式指定优先；可空
     [JsonPropertyName("模型参数")] public string ModelArgFlag { get; set; } = string.Empty;  // "-m" 或 ""（位置参数）
     [JsonPropertyName("默认参数")] public List<string> DefaultArgs { get; set; } = new();
+    /// <summary>辅助模型前缀（如 "mmproj-"）：模型枚举排除此前缀的文件。可空，空 = 不排除。</summary>
+    [JsonPropertyName("辅助模型前缀")] public string AuxModelPrefix { get; set; } = string.Empty;
+    /// <summary>日志族 "llama"/"ninfer"/"strata"。可空，空 = 按模型格式推断（ninfer→ninfer，其余→llama）。</summary>
+    [JsonPropertyName("日志族")] public string LogFamily { get; set; } = string.Empty;
 }
 
 /// <summary>config.json 的读取与写回。
@@ -135,6 +139,15 @@ public sealed class ConfigService
             kv.Value.ExePath     = Resolve(kv.Value.ExePath);
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
+            // T6 两个可选键：缺省保持旧行为（不排除辅助文件 / 按格式推断族）。
+            kv.Value.AuxModelPrefix = (kv.Value.AuxModelPrefix ?? string.Empty).Trim();
+            kv.Value.LogFamily = Normalize(kv.Value.LogFamily);
+            if (kv.Value.LogFamily.Length > 0 &&
+                kv.Value.LogFamily is not ("llama" or "ninfer" or "strata"))
+            {
+                Warnings.Add($"引擎 {kv.Key}：日志族 \"{kv.Value.LogFamily}\" 不是 llama/ninfer/strata，按缺省（按模型格式推断）继续");
+                kv.Value.LogFamily = string.Empty;
+            }
         }
 
         cfg.Models ??= new();

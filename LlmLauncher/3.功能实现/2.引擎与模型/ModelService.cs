@@ -42,9 +42,10 @@ public sealed class ModelService
             var baseName = Path.GetFileNameWithoutExtension(f);
             if (string.IsNullOrWhiteSpace(baseName)) continue;
 
-            // 视觉辅助模型 mmproj-*.gguf 不是可启动模型，排除（仅 gguf 引擎）
-            if (engine.ModelFormat.Equals("gguf", StringComparison.OrdinalIgnoreCase) &&
-                baseName.StartsWith("mmproj-", StringComparison.OrdinalIgnoreCase)) continue;
+            // 辅助模型（如 gguf 的视觉投影 mmproj-*.gguf）不是可启动模型，排除。
+            // 前缀来自引擎配置「辅助模型前缀」（T6：原先这里写死 gguf+mmproj-，新格式接不上）。
+            if (engine.AuxModelPrefix.Length > 0 &&
+                baseName.StartsWith(engine.AuxModelPrefix, StringComparison.OrdinalIgnoreCase)) continue;
 
             // 同名 .txt = **换扩展名**（真实文件是 X.gguf 配 X.txt，不是 X.gguf.txt）
             var txt = Path.ChangeExtension(f, ".txt");

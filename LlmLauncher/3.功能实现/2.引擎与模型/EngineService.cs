@@ -44,13 +44,15 @@ public sealed class EngineService
 
             res.Add(new Engine
             {
-                Name         = name,
-                Display      = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
-                ModelFormat  = ec.ModelFormat,
-                BinaryPath   = bin,
-                BinaryName   = Path.GetFileNameWithoutExtension(bin),
-                ModelArgFlag = ec.ModelArgFlag,
-                DefaultArgs  = ec.DefaultArgs,
+                Name           = name,
+                Display        = string.IsNullOrWhiteSpace(ec.Display) ? name : ec.Display,
+                ModelFormat    = ec.ModelFormat,
+                BinaryPath     = bin,
+                BinaryName     = Path.GetFileNameWithoutExtension(bin),
+                ModelArgFlag   = ec.ModelArgFlag,
+                DefaultArgs    = ec.DefaultArgs,
+                AuxModelPrefix = ec.AuxModelPrefix,   // T6：模型枚举排除辅助文件
+                LogFamily      = ec.LogFamily,         // T6：日志族（空=按格式推断，旧行为）
             });
         }
         return res;

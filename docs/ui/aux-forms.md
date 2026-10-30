@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：499bdb5（测速窗新增「历史趋势」折线；§2 已同步）
+> 校对：ff8f848（监控窗右键菜单第三项「峰值清零」、按钮 hover 改 Lighten 保色相；§1/§3 已同步）
 
 ## 0. 一句话
 
@@ -46,8 +46,10 @@
 > **按钮三档**（一律不设 `FlatAppearance.BorderColor` —— 会被深色模式接管，见 `main-form.md` §1）：
 > 主 = `StartBg #238636` + 纯白字 + 9.5 Bold + 高 32；停止 = `Surface #171b22` + `RedC` 字；
 > 幽灵 = `Raise #1f242e` + `TextC` + 高 28。
-> 幽灵按钮的 hover/按下靠 `MouseEnter`/`MouseLeave`/`MouseDown`/`MouseUp` 手工换底色
-> （光标移出时 `MouseLeave` 会紧接着把底色改回常态）。
+> 按钮一律用 `ThemedButton`；hover/按下靠 `MouseEnter`/`MouseLeave`/`MouseDown`/`MouseUp` 手工换底色，
+> 新底色 = `Lighten(底色, 1.18 / 0.85)` —— **只提亮/压暗亮度、保持色相**（UI 评审 S3）。
+> 对幽灵按钮 1.18 ≈ `RaiseHi`、0.85 ≈ `RaiseLo`（观感不变）；对绿色主按钮得到亮绿/暗绿——
+> 旧写法 hover 无条件换成 `RaiseHi`，绿色主按钮一悬停就变深灰，三档只剩填充色差。光标移出时底色改回常态。
 >
 > **不做**：自绘圆角/阴影、任何动画、自定义标题栏、给 `CheckBox`/`RadioButton` 设 `FlatStyle = Flat`、
 > 结果表斑马纹、瓷砖渐变底 —— 收益低于维护成本。
@@ -125,7 +127,8 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 未启动 / 参数里没有 `--host`/`--port` 时返回 `null`，面板就只显示硬件那半；
 `ui`/`appRoot` 用来读写窗口几何与置顶（存 `ui-state.json`）。
 
-**右键菜单**只有两项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）与 `重置窗口位置`。
+**右键菜单**有三项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）、`重置窗口位置`、`峰值清零`
+（清空各瓷砖的峰值记录 `_peak[]` 并立刻刷新——峰值小字从下一次采样重新累积）。
 位置/大小/置顶在 `FormClosed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、
 拔了副屏就回 `CenterParent`，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。

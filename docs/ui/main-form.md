@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：e59acd1（模型卡片条 + 运行指标条 + 参数串三色；§3.1 卡片标题 = 文件名、大小 1 MB 以下按 KB）
+> 校对：ff8f848（深色模式接管 → ThemedButton 自绘描边 + MakeDarkCombo 自绘下拉；参数井/模型条/日志空态统一口径；卡片焦点圈 + AccessibleName；状态行点击弹配置警告全文）
 
 ## 0. 一句话
 
@@ -23,9 +23,16 @@
 ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDialog` 这类未显式设色的对话框整窗自动变深色
 （**故 `1.窗体界面/EnvDialog.cs` 零改动**）。
 
-> **代价**：系统会接管 Flat 按钮显式设置的 `FlatAppearance.BorderColor`（全部落到 `#9b9b9b`），
-> 所以「按 token 精确描边」与「一次收干净原生浅色」二者只能取一 —— 本项目取后者；
-> `BackColor` / `ForeColor` 不受影响。
+> **代价与解法**：系统会接管 `FlatStyle.Flat` 按钮的边框绘制 —— `FlatAppearance.BorderColor` 被静默忽略
+> （边框像素恒为系统亮灰 `#9b9b9b`，StartBd / StopBd / BorderStrong 三个 token 一个都上不了屏），
+> `MouseOverBackColor` 同样被接管。解法不是放弃描边：`1.窗体界面/ThemedButton.cs`（主窗/测速窗共用）
+> 构造里 `BorderSize = 0` 让系统一条都不画，`OnPaint` 之后按 `Rim` 自绘 1px 边框（UI 评审 S3，
+> 125% DPI PrintWindow 取像素实测）。`BackColor` / `ForeColor` 不受影响；悬停/按下仍由调用方改底色。
+
+> **ComboBox 必须自绘**（UI 评审 S1）：深色模式接管原生绘制后，显式 `BackColor=Surface` 被静默忽略，
+> 底色恒为系统 `#333333` —— 全屏唯一一块不属于这套皮肤的方块。主窗所有下拉框由 `MakeDarkCombo()` 创建：
+> `OwnerDrawFixed` + `PaintComboItem` 自绘条目（框内与展开列表同一套色；用 `ComboBoxEdit` 位区分
+> 「这一笔在框里」，只认 `Selected` 会让收起的下拉永远停在 hover 色）。系统只剩右侧 17px 箭头是原生的。
 
 ## 2. 四区结构
 
@@ -60,7 +67,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
 | ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：重读 `config.json` → 引擎 → 模型；**并保留原引擎/模型选择** |
-| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
+| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；由 `MakeDarkCombo()` 创建（自绘条目，见 §1）；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
 | ② 模型 | `ModelCards` | **`ModelCardStrip`**（`MainForm.cs` 里的嵌套 `Panel`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 显示名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
@@ -74,8 +81,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只决定「显示哪些行」，**不清空缓冲**；切过滤按缓冲整体重画，所以缓冲行号与可见行号分开记账（`_logLines` / `_logView`），`ClearLog()` 两处一起清。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**（裁切后按缓冲整体重画，见 §6.2）。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
-| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | Button | 启动 / 停止 / 测速 / 监控 / 网页对话 |
+| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总。**有配置警告时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与状态行 ToolTip 同一份 `_cfgWarnText`，只写一处）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **ThemedButton**（`Button` 子类，自绘 `Rim` 描边，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
 | 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
 | 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
 | 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
@@ -98,7 +105,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | 为什么标题不用 `Model.Display` | 真实仓库里模型都在子目录（`models\Qwen3.8-27B\kvmem_ninfer\xxx.ninfer`）：用相对路径当标题既跟副标题重复，又会被卡片宽度从**右边**截断 —— 几张同目录模型的前缀一模一样，区分全在被截掉那段（实测三张卡只剩 `Qwen3.8-27B/kvmem_ninfer/…`）。文件名 + 子目录合起来仍然唯一，全路径在 ToolTip 里 |
 | 空态 | `EmptyText`：未选引擎写「还没选择引擎 —— 用上面「引擎」下拉挑一个」，选了引擎但一个模型都没有写「该引擎下没有 *.<格式> 模型 —— 放进模型目录后点右上角「重新扫描」」；此时整条 `Enabled = false` |
 | 空态统一口径 | **「为什么空 —— 怎么办」一句写全**，`DimC` 一档色，与 `LogHintLbl`、参数井 `ParamEmptyHint`、监控瓷砖的小字行同一句读法。只写「为什么」（如旧的「先选择引擎」）或只写「怎么办」都算不合口径 |
-| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条 |
+| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条。**焦点可见**（UI 评审 S2，WCAG 2.4.7）：整条是 `TabStop`，Tab 进入时在「当前卡」外侧 2px 画 1px 近白焦点圈（`DrawFocusRing`，圈套在卡片内侧会和已有边框/绿条糊成一团）；无选中时焦点圈落第一张，与 `→` 键从 -1 起跳的口径一致。`AccessibleName=「模型列表」`+`AccessibleRole=List` —— 自绘控件对屏幕阅读器完全不透明，不设就只能报「面板」 |
 
 **索引即模型索引**：卡片按 `_models` 同序生成，`SelectedIndex` 直接当 `_models` 下标用（`OnModelChanged` 只有这一条映射）。
 所以卡片列表一变（换引擎、重新扫描）就整批重给：`SetCards(cards)` 一律**全不选**（旧下标对新列表没有意义）；
@@ -138,6 +145,11 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > 为什么启动前要重读：在记事本里改完 `.txt` 直接点「启动」是最常见的用法，**不会重选模型**。
 > 若只在选中模型时读一次，改完的参数既不会进确认框、也不会进真正执行的命令 ——
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
+
+> **参数井空态**：未选齐「引擎 + 模型」时由 `ShowParamEmpty()` 写一句固定提示
+> （const `ParamEmptyHint`，`DimC` 一档色，口径见 §3.1 末条），替代此前三个分支各自 `ParamBox.Clear()` ——
+> 空框和不合口径的旧文案是两回事。写完 `Select(0, 0)`：只读框的插入点也要收进左上角，
+> 不然空态提示正中间杵着一条系统光标。
 
 **「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行，
 否则会被下面的参数明细挤出 168px 框的可视区。

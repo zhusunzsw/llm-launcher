@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：857f0f2（PCIe 大字取单向速率、实时 tok/s 的小字行峰值、右键菜单第三项「峰值清零」）
+> 校对：ff8f848（ProbeVram 改为进程内单例 _probe 不 Close；PrefillMs 与空态归因此前已同步）（PCIe 大字取单向速率、实时 tok/s 的小字行峰值、右键菜单第三项「峰值清零」）
 
 ## 0. 一句话
 
@@ -86,8 +86,9 @@ LHM 的 `Total Memory` 节点给 `Memory Used` 与 `Memory Available` 两个 `Da
 
 ### 1.3 一次性显存探测（启动前预算）
 
-`SystemSampler.ProbeVram()` 是**静态**方法，与采样线程无关：自开自关一个只含 GPU 的 LHM `Computer`，
-读完 `GPU Memory Total/Used`（SmallData，MiB）就 `Close()`，返回 `(FreeMib, TotalMib)?`。
+`SystemSampler.ProbeVram()` 是**静态**方法，与采样线程无关：它复用一个**进程内单例**的 GPU 专用 LHM
+`Computer`（`_probe`，只开一次、**绝不** `Close()`——原因见本页开头的 ⚠️ 框），读
+`GPU Memory Total/Used`（SmallData，MiB），返回 `(FreeMib, TotalMib)?`。
 不复用采样线程，因为那条线程归监控窗 —— 用户没开过监控窗时它压根不存在，而启动前的检查必须永远可用。
 
 耗时实测约 **250 ms**，所以只放在「确认启动」这种本来就停下来的路口（见

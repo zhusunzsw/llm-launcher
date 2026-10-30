@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：a9e7bd6
+> 校对：ff8f848（LiveGenParser 新增 PrefillMs 首 token 延迟，能力表已同步）
 
 ## 0. 一句话
 
@@ -57,7 +57,7 @@ cd /d "%~dp0"
 | 参数里有 `--host` + `--port` | `LaunchProbe.FindHostPort` | 启动前端口占用检查、换空闲端口启动、WebUI 按钮 |
 | `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速窗**（三级基准、速度曲线、历史 CSV） |
 | 响应里有 `usage` / `timings` | 同上 | 测速读数与「来源」标注（没有就是空读数，不是失败） |
-| stdout 吐下面任一族格式 | `LiveGenParser` | **监控窗实时 tok/s**、draft 命中率 |
+| stdout 吐下面任一族格式 | `LiveGenParser` | **监控窗实时 tok/s**、prefill 速度与首 token 延迟（`PrefillMs`：llama 取 prompt eval 毫秒、strata 取 `prompt_read`、NInfer 由 token 数÷速率折算）、draft 命中率 |
 
 监控窗认识的三种 stdout 行（三族正则同时生效，**不需要任何配置**）：
 

@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、`LlmLauncher/config.json.example`
-> 校对：a9e7bd6
+> 校对：ff8f848（模板中 strata 的 exe路径 已改为 C:\Local_Llm\Strata\run-strata.bat，本页示例同步）
 
 ## 0. 一句话
 
@@ -68,7 +68,7 @@
 
 CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` 钉到不同目录区分。
 
-**`strata` 为什么和别的引擎不一样**（`C:\Local_Llm\engines\strata\Strata-main`）：
+**`strata` 为什么和别的引擎不一样**（模板里的本机位置 `C:\Local_Llm\Strata`，随机器而变）：
 
 - 引擎本体是 python 前端 `serve\server.py`（对外的 OpenAI 兼容 HTTP 层），C++ 引擎 `engine\strata.exe`
   由它自己 `popen` 拉起。启动器要跑的是**前者**，而它的参数顺序必须是 `python serve\server.py <args>`

@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：656e145（MainForm 打开参数文件改为统一走系统默认程序；本页 §目标 描述仍准确）
+> 校对：ff8f848（工程结构树同步：ThemedButton/IconService 共用 UI 件、EngineMetrics.cs、Assets/Icons 嵌入资源、MainForm.resx 已删；范围清单补历史趋势与托盘。§0/§4 的目标与启动流程描述经对照 diff 无变化）
 
 ## 0. 目标与边界
 
@@ -58,15 +58,17 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── LlmLauncher.csproj · LlmLauncher.slnx · Directory.Build.props（TreatWarningsAsErrors，见下）
 │   ├── Program.cs
 │   ├── config.json（本机，不进 git）· config.json.example（模板，进 git，见下）
-│   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs / MainForm.resx
+│   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs（.resx 已删——图标资源已改嵌入资源，见下）
 │   │                            #   BenchForm / MonitorForm / EnvDialog 各自的 .cs + .Designer.cs（功能与界面分层）
+│   │                            #   ThemedButton.cs · IconService.cs = 窗体间共用 UI 件（自绘描边按钮 / 嵌入图标加载）
 │   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
 │   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
 │   │   ├── 3.启动与日志/        # LauncherService.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
 │   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
-│   │   └── 5.性能监控/          # SystemSampler.cs · LiveGenParser.cs
+│   │   └── 5.性能监控/          # SystemSampler.cs · EngineMetrics.cs · LiveGenParser.cs
+│   ├── Assets/Icons/            # 图标：SVG 设计源 → build_icons.py 出多尺寸 PNG/ICO；*.ico 嵌入 exe 资源
 │   └── bench-history.csv        # 测速历史（运行时生成，git 忽略）
 ├── docs/                        # 本目录（文档主体）
 └── AGENTS.md                    # 入口
@@ -89,7 +91,13 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `4.测速基准/BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
 | `5.性能监控/SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
-| `5.性能监控/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft | [`modules/monitor.md`](modules/monitor.md) |
+| `5.性能监控/EngineMetrics.cs` | 引擎自报读数（`GET /metrics`，模型状态/上下文填充/专家缓存/PCIe；仅 strata 家族） | [`modules/monitor.md`](modules/monitor.md) |
+| `5.性能监控/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft / 首 token 延迟 | [`modules/monitor.md`](modules/monitor.md) |
+
+**共用 UI 件在 `1.窗体界面/`**（UI 层内部共享，不违反「`3.功能实现/` 不引用 WinForms」的方向规则）：
+`ThemedButton.cs` = 自绘描边按钮（主窗 + 测速窗共用，深色模式接管边框绘制后的唯一解，见
+[`ui/main-form.md`](ui/main-form.md) §1）；`IconService.cs` = 从嵌入资源加载应用/托盘图标
+（**单份加载并缓存**——每处各 `new Icon(...)` 会重复吃 GDI 句柄，长跑泄漏）。
 
 **exe 定位**：`config.json` 的 `exe路径` 优先；留空则按 `exe名` 递归搜索，命中多个时取**字典序第一个**并警告。
 同名 exe 重名问题真实存在（引擎目录下同名 exe 各有一份、字节不同），
@@ -155,7 +163,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 **做**：WinForm 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/监控/日志/状态）；枚举引擎与模型；
 引擎↔模型按格式对应；读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
 确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；每模型环境变量（编辑 + 启动注入）；
-独立测速窗（三级基准矩阵 + 逐段速度曲线 + 历史 CSV）；独立性能监控窗；空态与错误友好提示；`config.json`。
+独立测速窗（三级基准矩阵 + 逐段速度曲线 + 历史趋势折线 + 历史 CSV）；独立性能监控窗；
+关窗缩托盘 + 托盘菜单与气泡播报（测速完成 / 引擎异常退出）；空态与错误友好提示；`config.json`。
 
 **不做**：其他引擎（接口预留）；多实例并发；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。
 

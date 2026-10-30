@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：2da05a2
+> 校对：ff8f848（历史趋势视图 + HistoryHeader 常量化 + 复用测试字段并入 Notes；见 §6.4 与 aux-forms.md）
 
 ## 0. 一句话
 
@@ -151,6 +151,8 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 **超窗换页**：题面 = KV 池 ×1.25 / ×2.5 / ×5，用 `CountSelectLines` 统计 `kvmem_score: SELECT` 行数验证换页在跑。
 
 **复用测试**：随机四位数长题面问两针，判据 `cache ≥90%` 且第二轮 TTFT 塌缩过半，针答打分不只数 token。
+结论**只写进备注字段**（`Notes`）—— 曾有的一轮专用结构化字段（第二轮 TTFT / cache% / 命中布尔）已删：
+一行的结论塞一行备注就够，结果表与 CSV 不为单场景加列。
 
 **测速窗不采 GPU 数**：要看显存/温度/功耗/利用率，用并行的性能监控窗 —— 它走 `SystemSampler`
 进程内传感器，见 [`monitor.md`](monitor.md)。热降频会让后几轮变慢，没监控会误判成引擎问题，
@@ -164,8 +166,7 @@ public static class CorpusGen
 {
     public static string CountInstruction(int lastNumber);          // 带终点的续数指令
     public static string Counting(int targetTokens);                // 1 2 3 … N
-    public static string RandomFour(int targetTokens, int seed);    // 种子随机四位数
-    public static (string Prompt, int[] Numbers) RandomFourList(int targetTokens, int seed);
+    public static (string Prompt, int[] Numbers) RandomFourList(int targetTokens, int seed); // 种子随机四位数（复用测试要对「第 N 个数字」打分，返回数字列表）
     public static string Display(BenchCorpus c);
 }
 ```
@@ -186,10 +187,14 @@ public static class CorpusGen
 
 跑完把汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好）。
 
-**表头（17 列）**：
+**表头（17 列，常量 `BenchmarkRunner.HistoryHeader`）**：
 ```
 时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注
 ```
+
+> **列号就是接口**：测速窗的「历史趋势」视图（`BenchForm.LoadTrend`）按**固定列号**读这份 CSV
+> （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位）——写侧与读侧改列必须同步，
+> 表头串与读侧都只认位置不认列名（坏行/表头靠「第 0 列解析不出时间」自然跳过）。
 
 - `出tok` = **实际完成中位**（非上限）；
 - **语料种子** + 场景长度可复现随机数语料；

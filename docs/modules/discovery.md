@@ -2,7 +2,7 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：88a0f2d（新增 Engine.ModelIsConfigFile；本页 §1 字段表已同步）
+> 校对：ff8f848（SizeText 三档格式已同步；此前 Model.cs 仅此一处改动）
 
 ## 0. 一句话
 
@@ -35,7 +35,7 @@
 | `HasParamFile` | `!string.IsNullOrEmpty(ParamPath)` |
 | `SizeBytes` | 文件字节数，`-1` = 没取到。**`set` 可写** |
 | `Modified` | 文件修改时间，`DateTime.MinValue` = 没取到。**`set` 可写** |
-| `SizeText` | `"1.94 GB · 2026-08-14"`；取不到则空串 |
+| `SizeText` | `"1.94 GB · 2026-08-14"`（大小 + 修改日期）；大小三档：<1 MB 按 KB、<1 GB 取整 MB、≥1 GB 两位小数 GB（strata 描述符只有几 KB，按 MB 会显示 `0 MB`）；取不到则空串 |
 
 **模型格式不存进 `Model`** —— 由 `engine.ModelFormat` 决定，避免两处不一致。
 

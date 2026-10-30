@@ -1,3 +1,0 @@
-LlmLauncher/1.窗体界面/MainForm.cs
-LlmLauncher/1.窗体界面/MonitorForm.cs
-LlmLauncher/1.窗体界面/MainForm.Designer.cs

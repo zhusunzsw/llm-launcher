@@ -25,6 +25,8 @@ TestResults/
 # ---- 缓存 / 临时文件 ----
 .cache/
 .temp/
+.tmpbuild/
+dsh-doc-check.sh
 *.cache
 *.log
 *.tmp

@@ -66,7 +66,7 @@
       "显示名": "Strata",
       "模型格式": "strata",
       "exe名": "run-strata.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\strata\\Strata-main\\run-strata.bat",
+      "exe路径": "C:\\Local_Llm\\Strata\\run-strata.bat",
       "模型参数": "--config",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8080"]
     },

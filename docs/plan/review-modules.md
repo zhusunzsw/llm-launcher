@@ -1,0 +1,79 @@
+# 评审模块：8 个单元、判据与基线
+
+> 读者：开评审前想知道「评哪几块、每块拿什么证据」的用户与 AI。
+> 覆盖源码：（无对应源码；纯清单与判据，数字见「基线快照」一节）
+> 校对：随基线快照一同更新。
+
+## 怎么切模块
+
+**一个模块 = 一个能独立给出「过了 / 没过 + 证据」的单元。** 目录只是取证范围，不是切分理由。
+⚠️ **纵向切片（一条功能链完不完整）与横向层（结构）分开评** —— 「解耦好不好」和「启动链全不全」是两种性质的问题，混在一起评会互相掩盖。
+
+本项目规模小（13 个服务文件 + 4 个窗体），切 **8 块**：结构 3 + 功能 4 + 效率 1。
+
+## A 组 · 结构（3 个）
+
+| # | 模块 | 覆盖 | 关键判据 | 取证 |
+|---|---|---|---|---|
+| **M1** | 架构基线与层规约 | [`../architecture.md`](../architecture.md)、AGENTS.md | `3.功能实现/` 内 `using System.Windows.Forms` = 0；UI→服务单向；无跨模块引用具体服务类（经接口/事件） | `grep -rn "System.Windows.Forms" LlmLauncher/3.功能实现/` 须空 |
+| **M2** | 配置与状态层 | `LlmLauncher/3.功能实现/1.配置与状态/`、`config.json.example` | `config.json` 唯一一份（输出目录无副本）；键表与 [`../reference/config.md`](../reference/config.md) 一一对应；缺失路径全部走「降级不崩」（[`../decisions.md`](../decisions.md) §1 逐行有对应代码分支） | 手动：删 `config.json` 启动一次，看警告区 |
+| **M3** | UI 层与线程约定 | `LlmLauncher/1.窗体界面/` | 所有引擎事件回 UI 经统一 `Ui()`→`BeginInvoke`（裸 `Invoke` / 直接改控件 = 0）；布局遵守 [`../ui/main-form.md`](../ui/main-form.md) 布局铁律；自绘控件取证只用 `PrintWindow`，禁 `DrawToBitmap`（已知坑 5） | grep：`1.窗体界面/` 中 `.Invoke(` 的调用点逐个核对 |
+
+## B 组 · 功能（4 个）
+
+| # | 模块 | 覆盖 | 关键判据 | 取证 |
+|---|---|---|---|---|
+| **M4** | 引擎/模型发现与对应 | `2.引擎与模型/EngineService.cs`、`ModelService.cs`、[`../modules/discovery.md`](../modules/discovery.md) | 引擎按 `exe名` 识别不依赖目录名；格式过滤正确（`.gguf`/`.ninfer`/`.strata` 互不串）；同名 exe 命中多个 → 字典序第一 + 警告；扫不动目录**不静默返回空** | 手动：造一个双同名 exe 目录 + 一个无权限目录 |
+| **M5** | 参数与启动链（核心纵向切片） | `2.引擎与模型/ParamService.cs`、`3.启动与日志/LauncherService.cs`、[`../modules/launch.md`](../modules/launch.md) | 「二选一不叠加」；`.txt` 永不写回；剔除 `-m` 且 `--mmproj` 连值保留；参数解析判据是 `HasFile && Args.Count > 0`；停止 = `taskkill /F /T` + 进程树兜底；端口预检在确认框内 | 手动：一个带旧 `-m` 与 `--mmproj` 的 `.txt` 走全链，核对最终命令行 |
+| **M6** | 测速基准 | `4.测速基准/`、[`../modules/bench.md`](../modules/bench.md) | 三级矩阵每级场景可跑完；CSV 17 列稳定 + 历史裁剪正确；口径快照启动即定格（已知坑 4：运行中改选不得污染在跑进程的显示名） | 手动：快测一遍 → `bench-history.csv` 行数 +1、列数 =17 |
+| **M7** | 性能监控与硬件采样 | `5.性能监控/`、[`../modules/monitor.md`](../modules/monitor.md) | LHM ≥0.9.6；读不到一律 `null`（用 0 顶替处 = 0）；CPU 温度/功耗有 `>0` 守卫；GPU 专用 `Computer` 只开一次、进程内不 Close（已知坑 6）；正则不 `^` 锚定（已知坑 2）；Freshness 区分 Live/LastRequest | 手动：监控窗开着点「启动服务」→ 面板不得整排变「—」；停止后实时瓷砖立即撤下 |
+
+## C 组 · 效率（1 个）
+
+| # | 模块 | 覆盖 | 关键判据 | 取证 |
+|---|---|---|---|---|
+| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、`Directory.Build.props` | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；`TreatWarningsAsErrors` 在位；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher/LlmLauncher.csproj` |
+
+## 性能与资源怎么评（M7 展开）
+
+本项目**没有逐帧渲染**，「帧预算」口径不适用。对等口径是这三条：
+
+1. **主线程每秒开销**——监控窗开启时 `SystemSampler` 一次采样占 UI 线程的毫秒数；>50ms 就会让日志区卡顿可见。
+2. **长跑资源**——连续运行 ≥1 小时：句柄数不单调上涨（GPU `Computer` 复用，见已知坑 6）；`logs/` 只留最近 10 个；托盘驻留时内存稳定。
+3. **降级完整性**——拔管理员 / 停 PawnIO / 无 strata 端点：每格读数走 `null`→「—」路径，无一格显示 0 或旧值冒充（Freshness 措辞正确）。
+
+评法：改动前后各跑一次同场景（同一引擎 + 模型 + 监控窗开启），对比这三条。没有基线数字之前，第一次评审的任务就是**把基线量出来写进下面的快照**。
+
+## 基线快照（2026-10-30，首轮全量评审轮）
+
+> 以后每轮回审只更新**变化的那几行**。数字口径见每行后面的出处。
+> ⚠️ 本轮环境**无可用 shell/终端**：`dotnet build`、防漂检查一（git diff 循环）、一切运行时实测（启动链、测速 CSV、采样耗时、句柄）**均未执行**，标「未跑」是诚实记录，不是通过。
+
+| 项 | 当前值 | 出处 |
+|---|---|---|
+| `dotnet build` 警告/错误 | **未跑**（本会话无 shell；下轮有 shell 时随交付跑） | 构建输出 |
+| 防漂检查一（文档漂移） | **未跑**（需 bash+git 循环） | docs/README.md 检查一 |
+| 防漂检查二（引用有效性） | 通过：5 处 `文件.cs:符号` 引用全部存在 | 本轮逐条 grep 验证 |
+| R1 裸行号区间 | 0（新页）；历史命中仅 CHANGELOG 与 README 反例行 | ops_grep 同口径 |
+| R3 围栏块 >20 行 | 0（16 页全扫） | 多行正则扫描 |
+| R5 防漂头 | 读者 16/16 ✅；**校对 15/16 —— CHANGELOG.md 缺「校对」行**（已开票 T3） | 逐文件 grep |
+| R7 AGENTS.md 行数 | 64 ≤ 100 ✅ | 文件行数 |
+| M1：`3.功能实现/` 内 WinForms 引用 | **0**（15 文件）；`using System.Drawing` 仅 `LogClassify.cs:2`（为返回 Color，属设计内接缝，见 ui/main-form.md） | grep |
+| M1：服务层互引 | 0（仅 4 处 `using LlmLauncher.Data` 实体命名空间） | grep `^using LlmLauncher` |
+| M3：线程约定 | `Ui(Action)` 守卫存在于 `MainForm.cs:Ui`、`BenchForm.cs:Ui`；控件上裸 `.Invoke(` = 0；`DrawToBitmap` = 0 | grep |
+| M5：启动链守卫 | `HasFile && Args.Count>0`（`LauncherService.cs:70`）、taskkill 进程树 + `Kill(entireProcessTree:true)`（`LauncherService.cs:Stop`）、`ModelFlags`/`PathValueFlags`（`ParamService.cs:17-22`）、参数零写回（服务层无 WriteAll*） | grep + 读码 |
+| M7：已知坑静态核验 | 解析正则 27 条**无一 `^` 锚定**；`Computer.Close()` 仅进程退出路径（`SystemSampler.cs:107`，注释「进程要退了」）；GPU 预检 `_probe` 单例只开不关（`SystemSampler.cs:ProbeVram`）；CPU 温度/功耗 `>0` 守卫（`SystemSampler.cs:136,138`）；`return 0` 顶替 = 0；`LiveGenParser.cs` 自带 `Check` 断言组 | grep + 读码 |
+| M7：采样一次占主线程 | **未量**（需真机） | M7 口径 1 |
+| M7：连续 1h 句柄增长 | **未量**（需真机） | M7 口径 2 |
+| LHM 版本钉死 | `LlmLauncher.csproj` 引用 `LibreHardwareMonitorLib` **0.9.6**，注释写明 0.9.5 的 PawnIO 2.x 失效原因（已知坑 1 的构建侧固化） | 读 csproj |
+| `Tests/` 不在位 / `config.json.example` 在位 | 均符合 AGENTS.md（单测不恢复；模板进 git） | glob |
+| 三级测速矩阵 / 模型卡片条 / 托盘与指标条 | 均在位：`BenchmarkRunner.cs` 的 Level 判定、`MainForm.Designer.cs:MetricsBar`、`MainForm.cs` 托盘与状态同步、模型卡片渲染 32 处 | grep |
+| M5 参数链全链码证 | 分词→剥 exe 名→模型 flag 连值剔除/路径 flag 连值保留→路径重写（`ParamService.cs:Tokenize/StripEngineName/StripModelArgs/RewritePaths`）；读取失败→引擎默认参数（`:51-56`） | 读码 |
+
+## 相关
+
+- 评审方法与七维 → [`review-standard.md`](review-standard.md)
+- 文档规则 → [`../README.md`](../README.md)
+- 风险与已知坑 → [`../decisions.md`](../decisions.md)、AGENTS.md「已知坑」
+
+> AI生成

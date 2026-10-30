@@ -33,6 +33,7 @@
 - [`docs/architecture.md`](docs/architecture.md) — 目标与边界、技术栈、工程结构、端到端启动流程、技术选型
 - [`docs/reference/config.md`](docs/reference/config.md) — `config.json` 全部键 + 定位规则
 - [`docs/reference/params.md`](docs/reference/params.md) — 参数文件规格 + 规范化规则
+- [`docs/reference/import-engine.md`](docs/reference/import-engine.md) — 新引擎 / 新模型导入流程与验证清单
 - [`docs/modules/discovery.md`](docs/modules/discovery.md) — 引擎/模型枚举与对应
 - [`docs/modules/launch.md`](docs/modules/launch.md) — 参数规范化与启动链
 - [`docs/modules/bench.md`](docs/modules/bench.md) — 测速窗与三级基准矩阵
@@ -40,6 +41,9 @@
 - [`docs/ui/main-form.md`](docs/ui/main-form.md) — 主窗布局与事件
 - [`docs/ui/aux-forms.md`](docs/ui/aux-forms.md) — 附属窗口（测速/监控/环境变量）
 - [`docs/decisions.md`](docs/decisions.md) — 错误处理、风险与对策、已定项
+- [`docs/plan/review-standard.md`](docs/plan/review-standard.md) — 评审标准（七维尺子 + 评审节奏）
+- [`docs/plan/review-modules.md`](docs/plan/review-modules.md) — 评审模块清单、判据与基线快照
+- [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 

@@ -30,6 +30,10 @@
 | [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs` |
 | [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `1.窗体界面/BenchForm.cs`、`1.窗体界面/BenchForm.Designer.cs`、`1.窗体界面/MonitorForm.cs`、`1.窗体界面/MonitorForm.Designer.cs`、`1.窗体界面/EnvDialog.cs`、`1.窗体界面/EnvDialog.Designer.cs` |
 | [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
+| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
+| [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
+| [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
+| [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 

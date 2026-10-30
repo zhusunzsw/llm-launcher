@@ -62,7 +62,7 @@
 | M1：服务层互引 | 0（仅 4 处 `using LlmLauncher.Data` 实体命名空间） | grep `^using LlmLauncher` |
 | M3：线程约定 | `Ui(Action)` 统一委托到 `1.窗体界面/UiThread.cs:Post`（原两份拷贝已合并）；控件上裸 `.Invoke(` = 0；`DrawToBitmap` = 0 | grep |
 | M5：启动链守卫 | `HasFile && Args.Count>0`（`LauncherService.cs:70`）、taskkill 进程树 + `Kill(entireProcessTree:true)`（`LauncherService.cs:Stop`）、`ModelFlags`/`PathValueFlags`（`ParamService.cs:17-22`）、参数零写回（服务层无 WriteAll*） | grep + 读码 |
-| M7：已知坑静态核验 | 解析正则 27 条**无一 `^` 锚定**；`Computer.Close()` 仅进程退出路径（`SystemSampler.cs:107`，注释「进程要退了」）；GPU 预检 `_probe` 单例只开不关（`SystemSampler.cs:ProbeVram`）；CPU 温度/功耗 `>0` 守卫（`SystemSampler.cs:136,138`）；`return 0` 顶替 = 0；`LiveGenParser.cs` 自带 `Check` 断言组 | grep + 读码 |
+| M7：已知坑静态核验 | 解析正则 27 条**无一 `^` 锚定**；`Computer.Close()` 仅进程退出路径（`SystemSampler.cs:107`，注释「进程要退了」）；GPU 预检 `_probe` 单例只开不关（`SystemSampler.cs:ProbeVram`）；CPU 温度/功耗 `>0` 守卫（`SystemSampler.cs:136,138`）；`return 0` 顶替 = 0；`LiveGenParser.cs` 自带 `Check` 断言组，已接 `--selftest` 入口（`Program.cs:RunSelfTest`，实跑 exit 0） | grep + 读码 |
 | M7：采样一次占主线程 | **未量**（需真机） | M7 口径 1 |
 | M7：连续 1h 句柄增长 | **未量**（需真机） | M7 口径 2 |
 | LHM 版本钉死 | `LlmLauncher.csproj` 引用 `LibreHardwareMonitorLib` **0.9.6**，注释写明 0.9.5 的 PawnIO 2.x 失效原因（已知坑 1 的构建侧固化） | 读 csproj |

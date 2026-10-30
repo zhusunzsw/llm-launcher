@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：ff8f848（深色模式接管 → ThemedButton 自绘描边 + MakeDarkCombo 自绘下拉；参数井/模型条/日志空态统一口径；卡片焦点圈 + AccessibleName；状态行点击弹配置警告全文）
+> 校对：f559022（§8.1 新增 `--selftest` 入口说明：显式触发 LiveGenParser 静态构造断言 + AttachConsole，正常启动路径零改动）
 
 ## 0. 一句话
 
@@ -408,6 +408,16 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 > **调用顺序铁律**：`SetCompatibleTextRenderingDefault(false)` 必须在 `SetColorMode(Dark)` **之前**。
 > 顺序反过来时第二个实例会在 `SetCompatibleTextRenderingDefault` 抛 `InvalidOperationException`
 > （「只能在创建第一个 IWin32Window 之前调用」）并带 `0xE0434352` 退出 —— 只有第二个实例复现，单实例启动正常。
+
+### 8.1 `--selftest` 入口（评审票 T5）
+
+`Main(args)` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
+用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
+（格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
+全过打印 `selftest OK` 退出码 0；断言失败时静态构造的异常被包成
+`TypeInitializationException`，剥出内层消息打印，退出码 1。
+WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 挂回调用方的终端。
+这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。
 
 ## 9. UI 状态记忆（`UiState`）
 

@@ -8,6 +8,10 @@
 
 ---
 
+## 2026-10-30 — T5（--selftest 入口）
+
+- **T5**：评审票 T5 落地——`Program.cs` 的 `Main(args)` 最前面拦 `--selftest`：不建窗口、不初始化单实例，`AttachConsole` 挂回调用方终端后用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 静态构造里的格式断言组，全过打印 `selftest OK` 退出码 0，断言失败剥出内层异常消息退出码 1。`LiveGenParser` 零改动；正常启动路径零改动。`dotnet build` 0 警告 0 错误；`LlmLauncher.exe --selftest` 实跑通过。`main-form.md` 新增 §8.1 记录该入口。
+
 ## 2026-10-30 — T7 完成（8 页复校升头）+ T4（Ui() 合并为 UiThread）
 
 - **T7**：评审票 T7 落地——对检查一命中的 8 页逐页复校（diff 对照 + 读当前代码核对，只修失准处），全部核实后升校对头至 `ff8f848`。要点：main-form 深色模式接管（ThemedButton/MakeDarkCombo）+ 空态统一 + 无障碍；bench 趋势视图 + `HistoryHeader` 常量 + 「列号就是接口」；architecture 结构树补共用 UI 件/EngineMetrics/Assets 图标（`MainForm.resx` 已删）。复跑：检查一 0 命中、检查二 0 输出。

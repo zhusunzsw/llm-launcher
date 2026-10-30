@@ -637,12 +637,8 @@ public sealed partial class BenchForm : Form
         _statusLbl.ForeColor = color;
     }
 
-    private void Ui(Action action)
-    {
-        if (IsDisposed || !IsHandleCreated) return;
-        if (InvokeRequired) BeginInvoke(action);
-        else action();
-    }
+    /// <summary>后台 Task 回调切回 UI 线程。语义见 <see cref="UiThread.Post"/>。</summary>
+    private void Ui(Action action) => UiThread.Post(this, action);
 
     /// <summary>主窗在引擎重启后重建测速窗前调用：跳过「还在跑」确认，直接停 Runner 并关窗。
     /// （后台 Task 的回调经 Ui() 检查 IsDisposed，关窗后自动成为 no-op，不会踩已释放控件。）</summary>

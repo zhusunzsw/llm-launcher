@@ -60,7 +60,7 @@
 | R7 AGENTS.md 行数 | 64 ≤ 100 ✅ | 文件行数 |
 | M1：`3.功能实现/` 内 WinForms 引用 | **0**（15 文件）；`using System.Drawing` 仅 `LogClassify.cs:2`（为返回 Color，属设计内接缝，见 ui/main-form.md） | grep |
 | M1：服务层互引 | 0（仅 4 处 `using LlmLauncher.Data` 实体命名空间） | grep `^using LlmLauncher` |
-| M3：线程约定 | `Ui(Action)` 守卫存在于 `MainForm.cs:Ui`、`BenchForm.cs:Ui`；控件上裸 `.Invoke(` = 0；`DrawToBitmap` = 0 | grep |
+| M3：线程约定 | `Ui(Action)` 统一委托到 `1.窗体界面/UiThread.cs:Post`（原两份拷贝已合并）；控件上裸 `.Invoke(` = 0；`DrawToBitmap` = 0 | grep |
 | M5：启动链守卫 | `HasFile && Args.Count>0`（`LauncherService.cs:70`）、taskkill 进程树 + `Kill(entireProcessTree:true)`（`LauncherService.cs:Stop`）、`ModelFlags`/`PathValueFlags`（`ParamService.cs:17-22`）、参数零写回（服务层无 WriteAll*） | grep + 读码 |
 | M7：已知坑静态核验 | 解析正则 27 条**无一 `^` 锚定**；`Computer.Close()` 仅进程退出路径（`SystemSampler.cs:107`，注释「进程要退了」）；GPU 预检 `_probe` 单例只开不关（`SystemSampler.cs:ProbeVram`）；CPU 温度/功耗 `>0` 守卫（`SystemSampler.cs:136,138`）；`return 0` 顶替 = 0；`LiveGenParser.cs` 自带 `Check` 断言组 | grep + 读码 |
 | M7：采样一次占主线程 | **未量**（需真机） | M7 口径 1 |

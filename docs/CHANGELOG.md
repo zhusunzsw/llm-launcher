@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-10-30 — T7 完成（8 页复校升头）+ T4（Ui() 合并为 UiThread）
+
+- **T7**：评审票 T7 落地——对检查一命中的 8 页逐页复校（diff 对照 + 读当前代码核对，只修失准处），全部核实后升校对头至 `ff8f848`。要点：main-form 深色模式接管（ThemedButton/MakeDarkCombo）+ 空态统一 + 无障碍；bench 趋势视图 + `HistoryHeader` 常量 + 「列号就是接口」；architecture 结构树补共用 UI 件/EngineMetrics/Assets 图标（`MainForm.resx` 已删）。复跑：检查一 0 命中、检查二 0 输出。
+- **T4**：主窗与测速窗两份逐字相同的 `Ui(Action)` 合并为 `1.窗体界面/UiThread.cs:Post`（共用投递守卫），两窗私有 `Ui()` 改一行委托，调用点零改动。`decisions.md` 与 `architecture.md` 共用 UI 件段同步。构建 0 警告 0 错误。
+
 ## 2026-10-30 — 评审补跑：构建与防漂检查实测，新增票 T7
 
 - **环境**：shell 恢复，补跑首轮标「未跑」的静态项。`dotnet build` **0 警告 0 错误**（4.15 s）；静态检查器（R1/R3/检查二/R7/M1）全过；**防漂检查一命中 8 页**（architecture / bench / discovery / monitor / config / import-engine / aux-forms / main-form——各页「校对」头落后于覆盖源码的改动）。

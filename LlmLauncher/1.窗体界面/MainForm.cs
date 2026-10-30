@@ -1414,13 +1414,8 @@ public partial class MainForm : Form
         MessageBox.Show(this, _cfgWarnText, $"{_warnCount} 项配置警告", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
-    /// <summary>把动作切回 UI 线程（事件来自后台线程）。</summary>
-    private void Ui(Action action)
-    {
-        if (IsDisposed || !IsHandleCreated) return;
-        if (InvokeRequired) BeginInvoke(action);
-        else action();
-    }
+    /// <summary>把动作切回 UI 线程（事件来自后台线程）。语义见 <see cref="UiThread.Post"/>。</summary>
+    private void Ui(Action action) => UiThread.Post(this, action);
 
     // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
     private void OnLogLine(string line)

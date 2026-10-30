@@ -50,7 +50,7 @@
 | 双份 `config.json`（源文件 + 输出目录副本）导致改了不生效 | 去复制，`ConfigService.FindRoot` 只认第一份命中的 `config.json` |
 | 大模型首启动慢 / 看不到进度 | 异步 + 流式日志（`BeginOutputReadLine`） |
 | 进程树未清（llama-server 会有子进程） | `taskkill /F /T` + `Kill(entireProcessTree: true)` 兜底 |
-| 跨线程改控件 | 事件统一经 `Ui()` → `BeginInvoke` |
+| 跨线程改控件 | 事件统一经 `Ui()` → `UiThread.Post`（三窗共用守卫，见 [`architecture.md`](architecture.md) §2 共用 UI 件） |
 | 端口冲突 | `config.json` 改默认端口；启动前 try-listen 预检并写进确认框 |
 | 中文路径/文件名 | 全程 UTF-8；`ArgumentList` 自动处理引号与空格 |
 | CPU 温度/功耗在管理员下也读不到（PawnIO 通道不通） | `LibreHardwareMonitorLib` **≥0.9.6**（0.9.5 用 `\\.\PawnIO` 打不开 PawnIO 2.x）；仍为 0 则更新 PawnIO 驱动；面板不显示 0 只显示 `—` |

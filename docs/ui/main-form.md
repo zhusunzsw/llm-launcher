@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：f559022（§8.1 新增 `--selftest` 入口说明：显式触发 LiveGenParser 静态构造断言 + AttachConsole，正常启动路径零改动）
+> 校对：4be94ab（对照 T6 增量复校：`ReloadParam()` 增加传参 `AllModelFormats()`（配置全部模型格式，供 ParamService 剔除裸位置路径）——「读取入口只有 ReloadParam」契约不变，本页描述仍准确，文字无需改）
 
 ## 0. 一句话
 

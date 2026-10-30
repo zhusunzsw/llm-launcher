@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：ff8f848（LiveGenParser 新增 PrefillMs 首 token 延迟，能力表已同步）
+> 校对：4be94ab（T6：§3 字段数改 6+2 可选；§5 范例表标注 gguf 行的 `辅助模型前缀` 与 strata 系的 `日志族`）
 
 ## 0. 一句话
 
@@ -74,7 +74,8 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 
 1. **放模型**：模型必须落在 `模型目录` 下（递归扫描）。不在里面，下拉里就没有它 ——
    `ModelService.GetModels` 扫的是 `*.{模型格式}`，`模型格式` 就是扩展名本身（无点，如 `gguf` / `ninfer`）。
-2. **`引擎` 加一项**：6 个字段的语义见 [`config.md`](config.md) §2。两条导入专属的坑：
+2. **`引擎` 加一项**：6 个必填字段与 2 个可选字段（`辅助模型前缀` / `日志族`，T6；不填即保持默认行为）
+   的语义见 [`config.md`](config.md) §2。两条导入专属的坑：
    - `模型格式` 是**引擎↔模型的唯一连接键**。新引擎给一个**新**格式名，否则两个引擎会互相扫到对方的模型。
    - `exe名` 按**文件名**识别引擎，不依赖目录名；而引擎目录下同名 exe 是真实情况 ⇒
      **一律显式写 `exe路径`**。留空会退化成递归搜索 + 命中多个时取字典序第一个，
@@ -101,10 +102,10 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 
 | 键 | `模型格式` | `模型参数` | 为什么这么填 |
 |---|---|---|---|
-| `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp` | gguf | `-m` | 标准 HTTP 服务，flag 传模型路径 |
+| `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp` | gguf | `-m` | 标准 HTTP 服务，flag 传模型路径；并配 `辅助模型前缀` = `mmproj-` 排除视觉投影 |
 | `Kvmem_NInfer_SSS` / `Kvmem_NInfer` | ninfer | `""` | 位置参数传模型 |
-| `strata` | strata | `--config` | 「模型」是 serve 层的运行配置 JSON，改名 `.strata` 放进 `模型目录` |
-| `cyber-strata` | cyber | `--config` | 同形但引擎实现不同，故单列 + 换格式名 + 换端口 |
+| `strata` | strata | `--config` | 「模型」是 serve 层的运行配置 JSON，改名 `.strata` 放进 `模型目录`；`日志族` = `strata` |
+| `cyber-strata` | cyber | `--config` | 同形但引擎实现不同，故单列 + 换格式名 + 换端口；`日志族` = `strata` |
 
 三条最容易踩的：
 

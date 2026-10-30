@@ -8,6 +8,21 @@
 
 ---
 
+## 2026-10-30 — T6（模型格式接入配置化，B 方案）
+
+- **T6**：评审票 T6 落地——接入新模型格式不再需要改代码。引擎节点新增两个**可选**键（缺省 = 旧行为，老配置逐字不改）：
+  `辅助模型前缀`（gguf 行填 `mmproj-`；`ModelService` 的排除判据从写死 `gguf`+`mmproj-` 改为读引擎配置）与
+  `日志族`（`llama`/`ninfer`/`strata`；`Engine.IsLlamaFamily` 改经 `EffectiveFamily`：显式声明优先，缺省按格式推断，与旧判据逐字等价；
+  `ConfigService.Load` 归一化并校验，非法值记警告按缺省继续）。
+  第三处硬编码：`ParamService` 裸位置模型路径剔除的后缀从写死 `.gguf`/`.ninfer` 改为**配置全部「模型格式」的集合**
+  （`MainForm.AllModelFormats()` 经 `Read` 签名传入，不新增键）。
+  `config.json.example`：3 个 gguf 行加 `辅助模型前缀`；strata/cyber-strata 行示范 `日志族` = `strata`。
+  边界：`LiveGenParser`/`EngineMetrics` 不动 —— 日志行是全新第四族时仍需加代码（配置声明不了正则）。
+  `dotnet build` 0 警告 0 错误；`--selftest` 实跑 OK；两检查复跑见下条文档提交。
+  文档同步：config.md 键表、import-engine.md §3/§5、discovery.md Engine 表与枚举步骤、params.md 剔除规则、
+  architecture.md 格式与引擎清单（顺手修掉早先漏掉的 `.cyber`/Cyber-Strata 漂移）；7 页校对头升 `4be94ab`
+  （launch/main-form 复校后描述仍准，只升头）。
+
 ## 2026-10-30 — T5（--selftest 入口）
 
 - **T5**：评审票 T5 落地——`Program.cs` 的 `Main(args)` 最前面拦 `--selftest`：不建窗口、不初始化单实例，`AttachConsole` 挂回调用方终端后用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 静态构造里的格式断言组，全过打印 `selftest OK` 退出码 0，断言失败剥出内层异常消息退出码 1。`LiveGenParser` 零改动；正常启动路径零改动。`dotnet build` 0 警告 0 错误；`LlmLauncher.exe --selftest` 实跑通过。`main-form.md` 新增 §8.1 记录该入口。

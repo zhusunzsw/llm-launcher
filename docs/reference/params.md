@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`
-> 校对：067a9dd（新增 §1.1 参数档 `模型名.档名.txt`）
+> 校对：4be94ab（T6：裸位置模型路径剔除的后缀集合 = 配置全部「模型格式」，由主窗传入，不再写死 .gguf/.ninfer）
 
 ## 0. 一句话
 
@@ -78,7 +78,7 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 |---|---|
 | **模型 flag**：`-m` / `--model` / `--hf` / `-hf` + 引擎自己的 `ModelArgFlag` | **连值一起丢** |
 | `--model=xxx` 形式 | 丢掉整个 token（按 `=` 前缀匹配 flag 名） |
-| 裸位置模型路径（`*.gguf` / `*.ninfer`） | 丢掉（NInfer 用位置参数传模型） |
+| 裸位置模型路径（后缀 ∈ 配置全部「模型格式」，T6 前写死 `*.gguf` / `*.ninfer`） | 丢掉（NInfer 用位置参数传模型；后缀集合由主窗从配置传入，新格式无需改代码） |
 | **取路径值的 flag**（`PathValueFlags`） | **连值一起保留** |
 
 `PathValueFlags` = `--mmproj` / `--chat-template-file` / `--grammar-file` / `--prompt-file` /

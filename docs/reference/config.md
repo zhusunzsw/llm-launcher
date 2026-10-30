@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、`LlmLauncher/config.json.example`
-> 校对：ff8f848（模板中 strata 的 exe路径 已改为 C:\Local_Llm\Strata\run-strata.bat，本页示例同步）
+> 校对：4be94ab（T6：`引擎.<名>` 键表新增可选键 `辅助模型前缀` / `日志族`；strata、cyber-strata 两段的族判据推导改为按声明的日志族）
 
 ## 0. 一句话
 
@@ -49,6 +49,12 @@
 | `exe路径` | **显式指定优先**；留空则按 `exe名` 递归搜索 |
 | `模型参数` | `-m` = 用 `-m <路径>` 传模型；**空串 = 位置参数** `<路径>` |
 | `默认参数` | **token 数组**。仅当模型**没有**同名 `.txt` 时使用（**二选一，不叠加**） |
+| `辅助模型前缀` | **可选**。模型枚举排除以此前缀开头的文件（gguf 填 `mmproj-`：视觉投影不是可启动模型）。缺省 = 不排除 |
+| `日志族` | **可选**。`llama` / `ninfer` / `strata`，声明该引擎日志行属于哪个解析族（`LiveGenParser` 与测速窗的 `stream_options` 判据读它）。缺省 = 按 `模型格式` 推断（`ninfer`→ninfer，其余→llama）。填了非法值记警告并按缺省继续 |
+
+> 后两键是 T6 加的：接入**新模型格式**时不再需要改代码 —— 旧引擎的排除判据（写死 `gguf`+`mmproj-`）、
+> 裸位置模型路径的剔除后缀（写死 `.gguf`/`.ninfer`）、解析族选择（写死非 ninfer 即 llama）都改为读配置。
+> 全部缺省值 = 加键之前的行为，老配置逐字不用改。
 
 **`exe路径` 为什么必须显式写**：引擎目录下同名 exe 重名是真实情况 ——
 `ninfer-serve.exe` 在不同构建子目录下各有一份（字节不同、`--help` 完全一致）。
@@ -83,7 +89,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   `server.py` 的 `--port` 是 CLI 参数，**没有从 config 读 `port` 的分支**（`cfg["port"]` 只给网页用）。
   `--host` 同理（`a.host = a.host or cfg.get("host")`，CLI 优先）。这两个值也是测速窗能工作的前提
   —— `LaunchProbe.FindHostPort` 只认参数里的 `--host`/`--port`，缺一个就整窗不可测速。
-- `模型格式 = strata` ⇒ `IsLlamaFamily = true`（非 ninfer）⇒ 测速窗会发 `stream_options.include_usage`
+- `日志族 = strata`（模板已显式声明；T6 之前按「格式非 ninfer」推断出同一结果）⇒ `IsLlamaFamily = true`
+  ⇒ 测速窗会发 `stream_options.include_usage`
   （strata 忽略未知键，不报错）并读响应里的 `usage` 与 `timings`（两者都发，字段名与 llama.cpp 相同）
   → 测速可用，读数来源显示「响应 timings」。
 - **实时 tok/s 可用**（`LiveGenParser` 已加 Strata 规则）：`server.py` 把引擎子进程的 stdout 吞掉路由给
@@ -118,7 +125,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   **不开 `--mtp` 草稿器**：该模型的 MTP 块与 MTP 运行时目录的几何不兼容，serve 模式下第一次请求
   prompt 阶段就 `exit(1)`；`--spec 2 --suffix-draft 0 --mtp-max-t 1` 保留 verify 窗口、不带草稿。
   `--vram-reserve-mib` 是**唯一必须按卡改**的参数（本机 16 GB 取 500，与 `本机调优结论-20261013.md` 一致）。
-- `模型格式 = cyber` ⇒ 非 ninfer ⇒ `IsLlamaFamily = true`，测速/监控走与 `strata` 同一条路
+- `模型格式 = cyber` + `日志族 = strata`（模板已声明）⇒ `IsLlamaFamily = true`，测速/监控走与 `strata` 同一条路
   （`server.py` 同一份代码，`[strata] ` 前缀的进度行与响应 `timings` 都在）。
 - ⚠️ **客户端的上下文窗口必须等于运行配置里的 `--max-context`**（本机 16384）。声明得比引擎大，
   客户端会按更大的窗口算 `max_tokens` 把上下文撑爆。

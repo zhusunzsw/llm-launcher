@@ -47,17 +47,17 @@
 ## 基线快照（2026-10-30，首轮全量评审轮）
 
 > 以后每轮回审只更新**变化的那几行**。数字口径见每行后面的出处。
-> 首轮取证时无可用 shell；同轮后期 shell 恢复，构建与静态检查已补跑（见下）。运行时全链与性能基线仍需真机。
+> 首轮取证时无可用 shell；同轮后期 shell 恢复，构建与静态检查已补跑（见下）。**修复轮（同日）**：T3/T7 文档票闭环（检查一 0 命中）、T4（UiThread 合并）、T5（`--selftest` 入口实跑 exit 0）已提交。运行时全链与性能基线仍需真机。
 
 | 项 | 当前值 | 出处 |
 |---|---|---|
 | `dotnet build` 警告/错误 | **0 警告 0 错误**（2026-10-30 实测，4.15 s） | 构建输出 |
-| 防漂检查一（文档漂移） | **命中 8 页**：architecture / bench / discovery / monitor / config / import-engine / aux-forms / main-form——各页「校对」头落后于其覆盖源码的改动 → 票 T7（逐页复校后才升头，禁止裸 bump） | `.tmpbuild/check1.sh`（照抄 README 循环） |
+| 防漂检查一（文档漂移） | **0 命中**（2026-10-30 修复轮：T7 逐页复校 8 页后升头，提交 3f24c1d；T5 后 main-form.md 随 f559022 同步） | `.tmpbuild/check1.sh`（照抄 README 循环） |
 | 防漂检查二（引用有效性） | 通过：全部 `文件.cs:符号` 引用存在（脚本复跑 0 输出） | dsh-doc-check.sh |
 | R1 裸行号区间 | 0（评分卡页两处命中已改写为符号名后复跑=0）；其余命中仅 CHANGELOG/README 反例与时间戳行 | ops_grep 同口径 |
 | R3 围栏块 >20 行 | 0（16 页全扫） | 多行正则扫描 |
-| R5 防漂头 | 读者 16/16 ✅；**校对 15/16 —— CHANGELOG.md 缺「校对」行**（已开票 T3） | 逐文件 grep |
-| R7 AGENTS.md 行数 | 64 ≤ 100 ✅ | 文件行数 |
+| R5 防漂头 | 读者 16/16 ✅；校对 16/16 ✅（T3 已补 CHANGELOG 头；T7 已升 8 页头） | 逐文件 grep |
+| R7 AGENTS.md 行数 | 65 ≤ 100 ✅ | 文件行数 |
 | M1：`3.功能实现/` 内 WinForms 引用 | **0**（15 文件）；`using System.Drawing` 仅 `LogClassify.cs:2`（为返回 Color，属设计内接缝，见 ui/main-form.md） | grep |
 | M1：服务层互引 | 0（仅 4 处 `using LlmLauncher.Data` 实体命名空间） | grep `^using LlmLauncher` |
 | M3：线程约定 | `Ui(Action)` 统一委托到 `1.窗体界面/UiThread.cs:Post`（原两份拷贝已合并）；控件上裸 `.Invoke(` = 0；`DrawToBitmap` = 0 | grep |

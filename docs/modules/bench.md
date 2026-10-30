@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：ff8f848（历史趋势视图 + HistoryHeader 常量化 + 复用测试字段并入 Notes；见 §6.4 与 aux-forms.md）
+> 校对：f559022（对照 T4 增量复校：测速窗 `Ui()` 改为委托 `UiThread.Post`（语义不变：已释放→静默丢弃），本页无 Ui() 实现描述，文字无需改）
 
 ## 0. 一句话
 

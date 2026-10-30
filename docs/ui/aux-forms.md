@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：ff8f848（监控窗右键菜单第三项「峰值清零」、按钮 hover 改 Lighten 保色相；§1/§3 已同步）
+> 校对：f559022（对照 T4 增量复校：测速窗 `Ui()` 合并为委托 `1.窗体界面/UiThread.cs:Post`，语义逐字相同（已释放/未建句柄→静默丢弃），本页「`Ui()` 回 UI 线程 / IsDisposed 后 no-op」的描述仍准确，文字无需改）
 
 ## 0. 一句话
 

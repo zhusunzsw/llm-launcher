@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：ff8f848（工程结构树同步：ThemedButton/IconService 共用 UI 件、EngineMetrics.cs、Assets/Icons 嵌入资源、MainForm.resx 已删；范围清单补历史趋势与托盘。§0/§4 的目标与启动流程描述经对照 diff 无变化）
+> 校对：f559022（对照 T4/T5 增量复校：§4 第 0 步补 `--selftest` 早退路径；结构树/共用 UI 件段（含 `UiThread.cs`）为上轮 ff8f848 已同步内容，本轮无再变化）
 
 ## 0. 目标与边界
 
@@ -135,7 +135,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 
 ## 4. 端到端启动流程
 
-0. `Program.cs` 先做**单实例**判定：已有一个实例在跑 → 叫醒它（`ShowFromTray`）后自己立即退出；
+0. `Program.cs` 最前面拦 `--selftest`：不建窗口、直接跑解析器自检断言后退出（见 [`ui/main-form.md`](ui/main-form.md) §8.1）；
+   否则做**单实例**判定：已有一个实例在跑 → 叫醒它（`ShowFromTray`）后自己立即退出；
    否则进入 `Application.Run`。详见 [`ui/main-form.md`](ui/main-form.md) §8。
 1. UI 点**启动** → 校验选中项 → 用 `BuildArgs` 生成**真实命令**并弹确认框。
 2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。

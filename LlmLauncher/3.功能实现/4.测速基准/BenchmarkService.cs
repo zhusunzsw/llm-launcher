@@ -89,10 +89,10 @@ public sealed class BenchProbeResult
 
 /// <summary>发一条流式 chat 请求并收齐读数。读数三级优先：
 /// ① 引擎控制台 req#N done 行（NInfer 权威口径，TTFT/prefill/decode/cache/投机接受一次全齐，
-///    由调用方把 LauncherService 的日志行转发进 OfferEngineLine）；
+///    由本服务按 RunId 从 EngineOutputHub 查询）；
 /// ② 响应 timings 字段（llama.cpp：prompt_n/prompt_ms、predicted_n/predicted_ms；NInfer：predicted_per_second）；
 /// ③ 客户端计时估算（TTFT ≈ prefill，总时长 − TTFT ≈ decode）。
-/// 所有方法线程安全（OfferEngineLine 与 RunOnce 可在不同线程并发调）；RunOnce 是阻塞调用，
+/// 所有读取都走 Hub 的线程安全快照；RunOnce 是阻塞调用，
 /// 约定在后台线程跑。</summary>
 public sealed class BenchmarkService
 {
@@ -106,6 +106,15 @@ public sealed class BenchmarkService
     { Timeout = Timeout.InfiniteTimeSpan };
 
     private const int ProbeTimeoutSeconds = 3;
+
+    private readonly EngineOutputHub _output;
+    private readonly long _runId;
+
+    public BenchmarkService(EngineOutputHub output, long runId)
+    {
+        _output = output;
+        _runId = runId;
+    }
 
     /// <summary>轻量就绪探测：GET /v1/models（有 key 就带 Bearer）。不跑生成请求，不占模型算力。
     /// 调用方每秒调一次、最多等 120 秒 —— 引擎加载模型期间端口可能还没开始监听。</summary>
@@ -440,39 +449,20 @@ public sealed class BenchmarkService
 
     // ================= 引擎控制台行收集（NInfer 权威读数）=================
 
-    private const int MaxEngineLines = 4096;   // 收集上限：测速只需最近几十行，防无界增长
     private const int DoneWaitMs = 3000;       // 等 req#N done 行的轮询上限
     private const int DonePollMs = 100;
     private const int DoneTailLines = 3;       // done 行被控制台折行时最多拼回 3 个物理行
 
-    private readonly object _logGate = new();
-    private readonly List<(long Seq, string Line)> _engineLines = new();
-    private long _seq;
-
-    /// <summary>引擎控制台行喂入口：调用方（BenchForm）把 LauncherService 的 LogLine 直接转发过来，
-    /// 后台线程调用安全。也可把主窗日志框里的历史行喂进来（解析 capacity 等启动期行用）。
-    /// NInfer 的权威速度读数（TTFT/prefill/decode/cache%）打在 req# 行里、不在 HTTP 响应里。</summary>
-    public void OfferEngineLine(string line)
-    {
-        if (string.IsNullOrEmpty(line)) return;
-        if (line.StartsWith("[stderr] ")) line = line[9..];   // LauncherService 给 stderr 行加的前缀，剥掉再匹配
-        lock (_logGate)
-        {
-            _engineLines.Add((++_seq, line));
-            if (_engineLines.Count > MaxEngineLines) _engineLines.RemoveRange(0, MaxEngineLines / 4);
-        }
-    }
-
     /// <summary>当前行序号（做水位用）。</summary>
-    public long CurrentSeq() { lock (_logGate) return _seq; }
+    public long CurrentSeq()
+    {
+        var snapshot = _output.Snapshot();
+        return snapshot.RunId == _runId ? snapshot.LastSeq : 0;
+    }
 
     /// <summary>统计 sinceSeq 之后出现过多少条 kvmem_score: SELECT 行（超窗换页在跑的判据；
     /// 题面小于窗口时本来就没有，不是故障）。</summary>
-    public int CountSelectLines(long sinceSeq)
-    {
-        lock (_logGate)
-            return _engineLines.Count(x => x.Seq > sinceSeq && RxSelect.IsMatch(x.Line));
-    }
+    public int CountSelectLines(long sinceSeq) => LinesAfter(sinceSeq).Count(RxSelect.IsMatch);
 
     /// <summary>从引擎行里解析 KV 池容量（NInfer 启动行 `capacity | KV 17,920 tokens, …`）；
     /// 找不到（llama.cpp / 日志已滚掉）返回 null。</summary>
@@ -489,7 +479,12 @@ public sealed class BenchmarkService
 
     private List<string> LinesAfter(long seq)
     {
-        lock (_logGate) return _engineLines.Where(x => x.Seq > seq).Select(x => x.Line).ToList();
+        var snapshot = _output.Snapshot();
+        if (snapshot.RunId != _runId) return new List<string>();
+        return _output.EntriesAfter(_runId, seq)
+                      .Select(x => x.Text.StartsWith("[stderr] ", StringComparison.Ordinal)
+                          ? x.Text[9..] : x.Text)
+                      .ToList();
     }
 
     /// <summary>在水位之后的引擎行里找本次请求的 req#N done 行并解析。
@@ -497,6 +492,8 @@ public sealed class BenchmarkService
     /// done 行由引擎在响应收尾时打、可能晚于客户端读完流，所以轮询等待，上限 3 秒。</summary>
     private EngineDone? WaitEngineDone(long watermark)
     {
+        var snapshot = _output.Snapshot();
+        if (snapshot.RunId != _runId || snapshot.FirstSeq > watermark + 1) return null;
         var lines = LinesAfter(watermark);
         var lastStart = -1;
         for (var i = lines.Count - 1; i >= 0; i--)

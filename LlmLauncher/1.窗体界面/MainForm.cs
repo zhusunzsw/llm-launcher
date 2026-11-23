@@ -7,6 +7,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LlmLauncher.Core;
@@ -26,14 +27,11 @@ public partial class MainForm : Form
     private readonly LauncherService _launch = new();
     private readonly UiState         _ui;                 // 上次的引擎/模型选择（跨重启）
     private readonly LogFile         _logFile = new();    // 引擎输出的磁盘副本（UI 只留 2000 行）
+    private readonly object          _logFileGate = new();
+    private long _logFileRunId;
+    private long _logFileSeq;
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
     private MonitorForm? _monitorForm;         // 性能面板（同上：非模态单实例，与引擎生命周期无关）
-
-    /// <summary>本次运行的 KV 池容量（引擎 capacity 行解析结果，未出现 = null）。
-    /// 在 OnLogLine 里**边收边解析**并常驻，而不是开测速窗时现从 LogBox 快照里找：
-    /// 引擎日志超过 MaxUiLogLines 被裁切、或用户点了「清空」后，capacity 行就不在快照里了，
-    /// 测速窗会静默退回默认 16384，导致换页场景永不触发（量到的是普通 prefill）。</summary>
-    private int? _kvCapacity;
 
     /// <summary>「最近」菜单（引擎 + 模型 + 参数档，见 UiState.Recents）：每次点开按当前记录重建。
     /// 最多 5 条，不值得缓存；重建才能立刻反映刚启动的那一次。</summary>
@@ -53,19 +51,15 @@ public partial class MainForm : Form
     private bool _presetFilling;                                            // 下拉回填中，别把回填当用户操作
 
     // ---------------- 运行指标条（日志标题下方一条）----------------
-    // 数据源是**引擎自己打印的日志行**（LiveGenParser 解析），所以不运行/没输出时自然没有读数。
-    // 为什么不在主窗每秒跑 LHM 取显存：实测一次采样 250ms 左右，放主线程每秒一次会明显卡界面；
-    // 显存余量那类读数继续归「性能监控」窗（它有独立线程与 1s 节拍）。
-    private LiveGenParser _live = new(true);            // 解析引擎日志里的 tok/s、prefill、draft 命中
-    private readonly object _liveGate = new();           // _live 由后台线程 Feed、UI 线程读，必须串起来
+    // EngineOutputHub 为每个会话只维护一份 LiveGenParser；主窗与监控窗都读同一份快照。
     private readonly System.Windows.Forms.Timer _metricsTimer = new() { Interval = 1000 };
 
     private readonly System.Windows.Forms.Timer _copyTimer = new() { Interval = 1200 };
-    private int _logLineCount;                // LogBox 当前行数：RichTextBox 没有内建行数上限，只能自己记账
-    // 日志缓冲：无论当前过滤成什么样，最近 MaxUiLogLines 行原文都留在这里（含颜色，不重算正则）。
-    // _logView 是「显示中的行 → _logLines 下标」，跳错误行要靠它把可见行号映射回原文。
-    private readonly List<(string Line, Color Color)> _logLines = new();
-    private readonly List<int> _logView = new();
+    private readonly System.Windows.Forms.Timer _logTimer = new() { Interval = 80 };
+    private readonly List<EngineLogEntry> _visibleLog = new();
+    private long _displayStartSeq;
+    private long _displayCursor;
+    private int _logPending;
     private int _logFilter;                   // 0 全部 / 1 警告+错误 / 2 仅错误
     private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
     private bool _shutdownInProgress;
@@ -125,7 +119,7 @@ public partial class MainForm : Form
         LogFilterCb.SelectedIndexChanged += (_, _) =>
         {
             _logFilter = Math.Max(0, LogFilterCb.SelectedIndex);
-            RebuildLog();                     // 被过滤掉的行一直在缓冲里，切回来就原样出现
+            RebuildLog();                     // 从 Hub 的会话原文重建，过滤档不拥有独立历史
         };
         ErrNavBtn.Click               += OnLogErrClick;
         KeyDown                       += OnMainKeyDown;
@@ -140,13 +134,20 @@ public partial class MainForm : Form
             if (!IsDisposed) CopyBtn.Text = "复制";
         };
 
-        // 指标条：每秒取一次解析快照（解析本身在后台线程，见 OnLogLine）。
+        // 指标条：每秒读 Hub 的单一解析快照。
         // 常开：未运行时只是把三格刷成「—」，一次属性比较开销，没有可感知成本。
         _metricsTimer.Tick += (_, _) => UpdateMetrics();
         _metricsTimer.Start();
 
-        // 这两个事件在**后台线程**触发（见 docs/modules/launch.md），必须切回 UI 线程
-        _launch.LogLine += OnEngineLogLine;
+        _logTimer.Tick += (_, _) =>
+        {
+            if (Interlocked.Exchange(ref _logPending, 0) != 0) FlushOutput();
+        };
+        _logTimer.Start();
+
+        // Hub 事件只置脏标记；UI 每 80ms 批量取新行，避免每条日志一次 BeginInvoke。
+        _launch.Output.LineAdded += OnOutputLineAdded;
+        _launch.Output.SessionChanged += OnOutputSessionChanged;
         _launch.Exited  += OnEngineExited;
 
         BenchBtn.Click += OnBenchClick;
@@ -240,9 +241,15 @@ public partial class MainForm : Form
         _trayIcon?.Visible = false;   // 真退出才走这里；先隐藏再释放，避免任务栏残留图标
         _trayIcon?.Dispose();
 
-        // _launch / _copyTimer 都活到窗体销毁。Dispose(bool) 已被 Designer 占用（只
+        // _launch / 两个 Timer 都活到窗体销毁。Dispose(bool) 已被 Designer 占用（只
         // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
+        _logTimer.Stop();
+        _metricsTimer.Stop();
         _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
+        _launch.Output.LineAdded -= OnOutputLineAdded;
+        _launch.Output.SessionChanged -= OnOutputSessionChanged;
+        _logTimer.Dispose();
+        _metricsTimer.Dispose();
         _copyTimer.Dispose();
         _logFile.Dispose();           // 关掉引擎日志文件句柄（没开过就是 no-op）
         StatusTip.Dispose();
@@ -474,10 +481,6 @@ public partial class MainForm : Form
             : $"该引擎下没有 *.{_selEngine.ModelFormat} 模型 —— 放进模型目录后点右上角「重新扫描」";
         FillPresets();                       // _selModel 已清空 → 档位下拉隐藏
 
-        // 未运行时才按当前选择切换解析器；运行中改下拉只影响下次启动，
-        // 不能把当前进程的实时指标清空。
-        if (!_launch.IsRunning)
-            lock (_liveGate) _live = new LiveGenParser(_selEngine?.IsLlamaFamily ?? true);
         UpdateMetrics();
 
         if (_selEngine == null)       SetStatus("请选择引擎");
@@ -782,15 +785,25 @@ public partial class MainForm : Form
         if (ans != DialogResult.Yes) return;
 
         ClearLog();
-        _logFile.Begin(_cfg.AppRoot, plan.EngineDisplay);   // 一次启动一个日志文件
-        if (_logFile.Path.Length > 0) OnLogLine("[日志] 本次输出的磁盘副本：" + _logFile.Path);
+        var previousOutputRunId = _launch.Output.Snapshot().RunId;
+        lock (_logFileGate)
+        {
+            _logFileRunId = 0;
+            _logFileSeq = 0;
+            _logFile.Begin(_cfg.AppRoot, plan.EngineDisplay);   // 一次启动一个日志文件
+        }
         SetDot(CWarn);   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
-        _kvCapacity = null;
-        lock (_liveGate) _live = new LiveGenParser(plan.IsLlamaFamily);
         UpdateMetrics();
 
         var runId = _launch.Start(plan, out var err);
+        var attemptedRunId = _launch.Output.Snapshot().RunId;
+        if (attemptedRunId > 0 && attemptedRunId != previousOutputRunId)
+        {
+            BindLogFile(attemptedRunId);
+            if (_logFile.Path.Length > 0)
+                _launch.Output.Append(attemptedRunId, "[日志] 本次输出的磁盘副本：" + _logFile.Path);
+        }
         if (runId > 0)
         {
             if (_benchForm is { IsDisposed: false })
@@ -861,9 +874,8 @@ public partial class MainForm : Form
         if (_benchForm is { IsDisposed: false }) _benchForm.CloseForRecreate();
         _benchForm = null;
 
-        // 用未过滤的原始缓冲回灌；界面当前选择“仅错误”不应抽掉 tok/s / capacity 行。
-        _benchForm = new BenchForm(_launch, run.RunId, plan, _cfg.Current.Benchmark,
-            _cfg.AppRoot, _logLines.Select(x => x.Line).ToArray(), _kvCapacity);
+        // 测速窗从 Hub 的同一会话缓冲回灌；当前界面过滤不影响原始记录。
+        _benchForm = new BenchForm(_launch, run.RunId, plan, _cfg.Current.Benchmark, _cfg.AppRoot);
         _benchForm.Notify += (title, body) => Ui(() => ShowBalloon(title, body));
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");
@@ -875,7 +887,7 @@ public partial class MainForm : Form
         // 与「测速」不同：面板不依赖服务，未启动时也照常看 CPU/内存/GPU（那正是它的一半用途）
         if (_monitorForm is { IsDisposed: false }) { _monitorForm.Show(); _monitorForm.Activate(); return; }
 
-        _monitorForm = new MonitorForm(_launch, _logLines.Select(x => x.Line).ToArray(), _ui, _cfg.AppRoot);
+        _monitorForm = new MonitorForm(_launch, _ui, _cfg.AppRoot);
         _monitorForm.Show(this);
         SetStatus("性能面板已打开");
     }
@@ -1004,13 +1016,12 @@ public partial class MainForm : Form
         double? tps, pf, draft;
         LiveGenParser.Freshness ft, fp, fd;
         DateTime tpsAt, pfAt;
-        lock (_liveGate)
-        {
-            tps   = _live.TokSPerSec;         ft   = _live.TokSFreshness;   tpsAt = _live.TokSAt;
-            pf    = _live.PrefillTokSPerSec;  fp   = _live.PrefillFreshness;
-            draft = _live.DraftPct;           fd   = _live.DraftFreshness;
-            pfAt  = _live.PrefillAt;          // draft 与 prefill 同一行到达，解析器只有这一个时刻
-        }
+        var output = _launch.Output.Snapshot();
+        var live = output.RunId == _launch.CurrentRunId ? output.Live : EngineLiveSnapshot.Empty;
+        tps   = live.TokSPerSec;         ft   = live.TokSFreshness;   tpsAt = live.TokSAt;
+        pf    = live.PrefillTokSPerSec;  fp   = live.PrefillFreshness;
+        draft = live.DraftPct;           fd   = live.DraftFreshness;
+        pfAt  = live.PrefillAt;          // draft 与 prefill 同一行到达，解析器只有一个时刻
 
         // 未运行时不看解析器的残留：上一次运行的最后一行可能还躺在里面。
         var running = _launch.IsRunning;
@@ -1451,91 +1462,143 @@ public partial class MainForm : Form
     /// <summary>把动作切回 UI 线程（事件来自后台线程）。语义见 <see cref="UiThread.Post"/>。</summary>
     private void Ui(Action action) => UiThread.Post(this, action);
 
-    // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
-    private void OnEngineLogLine(long runId, string line)
+    // ---------------- 日志 / 退出（**后台线程只置脏标记，UI 批量取**）----------------
+    private void OnOutputLineAdded(EngineLogEntry entry)
     {
-        if (runId != _launch.CurrentRunId) return;
-        OnLogLine(line);
+        // 落盘会话与 Hub 记录绑定同一 RunId；切换启动时先解除旧绑定，避免迟到行写进新文件。
+        lock (_logFileGate)
+        {
+            if (entry.RunId == _logFileRunId && entry.Seq > _logFileSeq)
+            {
+                _logFile.Write(entry.Text);
+                _logFileSeq = entry.Seq;
+            }
+        }
+        Interlocked.Exchange(ref _logPending, 1);
     }
 
-    private void OnLogLine(string line)
+    private void BindLogFile(long runId)
     {
-        // 落盘留在**调用线程**（LauncherService 的后台线程）做：UI 线程不必等磁盘。
-        // LogFile 内部加锁，且 AutoFlush —— 引擎崩溃时不丢最后几行，正是最想看的那几行。
-        _logFile.Write(line);
-        // 实时读数在**调用线程**喂（引擎后台线程）：正则在后台跑，UI 线程每秒只取一次快照。
-        lock (_liveGate) _live.Feed(line);
-        var color = LogClassify.Classify(line);   // 分级只算一次：过滤与着色共用同一个结果
+        lock (_logFileGate)
+        {
+            _logFileSeq = 0;
+            foreach (var entry in _launch.Output.EntriesAfter(runId, 0))
+            {
+                _logFile.Write(entry.Text);
+                _logFileSeq = entry.Seq;
+            }
+            _logFileRunId = runId;
+        }
+    }
+
+    private void OnOutputSessionChanged(long runId) =>
         Ui(() =>
         {
-            // KV 池容量在启动期打一次（capacity 行），之后可能被 2000 行裁切或「清空」冲掉，
-            // 所以**边收边解析**并常驻。解析到了就不再重试（每行一次正则可接受，但没必要）。
-            if (_kvCapacity == null)
-                _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });
-
-            // 缓冲始终留原文（最近 MaxUiLogLines 行）：过滤只是不往面板里画，
-            // 切回「全部等级」时这些行原样回来 —— 所以不能像旧实现那样直接丢掉颜色算完的行。
-            _logLines.Add((line, color));
-            if (_logLines.Count > MaxUiLogLines)
-            {
-                // 裁掉最旧一段后重画一次（每 200 行触发一次，摊还成本可忽略）。
-                // 旧实现是逐行原生 Select+SelectedText="" 删除，在「过滤后可见行与缓冲不同步」时
-                // 行号对不上，故选重画这条唯一不会错的口径。
-                _logLines.RemoveRange(0, Math.Min(LogTrimChunk, _logLines.Count));
-                RebuildLog();
-            }
-
-            if (PassFilter(color)) AppendRendered(_logLines.Count - 1);
-            if (_logLineCount > 0) LogHintLbl.Visible = false;   // 有内容了，撤掉空态提示
-            LogBox.SelectionStart = LogBox.TextLength;
-            LogBox.ScrollToCaret();
+            if (!IsDisposed && _launch.Output.Snapshot().RunId == runId)
+                ResetLogView();
         });
+
+    private void ResetLogView()
+    {
+        LogBox.Clear();
+        _visibleLog.Clear();
+        _displayStartSeq = 0;
+        _displayCursor = 0;
+        LogHintLbl.Visible = true;
+        Interlocked.Exchange(ref _logPending, 1);
     }
 
-    /// <summary>当前等级过滤是否放行这一行。错误行在任何档位都可见（跳错误行依赖这一点）。</summary>
-    private bool PassFilter(Color color) => _logFilter switch
+    private void FlushOutput()
     {
-        1 => color == LogClassify.Warn || color == LogClassify.Err,
-        2 => color == LogClassify.Err,
+        if (IsDisposed || !IsHandleCreated) return;
+
+        var snapshot = _launch.Output.Snapshot();
+        if (snapshot.RunId == 0) return;
+        var entries = _launch.Output.EntriesAfter(snapshot.RunId, _displayCursor);
+        if (entries.Count == 0)
+        {
+            if (snapshot.LastSeq > _displayCursor) _displayCursor = snapshot.LastSeq;
+            return;
+        }
+
+        var appended = false;
+        foreach (var entry in entries)
+        {
+            _displayCursor = entry.Seq;
+            if (!PassFilter(entry.Level)) continue;
+            _visibleLog.Add(entry);
+            AppendRendered(entry);
+            appended = true;
+        }
+
+        if (_visibleLog.Count > MaxUiLogLines)
+        {
+            _visibleLog.RemoveRange(0, Math.Min(LogTrimChunk, _visibleLog.Count - MaxUiLogLines));
+            RebuildRenderedLog();
+        }
+        if (appended)
+        {
+            LogHintLbl.Visible = false;
+            LogBox.SelectionStart = LogBox.TextLength;
+            LogBox.ScrollToCaret();
+        }
+    }
+
+    /// <summary>当前等级过滤是否放行这一行。等级由 Hub 只分级一次。</summary>
+    private bool PassFilter(EngineLogLevel level) => _logFilter switch
+    {
+        1 => level is EngineLogLevel.Warn or EngineLogLevel.Error,
+        2 => level == EngineLogLevel.Error,
         _ => true,
     };
 
-    /// <summary>把缓冲里第 bufIdx 行追加到面板末尾（带分级色与左内边距，参数卡/日志井同一条边距）。</summary>
-    private void AppendRendered(int bufIdx)
+    /// <summary>把一条 Hub 记录追加到当前主窗视图。视图只保留显示所需的行。</summary>
+    private void AppendRendered(EngineLogEntry entry)
     {
-        var (line, color) = _logLines[bufIdx];
-        // 左内边距：LogBox 与 ParamBox 同为满宽井（Location.X = 0），不加就贴着窗体左缘（x=12），
-        // 比标题「运行日志」（x=34）还靠左。缩进是**段落**格式，新追加的行不会自动继承上面
-        // 设置过的那次缩进，所以必须逐行设 —— 与 SelectionColor 同一个位置、同一个道理。
         LogBox.SelectionStart  = LogBox.TextLength;
-        LogBox.SelectionColor  = color;
+        LogBox.SelectionColor  = LogClassify.ColorFor(entry.Level);
         LogBox.SelectionIndent = LogBox.LogicalToDeviceUnits(16);
-        LogBox.AppendText(line + Environment.NewLine);
-        _logView.Add(bufIdx);                 // 可见行号 → 缓冲下标，跳错误行靠它反查原文
-        _logLineCount = _logView.Count;
+        LogBox.AppendText(entry.Text + Environment.NewLine);
     }
 
-    /// <summary>按当前过滤重建面板。切换过滤、以及缓冲裁切后调用 —— 唯一的口径是「从缓冲重画」。</summary>
+    /// <summary>切换过滤时从 Hub 的会话缓冲重建；主窗游标只决定本视图从哪条开始。</summary>
     private void RebuildLog()
     {
+        var snapshot = _launch.Output.Snapshot();
+        var entries = snapshot.RunId == 0
+            ? Array.Empty<EngineLogEntry>()
+            : _launch.Output.EntriesAfter(snapshot.RunId, _displayStartSeq);
+
         LogBox.Clear();
-        _logView.Clear();
-        _logLineCount = 0;
-        for (var i = 0; i < _logLines.Count; i++)
-            if (PassFilter(_logLines[i].Color)) AppendRendered(i);
-        LogHintLbl.Visible = _logView.Count == 0;
+        _visibleLog.Clear();
+        foreach (var entry in entries)
+        {
+            if (!PassFilter(entry.Level)) continue;
+            _visibleLog.Add(entry);
+            AppendRendered(entry);
+        }
+        var renderedLast = entries.Count > 0 ? entries[entries.Count - 1].Seq : 0;
+        _displayCursor = Math.Max(_displayCursor, Math.Max(snapshot.LastSeq, renderedLast));
+        LogHintLbl.Visible = _visibleLog.Count == 0;
+    }
+
+    private void RebuildRenderedLog()
+    {
+        LogBox.Clear();
+        foreach (var entry in _visibleLog) AppendRendered(entry);
+        LogHintLbl.Visible = _visibleLog.Count == 0;
     }
 
     /// <summary>从当前位置往下跳下一条错误行，到底回绕；命中的行在日志里选中并滚到可见。</summary>
     private void OnLogErrClick(object? s, EventArgs e)
     {
-        if (_logView.Count == 0) { SetStatus("日志里没有错误行", DimC); return; }
+        if (_visibleLog.Count == 0) { SetStatus("日志里没有错误行", DimC); return; }
 
         var cur = Math.Max(0, LogBox.GetLineFromCharIndex(LogBox.SelectionStart));
-        for (var i = cur + 1; i < _logView.Count; i++)
-            if (_logLines[_logView[i]].Color == LogClassify.Err) { SelectLogLine(i, false); return; }
-        for (var i = 0; i <= cur && i < _logView.Count; i++)
-            if (_logLines[_logView[i]].Color == LogClassify.Err) { SelectLogLine(i, true); return; }
+        for (var i = cur + 1; i < _visibleLog.Count; i++)
+            if (_visibleLog[i].Level == EngineLogLevel.Error) { SelectLogLine(i, false); return; }
+        for (var i = 0; i <= cur && i < _visibleLog.Count; i++)
+            if (_visibleLog[i].Level == EngineLogLevel.Error) { SelectLogLine(i, true); return; }
 
         SetStatus("日志里没有错误行", DimC);
     }
@@ -1544,11 +1607,11 @@ public partial class MainForm : Form
     {
         var at = LogBox.GetFirstCharIndexFromLine(viewLine);
         if (at < 0) return;
-        var text = _logLines[_logView[viewLine]].Line;
+        var text = _visibleLog[viewLine].Text;
         LogBox.Select(at, text.Length);
         LogBox.ScrollToCaret();
         var head = text.Length > 60 ? text[..60] + "…" : text;
-        SetStatus($"{(wrapped ? "已从头回绕到" : "定位到")}错误行 {viewLine + 1}/{_logView.Count}：{head}", CErr);
+        SetStatus($"{(wrapped ? "已从头回绕到" : "定位到")}错误行 {viewLine + 1}/{_visibleLog.Count}：{head}", CErr);
     }
 
     // ---------------- 复制命令 / 清空日志 ----------------
@@ -1566,13 +1629,14 @@ public partial class MainForm : Form
         _copyTimer.Start();
     }
 
-    /// <summary>清空日志。必须同时归零行计数，否则下一次裁切会按过期的行号算错位置。</summary>
+    /// <summary>清空主窗视图：游标移到当前末尾，Hub 的会话缓冲不受影响。</summary>
     private void ClearLog()
     {
         LogBox.Clear();
-        _logLines.Clear();           // 缓冲一起清：否则「清空」后切一次过滤，旧行又会冒回来
-        _logView.Clear();
-        _logLineCount = 0;
+        _visibleLog.Clear();
+        var cursor = _launch.Output.Snapshot().LastSeq;
+        _displayStartSeq = cursor;
+        _displayCursor = cursor;
         LogHintLbl.Visible = true;   // 回到空态提示
     }
 

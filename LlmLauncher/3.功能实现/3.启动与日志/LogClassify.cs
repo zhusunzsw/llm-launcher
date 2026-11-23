@@ -3,6 +3,8 @@ using System.Drawing;
 
 namespace LlmLauncher.Core;
 
+public enum EngineLogLevel { Info, Warn, Error, Ok }
+
 /// <summary>日志行分级着色（**唯一一份**）。主窗（引擎控制台）与测速窗（自己的进度行）共用。
 /// 原先两份实现已分叉：测速窗只有关键词表，看不到 llama.cpp 的 `E srv` / `W common` 单字母级别，
 /// 也没有 `" ready"` 前导空格判据（缺了它，每 5 秒一次的 `decode-ready` 心跳被着成绿色）。</summary>
@@ -13,7 +15,7 @@ public static class LogClassify
     public static readonly Color Err  = Color.FromArgb(248, 81, 73);
     public static readonly Color Ok   = Color.FromArgb(63, 185, 80);
 
-    public static Color Classify(string line)
+    public static EngineLogLevel ClassifyLevel(string line)
     {
         // llama.cpp 在时间戳后打**单个大写级别字母**：`E srv` / `W common` / `I cmn`。
         // 纯关键词表匹配不到它 —— 实测 2 条 `E srv` 错误、10 条 `W srv` 警告被着成了普通灰。
@@ -28,19 +30,29 @@ public static class LogClassify
             if (c != 'E' && c != 'W') continue;
             var j = i + 2;
             if (j >= line.Length || !char.IsLower(line[j])) continue;
-            return c == 'E' ? Err : Warn;
+            return c == 'E' ? EngineLogLevel.Error : EngineLogLevel.Warn;
         }
 
         if (line.Contains("错误") || line.Contains("失败") || line.Contains('✗') ||
             line.Contains("error", StringComparison.OrdinalIgnoreCase) ||
-            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return Err;
+            line.Contains("exception", StringComparison.OrdinalIgnoreCase)) return EngineLogLevel.Error;
         if (line.Contains("警告") || line.Contains('⚠') || line.Contains("取消") ||
-            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return Warn;
+            line.Contains("warn", StringComparison.OrdinalIgnoreCase)) return EngineLogLevel.Warn;
         // 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
         // 而 `decode-ready` 是每 5 秒一次的心跳（实测 86 条 throughput 行里 56 条因此被着成绿）。
         if (line.Contains("就绪") || line.Contains("完成") || line.Contains("结束") ||
             line.Contains("复用生效") ||
-            line.Contains(" ready", StringComparison.OrdinalIgnoreCase)) return Ok;
-        return Info;
+            line.Contains(" ready", StringComparison.OrdinalIgnoreCase)) return EngineLogLevel.Ok;
+        return EngineLogLevel.Info;
     }
+
+    public static Color ColorFor(EngineLogLevel level) => level switch
+    {
+        EngineLogLevel.Warn => Warn,
+        EngineLogLevel.Error => Err,
+        EngineLogLevel.Ok => Ok,
+        _ => Info,
+    };
+
+    public static Color Classify(string line) => ColorFor(ClassifyLevel(line));
 }

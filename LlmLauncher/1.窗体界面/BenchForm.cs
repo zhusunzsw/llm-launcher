@@ -20,7 +20,7 @@ namespace LlmLauncher;
 public sealed partial class BenchForm : Form
 {
     // 依赖（构造时注入）
-    private readonly LauncherService _launch;        // 订阅 LogLine 喂引擎控制台行
+    private readonly LauncherService _launch;        // 运行身份校验；引擎行由 Hub 查询
     private readonly string _host;                   // 以下快照字段全部一次性取自 LaunchPlan
     private readonly int _port;
     private readonly string _engineDisplay;
@@ -29,7 +29,7 @@ public sealed partial class BenchForm : Form
     private readonly string? _apiKey;               // 启动参数里的 --api-key；null = 引擎未开鉴权
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
     private readonly string _appRoot;                // bench-history.csv 落点
-    private readonly BenchmarkService _svc = new();  // 引擎行收集器（窗体持有，跨次运行复用）
+    private readonly BenchmarkService _svc;          // 按本窗 RunId 查询 Hub，不保存第二份原文
     private readonly object _sessionGate = new();
 
     private readonly List<BenchScenarioResult> _results = new();
@@ -68,8 +68,7 @@ public sealed partial class BenchForm : Form
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
-    public BenchForm(LauncherService launch, long runId, LaunchPlan plan, BenchmarkConfig cfg, string appRoot,
-                     string[] existingLog, int? kvCapacity = null)
+    public BenchForm(LauncherService launch, long runId, LaunchPlan plan, BenchmarkConfig cfg, string appRoot)
     {
         if (plan is null) throw new ArgumentNullException(nameof(plan));
         if (plan.Endpoint is not { } endpoint || string.IsNullOrWhiteSpace(endpoint.Host)
@@ -80,16 +79,15 @@ public sealed partial class BenchForm : Form
 
         _launch = launch;
         RunId = runId;
+        _svc = new BenchmarkService(launch.Output, runId);
         _host = endpoint.Host; _port = endpoint.Port;
         _isLlamaFamily = plan.IsLlamaFamily; _engineDisplay = plan.EngineDisplay;
         _modelDisplay = plan.ModelDisplay;
         _apiKey = plan.ApiKey;
         _cfg = cfg; _appRoot = appRoot;
 
-        // 引擎历史行先喂给收集器（实时行只能收到开窗之后的）
-        foreach (var l in existingLog) _svc.OfferEngineLine(l);
-        // KV 池容量由主窗在启动期边收边解析后传入（capacity 行可能已被 2000 行裁切或「清空」冲掉，
-        // 现从 existingLog 里找会静默退回 16384）。传 null 才退回默认值。
+        var output = _launch.Output.Snapshot();
+        var kvCapacity = output.RunId == runId ? output.KvCapacity : null;
         _kvPool = kvCapacity ?? 16384;
         _kvFromEngine = kvCapacity != null;
 
@@ -100,9 +98,7 @@ public sealed partial class BenchForm : Form
         if (string.IsNullOrWhiteSpace(_cfg.Prompt)) _ckCustom.Enabled = false;   // 没配自定义语料就没这项
         UpdateLevelEnable();
 
-        _launch.LogLine += OnEngineLine;
         FormClosing += OnFormClosing;
-        FormClosed += (_, _) => _launch.LogLine -= OnEngineLine;
 
         _runBtn.Click += OnRunClick;
         _stopBtn.Click += (_, _) =>
@@ -763,12 +759,6 @@ public sealed partial class BenchForm : Form
     }
 
     // ================= 日志 / 状态 / 线程 =================
-
-    private void OnEngineLine(long runId, string line)
-    {
-        if (runId != RunId) return;   // 旧会话的尾部日志不能污染本窗的 _svc / CSV
-        _svc.OfferEngineLine(line);    // 后台线程，收集器自带锁
-    }
 
     private bool IsInvalid
     {

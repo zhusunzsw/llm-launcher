@@ -10,7 +10,7 @@ namespace LlmLauncher;
 /// 界面（配色/字体/瓷砖工厂/自绘进度条与迷你曲线/布局）全在 MonitorForm.Designer.cs，本文件只管功能。
 /// 数据分三路，职责不混：
 ///   ① 硬件（CPU/内存/GPU/显存/温度/功耗/磁盘吞吐/PCIe 吞吐）← SystemSampler 后台线程每秒采，UI 只读快照；
-///   ② 引擎实时（tok/s、draft 命中）← 订阅 LauncherService.LogLine 喂 LiveGenParser；
+///   ② 引擎实时（tok/s、draft 命中）← 读 EngineOutputHub 的会话级 LiveGenParser 快照；
 ///   ③ 引擎自报（模型状态/加载进度/上下文占用/专家缓存/功耗上限/PCIe 代数宽度）← EngineMetrics 每秒 GET /metrics，
 ///      strata 家族与 Basalt 有这个端点；其余引擎整路不可用、对应瓷砖显「—」。
 ///   磁盘/PCIe 速率两条路都有：本地采样优先，缺了才回退 ③（引擎自己的 psutil / NVML 口径）。
@@ -20,13 +20,10 @@ public sealed partial class MonitorForm : Form
 {
     private readonly LauncherService _launch;
     private readonly SystemSampler _sampler = new();
-    private LiveGenParser _live;
-    private readonly object _liveGate = new();
 
     private EngineMetrics? _engine;
     private (long RunId, string Host, int Port, string? ApiKey)? _engineTarget;
     private ActiveRun? _activeRun;
-    private long _liveRunId;
 
     /// <summary>开窗以来各瓷砖的最大值（下标同瓷砖）。瞬时值答不了「这一轮显存/温度峰值冲到多少」，
     /// 而小字行本来就空着 —— 用它填，不再加格子。</summary>
@@ -39,27 +36,18 @@ public sealed partial class MonitorForm : Form
     // 实时 tok/s 超过这个时长没更新就视为「已停下」：数字不该在生成结束后继续亮着
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
 
-    /// <summary>构造期回灌的历史日志行不算「实时」：它们直接喂进解析器，不经过 OnEngineLine。
-    /// 只有真的收到一条**开窗之后**的日志，才说明引擎还在往外吐读数——否则刚打开面板就会把
-    /// 一个早已结束的请求留下的 tok/s 显示成绿色实时值，自相矛盾。</summary>
+    /// <summary>Hub 中已有的历史读数不算「本窗实时」；只有开窗后收到一条新记录才会置真。
+    /// 历史值仍显示为「上次」，但不会冒充绿色实时值。</summary>
     private volatile bool _liveSinceOpen;
 
-    public MonitorForm(LauncherService launch, string[] existingLog, UiState ui, string appRoot)
+    public MonitorForm(LauncherService launch, UiState ui, string appRoot)
     {
         _launch = launch;
         _ui = ui;
         _appRoot = appRoot;
         var run = _launch.CurrentRun;
         _activeRun = run;
-        _liveRunId = run?.RunId ?? 0;
-        _live = new LiveGenParser(run?.Plan?.IsLlamaFamily ?? true);
-
-        // 先订阅再回灌，并用同一把锁挡住回灌期间的新日志；回灌结束后按到达顺序继续消费。
-        lock (_liveGate)
-        {
-            _launch.LogLine += OnEngineLine;
-            foreach (var l in existingLog) _live.Feed(l);
-        }
+        _launch.Output.LineAdded += OnOutputLine;
 
         InitializeComponent();
 
@@ -81,7 +69,7 @@ public sealed partial class MonitorForm : Form
         FormClosed += (_, _) =>
         {
             _timer.Stop();
-            _launch.LogLine -= OnEngineLine;
+            _launch.Output.LineAdded -= OnOutputLine;
             _launch.RunChanged -= OnRunChanged;
             _sampler.Dispose();
             _engine?.Dispose();
@@ -92,24 +80,10 @@ public sealed partial class MonitorForm : Form
         _timer.Start();
     }
 
-    /// <summary>LogLine 在后台线程触发（见 LauncherService），只喂解析器，不碰控件。</summary>
-    private void OnEngineLine(long runId, string line)
+    /// <summary>Hub 在后台线程发出新记录；不碰控件，也不另喂解析器。</summary>
+    private void OnOutputLine(EngineLogEntry entry)
     {
-        var run = _launch.CurrentRun;
-        if (run == null || run.RunId != runId) return;
-        lock (_liveGate)
-        {
-            if (_launch.CurrentRun?.RunId != runId) return;
-            if (runId < _liveRunId) return;
-            if (runId > _liveRunId)
-            {
-                _liveRunId = runId;
-                _live = new LiveGenParser(run.Plan?.IsLlamaFamily ?? true);
-                _liveSinceOpen = false;
-            }
-            _live.Feed(line);
-            _liveSinceOpen = true;
-        }
+        if (_activeRun?.RunId == entry.RunId) _liveSinceOpen = true;
     }
 
     private void OnRunChanged(ActiveRun _) => Ui(ApplyLatestRun);
@@ -123,15 +97,7 @@ public sealed partial class MonitorForm : Form
     {
         if (IsDisposed) return;
         var switched = _activeRun?.RunId != run?.RunId;
-        lock (_liveGate)
-        {
-            if (_liveRunId != (run?.RunId ?? 0))
-            {
-                _liveRunId = run?.RunId ?? 0;
-                _live = new LiveGenParser(run?.Plan?.IsLlamaFamily ?? true);
-                _liveSinceOpen = false;
-            }
-        }
+        if (switched) _liveSinceOpen = false;
 
         _activeRun = run;
         if (switched)
@@ -171,6 +137,8 @@ public sealed partial class MonitorForm : Form
         var run = _activeRun;
         var isLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
         var e = Engine(run)?.Read() ?? EngineMetrics.Snapshot.None;
+        var output = _launch.Output.Snapshot();
+        var logLive = output.RunId == (run?.RunId ?? 0) ? output.Live : EngineLiveSnapshot.Empty;
 
         // ── 模型状态（跨列）：状态 + 阶段文字 + 进度条 ──
         // 进度条口径：加载用 Basalt 的 live.load.percent（0..99）；读提示词用 prompt_read/prompt_total，
@@ -178,12 +146,9 @@ public sealed partial class MonitorForm : Form
         // （LiveGenParser 的 pp= / tg= / loading 行），且只在同一状态下取 —— 免得上一请求的旧数留在屏上。
         double? liveLoadPct, liveLoadGib, liveGen, liveHit;
         long? liveRead, liveReadTotal;
-        lock (_liveGate)
-        {
-            liveLoadPct = _live.LoadPercent; liveLoadGib = _live.LoadGib;
-            liveRead = _live.PromptRead; liveReadTotal = _live.PromptTotal;
-            liveGen = _live.Generated; liveHit = _live.ExpertCacheHitPct;
-        }
+        liveLoadPct = logLive.LoadPercent; liveLoadGib = logLive.LoadGib;
+        liveRead = logLive.PromptRead; liveReadTotal = logLive.PromptTotal;
+        liveGen = logLive.Generated; liveHit = logLive.ExpertCacheHitPct;
 
         var loadPct = e.LoadPercent ?? (e.State == "loading" ? liveLoadPct : null);
         var loadGib = e.LoadGib ?? (e.State == "loading" ? liveLoadGib : null);
@@ -373,18 +338,15 @@ public sealed partial class MonitorForm : Form
         double? tps; LiveGenParser.Freshness tpsFresh; DateTime tpsAt;
         double? prefill; LiveGenParser.Freshness pfFresh; DateTime pfAt; long? pfTok; double? ttft;
         double? draft; LiveGenParser.Freshness draftFresh; long? dAcc; long? dGen;
-        lock (_liveGate)
-        {
-            tps = _live.TokSPerSec; tpsFresh = _live.TokSFreshness; tpsAt = _live.TokSAt;
-            prefill = _live.PrefillTokSPerSec; pfFresh = _live.PrefillFreshness;
-            pfAt = _live.PrefillAt; pfTok = _live.PrefillTokens; ttft = _live.PrefillMs;
-            draft = _live.DraftPct; draftFresh = _live.DraftFreshness;
-            dAcc = _live.DraftAccepted; dGen = _live.DraftGenerated;
-        }
+        tps = logLive.TokSPerSec; tpsFresh = logLive.TokSFreshness; tpsAt = logLive.TokSAt;
+        prefill = logLive.PrefillTokSPerSec; pfFresh = logLive.PrefillFreshness;
+        pfAt = logLive.PrefillAt; pfTok = logLive.PrefillTokens; ttft = logLive.PrefillMs;
+        draft = logLive.DraftPct; draftFresh = logLive.DraftFreshness;
+        dAcc = logLive.DraftAccepted; dGen = logLive.DraftGenerated;
 
         // 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
         // 服务已停则立刻撤下（不等 6s）：死进程的读数一分钟都不该留在屏幕上。
-        // _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
+        // _liveSinceOpen 挡住开窗前已有的历史读数；它们来自同一个 Hub 快照，但没有本窗新事件。
         var stale = !_liveSinceOpen || !isLive || tpsFresh != LiveGenParser.Freshness.Live
                     || DateTime.Now - tpsAt > StaleAfter;
         // strata 的日志行不进 LiveGenParser，所以「解析器没有 + 引擎自报有」时用引擎那份，

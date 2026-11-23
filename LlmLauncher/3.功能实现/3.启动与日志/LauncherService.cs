@@ -16,6 +16,8 @@ public sealed class LauncherService : IDisposable
     // 交接时会串味（旧进程的 Exited 晚到，会把新进程的崩溃误判成主动停止）。
     private Process? _stopRequestedFor;
 
+    public EngineOutputHub Output { get; } = new();
+
     /// <summary>当前或最近一次运行快照。</summary>
     public ActiveRun? CurrentRun
     {
@@ -134,6 +136,7 @@ public sealed class LauncherService : IDisposable
         p.OutputDataReceived += (_, e) => OnOutput(runId, e);
         p.ErrorDataReceived  += (_, e) => OnError(runId, e);
         p.Exited             += (_, e) => OnExited(runId, p, e);
+        Output.BeginRun(starting);
         RaiseRunChanged(starting);
 
         var started = false;
@@ -360,6 +363,7 @@ public sealed class LauncherService : IDisposable
     private void Append(long runId, string? line)
     {
         if (string.IsNullOrEmpty(line)) return;
+        Output.Append(runId, line);
         var handlers = LogLine;
         if (handlers == null) return;
         foreach (Action<long, string> handler in handlers.GetInvocationList())

@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+
+namespace LlmLauncher.Core;
+
+public sealed record EngineLogEntry(
+    long RunId,
+    long Seq,
+    DateTimeOffset At,
+    string Text,
+    EngineLogLevel Level);
+
+public sealed record EngineLiveSnapshot(
+    double? TokSPerSec,
+    LiveGenParser.Freshness TokSFreshness,
+    DateTime TokSAt,
+    double? PrefillTokSPerSec,
+    LiveGenParser.Freshness PrefillFreshness,
+    DateTime PrefillAt,
+    long? PrefillTokens,
+    double? PrefillMs,
+    double? DraftPct,
+    long? DraftAccepted,
+    long? DraftGenerated,
+    LiveGenParser.Freshness DraftFreshness,
+    double? LoadPercent,
+    double? LoadGib,
+    long? PromptRead,
+    long? PromptTotal,
+    long? Generated,
+    double? ExpertCacheHitPct)
+{
+    public static EngineLiveSnapshot Empty { get; } = new(
+        null, LiveGenParser.Freshness.None, default,
+        null, LiveGenParser.Freshness.None, default, null, null,
+        null, null, null, LiveGenParser.Freshness.None,
+        null, null, null, null, null, null);
+}
+
+public sealed record EngineOutputSnapshot(
+    long RunId,
+    long FirstSeq,
+    long LastSeq,
+    int? KvCapacity,
+    EngineLiveSnapshot Live)
+{
+    public static EngineOutputSnapshot Empty { get; } = new(0, 0, 0, null, EngineLiveSnapshot.Empty);
+}
+
+/// <summary>Owns the bounded raw output of the current run and its single live parser.</summary>
+public sealed class EngineOutputHub
+{
+    private const int DefaultCapacity = 2000;
+    private const int TrimChunk = 200;
+
+    private readonly object _gate = new();
+    private readonly object _appendGate = new();
+    private readonly int _capacity;
+    private Session? _session;
+
+    public event Action<long>? SessionChanged;
+    public event Action<EngineLogEntry>? LineAdded;
+
+    internal EngineOutputHub(int capacity = DefaultCapacity)
+    {
+        if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(capacity));
+        _capacity = capacity;
+    }
+
+    internal void BeginRun(ActiveRun run)
+    {
+        lock (_appendGate)
+        {
+            lock (_gate)
+            {
+                if (_session?.RunId == run.RunId) return;
+                if (_session != null && run.RunId < _session.RunId) return;
+                _session = new Session(run.RunId, run.Plan?.IsLlamaFamily ?? true);
+            }
+            RaiseSessionChanged(run.RunId);
+        }
+    }
+
+    internal void Append(long runId, string? line)
+    {
+        if (string.IsNullOrEmpty(line)) return;
+
+        lock (_appendGate)
+        {
+            EngineLogEntry entry;
+            lock (_gate)
+            {
+                var session = _session;
+                if (session == null || session.RunId != runId) return;
+
+                session.Live.Feed(line);
+                session.KvCapacity ??= BenchmarkService.ParseKvCapacity(new[] { line });
+                var seq = ++session.LastSeq;
+                entry = new EngineLogEntry(runId, seq, DateTimeOffset.Now, line,
+                                           LogClassify.ClassifyLevel(line));
+                session.Lines.Add(entry);
+                if (session.Lines.Count > _capacity)
+                    session.Lines.RemoveRange(0, Math.Min(TrimChunk, session.Lines.Count - _capacity));
+            }
+            RaiseLineAdded(entry);
+        }
+    }
+
+    public EngineOutputSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            var session = _session;
+            if (session == null) return EngineOutputSnapshot.Empty;
+            var live = session.Live;
+            return new EngineOutputSnapshot(
+                session.RunId, session.Lines.Count > 0 ? session.Lines[0].Seq : 0,
+                session.LastSeq, session.KvCapacity,
+                new EngineLiveSnapshot(
+                    live.TokSPerSec, live.TokSFreshness, live.TokSAt,
+                    live.PrefillTokSPerSec, live.PrefillFreshness, live.PrefillAt,
+                    live.PrefillTokens, live.PrefillMs,
+                    live.DraftPct, live.DraftAccepted, live.DraftGenerated, live.DraftFreshness,
+                    live.LoadPercent, live.LoadGib, live.PromptRead, live.PromptTotal,
+                    live.Generated, live.ExpertCacheHitPct));
+        }
+    }
+
+    public IReadOnlyList<EngineLogEntry> EntriesAfter(long runId, long seq)
+    {
+        lock (_gate)
+        {
+            var session = _session;
+            if (session == null || session.RunId != runId) return Array.Empty<EngineLogEntry>();
+
+            var start = session.Lines.FindIndex(x => x.Seq > seq);
+            if (start < 0) return Array.Empty<EngineLogEntry>();
+            return session.Lines.GetRange(start, session.Lines.Count - start).ToArray();
+        }
+    }
+
+    private void RaiseSessionChanged(long runId)
+    {
+        var handlers = SessionChanged;
+        if (handlers == null) return;
+        foreach (Action<long> handler in handlers.GetInvocationList())
+        {
+            try { handler(runId); }
+            catch { }
+        }
+    }
+
+    private void RaiseLineAdded(EngineLogEntry entry)
+    {
+        var handlers = LineAdded;
+        if (handlers == null) return;
+        foreach (Action<EngineLogEntry> handler in handlers.GetInvocationList())
+        {
+            try { handler(entry); }
+            catch { }
+        }
+    }
+
+    internal static void RunSelfTest()
+    {
+        var plan = new LaunchPlan
+        {
+            EngineName = "selftest",
+            EngineDisplay = "selftest",
+            ModelDisplay = "selftest",
+            ModelPath = "model",
+            ModelFormat = "bin",
+            BinaryPath = "engine",
+            WorkingDirectory = ".",
+            Arguments = Array.Empty<string>(),
+            Environment = new Dictionary<string, string>(),
+            DisplayCommand = "engine model",
+        };
+        var first = new ActiveRun(1, RunState.Starting, plan, null, null, false, null);
+        var hub = new EngineOutputHub(3);
+        var sessions = 0;
+        var delivered = 0;
+        hub.SessionChanged += _ => sessions++;
+        hub.LineAdded += _ => throw new InvalidOperationException("subscriber failure");
+        hub.LineAdded += _ => delivered++;
+
+        hub.BeginRun(first);
+        hub.Append(1, "capacity | KV 17,920 tokens");
+        hub.Append(1, "warning");
+        hub.Append(1, " ready");
+        var snapshot = hub.Snapshot();
+        Check(snapshot.RunId == 1 && snapshot.LastSeq == 3, "current session snapshot");
+        Check(snapshot.KvCapacity == 17920, "capacity parsed once");
+        Check(hub.EntriesAfter(1, 0).Count == 3, "entries replayed");
+        Check(hub.EntriesAfter(1, 0)[1].Level == EngineLogLevel.Warn, "level classified once");
+
+        hub.Append(1, "error");
+        var bounded = hub.EntriesAfter(1, 0);
+        Check(bounded.Count == 3 && bounded[0].Seq == 2 && hub.Snapshot().FirstSeq == 2,
+              "ring buffer bounded");
+        Check(delivered == 4, "one subscriber failure isolated");
+
+        hub.Append(9, "stale");
+        Check(hub.Snapshot().LastSeq == 4, "old run rejected");
+        hub.BeginRun(first with { RunId = 2, State = RunState.Running });
+        Check(sessions == 2 && hub.Snapshot().RunId == 2 && hub.Snapshot().LastSeq == 0,
+              "new session starts empty");
+        Check(hub.EntriesAfter(1, 0).Count == 0, "old entries unavailable");
+        hub.BeginRun(first);
+        Check(hub.Snapshot().RunId == 2, "older session ignored");
+
+        var ordered = new EngineOutputHub(8);
+        var order = new List<long>();
+        var orderGate = new object();
+        ordered.BeginRun(first with { RunId = 3 });
+        ordered.LineAdded += e => { lock (orderGate) order.Add(e.Seq); };
+        System.Threading.Tasks.Parallel.Invoke(
+            () => ordered.Append(3, "first"),
+            () => ordered.Append(3, "second"));
+        Check(order.Count == 2 && order[0] == 1 && order[1] == 2, "line dispatch preserves seq order");
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("EngineOutputHub selftest failed: " + name);
+    }
+
+    private sealed class Session
+    {
+        internal Session(long runId, bool isLlamaFamily)
+        {
+            RunId = runId;
+            Live = new LiveGenParser(isLlamaFamily);
+        }
+
+        internal long RunId { get; }
+        internal LiveGenParser Live { get; }
+        internal List<EngineLogEntry> Lines { get; } = new();
+        internal long LastSeq { get; set; }
+        internal int? KvCapacity { get; set; }
+    }
+}

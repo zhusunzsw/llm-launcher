@@ -98,9 +98,24 @@ public static class LaunchPlanBuilder
         if (portOverride is { } np)
         {
             var at = -1;
-            for (var i = 0; i + 1 < args.Count; i++)
-                if (args[i] == "--port") at = i + 1;
-            if (at >= 0) args[at] = np.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var inline = false;
+            for (var i = 0; i < args.Count; i++)
+            {
+                if (args[i] == "--port" && i + 1 < args.Count)
+                {
+                    at = i + 1;
+                    inline = false;
+                }
+                else if (args[i].StartsWith("--port=", StringComparison.Ordinal))
+                {
+                    at = i;
+                    inline = true;
+                }
+            }
+            if (at >= 0)
+                args[at] = inline
+                    ? "--port=" + np.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : np.ToString(System.Globalization.CultureInfo.InvariantCulture);
             else { args.Add("--port"); args.Add(np.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
         }
 
@@ -160,6 +175,22 @@ public static class LaunchPlanBuilder
         var overridden = Build(engine, model, param, null, 9090);
         Check(overridden.Endpoint is ("127.0.0.1", 9090), "launch plan port override");
         Check(overridden.DisplayCommand.Contains("9090", StringComparison.Ordinal), "launch plan preview");
+
+        var inlineParam = new Param
+        {
+            SourceFile = @"C:\selftest\inline.txt",
+            Args =
+            {
+                "--host=127.0.0.1",
+                "--port=8081",
+                "--api-key=inline-key,unused",
+            },
+        };
+        var inline = Build(engine, model, inlineParam, null, 9091);
+        Check(inline.Endpoint is ("127.0.0.1", 9091), "launch plan inline endpoint override");
+        Check(inline.ApiKey == "inline-key", "launch plan inline api key");
+        Check(inline.Arguments.Any(a => a == "--port=9091"), "launch plan inline port rewritten");
+        Check(!inline.Arguments.Contains("--port"), "launch plan inline port not appended");
 
         var positionalEngine = new Engine
         {

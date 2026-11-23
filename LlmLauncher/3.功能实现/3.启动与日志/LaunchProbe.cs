@@ -16,10 +16,16 @@ public static class LaunchProbe
     {
         string? host = null;
         var port = 0;
-        for (var i = 0; i + 1 < args.Count; i++)
+        for (var i = 0; i < args.Count; i++)
         {
-            if (args[i] == "--host") host = args[i + 1];
-            else if (args[i] == "--port" && int.TryParse(args[i + 1], out var p)) port = p;
+            if (args[i] == "--host" && i + 1 < args.Count) host = args[++i];
+            else if (args[i].StartsWith("--host=", StringComparison.Ordinal))
+                host = args[i]["--host=".Length..];
+            else if (args[i] == "--port" && i + 1 < args.Count && int.TryParse(args[++i], out var p))
+                port = p;
+            else if (args[i].StartsWith("--port=", StringComparison.Ordinal) &&
+                     int.TryParse(args[i]["--port=".Length..], out var inlinePort))
+                port = inlinePort;
         }
         return host != null && port > 0 ? (host, port) : null;
     }
@@ -32,9 +38,13 @@ public static class LaunchProbe
     public static string? FindApiKey(IReadOnlyList<string> args)
     {
         string? key = null;
-        for (var i = 0; i + 1 < args.Count; i++)
-            if (args[i] == "--api-key")
-                key = args[i + 1].Split(',')[0].Trim();
+        for (var i = 0; i < args.Count; i++)
+        {
+            if (args[i] == "--api-key" && i + 1 < args.Count)
+                key = args[++i].Split(',')[0].Trim();
+            else if (args[i].StartsWith("--api-key=", StringComparison.Ordinal))
+                key = args[i]["--api-key=".Length..].Split(',')[0].Trim();
+        }
 
         return string.IsNullOrEmpty(key) ? null : key;
     }

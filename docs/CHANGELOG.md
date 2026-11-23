@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-23 — AR-01 端点参数补全
+
+- **解析**：`LaunchProbe` 的 host/port/api-key 同时支持分离式与 `--flag=value`；仍取最后一次出现。
+- **端口覆盖**：`LaunchPlanBuilder.BuildArgs` 能替换 `--port=8080`，不会在已有等号式端口后再追加一份。
+- **自检**：覆盖等号式 host/port/api-key、端口重写与 API key 逗号首段。
+- **验证**：`dotnet build` 0 警告 0 错误；`--selftest` 通过。
+
 ## 2026-11-23 — AR-06 配置只读与运行覆盖
 
 - **配置边界**：`config.json` 改为程序只读；模型环境变量写入独立 `runtime-overrides.json`，旧「模型」节点继续只读兼容。

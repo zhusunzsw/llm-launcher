@@ -36,6 +36,8 @@
 4. `portOverride` 非 null（第 4 个可选参数，默认 null）→ **替换**最后一个 `--port` 的值；
    参数里没有 `--port` 才追加一对。**替换而非追加**：追加会留下两个 `--port`，最终哪个生效取决于
    引擎的解析实现，不是可依赖的契约。用于「端口被占用 → 换一个空闲端口启动」。
+   `--host value` / `--host=value`、`--port value` / `--port=value`、`--api-key value` /
+   `--api-key=value` 都按最后一次出现解析；端口覆盖同样保留原参数的写法。
 
 **NInfer 不加 `--model-id`**：引擎读 `.ninfer` 内置 `model_id`；仅当 `.txt` 显式写了才覆盖。
 （`--help` 原文：`--model-id overrides the artifact identity.model_id reported by the server`。）

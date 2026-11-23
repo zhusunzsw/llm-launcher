@@ -226,6 +226,7 @@ public sealed class ConfigService
                 $"引擎 {kv.Key} 的 exe路径", kv.Value.ExePath, diagnostics, out var invalidPath);
             kv.Value.ExePathInvalid = hadExplicitPath && invalidPath;
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
+            kv.Value.ModelArgFlag = (kv.Value.ModelArgFlag ?? string.Empty).Trim();
             kv.Value.ModelParameterMode = Normalize(kv.Value.ModelParameterMode);
             if (kv.Value.ModelParameterMode.Length == 0) kv.Value.ModelParameterMode = "auto";
             if (kv.Value.ModelParameterMode is not ("auto" or "flag" or "positional" or "config"))

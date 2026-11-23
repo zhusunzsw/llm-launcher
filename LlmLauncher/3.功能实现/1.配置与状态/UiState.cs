@@ -8,8 +8,8 @@ using System.Text.Json.Serialization;
 namespace LlmLauncher.Core;
 
 /// <summary>跨重启记住上次的引擎 / 模型选择。
-/// 单独一个文件、不并入 config.json：config.json 是「配置」（手写、可带注释、SaveModelEnv 会整树重写），
-/// 这是「界面状态」（程序自己写、丢了也无害）。混进去会让 EnvDialog 保存时顺带改写用户手写的内容。</summary>
+/// 单独一个文件、不并入 config.json：config.json 是只读手写配置，
+/// 这是「界面状态」（程序自己写、丢了也无害）。运行覆盖另有 runtime-overrides.json。</summary>
 public sealed class UiState
 {
     [JsonPropertyName("引擎")] public string Engine { get; set; } = string.Empty;

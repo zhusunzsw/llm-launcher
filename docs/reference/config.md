@@ -1,13 +1,16 @@
 # `config.json` 规格
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、`LlmLauncher/config.json.example`
+> 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、
+> `LlmLauncher/3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`LlmLauncher/config.json.example`
 > 校对：4be94ab（T6：`引擎.<名>` 键表新增可选键 `辅助模型前缀` / `日志族`；strata、cyber-strata 两段的族判据推导改为按声明的日志族）
 
 ## 0. 一句话
 
-**全工程只有一份 `LlmLauncher/config.json`**（**不进 git，不复制到输出目录**）。运行时 `ConfigService` 从 exe 目录
-向上逐级找到第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）。发布态把 `config.json` 放在 exe 同目录即可。
+**全工程只有一份手写 `LlmLauncher/config.json`**（**不进 git，不复制到输出目录，程序只读**）。运行时
+`ConfigService` 从 exe 目录向上逐级找到第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）。
+发布态把 `config.json` 放在 exe 同目录即可；程序自己的模型环境变量写到
+`AppRoot/runtime-overrides.json`，不再改写 `config.json`。
 
 > **首次克隆必做一步**：`config.json` 含各引擎 exe 的本机绝对路径，随机器而变，所以**不进 git**。
 > 进 git 的是模板 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example)，先复制再改：
@@ -28,7 +31,7 @@
 | `模型目录` | string | 模型根目录，`.gguf` + `.ninfer` + `.strata` + `.cyber` **同一根**，递归扫描 |
 | `模板目录` | string | chat 模板目录（`--chat-template-file` 的重写目标之一） |
 | `引擎` | object | **字典**，键 = 引擎内部名（可任意增删）。每项见 §2 |
-| `模型` | object | **字典**，键 = 相对 `模型目录` 的路径（`/` 分隔、含扩展名）。每项见 §3 |
+| `模型` | object | **旧版只读兼容入口**。字典，键 = 相对 `模型目录` 的路径（`/` 分隔、含扩展名）。新值写 `runtime-overrides.json`，见 §3 |
 | `测速` | object | 可选，缺省即默认值。见 §4 |
 
 三个目录键都会经 `ConfigService.Resolve` 展开：非空且非绝对路径时按 `AppRoot` 拼接。
@@ -145,23 +148,55 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 > ⚠️ 某些历史文档里的 NInfer 默认参数含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。
 
-## 3. `模型.<相对路径>.环境变量`
+## 3. 模型环境变量与运行覆盖
 
 键 = **相对 `模型目录` 的路径**（`/` 分隔、含扩展名），与磁盘文件一一对应 —— 换模型根目录也不串键
-（`ConfigService.ModelKey`）。
-
-值是一个对象：`"变量名": "值"`，启动时等效 `set VAR=VAL` 注入引擎进程。由 `EnvDialog`（`EnvBtn`）编辑。
+（`ConfigService.ModelKey`）。值是一个对象：`"变量名": "值"`，启动时等效 `set VAR=VAL` 注入引擎进程。
+由 `EnvDialog`（`EnvBtn`）编辑。
 
 **按模型而非按引擎**：与磁盘模型对应的 `ninfer_start.bat` 本身不 `set CUDA_VISIBLE_DEVICES`
-（只有跑本机不存在模型的 `start_4090.bat` 才设），所以环境变量挂在模型维度。当前 5 个模型都配了
-`NINFER_*` 系列变量。
+（只有跑本机不存在模型的 `start_4090.bat` 才设），所以环境变量挂在模型维度。
 
-**写回语义**（`ConfigService.SaveModelEnv`）：直接在**原始 JSON 树**上只改 `模型` 节点（不是把强类型 `Config`
-序列化回去 —— 后者会抹掉未知节点和注释）。env 为空 → 删除该模型的节点；`模型` 变空 → 整个节点删除。
-成功后自动 `Reload`。
+### 3.1 文件职责与优先级
 
-> ⚠️ **写回会丢 `//` 注释**：`JsonNode` 整树重写必然丢注释。所以写回前先覆盖式备份一份
-> `config.json.bak`（**单份**，只保证「上一次的配置」还在）。用户手写的参数说明只能从备份找回。
+- `config.json` 的 `模型.<相对路径>.环境变量`：**旧版只读兼容入口**。程序继续读取，但保存时永不修改它，
+  也不会自动删除用户手写内容。
+- `AppRoot/runtime-overrides.json`：程序可写。根节点与 `config.json` 的「模型」节点同形：
+
+```json
+{
+  "模型": {
+    "Qwen3.8-27B/kvmem_ninfer/example.ninfer": {
+      "环境变量": {
+        "CUDA_VISIBLE_DEVICES": "0"
+      }
+    }
+  }
+}
+```
+
+读取时按模型键判断：`runtime-overrides.json` 中存在该键就**整组优先**，否则回退到旧 `config.json`
+的「模型」节点。覆盖文件中写 `"环境变量": {}` 也是有效覆盖，用来屏蔽旧配置中的非空环境变量。
+
+旧配置按模型惰性迁移：用户第一次编辑并保存某模型时，编辑器已加载的整组旧值会写进运行覆盖文件；
+其他未编辑模型继续从旧节点读取。首次成功保存会在 `ConfigService.Warnings` 留一条迁移说明，
+但不会删除旧节点。
+
+### 3.2 原子写与并发边界
+
+`ConfigService.SaveModelEnv` 只写 `runtime-overrides.json`：
+
+1. 进程内锁保证同一实例的读-改-写不交错；`runtime-overrides.json.lock` 文件锁串行化跨进程写入。
+2. 每次保存都在同目录新建唯一临时文件，完整写入并刷到磁盘。
+3. 已有目标文件时用原子替换生成 `runtime-overrides.json.bak`（单份，保存上一版）；首次创建没有旧文件，
+   因此也不会凭空生成备份。
+4. `config.json` 的字节内容不变。保存失败时原运行覆盖文件保持不变，并返回 `false`。
+
+读取/解析/写入失败都进入 `ConfigService.Warnings`，不抛到 UI。已有运行覆盖文件若无法解析，
+读取阶段退化为旧配置兼容入口；此后的保存会失败而不是覆盖可能是人工修复中的文件。
+
+> `runtime-overrides.json` 及其 `.bak`、`.lock` 都是运行时旁生文件，不进仓库。
+> 旧版本留下的 `config.json.bak*` 不再由当前保存流程创建，可自行归档或删除。
 
 ## 4. `测速` 节点（可选）
 
@@ -188,8 +223,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 ## 5. `UiState`（另一个文件，别混淆）
 
 `ui-state.json` 在 **AppRoot** 下，**不进仓库**。它记的是**界面状态**（上次选的引擎/模型），
-不是配置 —— 单独一个文件是因为 `config.json` 是「手写、可带注释、会被 `SaveModelEnv` 整树重写」的配置，
-混进去会让保存环境变量时顺带改写用户手写的内容。
+不是配置。`config.json`、`runtime-overrides.json`、`ui-state.json` 各管一类数据，程序只写后两者。
 
 字段：`引擎`（引擎名）、`模型`（相对 `模型目录` 的键，同 §3）、
 `监控窗`（`{x,y,w,h}`，性能监控窗上次的位置与大小）、`监控窗置顶`（bool，监控窗是否置顶）。
@@ -198,7 +232,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 ## 6. 只读 vs 可写
 
-- 三个目录键、`引擎` 节点：**只读**，本版本不改写。
-- `模型.<...>.环境变量`：**唯一可写**的部分，只能经 `EnvDialog` 写，且写前备份。
+- `config.json` 全文件：**只读**，程序不改写。
+- `runtime-overrides.json`：唯一由 `EnvDialog` 保存的运行覆盖文件，原子写并保留单份 `.bak`。
+- `ui-state.json`：界面状态，读失败等于无记忆，写失败静默。
 
 > AI生成

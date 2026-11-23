@@ -1762,10 +1762,15 @@ public partial class MainForm : Form
         var edited = EnvDialog.Edit(this, _selModel.Display, _cfg.GetModelEnv(_selModel.Path));
         if (edited == null) return;                      // 取消
 
+        var warningCount = _cfg.Warnings.Count;
         if (_cfg.SaveModelEnv(_selModel.Path, edited))
         {
             SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
             UpdateParamCard();                           // 参数卡立即反映新配置
+            var migration = _cfg.Warnings.Skip(warningCount)
+                .LastOrDefault(w => w.Contains("runtime-overrides.json", StringComparison.Ordinal));
+            if (migration != null)
+                MessageBox.Show(this, migration, "环境变量已迁移", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         else
         {

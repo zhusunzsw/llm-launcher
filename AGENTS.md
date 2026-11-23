@@ -13,7 +13,7 @@
 - 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 6 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份 `LlmLauncher/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
   - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 只记 `Warnings` 按空配置继续
-  - 写回「模型」环境变量前会覆盖式备份一份 `config.json.bak`（`JsonNode` 整树重写必然丢掉 `//` 注释，注释只能从备份找回）
+  - `config.json` 对程序只读；「模型」环境变量写入 AppRoot 下 `runtime-overrides.json`（原子替换 + 单份 `.bak`），旧 `config.json` 的「模型」节点只读兼容
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
 - 文档：见下方「文档地图」；变更历史见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
@@ -52,7 +52,7 @@
 - 既有功能已实现并交付；架构重构已启动，当前进度见 `docs/plan/architecture-refactor.md`。
 - 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 架构重构仍有待办工作包，状态以 `docs/plan/architecture-refactor.md` 为准。
-- 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `config.json.bak` / `logs/` / `bench-history.csv`。
+- 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
 
 ## 已知坑（一句话版，详情见对应文档）

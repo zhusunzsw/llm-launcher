@@ -80,7 +80,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 
 | 文件 | 职责 | 详见 |
 |---|---|---|
-| `1.配置与状态/ConfigService.cs` | 配置读取 + AppRoot 定位 | [`reference/config.md`](reference/config.md) |
+| `1.配置与状态/ConfigService.cs` | 配置读取 + AppRoot 定位 + 运行覆盖兼容读取 | [`reference/config.md`](reference/config.md) |
+| `1.配置与状态/RuntimeOverrideStore.cs` | 模型环境变量运行覆盖；原子写 + 跨进程锁 | [`reference/config.md`](reference/config.md) |
 | `1.配置与状态/UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
 | `2.引擎与模型/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
@@ -161,7 +162,10 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | 文件 | 内容 |
 |---|---|
 | `ui-state.json` | 界面状态（上次引擎/模型选择）；丢了无害 |
-| `config.json.bak` | `SaveModelEnv` 写回前的覆盖式备份（`JsonNode` 整树重写必然丢 `//` 注释） |
+| `runtime-overrides.json` | 程序可写的模型环境变量覆盖；`config.json` 保持只读 |
+| `runtime-overrides.json.bak` | 运行覆盖的上一版备份 |
+| `runtime-overrides.json.lock` | 跨进程保存锁文件 |
+| `config.json.bak*` | 旧版本遗留备份，不再由当前保存流程创建 |
 | `logs/engine-<时间戳>.log` | 引擎输出副本，只留最近 10 个 |
 | `bench-history.csv` | 测速历史（UTF-8 BOM，Excel 友好；按 `historyRuns` 裁到最近 N 次） |
 

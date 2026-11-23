@@ -2,10 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace LlmLauncher.Core;
@@ -58,12 +55,16 @@ public sealed class EngineConfig
     [JsonPropertyName("日志族")] public string LogFamily { get; set; } = string.Empty;
 }
 
-/// <summary>config.json 的读取与写回。
-/// <para><b>线程约定</b>：本类无锁，<see cref="Current"/> 是整体替换的引用，
-/// <see cref="SaveModelEnv"/> 是读-改-写。**只允许 UI 线程访问**；将来若引入后台线程读配置，
-/// 必须先加锁或改为不可变快照，否则会读到半旧半新的对象或丢写。</para></summary>
+/// <summary>config.json 的只读加载，以及独立 runtime-overrides.json 的模型环境变量读写。
+/// <para><b>线程约定</b>：<see cref="Current"/> 以引用整体替换；配置重载、环境变量读写与运行覆盖
+/// 的读-改-写共用一把进程内锁，运行覆盖文件另用锁文件串行化跨进程写入。Warnings 仍按 UI 侧
+/// 单线程读取约定展示。</para></summary>
 public sealed class ConfigService
 {
+    private readonly object _gate = new();
+    private readonly RuntimeOverrideStore _runtimeOverrides;
+    private bool _legacyMigrationNoticeAdded;
+
     private static readonly JsonSerializerOptions Options = new()
     {
         ReadCommentHandling = JsonCommentHandling.Skip,  // 允许 config.json 写 // 注释
@@ -81,10 +82,14 @@ public sealed class ConfigService
 
     public string ConfigPath => Path.Combine(AppRoot, "config.json");
 
+    /// <summary>模型环境变量等运行覆盖；程序只写此文件，不改写 config.json。</summary>
+    public string RuntimeOverridesPath => _runtimeOverrides.FilePath;
+
     public ConfigService(string? appRoot = null)
     {
         AppRoot = string.IsNullOrWhiteSpace(appRoot) ? FindRoot(AppContext.BaseDirectory) : appRoot;
-        Current = Load();
+        _runtimeOverrides = new RuntimeOverrideStore(AppRoot);
+        Reload();
     }
 
     /// <summary>定位**唯一一份** config.json：exe 所在目录优先（发布态），
@@ -103,8 +108,13 @@ public sealed class ConfigService
     /// <summary>重新读取 config.json（刷新按钮调用）；清空旧警告后再加载。</summary>
     public void Reload()
     {
-        Warnings.Clear();
-        Current = Load();
+        lock (_gate)
+        {
+            Warnings.Clear();
+            Current = Load();
+            var runtimeWarning = _runtimeOverrides.Reload();
+            if (runtimeWarning != null) Warnings.Add(runtimeWarning);
+        }
     }
 
     private Config Load()
@@ -126,9 +136,23 @@ public sealed class ConfigService
             return new Config();
         }
 
-        cfg.EngineDir   = Resolve(cfg.EngineDir);
-        cfg.ModelDir    = Resolve(cfg.ModelDir);
-        cfg.TemplateDir = Resolve(cfg.TemplateDir);
+        try
+        {
+            NormalizeConfig(cfg);
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add($"config.json 归一化失败（已按空配置继续）：{ex.Message}");
+            return new Config();
+        }
+        return cfg;
+    }
+
+    private void NormalizeConfig(Config cfg)
+    {
+        cfg.EngineDir   = ResolveWithWarning("引擎目录", cfg.EngineDir);
+        cfg.ModelDir    = ResolveWithWarning("模型目录", cfg.ModelDir);
+        cfg.TemplateDir = ResolveWithWarning("模板目录", cfg.TemplateDir);
 
         // null 节点兜底：JSON 显式写 null 会把属性置 null（绕过默认值），
         // 否则下游 foreach / AddRange 抛 NReferenceException/ArgumentNullException。
@@ -136,7 +160,7 @@ public sealed class ConfigService
         foreach (var kv in cfg.Engines)
         {
             if (kv.Value == null) continue;              // {"引擎":{"x":null}} 不崩
-            kv.Value.ExePath     = Resolve(kv.Value.ExePath);
+            kv.Value.ExePath     = ResolveWithWarning($"引擎 {kv.Key} 的 exe路径", kv.Value.ExePath);
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
             // T6 两个可选键：缺省保持旧行为（不排除辅助文件 / 按格式推断族）。
@@ -158,7 +182,19 @@ public sealed class ConfigService
         }
 
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
-        return cfg;
+    }
+
+    private string ResolveWithWarning(string label, string value)
+    {
+        try
+        {
+            return Resolve(value);
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add($"config.json 的「{label}」路径无效（已按空值继续）：{ex.Message}");
+            return string.Empty;
+        }
     }
 
     /// <summary>"gguf" / ".GGUF" → "gguf"；空串保持空。</summary>
@@ -180,62 +216,136 @@ public sealed class ConfigService
         string.IsNullOrWhiteSpace(modelDir) ? modelPath.Replace('\\', '/')
         : Path.GetRelativePath(modelDir, modelPath).Replace('\\', '/');
 
-    /// <summary>读某模型配置的环境变量；未配置 → 空字典。</summary>
+    /// <summary>读某模型配置的环境变量。runtime-overrides.json 中存在的键优先（空对象也优先），
+    /// 未覆盖时只读兼容 config.json 旧「模型」节点；都未配置 → 空字典。</summary>
     public IReadOnlyDictionary<string, string> GetModelEnv(string modelPath)
     {
-        if (Current.Models.TryGetValue(ModelKey(Current.ModelDir, modelPath), out var mc) &&
-            mc?.EnvVars is { Count: > 0 })
-            return mc.EnvVars;
-        return EmptyEnv;
+        lock (_gate)
+        {
+            try
+            {
+                var cfg = Current;
+                var key = ModelKey(cfg.ModelDir, modelPath);
+                if (_runtimeOverrides.TryGetModelEnv(key, out var runtimeEnv))
+                    return runtimeEnv;
+
+                if (cfg.Models.TryGetValue(key, out var mc) &&
+                    mc?.EnvVars is { Count: > 0 })
+                    return mc.EnvVars;
+                return EmptyEnv;
+            }
+            catch (Exception ex)
+            {
+                Warnings.Add($"读取模型环境变量失败（已按空值继续）：{ex.Message}");
+                return EmptyEnv;
+            }
+        }
     }
 
-    /// <summary>把模型环境变量写回 config.json 的「模型」节点（其余节点原样保留；// 注释会丢失）。
-    /// env 为空 → 删除该模型的节点。成功后 Reload，Current 与磁盘保持一致。</summary>
+    /// <summary>把模型环境变量原子写入 runtime-overrides.json；config.json 永不改写。
+    /// env 为空 → 保留空覆盖节点，用来屏蔽旧 config 中该模型的环境变量。</summary>
     public bool SaveModelEnv(string modelPath, IReadOnlyDictionary<string, string> env)
     {
+        lock (_gate)
+        {
+            try
+            {
+                var cfg = Current;
+                var key = ModelKey(cfg.ModelDir, modelPath);
+                var hasLegacyEnv = cfg.Models.TryGetValue(key, out var legacy) &&
+                                   legacy?.EnvVars is { Count: > 0 };
+
+                if (!_runtimeOverrides.SaveModelEnv(key, env, out var error))
+                {
+                    Warnings.Add($"runtime-overrides.json 写入失败：{error}");
+                    return false;
+                }
+
+                if (!_legacyMigrationNoticeAdded && hasLegacyEnv)
+                {
+                    Warnings.Add("环境变量已改存 runtime-overrides.json；config.json 旧「模型」节点仍保留，"
+                                 + "但今后不再自动更新。");
+                    _legacyMigrationNoticeAdded = true;
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Warnings.Add($"runtime-overrides.json 写入失败：{ex.Message}");
+                return false;
+            }
+        }
+    }
+
+    internal static void RunSelfTest()
+    {
+        var name = "llm-launcher-config-selftest-" + Guid.NewGuid().ToString("N");
+        var root = Path.Combine(Path.GetTempPath(), name);
         try
         {
-            // 直接在原始 JSON 树上只改「模型」节点，而不是把强类型 Config 序列化回去 ——
-            // 后者会把未知节点和注释一并抹掉。
-            var root = JsonNode.Parse(File.ReadAllText(ConfigPath), documentOptions: new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            }) as JsonObject ?? throw new InvalidDataException("config.json 根节点不是 JSON 对象");
-
-            var models   = root["模型"] as JsonObject ?? new JsonObject();
-            var key      = ModelKey(Current.ModelDir, modelPath);
-            var entries  = env.Where(kv => !string.IsNullOrWhiteSpace(kv.Key)).ToList();
-
-            if (entries.Count == 0)
-            {
-                models.Remove(key);
-            }
-            else
-            {
-                var vars = new JsonObject();
-                foreach (var kv in entries) vars[kv.Key] = kv.Value;
-                models[key] = new JsonObject { ["环境变量"] = vars };
-            }
-
-            if (models.Count > 0) root["模型"] = models; else root.Remove("模型");
-
-            // 写回前留一份备份：JsonNode 整树重写会丢掉 config.json 里的 // 注释（见上面方法注释），
-            // 用户手写的参数说明只能从这里找回。覆盖式单份 —— 只保证「上一次的配置」还在。
-            try { File.Copy(ConfigPath, ConfigPath + ".bak", overwrite: true); } catch { /* 备份失败不阻断保存 */ }
-
-            File.WriteAllText(ConfigPath, root.ToJsonString(new JsonSerializerOptions
-            {
-                WriteIndented = true,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,   // 中文/路径不转义成 \uXXXX
-            }));
+            Directory.CreateDirectory(root);
         }
-        catch (Exception ex)
+        catch
         {
-            Warnings.Add($"config.json 写入失败：{ex.Message}");
-            return false;
+            root = Path.Combine(AppContext.BaseDirectory, name);
+            Directory.CreateDirectory(root);
         }
-        Reload();
-        return true;
+        var modelDir = Path.Combine(root, "models");
+        var modelPath = Path.Combine(modelDir, "selftest.gguf");
+        var configPath = Path.Combine(root, "config.json");
+        try
+        {
+            Directory.CreateDirectory(modelDir);
+            File.WriteAllBytes(modelPath, Array.Empty<byte>());
+
+            var cfg = new
+            {
+                模型目录 = modelDir,
+                模型 = new Dictionary<string, object>
+                {
+                    ["selftest.gguf"] = new
+                    {
+                        环境变量 = new Dictionary<string, string> { ["LEGACY"] = "old" },
+                    },
+                },
+            };
+            File.WriteAllText(configPath, JsonSerializer.Serialize(cfg));
+            var before = File.ReadAllBytes(configPath);
+
+            var svc = new ConfigService(root);
+            var legacy = svc.GetModelEnv(modelPath);
+            Check(legacy.TryGetValue("LEGACY", out var old) && old == "old", "legacy env fallback");
+
+            Check(svc.SaveModelEnv(modelPath,
+                new Dictionary<string, string> { ["NEW"] = "1" }), "runtime override save");
+            Check(File.ReadAllBytes(configPath).SequenceEqual(before), "config stays byte-identical");
+            var runtime = svc.GetModelEnv(modelPath);
+            Check(runtime.TryGetValue("NEW", out var value) && value == "1", "runtime override priority");
+            Check(!runtime.ContainsKey("LEGACY"), "runtime override replaces legacy group");
+
+            Check(svc.SaveModelEnv(modelPath, new Dictionary<string, string>()), "empty override save");
+            Check(svc.GetModelEnv(modelPath).Count == 0, "empty override masks legacy");
+            Check(File.Exists(svc.RuntimeOverridesPath + ".bak"), "runtime override backup");
+            Check(File.ReadAllBytes(configPath).SequenceEqual(before), "config unchanged after empty override");
+
+            const string broken = "{ broken json";
+            File.WriteAllText(svc.RuntimeOverridesPath, broken);
+            var corrupt = new ConfigService(root);
+            Check(corrupt.GetModelEnv(modelPath).TryGetValue("LEGACY", out var fallback) && fallback == "old",
+                  "corrupt override falls back to legacy");
+            Check(!corrupt.SaveModelEnv(modelPath,
+                new Dictionary<string, string> { ["SHOULD_NOT_WRITE"] = "1" }),
+                  "corrupt override refuses overwrite");
+            Check(File.ReadAllText(svc.RuntimeOverridesPath) == broken, "corrupt override preserved");
+        }
+        finally
+        {
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("ConfigService selftest failed: " + name);
     }
 }

@@ -15,6 +15,10 @@
 |---|---|
 | `config.json` 缺失 | `Warnings` 记录，按空配置继续（引擎列表空 + UI 提示），**不抛异常** |
 | `config.json` 解析失败 | 同上（catch + 提示） |
+| `runtime-overrides.json` 读取/解析失败 | `Warnings` 记原因并忽略运行覆盖，旧 `config.json` 的「模型」节点继续生效；保留原文件，不用空快照覆盖 |
+| `runtime-overrides.json` 写入失败 | `SaveModelEnv` 返回 `false` + `Warnings`；原文件不变，不放宽为仅内存保存 |
+| `runtime-overrides.json` 并发保存 | 进程内锁 + `runtime-overrides.json.lock` 跨进程锁；在锁内重新读-改-写，避免后写覆盖前写 |
+| 已存在的运行覆盖文件损坏后再次保存 | 拒绝覆盖并报错；先由用户修复或用 `.bak` 恢复，避免丢掉其他模型 |
 | 引擎 exe 不存在 | 该引擎不列入列表，`EngineService.Warnings` 说明原因 |
 | 同名 exe 命中多个 | 取全路径**字典序第一个**（确定性）+ 警告提示用 `exe路径` 明确指定 |
 | `exe路径` 写了但不存在 | 警告 + **回退**到按 `exe名` 搜索 |
@@ -48,6 +52,9 @@
 | 两个 `ninfer-serve.exe` 无法靠搜索决定 | `config.json` 的 `exe路径` 显式钉死 + 命中多个时警告 |
 | 路径基准用错 API（`AppContext.ExecutablePath` 并不存在） | 统一 `AppContext.BaseDirectory` + `config.json` 唯一一份、运行时向上定位 |
 | 双份 `config.json`（源文件 + 输出目录副本）导致改了不生效 | 去复制，`ConfigService.FindRoot` 只认第一份命中的 `config.json` |
+| 程序保存环境变量时改写手写配置、丢注释 | 配置只读；环境变量写独立 `runtime-overrides.json`，原子替换并保留单份 `.bak` |
+| 运行覆盖文件写一半或两个实例互相覆盖 | 同目录临时文件 + 刷盘 + 原子替换；进程内锁 + 文件锁内重读再写 |
+| 清空环境变量后旧 `config.json` 的值又“复活” | 保存空环境变量时保留空覆盖节点，按“键存在即整组优先”屏蔽旧值 |
 | 大模型首启动慢 / 看不到进度 | 异步 + 流式日志（`BeginOutputReadLine`） |
 | 进程树未清（llama-server 会有子进程） | `taskkill /F /T` + `Kill(entireProcessTree: true)` 兜底 |
 | 跨线程改控件 | 事件统一经 `Ui()` → `UiThread.Post`（三窗共用守卫，见 [`architecture.md`](architecture.md) §2 共用 UI 件） |

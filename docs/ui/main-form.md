@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/Program.cs`
-> 校对：0406ff5（AR-05：异步目录快照、相对键恢复与结构化诊断）
+> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/Program.cs`
+> 校对：5c30ae2（AR-07：WebUI 能力与路径来自 LaunchPlan 快照）
 
 ## 0. 一句话
 
@@ -90,7 +90,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70 / `WebBtn` 96，
 `StatusLbl` 占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
 排在启停之后、离状态行最近的一档，不与启动前的选择动作混在一起。
-**启动与停止互斥**（测速、网页对话：服务未运行时灰字，点击被拦；**监控不依赖服务**，始终可点）。
+**启动与停止互斥**（测速、网页对话：服务未运行或能力不足时灰字；**监控不依赖服务**，始终可点）。
 
 ### 3.1 模型卡片条（`ModelCardStrip`）
 
@@ -251,11 +251,11 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ### 5.5 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
 与「打开参数文件」同一套做法）。地址 = `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:WebUiUrl`
-给出的 `http://{host}:{port}/`：
+给出 `http://{host}:{port}{WebUiPath}`：
 
-- 5 个引擎的 WebUI 都挂在 `GET /`，无需额外 flag —— llama.cpp 的 `--webui` 默认 enabled，
-  NInfer 不传 `--no-webui` 即内嵌提供（两个 `--help` 均有明文，实测 `GET /` 返回 200 HTML）。
+- 旧引擎能力缺省 `网页对话=true`、路径 `/`，行为不变；新引擎可显式关闭或改路径。
 - **host/port 取 `ActiveRun.Plan.Endpoint`**，与测速、监控同源，不现读下拉（见 §5.1 的口径定格）。
+- `WebUiEnabled=false` 时按钮和托盘项不可用；路径只取 `ActiveRun.Plan.Capabilities.WebUiPath`。
 - **地址里不带 `--api-key`**：实测带 `--api-key 1111` 启动时 `GET /` 仍返回 200，只有
   `/v1/*` 需要 `Authorization: Bearer`；把 key 写进地址栏等于留在浏览器历史里，不做。
 - 服务未运行 / 快照为 null → 状态行提示并返回，不开浏览器。
@@ -371,7 +371,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 |---|---|
 | 性能监控 | 直接开监控窗（复用 `OnMonitorClick`），**不**先把主窗拉出来 |
 | 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
-| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；`Enabled = busy && ActiveRun.Plan.Endpoint != null` |
+| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；要求运行、endpoint、WebUI 能力三者都有 |
 | 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
 | 打开 config.json | 复用 `OnOpenConfigClick`（`explorer /select`） |
 | 显示主窗口 | `ShowFromTray()` |
@@ -390,8 +390,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 未选好时 `Enabled = false`（`ToolStripMenuItem` 的禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑，
 所以这里可以放心用 `Enabled`）。运行中一律可点（点下去走 `OnStopClick`）。
 
-「打开网页对话」是第二个动态项，判据比启停更严：`Enabled = busy && ActiveRun.Plan.Endpoint != null` ——
-它只对应**正在跑的服务**，没在跑或不知道 host/port 时置灰。托盘必须自己置灰、不能像底栏那样
+「打开网页对话」是第二个动态项，判据比启停更严：运行中的 `ActiveRun.Plan` 还要同时有 endpoint
+与启用 WebUI 能力 —— 它只对应**正在跑且确实提供网页对话的服务**。托盘必须自己置灰、不能像底栏那样
 靠 `OnWebClick` 的守卫把原因写进状态行（主窗缩进托盘时那行字根本看不见）。
 
 **气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!Visible || WindowState == Minimized`）——
@@ -468,8 +468,8 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 确认框里没有显存预检那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null；预检只提示、不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
-| 托盘里「打开网页对话」点不动 | 同上，且多一条：`.txt` 里没写 `--host`/`--port` 时快照为 null → 地址无从确定 |
-| 打开网页对话开错端口 / 连错服务 | 地址必须取 `ActiveRun.Plan.Endpoint`（启动那刻定格），不能现读下拉 |
+| 托盘里「打开网页对话」点不动 | 未运行、无 endpoint，或 `EngineCapabilities.WebUiEnabled=false` |
+| 打开网页对话开错端口 / 连错服务 | 地址取 `ActiveRun.Plan.Endpoint` + `Capabilities.WebUiPath`，不能现读下拉 |
 | 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
 | 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
 | 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |

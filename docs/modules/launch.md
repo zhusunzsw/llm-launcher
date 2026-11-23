@@ -1,8 +1,8 @@
 # 模块：启动链
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：0406ff5（AR-05 后复校：参数读取改为 ParamReadResult；启动链消费同一份校验后参数）
+> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
+> 校对：5c30ae2（AR-07：LaunchPlan 携带冻结 EngineCapabilities）
 
 ## 0. 一句话
 
@@ -44,7 +44,7 @@
 （`--help` 原文：`--model-id overrides the artifact identity.model_id reported by the server`。）
 
 **确认框与实际启动共用同一份 `LaunchPlan`**：`DisplayCommand`、`Arguments`、`Environment`、`Endpoint`
-和 `ApiKey` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
+、`ApiKey` 与冻结的 `EngineCapabilities` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
 **真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
 
 > **`DisplayCommand()` 式的自写重算必须避免**：另写一份命令行拼装会在**无同名 `.txt` 时把默认参数整个丢掉**，

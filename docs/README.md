@@ -21,9 +21,9 @@
 |---|---|---|
 | [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
 | [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs`、`3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`config.json.example` |
-| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs` |
-| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
-| [`modules/discovery.md`](modules/discovery.md) | 后台 CatalogSnapshot、实体字段、引擎/模型枚举与结构化诊断 | `2.全局变量/`、`3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
+| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs`、`2.全局变量/EngineCapabilities.cs` |
+| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`2.全局变量/EngineCapabilities.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
+| [`modules/discovery.md`](modules/discovery.md) | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `2.全局变量/`、`3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
 | [`modules/launch.md`](modules/launch.md) | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与日志落盘 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LaunchPlan.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
 | [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
 | [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |

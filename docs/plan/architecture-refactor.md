@@ -2,7 +2,7 @@
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
 > 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher/2.全局变量/`、`LlmLauncher/3.功能实现/` 的相关实现）。
-> 校对：0406ff5（AR-05 完成后同步；后续完成任一工作包必须继续更新“状态”表）
+> 校对：5c30ae2（AR-07 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 
 ## 0. 结论
 
@@ -72,7 +72,7 @@
 | **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs:Append`、`LlmLauncher/1.窗体界面/MainForm.cs:FlushOutput`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` |
 | **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
 | **AR-06** | `config.json` 保持只读，环境变量迁到独立可写状态文件 | 无 | `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv`、`LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` |
-| **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs:Feed` |
+| **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher/2.全局变量/EngineCapabilities.cs:Create`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs:Feed`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Engine` |
 | **AR-08** | 可选：目录/多文件模型与参数模板 | AR-07 | `LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start` |
 | **AR-09** | 可选：测速历史增加参数档与启动指纹 | AR-01、AR-06 | `LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs:Run`、bench CSV |
 
@@ -330,6 +330,8 @@
 - 旧 `RunId` 事件过滤。
 - `EngineOutputHub` 的环形上限、Seq 顺发、订阅异常隔离与旧会话拒绝。
 - `CatalogSnapshot` 的格式投影、辅助前缀、参数档、元信息、快照只读性与诊断去重。
+- `EngineCapabilities` 的旧引擎默认表、显式 stream=false、未知日志族 none、metrics schema 与 WebUI 路径。
+- 测速 JSON 在 capability=false 时不生成 `stream_options`，参数规范化保留 inline 路径参数。
 - `StopAsync` 失败时保留状态的结构化结果。
 - `CatalogSnapshot` 对乱序警告和空列表原因的组装。
 - 能力配置缺省值映射到现有引擎行为。
@@ -358,7 +360,7 @@
 | AR-04 | 已完成 | 31e4f7c | Hub 统一有界原文、分级、订阅与解析快照；测速直接查询 Hub；主窗游标批量刷新 |
 | AR-05 | 已完成 | 0406ff5 | 后台 CatalogSnapshot、一次模型树遍历、结构化诊断、取消/generation、参数档与元信息预取 |
 | AR-06 | 已完成 | c94edb5 | config 只读；环境变量写 runtime-overrides.json |
-| AR-07 | 待办 | | |
+| AR-07 | 已完成 | b0f0173 + 5c30ae2 | 冻结能力对象；日志族/stream/metrics/WebUI/参数策略分离；旧配置按格式派生 |
 | AR-08 | 条件触发 | | 首个目录/多文件模型接入时实施 |
 | AR-09 | 条件触发 | | 历史口径开始不可比时实施 |
 

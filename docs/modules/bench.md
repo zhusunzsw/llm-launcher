@@ -1,8 +1,8 @@
 # 模块：测速窗与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：31e4f7c（AR-04：BenchmarkService 按 RunId 查询 Hub，水位取自 Hub 会话序号）
+> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
+> 校对：5c30ae2（AR-07：stream_options 只由 SupportsStreamUsage 决定）
 
 ## 0. 一句话
 
@@ -57,7 +57,7 @@ public sealed class BenchmarkService
 
 **`BenchRequest`**：`Host` / `Port`（required）、`Prompt`、`Model`（空 = 不发，llama-server 不匹配会 404）、
 `ReasoningEffort`（空 = 不发）、`Messages`（多轮，复用测试用；非空则忽略 `Prompt`，内部 `DeepClone`）、
-`MaxTokens`、`TimeoutSeconds`、`SendStreamOptions`（llama.cpp → `stream_options.include_usage`）、
+`MaxTokens`、`TimeoutSeconds`、`SendStreamOptions`（只来自 `EngineCapabilities.SupportsStreamUsage`）、
 `UseEngineLine`（并发场景 `false`：`req#` 行对不上号）、`ApiKey`、`Cancel`。
 
 **`SingleBenchResult`**：`Ok` / `Cancelled` / `Error`、`TtftMs`、`TotalMs`（客户端墙钟，含网络与收流开销）、
@@ -83,7 +83,8 @@ public sealed class BenchmarkService
 ## 4. 请求构造
 
 `stream=true`、`temperature=0`、`max_tokens`、`reasoning_effort`、`model`（空不发），
-llama 系加 `stream_options.include_usage=true`。
+`EngineCapabilities.SupportsStreamUsage=true` 才加 `stream_options.include_usage=true`；
+日志解析族不参与这个判断。
 
 **防缓存命中**：prompt 首部拼随机盐 `【随机编号 NNNNNNNNN】` —— KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，
 测的就成了缓存命中而不是 prefill。`cache% ≥ 5%` 时结果行追加警告。

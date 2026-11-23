@@ -1,8 +1,8 @@
 # 模块：引擎与模型枚举
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：0406ff5（AR-05：后台目录快照、结构化诊断与参数档一次发现）
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/2.全局变量/Model.cs`
+> 校对：5c30ae2（AR-07：EngineCapabilities 冻结、默认映射与参数策略解耦）
 
 ## 0. 一句话
 
@@ -17,15 +17,26 @@
 | 成员 | 含义 |
 |---|---|
 | `Name` / `Display` | 配置键 / UI 显示名 |
-| `ModelFormat` | 该引擎可接受的单一格式（`gguf` / `ninfer` / `strata` / `cyber`） |
+| `ModelFormat` | 该引擎可接受的单一格式（`gguf` / `ninfer` / `strata` / `cyber` / `basalt`） |
 | `BinaryPath` / `BinaryName` | 已解析 exe 绝对路径 / 去扩展名主名 |
-| `ModelArgFlag` | 传模型 flag；空串 = 位置参数 |
 | `DefaultArgs` | 只读默认参数；无有效 `.txt` 时使用 |
-| `AuxModelPrefix` | 模型枚举排除的辅助文件前缀；空 = 不排除 |
-| `LogFamily` | 日志解析族；空 = 按格式推断 |
-| `IsLlamaFamily` / `ModelIsConfigFile` | 由上述字段派生的能力判断，不在调用方重写 |
+| `Capabilities` | 扫描时构造一次的冻结能力对象；所有调用方只读它 |
 
 同一个 exe 可以配成多个引擎条目，只要 `Name` 和 `ModelFormat` 不同；每个条目仍只表达一个格式。
+
+### 1.1 `EngineCapabilities` 默认映射
+
+| 格式 / 族 | 日志解析 | stream usage | metrics | 模型参数 | WebUI |
+|---|---|---:|---|---|---|
+| `gguf` | Llama | true | none | flag / `-m` | 启用 `/` |
+| `ninfer` | NInfer | false | none | positional | 启用 `/` |
+| `strata` / `cyber` | Strata | true | Strata | config / `--config` | 启用 `/` |
+| `basalt` | Basalt | true | Basalt | flag / `--model` | 启用 `/` |
+| 未知格式且未声明日志族 | none | false | none | 按 flag 空/非空 | 启用 `/` |
+
+显式 `日志族`、`流式用量`、`metrics格式`、`网页对话` 等字段优先于上表；非法显式日志族落 none，
+不再猜成 llama。能力里的 `ModelFlags`、`PathValueFlags`、`AuxModelPrefix` 都是只读集合，
+发布后修改原配置列表不会改变快照。
 
 ### 1.2 `Model`
 
@@ -39,6 +50,7 @@
 | `SizeText` / `HasParamFile` | 由上述字段派生 |
 
 `SizeBytes`、`Modified`、`Presets` 都是 `init`，发布后不再由窗体写回。
+`ModelIsConfigFile` 引擎的 `ParamPath`/`Presets` 强制为空：同名 `.txt` 即使存在也不进入命令。
 参数档的命名与读取规则只在 [`../reference/params.md`](../reference/params.md) §1.1 定义。
 
 ## 2. `CatalogSnapshot`

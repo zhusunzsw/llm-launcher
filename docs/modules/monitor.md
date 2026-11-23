@@ -1,8 +1,8 @@
 # 模块：性能监控采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：31e4f7c（AR-04：MonitorForm 读取 Hub 的会话级解析快照，不再维护第二份 LiveGenParser）
+> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
+> 校对：5c30ae2（AR-07：日志 parser 与 metrics schema 均来自显式能力）
 
 ## 0. 一句话
 
@@ -99,8 +99,8 @@ LHM 打不开）→ 调用方不显示那一行，**绝不让预算检查挡住�
 
 数据源是**引擎控制台行**（`LauncherService` 写入 `EngineOutputHub`），不额外开 HTTP 轮询。
 每个 `RunId` 只有一份 `LiveGenParser`；主窗指标条和监控窗都读同一份字段快照，不各喂一份。
-按 `Engine.IsLlamaFamily` 分两族（`ninfer` → NInfer 规则，其余 → llama.cpp 规则）；
-ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlamaFamily` 一份**。
+parser 按冻结能力 `EngineCapabilities.LogParser` 严格选择
+`None/Llama/NInfer/Strata/Basalt` 五族之一；不再从一个 bool 或格式名临时猜。
 
 > **Strata 走 llama 族这一支**（`模型格式 = strata` ≠ `ninfer`）。但它的格式串与 llama.cpp 无交集，
 > 所以是在 `FeedLlama` 里**并列加一组规则**，不是塞进既有正则。Strata 的读数来自 `serve/server.py`
@@ -141,6 +141,9 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 | NInfer | prefill | `\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)` |
 | NInfer | mtp 接受 | `mtp accepted\s+([\d,]+)/([\d,]+)` |
 | NInfer | mixed 接受 | `mixed speculation accepted\s+([\d,]+)/([\d,]+)` |
+| Basalt | 读取进度 | `\[server\]\s+\S+\s+read\s+pp=(\d[\d,]*)(?:/(\d[\d,]*))?...` |
+| Basalt | 实时合计 | `\[server\]\s+live\b...\btotal\s+([\d.]+)t/s` |
+| Basalt | 请求末行 | `\[server\]\s+\S+\s+done\s+pp=...tg=...acc=...ttft=...hit=...` |
 
 > Strata 的 phase 段用 `.*?` 吸收（`writing a tool call: <名>` 含冒号，钉不死），只锚尾部
 > 无歧义的 `N of max M tokens, X tok/s`。`done:` 行（`[strata] done: 120 tokens in 10 s (20.0 tok/s)`）
@@ -148,19 +151,20 @@ ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlam
 > Strata 的 prefill token 数取 `prompt − cached`（缓存命中部分没被重新处理，与 llama.cpp 口径一致）。
 
 **首 token 延迟（`PrefillMs`）就是 prefill 那一行里的毫秒数**，不需要新数据源：
-llama.cpp 取 `prompt eval time = 412.16 ms`、Strata 取 `prompt_read 5472 ms`（`total` 是整个请求，不取）。
+llama.cpp 取 `prompt eval time = 412.16 ms`、Strata 取 `prompt_read 5472 ms`（`total` 是整个请求，不取）、
+Basalt 取 done 行的 `ttft=15.0s`。
 NInfer 的窗口行只有「速率 + token 数」，用 `tokens / tok/s × 1000` 折算 —— 同一批 token 的吞吐 × 数量，
-与两族同口径。三族都是**请求粒度**，所以新鲜度跟着 prefill 走（多为 `LastRequest`）。
+四族都是**请求/窗口粒度**，所以新鲜度跟着 prefill 走（多为 `LastRequest`）。
 
 > ⚠️ **不 `^` 锚定**：引擎行带时间戳 + 级别前缀（`2026-10-08 09:55:13.353  INFO  …`），
 > 锚定会**静默失配**。数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`。
 
-## 3. `EngineMetrics` —— 引擎自报（Strata 家族与 Basalt）
+## 3. `EngineMetrics` —— 引擎自报（按 schema）
 
 照 `SystemSampler` 的骨架：后台线程 + 锁 + 快照 + `ManualResetEventSlim`，UI 只 `Read()`。
 
 ```csharp
-public EngineMetrics(string host, int port, string? apiKey);   // 端点由 MonitorForm 每次刷新现取
+public EngineMetrics(string host, int port, string? apiKey, MetricsSchema schema);
 public readonly record struct Snapshot(
     string? State, string? Phase,
     long? PromptRead, long? PromptTotal, long? PromptTokens, long? Generated,
@@ -171,6 +175,9 @@ public readonly record struct Snapshot(
     double? PcieRxMbs, double? PcieTxMbs, double? DiskReadMbs, double? DiskWriteMbs,
     bool Available, string? Error = null);
 ```
+
+`MonitorForm` 只在 `EngineCapabilities.Metrics` 为 `Strata` 或 `Basalt` 时创建轮询线程；
+`None` 根本不发 `/metrics`，不会每 5 秒撞一次 404。schema 明确选择 `hardware.gpus[0]` 或顶层字段路径。
 
 **为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
 自己采一遍硬件，而启动器已经有 LHM 了。这里只取引擎侧的语义读数 —— 模型状态、上下文占用、

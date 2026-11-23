@@ -1,8 +1,8 @@
 # 新引擎 / 新模型导入指南
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：0406ff5（AR-05 后复校：导入列表来自 CatalogSnapshot；显式 exe 错误失败关闭）
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
+> 校对：5c30ae2（AR-07：导入能力选择、stream/metrics/日志族分离）
 
 ## 0. 一句话
 
@@ -57,14 +57,15 @@ cd /d "%~dp0"
 | 参数里有 `--host` + `--port` | `LaunchProbe.FindHostPort` | 启动前端口占用检查、换空闲端口启动、WebUI 按钮 |
 | `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速窗**（三级基准、速度曲线、历史 CSV） |
 | 响应里有 `usage` / `timings` | 同上 | 测速读数与「来源」标注（没有就是空读数，不是失败） |
-| stdout 吐下面任一族格式 | `LiveGenParser` | **监控窗实时 tok/s**、prefill 速度与首 token 延迟（`PrefillMs`：llama 取 prompt eval 毫秒、strata 取 `prompt_read`、NInfer 由 token 数÷速率折算）、draft 命中率 |
+| stdout 吐下面任一族格式 | `LiveGenParser` + `日志族` 能力 | **监控窗实时 tok/s**、prefill、首 token 延迟与 draft；不匹配时显式 none |
 
-监控窗认识的三种 stdout 行（三族正则同时生效，**不需要任何配置**）：
+监控窗认识的四类 stdout 行（由 `日志族` **单选**，未知格式落 none）：
 
 ```
 n_gen = 128, tg = 42.5 t/s, tg_3s = 40.1 t/s
 INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 [strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s
+[server] live | s1 tg=85/119522 40.4t/s | total 40t/s
 ```
 
 > 一条都不满足也能加、也能启动、也能看日志 —— 只是没有读数和测速。
@@ -75,9 +76,11 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 1. **放模型**：模型必须落在 `模型目录` 下（递归扫描）。不在里面，下拉里就没有它 ——
    `CatalogSnapshot.ModelsFor` 只给当前引擎提供 `{模型格式}` 文件，`模型格式` 就是扩展名本身
    （无点，如 `gguf` / `ninfer`）。
-2. **`引擎` 加一项**：6 个必填字段与 2 个可选字段（`辅助模型前缀` / `日志族`，T6；不填即保持默认行为）
-   的语义见 [`config.md`](config.md) §2。两条导入专属的坑：
+2. **`引擎` 加一项**：基础字段与可选能力字段（日志族 / stream / metrics / WebUI / 额外参数 flags）
+   的语义见 [`config.md`](config.md) §2；缺省值保持旧引擎行为。三条导入专属的坑：
    - `模型格式` 是**引擎↔模型的唯一连接键**。新引擎给一个**新**格式名，否则两个引擎会互相扫到对方的模型。
+   - 新格式若日志或 metrics 不匹配现有已知族，显式写 `日志族 = none` / `metrics格式 = none`，
+     不要让它误用 Llama。
    - `exe名` 按**文件名**识别引擎，不依赖目录名；而引擎目录下同名 exe 是真实情况 ⇒
      **一律显式写 `exe路径`**。写错会失败关闭，不会偷偷选另一份同名 exe；
      留空才递归搜索 + 命中多个时取字典序第一个并产生诊断。
@@ -85,21 +88,23 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
    `--host`/`--port` 必须出现在其中之一，否则丢掉 §2 的前两行能力。
 4. **`模型.<相对路径>.环境变量`**：只在引擎需要按模型注入变量时才加（[`config.md`](config.md) §3）。
 
-## 4. 验证（4 步，从便宜到贵）
+## 4. 验证（5 步，从便宜到贵）
 
 1. 打开启动器并等「正在扫描…」结束 → 引擎下拉里出现该引擎。**没出现**就点状态行看诊断：
    `未找到 <exe名>`（未写显式路径且搜索无结果）或 `显式 exe路径 不存在/格式无效`。
 2. 选引擎 → 模型卡片条出现目标模型。**空的** = 扩展名与 `模型格式` 不匹配、
    模型不在 `模型目录` 下，或文件名被该引擎的 `辅助模型前缀` 排除；诊断会给出其中可确定的原因。
-3. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LaunchPlan`，
+3. 看能力诊断：日志行能否被所选 parser 识别；显式 `流式用量=false` 时测速请求不带
+   `stream_options`；`metrics格式=none` 时监控不请求 `/metrics`。
+4. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LaunchPlan`，
    不可能不一致）。对照 §1 的结论检查模型参数的位置与 flag 对不对。
-4. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>/`；
+5. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>{网页对话路径}`；
    再开监控窗看实时 tok/s 有没有数（依据 §2）。
 
 > 改完 `config.json` 记得同步 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example) ——
 > `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher/` 筛选时**只认模板**。
 
-## 5. 照抄范例：现有 7 条引擎
+## 5. 照抄范例：现有引擎与 Basalt
 
 | 键 | `模型格式` | `模型参数` | 为什么这么填 |
 |---|---|---|---|
@@ -107,11 +112,13 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 | `Kvmem_NInfer_SSS` / `Kvmem_NInfer` | ninfer | `""` | 位置参数传模型 |
 | `strata` | strata | `--config` | 「模型」是 serve 层的运行配置 JSON，改名 `.strata` 放进 `模型目录`；`日志族` = `strata` |
 | `cyber-strata` | cyber | `--config` | 同形但引擎实现不同，故单列 + 换格式名 + 换端口；`日志族` = `strata` |
+| `basalt` | basalt | `--model` | 日志 parser 与 metrics 都选 `basalt` |
 
-三条最容易踩的：
+四条最容易踩的：
 
 - **`strata` 与 `cyber-strata` 的 `exe名` 都是 `run-strata.bat`** —— 这正是 §3 里「一律显式写 `exe路径`」的真实原因。
 - **不同引擎别共用 `--port`**：本机 `strata` = 8080、`cyber-strata` = 8091；同卡双引擎会互相挤出显存。
+- **日志族、stream、metrics 是三件事**：Basalt/Strata 日志读得好，不代表任意 OpenAI 服务都接受 `stream_options`。
 - **客户端声明的上下文窗口**要与引擎实际 `--max-context` 一致，别往大了声明。
 
 ## 6. 收尾

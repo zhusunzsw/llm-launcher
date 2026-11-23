@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-23 — AR-07 能力声明拆分（b0f0173 + 5c30ae2）
+
+- **能力对象**：新增冻结 `EngineCapabilities`，`EngineService.Scan` 只构建一次；`LaunchPlan` 携带同一快照。
+- **日志**：`LiveGenParser` 按 `None/Llama/NInfer/Strata/Basalt` 严格单选，删除 `IsLlamaFamily` 与 bool 构造器；未知格式/非法显式日志族落 none。
+- **测速**：`BenchRequest.SendStreamOptions` 只由能力决定；新增纯 JSON 自检，false 时请求体无 `stream_options`。
+- **监控**：`MetricsSchema.None/Strata/Basalt` 显式选择；None 不启动 `/metrics` 轮询，Strata/Basalt 分别走顶层/每卡 schema。
+- **参数**：模型 flags、路径值 flags、位置/flag/config 模式进入能力；额外 flags 可配置，inline `--flag=value` 不再被裸后缀规则误删。
+- **模型语义**：配置类模型忽略同目录 `.txt` 与预设档，命令只使用模型配置本身。
+- **WebUI**：按钮、托盘和 URL 统一读 `WebUiEnabled/WebUiPath`，可显式关闭或换路径。
+- **自检/验证**：build 0 警告 0 错误；`--selftest` 覆盖能力默认、未知格式、stream JSON、四族 parser、参数 flags；同进程 UI 探针读到实际 Basalt `Basalt/Basalt/stream=true/WebUI=/`，连续刷新 484ms，监控窗正常打开。
+
 ## 2026-11-23 — AR-05 后台目录快照（0406ff5）
 
 - **发现链路**：新增 `CatalogService` 与不可变 `CatalogSnapshot`；配置、引擎、模型、参数档与诊断从一次后台刷新产生。

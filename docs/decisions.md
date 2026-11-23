@@ -2,7 +2,7 @@
 
 > 读者：要改错误处理策略、评估风险、查「为什么这么定」的人。
 > 覆盖源码：（无对应源码；决策类文档，横跨全局）
-> 校对：0406ff5
+> 校对：5c30ae2
 
 ## 0. 一句话
 
@@ -49,6 +49,10 @@
 | 路径重写误命中（同名文件很多） | 只按**相对尾**（含父目录）匹配 + 要求 `File.Exists`；未命中保持原样 + 警告 |
 | `mmproj-*.gguf` 被当成模型 / `--mmproj` 被剔成悬空 | 前缀排除；`PathValueFlags` **连值保留** |
 | NInfer `--model-id` | 默认不传，读 `.ninfer` 内置；仅 `.txt` 显式写才覆盖 |
+| 日志像 llama 但服务端拒绝 `stream_options` | `EngineCapabilities.SupportsStreamUsage=false` 独立关闭，日志解析仍可保持 Llama |
+| 新日志/metrics 格式不认识 | `日志族=none` / `metrics格式=none` 显式关闭；未知格式默认不猜 llama 或轮询 `/metrics` |
+| 配置类模型旁有同名 `.txt` | `ModelParameterMode=config` 时忽略默认/预设参数文件，命令只传模型配置本身 |
+| 自定义模型/路径 flag | `额外模型参数` / `路径参数` 进入冻结能力；inline `--flag=value` 不会被裸后缀规则误删 |
 | 两个 `ninfer-serve.exe` 无法靠搜索决定 | `config.json` 的 `exe路径` 显式钉死 + 命中多个时警告 |
 | 路径基准用错 API（`AppContext.ExecutablePath` 并不存在） | 统一 `AppContext.BaseDirectory` + `config.json` 唯一一份、运行时向上定位 |
 | 双份 `config.json`（源文件 + 输出目录副本）导致改了不生效 | 去复制，`ConfigService.FindRoot` 只认第一份命中的 `config.json` |

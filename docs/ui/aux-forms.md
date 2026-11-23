@@ -1,8 +1,8 @@
 # UI：附属窗口（测速 / 监控 / 环境变量）
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`
-> 校对：31e4f7c（AR-04：BenchForm 按 RunId 查 Hub；MonitorForm 读共享解析快照）
+> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
+> 校对：5c30ae2（AR-07：Bench 消费 stream 能力；Monitor 按 metrics schema 建采样）
 
 ## 0. 一句话
 
@@ -57,7 +57,7 @@
 ## 2. `BenchForm` —— 测速窗
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
-`LaunchPlan`（端点、API key、模型显示名与 `IsLlamaFamily` 的启动快照）、`BenchmarkConfig`、
+`LaunchPlan`（端点、API key、模型显示名与冻结 `EngineCapabilities`）、`BenchmarkConfig`、
 `AppRoot`（历史 CSV 落点）。
 
 构造时用 `RunId` 建立 `BenchmarkService(EngineOutputHub, RunId)`；KV 池从 Hub 会话摘要读取。
@@ -106,6 +106,7 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 绑定本窗 `RunId`，每次查询 Hub 当前会话原文）→ `Task.Run(() => runner.Run(opt))`；
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Ui()` 回 UI 线程。
+`BenchOptions.SendStreamOptions` 只取 `LaunchPlan.Capabilities.SupportsStreamUsage`。
 
 **关窗**：运行中先确认再 `runner.Stop()`。
 
@@ -119,7 +120,7 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 
 **构造签名**：`MonitorForm(LauncherService launch, UiState ui, string appRoot)`
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
-新 `RunId` 到达时切换 `EngineMetrics` 目标、标题、曲线与峰值历史；实时读数始终读
+新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui`/`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**有三项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）、`重置窗口位置`、`峰值清零`

@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：0406ff5（AR-05 后复校：后台 CatalogSnapshot 统一发现、诊断与参数档）
+> 校对：5c30ae2（AR-07 后复校：EngineCapabilities 拆分日志、stream、metrics 与参数策略）
 
 ## 0. 目标与边界
 
@@ -63,7 +63,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── 1.窗体界面/              # MainForm.cs / MainForm.Designer.cs（.resx 已删——图标资源已改嵌入资源，见下）
 │   │                            #   BenchForm / MonitorForm / EnvDialog 各自的 .cs + .Designer.cs（功能与界面分层）
 │   │                            #   ThemedButton.cs · IconService.cs = 窗体间共用 UI 件（自绘描边按钮 / 嵌入图标加载）
-│   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
+│   ├── 2.全局变量/              # Engine.cs · EngineCapabilities.cs · Model.cs · Param.cs
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
 │   │   ├── 2.引擎与模型/        # CatalogService.cs · CatalogSnapshot.cs · EngineService.cs · ModelService.cs · ParamService.cs
@@ -88,7 +88,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/CatalogService.cs` | 后台扫描门面：一次遍历模型根并合并配置/引擎/模型诊断 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/CatalogSnapshot.cs` | 一次刷新的不可变引擎/模型/参数档/诊断快照 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
-| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId 状态 + 参数构建 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
+| `2.全局变量/EngineCapabilities.cs` | 冻结参数策略、日志 parser、stream、metrics、WebUI 与 flags | [`modules/discovery.md`](modules/discovery.md) |
+| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId + 参数构建 + 端点/API key/能力快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/EngineOutputHub.cs` | 当前会话有界原文、Seq/等级、订阅分发与唯一实时解析快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
@@ -98,7 +99,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `4.测速基准/BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
 | `5.性能监控/SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
-| `5.性能监控/EngineMetrics.cs` | 引擎自报读数（`GET /metrics`，模型状态/上下文填充/专家缓存/PCIe；仅 strata 家族） | [`modules/monitor.md`](modules/monitor.md) |
+| `5.性能监控/EngineMetrics.cs` | 引擎自报读数（`GET /metrics`，按 `MetricsSchema.Strata/Basalt` 解析） | [`modules/monitor.md`](modules/monitor.md) |
 | `5.性能监控/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft / 首 token 延迟 | [`modules/monitor.md`](modules/monitor.md) |
 
 **共用 UI 件在 `1.窗体界面/`**（UI 层内部共享，不违反「`3.功能实现/` 不引用 WinForms」的方向规则）：

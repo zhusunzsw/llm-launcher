@@ -1,8 +1,8 @@
 # 参数文件规格与规范化
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`
-> 校对：0406ff5（AR-05：参数档来自 CatalogSnapshot；ParamReadResult 返回结构化诊断）
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
+> 校对：5c30ae2（AR-07：模型 flags/路径 flags 来自 EngineCapabilities）
 
 ## 0. 一句话
 
@@ -77,16 +77,21 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 
 | 类别 | 处理 |
 |---|---|
-| **模型 flag**：`-m` / `--model` / `--hf` / `-hf` + 引擎自己的 `ModelArgFlag` | **连值一起丢** |
-| `--model=xxx` 形式 | 丢掉整个 token（按 `=` 前缀匹配 flag 名） |
-| 裸位置模型路径（后缀 ∈ 配置全部「模型格式」，T6 前写死 `*.gguf` / `*.ninfer`） | 丢掉（NInfer 用位置参数传模型；后缀集合由主窗从配置传入，新格式无需改代码） |
-| **取路径值的 flag**（`PathValueFlags`） | **连值一起保留** |
+| **模型 flag**：`EngineCapabilities.ModelFlags`（内置 `-m/--model/--hf/-hf` + 当前模型 flag + 额外声明） | **连值一起丢** |
+| `--model=xxx` / 自定义模型 flag 的 inline 形式 | 丢掉整个 token（按 `=` 前缀匹配 flag 名） |
+| 裸位置模型路径（后缀 ∈ `CatalogSnapshot.ModelFormats`） | 丢掉（NInfer 用位置参数传模型；新格式无需改代码） |
+| **取路径值的 flag**（`EngineCapabilities.PathValueFlags`） | 独立形式连值保留；inline `--flag=value` 整 token 保留 |
 
-`PathValueFlags` = `--mmproj` / `--chat-template-file` / `--grammar-file` / `--prompt-file` /
-`--lora` / `--lora-scaled` / `--draft-model` / `--model-draft` / `--mmproj-url`。
+默认路径 flags = `--mmproj` / `--chat-template-file` / `--grammar-file` / `--prompt-file` /
+`--lora` / `--lora-scaled` / `--draft-model` / `--model-draft` / `--mmproj-url`；
+`路径参数` 配置可追加引擎专属项。
 
 > ⚠️ 这个白名单是**必须的**，不能只看后缀删 `.gguf`：`--mmproj` 的值 `mmproj-*.gguf` 也是 `.gguf`，
 > 只按后缀判断会把值删掉，留下悬空的 `--mmproj`。处理顺序也重要 —— **先查 `PathValueFlags`，再查模型 flag**。
+> inline 形式同样要先查路径 flag；否则 `--mmproj=aux.gguf` 会被“裸模型后缀”规则整个删掉。
+
+**配置类模型例外**：`ModelParameterMode=ConfigFile` 时，模型文件本身就是参数来源；
+同名 `.txt` / 预设档即使存在也不进入 `Model.ParamPath`/`Presets`，更不会拼进命令。
 
 ### 2.4 路径重写（`RewritePaths` + `ResolveByTail`）—— 按「相对路径尾」匹配
 **不是**「先判断旧文件还在不在」。证据：`.txt` 里那些旧根路径（`C:\llama.cpp\...`、

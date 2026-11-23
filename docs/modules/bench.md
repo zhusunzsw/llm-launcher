@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：fa7d49d（P0：开跑前探测 `/v1/models`，连接类失败只留一行原因；model 为空时用 `/v1/models` 首个 id）
+> 校对：8f6922f（AR-02 后复校：BenchForm 仅日志回调改为携带 RunId，测速口径与三级矩阵不变）
 
 ## 0. 一句话
 

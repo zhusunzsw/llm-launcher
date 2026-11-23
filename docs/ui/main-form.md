@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：4be94ab（对照 T6 增量复校：`ReloadParam()` 增加传参 `AllModelFormats()`（配置全部模型格式，供 ParamService 剔除裸位置路径）——「读取入口只有 ReloadParam」契约不变，本页描述仍准确，文字无需改）
+> 校对：8f6922f（AR-01/02/06 后复校：LaunchPlan、RunId/StopAsync、运行覆盖与关窗等待均同步）
 
 ## 0. 一句话
 

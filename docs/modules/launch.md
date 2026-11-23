@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：4be94ab（对照 T6 增量复校：`ParamService` 改动 = 裸位置路径后缀集合参数化，其规则文档在 params.md §3；本页启动矩阵与 `--model-id` 段描述不受影响，文字无需改）
+> 校对：8f6922f（AR-01/02 后复校：不可变 LaunchPlan、RunId/ActiveRun、StopAsync 与旧事件隔离）
 
 ## 0. 一句话
 

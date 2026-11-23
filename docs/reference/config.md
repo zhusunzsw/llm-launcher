@@ -3,7 +3,7 @@
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、
 > `LlmLauncher/3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`LlmLauncher/config.json.example`
-> 校对：4be94ab（T6：`引擎.<名>` 键表新增可选键 `辅助模型前缀` / `日志族`；strata、cyber-strata 两段的族判据推导改为按声明的日志族）
+> 校对：c94edb5（AR-06：config 只读、runtime-overrides 优先级/原子写/锁与旧节点兼容）
 
 ## 0. 一句话
 

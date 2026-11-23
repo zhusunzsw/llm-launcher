@@ -34,6 +34,7 @@
 | [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
 | [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
 | [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
+| [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | 全局 |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 

@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-23 — 架构重构方案落档
+
+- **文档**：新增 [`plan/architecture-refactor.md`](plan/architecture-refactor.md)，把架构复核收口为 AR-01 至 AR-09 工作包。优先级固定为运行会话身份与停止语义、`LaunchPlan`、子窗会话、统一日志、后台发现、配置只读化，最后才扩引擎能力与目录/多文件模型。
+- **边界**：本轮只写方案与索引，不改运行代码。明确暂不引入 DI 容器、插件 DLL、容器后端、自动下载、多模型热切换和 `Tests/` 工程。
+- **索引**：`docs/README.md`、`AGENTS.md` 文档地图加入方案入口。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj` 0 警告 0 错误；`--selftest` 通过；轻量功能烟测读取现有配置 1 个引擎 / 1 个模型与参数入口，并用 `cmd.exe` 起的短时 `ping` 子进程验证启动/停止链；文档 R1、R3、R5、引用有效性与本地链接检查通过。
+
 ## 2026-11-23 — 测速自动发现模型 id
 
 - **修复**（`fa7d49d`）：`BenchProbeResult` 增加 `ModelId`，`ProbeReadyAsync` 从 `GET /v1/models` 读取第一个 `data[].id`；`BenchForm` 在 config「测速.model」为空时改用它。解决 Basalt 等 OpenAI 服务因缺少 `model` 返回 404 `model is required` 的问题（此前就绪探测 200，正式请求全部 0 行、CSV 无读数）。

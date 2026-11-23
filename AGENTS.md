@@ -44,6 +44,7 @@
 - [`docs/plan/review-standard.md`](docs/plan/review-standard.md) — 评审标准（七维尺子 + 评审节奏）
 - [`docs/plan/review-modules.md`](docs/plan/review-modules.md) — 评审模块清单、判据与基线快照
 - [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）
+- [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md) — 架构重构方案（运行会话、启动契约、统一发现、验收矩阵）
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 

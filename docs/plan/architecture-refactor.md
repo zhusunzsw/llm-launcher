@@ -342,7 +342,7 @@
 | 方案 | 已落文档 | 待填 | 本轮只新增方案，不改运行代码 |
 | AR-01 | 已完成 | 0c4c10a + 8f6922f | 启动计划统一预览、环境、端点与实际进程参数 |
 | AR-02 | 已完成 | 2b44da1 | RunId、ActiveRun、StopAsync、旧事件隔离 |
-| AR-03 | 待办 | | |
+| AR-03 | 已完成 | 本次提交 | 子窗绑定 RunId/LaunchPlan；Monitor 跟随 ActiveRun |
 | AR-04 | 待办 | | |
 | AR-05 | 待办 | | |
 | AR-06 | 已完成 | c94edb5 | config 只读；环境变量写 runtime-overrides.json |

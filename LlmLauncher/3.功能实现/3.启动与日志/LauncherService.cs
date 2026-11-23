@@ -108,6 +108,7 @@ public sealed class LauncherService : IDisposable
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         Process? stale;
         long runId;
+        ActiveRun starting;
         lock (_gate)
         {
             if (_proc != null)
@@ -126,13 +127,14 @@ public sealed class LauncherService : IDisposable
             runId = ++_nextRunId;
             _proc = p;
             _stopRequestedFor = null;
-            _run = new ActiveRun(runId, RunState.Starting, plan, null, null, false, null);
+            starting = _run = new ActiveRun(runId, RunState.Starting, plan, null, null, false, null);
         }
 
         stale?.Dispose();
         p.OutputDataReceived += (_, e) => OnOutput(runId, e);
         p.ErrorDataReceived  += (_, e) => OnError(runId, e);
         p.Exited             += (_, e) => OnExited(runId, p, e);
+        RaiseRunChanged(starting);
 
         var started = false;
         try

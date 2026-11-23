@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using LlmLauncher.Core;
 
@@ -19,15 +20,13 @@ public sealed partial class MonitorForm : Form
 {
     private readonly LauncherService _launch;
     private readonly SystemSampler _sampler = new();
-    private readonly LiveGenParser _live;
+    private LiveGenParser _live;
     private readonly object _liveGate = new();
 
-    /// <summary>引擎端点：每次刷新现取，引擎重启换端口后不会继续连旧服务。
-    /// 未启动 / 参数里没有 --host/--port 时返回 null（面板照常只看硬件）。</summary>
-    private readonly Func<(string Host, int Port, string? ApiKey)?> _endpoints;
-
     private EngineMetrics? _engine;
-    private (string Host, int Port, string? ApiKey)? _engineTarget;
+    private (long RunId, string Host, int Port, string? ApiKey)? _engineTarget;
+    private ActiveRun? _activeRun;
+    private long _liveRunId;
 
     /// <summary>开窗以来各瓷砖的最大值（下标同瓷砖）。瞬时值答不了「这一轮显存/温度峰值冲到多少」，
     /// 而小字行本来就空着 —— 用它填，不再加格子。</summary>
@@ -45,23 +44,28 @@ public sealed partial class MonitorForm : Form
     /// 一个早已结束的请求留下的 tok/s 显示成绿色实时值，自相矛盾。</summary>
     private volatile bool _liveSinceOpen;
 
-    public MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog,
-        Func<(string Host, int Port, string? ApiKey)?> endpoints, UiState ui, string appRoot)
+    public MonitorForm(LauncherService launch, string[] existingLog, UiState ui, string appRoot)
     {
         _launch = launch;
-        _live = new LiveGenParser(isLlamaFamily);
-        _endpoints = endpoints;
         _ui = ui;
         _appRoot = appRoot;
+        var run = _launch.CurrentRun;
+        _activeRun = run;
+        _liveRunId = run?.RunId ?? 0;
+        _live = new LiveGenParser(run?.Plan?.IsLlamaFamily ?? true);
 
-        // 窗体后开：先把引擎启动期的日志喂一遍（tok/s 行约每 3s 一条，错过就白等一个周期）
-        foreach (var l in existingLog) _live.Feed(l);
+        // 先订阅再回灌，并用同一把锁挡住回灌期间的新日志；回灌结束后按到达顺序继续消费。
+        lock (_liveGate)
+        {
+            _launch.LogLine += OnEngineLine;
+            foreach (var l in existingLog) _live.Feed(l);
+        }
 
         InitializeComponent();
 
-        Text = $"性能监控 — {engineDisplay}";   // 随注入的引擎变，不能放 Designer
+        UpdateRunTitle(run);
 
-        _launch.LogLine += OnEngineLine;
+        _launch.RunChanged += OnRunChanged;
         _timer.Tick += (_, _) => Refresh_();
 
         // 置顶与窗口几何：监控窗是「开着看」的常驻面板，每次弹回中央、被别的窗口盖住都很烦。
@@ -78,6 +82,7 @@ public sealed partial class MonitorForm : Form
         {
             _timer.Stop();
             _launch.LogLine -= OnEngineLine;
+            _launch.RunChanged -= OnRunChanged;
             _sampler.Dispose();
             _engine?.Dispose();
             SaveWindowState();
@@ -90,17 +95,70 @@ public sealed partial class MonitorForm : Form
     /// <summary>LogLine 在后台线程触发（见 LauncherService），只喂解析器，不碰控件。</summary>
     private void OnEngineLine(long runId, string line)
     {
-        _liveSinceOpen = true;
-        lock (_liveGate) _live.Feed(line);
+        var run = _launch.CurrentRun;
+        if (run == null || run.RunId != runId) return;
+        lock (_liveGate)
+        {
+            if (_launch.CurrentRun?.RunId != runId) return;
+            if (runId < _liveRunId) return;
+            if (runId > _liveRunId)
+            {
+                _liveRunId = runId;
+                _live = new LiveGenParser(run.Plan?.IsLlamaFamily ?? true);
+                _liveSinceOpen = false;
+            }
+            _live.Feed(line);
+            _liveSinceOpen = true;
+        }
     }
 
-    /// <summary>端点变了才重建轮询线程：否则每秒 Dispose+new 一个线程。</summary>
-    private EngineMetrics? Engine()
+    private void OnRunChanged(ActiveRun _) => Ui(ApplyLatestRun);
+
+    private void ApplyLatestRun()
     {
-        var target = _endpoints();
+        if (!IsDisposed) ApplyRun(_launch.CurrentRun);
+    }
+
+    private void ApplyRun(ActiveRun? run)
+    {
+        if (IsDisposed) return;
+        var switched = _activeRun?.RunId != run?.RunId;
+        lock (_liveGate)
+        {
+            if (_liveRunId != (run?.RunId ?? 0))
+            {
+                _liveRunId = run?.RunId ?? 0;
+                _live = new LiveGenParser(run?.Plan?.IsLlamaFamily ?? true);
+                _liveSinceOpen = false;
+            }
+        }
+
+        _activeRun = run;
+        if (switched)
+        {
+            DisposeMetricsAsync(_engine);
+            _engine = null;
+            _engineTarget = null;
+            Array.Clear(_peak, 0, _peak.Length);
+            foreach (var history in _hist) history.Clear();
+        }
+        UpdateRunTitle(run);
+        Refresh_();
+    }
+
+    private void UpdateRunTitle(ActiveRun? run) =>
+        Text = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
+
+    /// <summary>端点变了才重建轮询线程：否则每秒 Dispose+new 一个线程。</summary>
+    private EngineMetrics? Engine(ActiveRun? run)
+    {
+        var live = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        var target = live && run?.Plan?.Endpoint is { } endpoint
+            ? (run.RunId, endpoint.Host, endpoint.Port, run.Plan.ApiKey)
+            : ((long RunId, string Host, int Port, string? ApiKey)?)null;
         if (target != _engineTarget)
         {
-            _engine?.Dispose();
+            DisposeMetricsAsync(_engine);
             _engine = target is { } t ? new EngineMetrics(t.Host, t.Port, t.ApiKey) : null;
             _engineTarget = target;
         }
@@ -110,7 +168,9 @@ public sealed partial class MonitorForm : Form
     private void Refresh_()
     {
         var s = _sampler.Read();
-        var e = Engine()?.Read() ?? EngineMetrics.Snapshot.None;
+        var run = _activeRun;
+        var isLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        var e = Engine(run)?.Read() ?? EngineMetrics.Snapshot.None;
 
         // ── 模型状态（跨列）：状态 + 阶段文字 + 进度条 ──
         // 进度条口径：加载用 Basalt 的 live.load.percent（0..99）；读提示词用 prompt_read/prompt_total，
@@ -168,11 +228,25 @@ public sealed partial class MonitorForm : Form
             "asleep"     => "休眠",
             _            => null,
         };
-        SetValue(T_STATE, stateText ?? (e.Available ? "—" : "无引擎读数"),
-            stateText is "generating" or "reading" or "loading" ? GreenC : stateText != null ? TextC : DimC);
+        var runStateText = run?.State switch
+        {
+            RunState.Starting => "正在启动",
+            RunState.Stopping => "正在停止",
+            RunState.Stopped => "已停止",
+            RunState.Failed => "运行失败",
+            _ => null,
+        };
+        var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
+        var shownState = stopFailed ? "运行中 · 停止失败"
+                       : stateText ?? runStateText ?? (e.Available ? "—" : "无引擎读数");
+        SetValue(T_STATE, shownState,
+            stateText is "generating" or "reading" or "loading" ? GreenC
+            : run?.State == RunState.Failed || stopFailed ? RedC
+            : stateText != null || runStateText != null ? TextC : DimC);
         // 进度存在时才报百分比；加载早期可能只有 GiB、还没有 percent，不能留一个孤零零的「 · 44 %」。
         SetNote(T_STATE, progress is { } pg
             ? Append(phase, $"{pg * 100:F0} %") + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
+            : run?.Error is { } error ? error
             : Append(phase, e.Phase ?? string.Empty));
         SetBar(T_STATE, progress, GreenC, T_STATE, progress * 100, 100);
 
@@ -273,15 +347,25 @@ public sealed partial class MonitorForm : Form
             : dr is not null ? "读" : dw is not null ? "写" : "需管理员");   // 非管理员时 LHM 枚举不到盘（S4 空态归因）
 
         // ── 模型存活时间（服务自己记启动时刻，面板只读）──
-        if (_launch.Uptime is { } up)
+        var uptime = run is { StartedAt: { } started } &&
+                     run.State is RunState.Running or RunState.Stopping
+            ? DateTime.Now - started
+            : (TimeSpan?)null;
+        if (uptime is { } up)
         {
             SetValue(T_UP, Fmt(up), GreenC);
-            SetNote(T_UP, _launch.StartedAt is { } st ? $"启动于 {st:HH:mm:ss}" : string.Empty);
+            SetNote(T_UP, run?.StartedAt is { } st ? $"启动于 {st:HH:mm:ss}" : string.Empty);
         }
         else
         {
             SetValue(T_UP, "—", DimC);
-            SetNote(T_UP, "服务未运行");
+            SetNote(T_UP, run?.State switch
+            {
+                RunState.Starting => "启动中",
+                RunState.Stopped => "服务已停止",
+                RunState.Failed => "服务启动/运行失败",
+                _ => "服务未运行",
+            });
         }
         SetBar(T_UP, null, GreenC);
 
@@ -301,11 +385,11 @@ public sealed partial class MonitorForm : Form
         // 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
         // 服务已停则立刻撤下（不等 6s）：死进程的读数一分钟都不该留在屏幕上。
         // _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
-        var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
+        var stale = !_liveSinceOpen || !isLive || tpsFresh != LiveGenParser.Freshness.Live
                     || DateTime.Now - tpsAt > StaleAfter;
         // strata 的日志行不进 LiveGenParser，所以「解析器没有 + 引擎自报有」时用引擎那份，
         // 并在小字行标明来源 —— 两个来源混着显示而不说，就没法判断该信哪个。
-        var engineTps = _launch.IsRunning && e.State == "generating" ? e.TokSPerSec : null;
+        var engineTps = isLive && e.State == "generating" ? e.TokSPerSec : null;
         if (tps is { } t && !stale)
         {
             SetValue(T_TPS, $"{t:F1} tok/s", GreenC);
@@ -329,7 +413,7 @@ public sealed partial class MonitorForm : Form
         {
             SetValue(T_TPS, "—", DimC);
             // 空态归因（UI 评审 S4）：这一格原先只有一个「—」，看不出是「服务没开」还是「开了但还没生成过」。
-            SetNote(T_TPS, _launch.IsRunning ? "还没生成过" : "服务未运行");
+            SetNote(T_TPS, isLive ? "还没生成过" : "服务未运行");
         }
         // 曲线不跟着文字保留：停下喂 0 —— 时间轴继续走、线落到基线，而不是断开留白；
         // 从没读到过才留 null（断点），否则会平白画出一条「一直是 0」的假线。
@@ -338,9 +422,9 @@ public sealed partial class MonitorForm : Form
 
         // prefill 速度：llama.cpp 只在请求结束给（LastRequest），NInfer 在 5s 窗口行给（Live）。
         // 「上一请求」这个限定词放小字行，不放数值行 —— 数值行宽度有限，加长会被省略号截掉。
-        var enginePf = _launch.IsRunning ? e.PrefillTokSPerSec : null;
+        var enginePf = isLive ? e.PrefillTokSPerSec : null;
         // 「算不算实时」与 tok/s 同一条判据；曲线那行也要用，所以在 switch 外先算出来。
-        var pfStale = !_liveSinceOpen || !_launch.IsRunning || DateTime.Now - pfAt > StaleAfter;
+        var pfStale = !_liveSinceOpen || !isLive || DateTime.Now - pfAt > StaleAfter;
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
@@ -367,7 +451,7 @@ public sealed partial class MonitorForm : Form
                 ? (pfFresh == LiveGenParser.Freshness.Live && !pfStale ? pv : 0)
                 : enginePf, null);
 
-        var dLive = _liveSinceOpen && _launch.IsRunning && draft is > 0;   // 曲线那行也要用
+        var dLive = _liveSinceOpen && isLive && draft is > 0;   // 曲线那行也要用
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
@@ -387,7 +471,7 @@ public sealed partial class MonitorForm : Form
                 SetNote(T_DRAFT, string.Empty);
                 break;
         }
-        SetBar(T_DRAFT, _launch.IsRunning && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
+        SetBar(T_DRAFT, isLive && draft is { } dd && draftFresh != LiveGenParser.Freshness.None
             ? dd / 100.0 : null,
             draft is { } dd2 ? LoadColor(100 - dd2) : GreenC,
             T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
@@ -503,6 +587,13 @@ public sealed partial class MonitorForm : Form
     /// <summary>拼小字行：空段不收、不留下孤零零的分隔点。</summary>
     private static string Append(string head, string tail) =>
         head.Length == 0 ? tail : tail.Length == 0 ? head : head + " · " + tail;
+
+    private void Ui(Action action) => UiThread.Post(this, action);
+
+    private static void DisposeMetricsAsync(EngineMetrics? engine)
+    {
+        if (engine != null) _ = Task.Run(engine.Dispose);
+    }
 
     /// <summary>还原上次的窗口位置/大小；落在任何一块屏幕的可见区域内才用，否则维持居中。</summary>
     private void RestoreBoundsFromState()

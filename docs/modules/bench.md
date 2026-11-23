@@ -128,7 +128,11 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 > 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
 
 **收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，**封顶 4096 行、超出裁前 1/4**）
-—— 测速只需最近几十行，防无界增长。`BenchForm` 开窗时把主窗日志快照（`LogBox.Lines`，含启动期 capacity 行）喂进去。
+—— 测速只需最近几十行，防无界增长。`BenchForm` 开窗时把主窗未过滤的原始日志快照喂进去，
+并只接受与构造时 `RunId` 相同的实时日志。
+
+**会话失效**：主窗启动新运行、停止或引擎退出时调用 `BenchForm.InvalidateRun`。若 Runner 或 readiness
+仍在跑会立即取消；旧的“开始”按钮不再有效，迟到结果不能覆盖失效状态。
 
 ## 6. `BenchmarkRunner` 场景编排
 

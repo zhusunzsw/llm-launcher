@@ -56,12 +56,10 @@
 
 ## 2. `BenchForm` —— 测速窗
 
-**构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`host` / `port`
-（主窗从最终参数解析）、**`isLlamaFamily`**（`Engine.IsLlamaFamily`；`true` ⇒ 请求带
-`stream_options.include_usage`。**不靠「引擎名含 `llama`」判** —— 判据只有一份）、
-模型显示名、`BenchmarkConfig`、`AppRoot`（历史 CSV 落点）、`LogBox.Lines` 启动期日志快照
-（喂收行器用）、**`kvCapacity`**（可空，主窗启动期边收边解析的 KV 池大小；`null` 才退回默认
-16384 并在就绪日志里说明）、`ApiKey`。
+**构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`RunId`、
+`LaunchPlan`（端点、API key、模型显示名与 `IsLlamaFamily` 的启动快照）、`BenchmarkConfig`、
+`AppRoot`（历史 CSV 落点）、主窗原始日志快照、**`kvCapacity`**（可空，主窗启动期边收边解析的
+KV 池大小；`null` 才退回默认 16384 并在就绪日志里说明）。
 
 > KV 池**不从 `existingLog` 里解析**：那份快照可能已被 2000 行裁切或「清空」冲掉，
 > 回头找会静默退回 16384。主窗在 `OnLogLine` 里解析一次并常驻，这里直接读结果
@@ -106,26 +104,25 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 空态文案停在放大前的中心 `x=700`（静置 3 秒不变），强制全量重绘才回到 `x=1037`（窗宽中点 1034）；
 加上这行后「静置图 vs 强制重绘图」逐像素比 **0/2 682 196**。见 §5。
 
-**运行流**：`开始` → `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
+**运行流**：开跑前校验 `RunId == LauncherService.CurrentRunId` 且服务仍运行 →
+`CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
 （`_svc` 是窗体持有的 `BenchmarkService`，**跨次运行复用**、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Ui()` 回 UI 线程。
 
 **关窗**：运行中先确认再 `runner.Stop()`。
 
-**主窗重建路径**（引擎重启后点「测速」）：`CloseForRecreate()` **免确认**直接停 Runner 关窗
-（后台回调经 `Ui()` 查 `IsDisposed` 成为 no-op，不会踩已释放控件）。
+**会话失效**：主窗在新运行/停止/退出时调用 `InvalidateRun(reason)`，取消 readiness、停止 Runner、
+禁止再次开跑并写明原因；旧 `RunId` 日志与迟到结果不能污染本窗。用户再点主窗「测速」时由
+`CloseForRecreate()` **免确认**关闭旧窗并新建当前会话窗口。
 
 测速口径本身见 [`../modules/bench.md`](../modules/bench.md)。
 
 ## 3. `MonitorForm` —— 性能监控窗
 
-**构造签名**：`MonitorForm(LauncherService launch, bool isLlamaFamily, string engineDisplay, string[] existingLog, Func<(string Host, int Port, string? ApiKey)?> endpoints, UiState ui, string appRoot)`
-—— `isLlamaFamily` 决定 `LiveGenParser` 走哪族规则（同一个 `Engine.IsLlamaFamily`，不另判）；
-`existingLog` 是主窗当前日志快照
-（先喂一遍，tok/s 行约每 3s 一条，不预热就白等一个周期）；
-`endpoints` 是**每次刷新现取**的端点工厂（不传死值）—— 引擎重启换端口后不会继续连旧服务，
-未启动 / 参数里没有 `--host`/`--port` 时返回 `null`，面板就只显示硬件那半；
-`ui`/`appRoot` 用来读写窗口几何与置顶（存 `ui-state.json`）。
+**构造签名**：`MonitorForm(LauncherService launch, string[] existingLog, UiState ui, string appRoot)`
+—— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
+新 `RunId` 到达时原子切换 `LiveGenParser` 族、`EngineMetrics` 目标、标题、曲线与峰值历史；
+`existingLog` 是主窗当前未过滤日志快照，先回灌再继续消费实时行；`ui`/`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**有三项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）、`重置窗口位置`、`峰值清零`
 （清空各瓷砖的峰值记录 `_peak[]` 并立刻刷新——峰值小字从下一次采样重新累积）。

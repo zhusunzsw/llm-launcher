@@ -24,7 +24,7 @@
 | [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs` |
 | [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`modules/discovery.md`](modules/discovery.md) | `2.全局变量/` 实体字段表 + 引擎/模型枚举与对应规则 | `2.全局变量/`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
-| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、命令构建、启动代数与停止语义 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LauncherService.cs` |
+| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、LaunchPlan、RunId/ActiveRun 与停止语义 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LaunchPlan.cs`、`3.功能实现/3.启动与日志/LauncherService.cs` |
 | [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
 | [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs` |

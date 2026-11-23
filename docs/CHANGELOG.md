@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-11-23 — AR-03 子窗绑定 ActiveRun
+
+- **测速**：`BenchForm` 改为接收 `RunId + LaunchPlan`，端点、API key、模型名与引擎族全部取启动快照；只消费同 RunId 日志。
+- **失效**：新运行、停止或引擎退出时主窗调用 `InvalidateRun`，取消 readiness/Runner 并禁止旧窗继续开跑。
+- **监控**：`MonitorForm` 常驻跟随 `RunChanged`，从 latest `ActiveRun` 原子切换标题、日志解析器、metrics 目标、存活时间与曲线历史；旧 RunId 迟到事件不能回滚 UI。
+- **主窗**：移除 `_benchSnapshot/_benchRunGen/_benchFormGen/_runningModelDisplay`，WebUI、测速、监控与标题统一读 `ActiveRun.Plan`；启动前先重置主窗实时解析器。
+- **日志**：子窗回灌改用主窗未过滤的原始 `_logLines`，不再受当前日志等级过滤影响。
+- **验证**：`dotnet build` 0 警告 0 错误；`--selftest` 通过；真实 WinForms UI 烟测成功打开主窗与监控窗并读到 CPU/GPU/PCIe 控件，测试进程已退出。
+
 ## 2026-11-23 — AR-01 端点参数补全
 
 - **解析**：`LaunchProbe` 的 host/port/api-key 同时支持分离式与 `--flag=value`；仍取最后一次出现。

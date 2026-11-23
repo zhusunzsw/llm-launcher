@@ -179,13 +179,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
    + **显存预检** + **端口占用警告**。
 4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
 5. `_launch.Start(plan, ...)`：
-   - 成功 → `_benchRunGen = RunId`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
+   - 启动前先重置主窗 `_live` 与 `_kvCapacity`，避免首批日志被上一会话的解析器消费。
+   - 成功 → 读取新 `RunId` 并立即失效旧测速窗 → 状态「运行中」（绿）
      → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
-**测速口径定格在启动这一瞬**：`_benchSnapshot = (IsLlamaFamily, EngineDisplay, ModelDisplay, Host, Port, ApiKey)`，
-此后用户改下拉不再影响已跑起来的服务，测速窗与 CSV 记录的永远是真正被启动的那个组合。
-首字段是 `Engine.IsLlamaFamily`（**唯一**引擎族判据），不是引擎名或格式名 —— 见 [`../modules/discovery.md`](../modules/discovery.md)。
+**运行口径定格在启动这一瞬**：`ActiveRun.Plan` 同时包含模型、host/port、API key、引擎族和显示名。
+此后用户改下拉不再影响已跑起来的服务；测速、监控、WebUI 与 CSV 都读同一份快照。
 
 > `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
@@ -211,7 +211,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 所以措辞只说权重；读不到显卡（`ProbeVram()` 返回 null）时这一行整段消失，绝不挡住启动。
 探测是**同步一次性**的（自开自关一个只含 GPU 的 LHM `Computer`，实测约 250 ms），
 放在「确认启动」这个本来就停下来的路口 —— 别挪到高频路径上。最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
-（两个引擎的健康端点未实测，进程可能只是还在加载权重）。代数比对保证期间又启动了一代/已停止时，
+（两个引擎的健康端点未实测，进程可能只是还在加载权重）。`RunId` 比对保证期间又启动了一代/已停止时，
 晚到的结论直接丢弃。
 
 ### 5.2 停止（`OnStopClick`）
@@ -221,21 +221,21 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 `StopAsync()` 在后台执行 taskkill/Kill 和有界等待。成功才显示「已停止」；失败保留进程、红点，
 并把错误显示给用户，允许再次停止。
 
-**停止后的状态灯**（`OnEngineExited(long runId, int code, bool userRequested)`）：先校验 `runId` 仍是当前
-`_benchRunGen`，旧会话退出直接丢弃。引擎被 taskkill 杀掉时退出代码
+**停止后的状态灯**（`OnEngineExited(long runId, int code, bool userRequested)`）：先校验 `runId` 仍是
+`LauncherService.CurrentRunId`，旧会话退出直接丢弃；同时失效对应测速窗。引擎被 taskkill 杀掉时退出代码
 同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场。
 判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
 ### 5.3 测速（`OnBenchClick`）
-1. 服务未运行 → 提示；`_benchSnapshot == null` → 提示「启动参数里没有 --host/--port」。
-2. 已有窗且 `_benchFormGen == _benchRunGen` → 只置前。
-3. **代数不一致 → `CloseForRecreate()` 关旧开新**：引擎重启过则旧窗固化的 host/port/模型显示名/KV 池全部过期
-   （端口没变时能跑但 CSV 里引擎/模型列记错，端口变了直接连错服务）。
-4. `new BenchForm(...)` 传入 `LogBox.Lines` 启动期日志快照（含 capacity 行，用于解析 KV 池容量）。
+1. 服务未运行 → 提示；`ActiveRun.Plan.Endpoint == null` → 提示「启动参数里没有 --host/--port」。
+2. 已有窗且 `_benchForm.RunId == ActiveRun.RunId` → 只置前。
+3. 新运行启动时主窗立即调用旧窗 `InvalidateRun(...)`：取消 readiness、停止 Runner、禁止再开跑。
+4. 新建窗只接收 `RunId + LaunchPlan`（不再传散装端点/显示名）与未过滤的原始日志快照。
 
 ### 5.4 监控（`OnMonitorClick`）
-非模态单实例；**不加 `IsRunning` 前置判据**。详见 [`../modules/monitor.md`](../modules/monitor.md)。
+非模态单实例；**不加 `IsRunning` 前置判据**。窗口常驻并跟随 `LauncherService.RunChanged`：
+新 `RunId` 时原子切换解析器、metrics 目标、标题和曲线历史。详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
@@ -244,7 +244,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 - 5 个引擎的 WebUI 都挂在 `GET /`，无需额外 flag —— llama.cpp 的 `--webui` 默认 enabled，
   NInfer 不传 `--no-webui` 即内嵌提供（两个 `--help` 均有明文，实测 `GET /` 返回 200 HTML）。
-- **host/port 取启动快照 `_benchSnapshot`**，与测速同源，不现读下拉（见 §5.1 的口径定格）。
+- **host/port 取 `ActiveRun.Plan.Endpoint`**，与测速、监控同源，不现读下拉（见 §5.1 的口径定格）。
 - **地址里不带 `--api-key`**：实测带 `--api-key 1111` 启动时 `GET /` 仍返回 200，只有
   `/v1/*` 需要 `Authorization: Bearer`；把 key 写进地址栏等于留在浏览器历史里，不做。
 - 服务未运行 / 快照为 null → 状态行提示并返回，不开浏览器。
@@ -330,8 +330,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 **运行中托盘提示与标题栏同步显示模型名**（`UpdateTitle()`）：运行期两个下拉不禁用，改选后界面各处
 说的都是「下次启动」；标题若只写固定文案，切走窗口或缩进托盘后就认不出跑的是哪个模型。
-模型名取自 `_runningModelDisplay`（**独立字段**，不用 `_benchSnapshot` —— 参数文件没写 `--host/--port`
-时后者恒为 null 但引擎照跑）。进程退出时随 `OnEngineExited` 清空，标题回落基础值。
+模型名取自 `LauncherService.CurrentRun.Plan.ModelDisplay`；即使参数里没有 host/port，标题仍显示模型名。
+进程退出后 `SetRunning()` 让标题回落基础值。
 **普通关窗 = 缩小到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
 
 ### 7.1 关窗确认框（`OnFormClosing`）
@@ -360,7 +360,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 |---|---|
 | 性能监控 | 直接开监控窗（复用 `OnMonitorClick`），**不**先把主窗拉出来 |
 | 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
-| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；`Enabled = busy && _benchSnapshot != null` |
+| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；`Enabled = busy && ActiveRun.Plan.Endpoint != null` |
 | 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
 | 打开 config.json | 复用 `OnOpenConfigClick`（`explorer /select`） |
 | 显示主窗口 | `ShowFromTray()` |
@@ -379,7 +379,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 未选好时 `Enabled = false`（`ToolStripMenuItem` 的禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑，
 所以这里可以放心用 `Enabled`）。运行中一律可点（点下去走 `OnStopClick`）。
 
-「打开网页对话」是第二个动态项，判据比启停更严：`Enabled = busy && _benchSnapshot != null` ——
+「打开网页对话」是第二个动态项，判据比启停更严：`Enabled = busy && ActiveRun.Plan.Endpoint != null` ——
 它只对应**正在跑的服务**，没在跑或不知道 host/port 时置灰。托盘必须自己置灰、不能像底栏那样
 靠 `OnWebClick` 的守卫把原因写进状态行（主窗缩进托盘时那行字根本看不见）。
 
@@ -448,7 +448,7 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
 | 切回「最近」某一组后参数档不对 | 档名已不存在（`_presetTags.IndexOf` 越界回默认档）或记档时还没选档 |
-| 测速结果里引擎/模型列记错 | `CloseForRecreate` 的代数比对是否还在 |
+| 测速结果里引擎/模型列记错 | `BenchForm.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否调用 `InvalidateRun` |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 参数档下拉不出现 | 同目录有没有 `模型名.档名.txt`（`FillPresets` 在 `OnModelChanged` 里跑）；**只认换扩展名的配对**，`X.gguf.档名.txt` 不算 |
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
@@ -456,7 +456,7 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
 | 托盘里「打开网页对话」点不动 | 同上，且多一条：`.txt` 里没写 `--host`/`--port` 时快照为 null → 地址无从确定 |
-| 打开网页对话开错端口 / 连错服务 | 地址必须取 `_benchSnapshot`（启动那刻定格），不能现读下拉 |
+| 打开网页对话开错端口 / 连错服务 | 地址必须取 `ActiveRun.Plan.Endpoint`（启动那刻定格），不能现读下拉 |
 | 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
 | 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
 | 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |

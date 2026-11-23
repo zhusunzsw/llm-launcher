@@ -312,6 +312,13 @@ partial class MonitorForm
             if (_count < _buf.Length) _count++;
         }
 
+        public void Clear()
+        {
+            Array.Clear(_buf, 0, _buf.Length);
+            _next = 0;
+            _count = 0;
+        }
+
         /// <summary>按时间顺序导出归一化后的 60 点；不足 2 个有效点返回 null（画不出线就不是曲线）。</summary>
         public double?[]? Series(double? max)
         {

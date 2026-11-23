@@ -21,7 +21,7 @@ public sealed partial class BenchForm : Form
 {
     // 依赖（构造时注入）
     private readonly LauncherService _launch;        // 订阅 LogLine 喂引擎控制台行
-    private readonly string _host;
+    private readonly string _host;                   // 以下快照字段全部一次性取自 LaunchPlan
     private readonly int _port;
     private readonly string _engineDisplay;
     private readonly bool _isLlamaFamily;             // 引擎族（Engine.IsLlamaFamily）：决定发不发 stream_options
@@ -30,6 +30,7 @@ public sealed partial class BenchForm : Form
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
     private readonly string _appRoot;                // bench-history.csv 落点
     private readonly BenchmarkService _svc = new();  // 引擎行收集器（窗体持有，跨次运行复用）
+    private readonly object _sessionGate = new();
 
     private readonly List<BenchScenarioResult> _results = new();
     private IReadOnlyList<(double AtTok, double TokS)>? _curve;
@@ -40,6 +41,9 @@ public sealed partial class BenchForm : Form
     private CancellationTokenSource? _readyCts;   // 等待服务就绪期间点「停止」用；此时 runner 还没创建
     private bool _running;
     private bool _forceClose;                    // 主窗重建路径关窗：跳过「还在跑」确认
+    private bool _invalid;                       // 本窗对应的引擎会话已失效；失效后禁止再开跑
+    private string _invalidReason = "";
+    private bool _invalidUiApplied;
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
     private bool _kvFromEngine;
 
@@ -51,6 +55,9 @@ public sealed partial class BenchForm : Form
     /// <summary>测速结束时的通知（标题, 正文）。主窗接上自己的托盘图标来弹；没人接就静默跳过。</summary>
     public event Action<string, string>? Notify;
 
+    /// <summary>本测速窗绑定的引擎会话；只接受同 RunId 的日志。</summary>
+    public long RunId { get; }
+
     // 过程日志行数封顶（同主窗 LogBox 策略）：L3 全面测 30 分钟+，日志无上限会把
     // RichTextBox 越堆越卡（AppendText + ScrollToCaret 随文本量变慢）
     private const int MaxLogLines = 2000;
@@ -61,15 +68,22 @@ public sealed partial class BenchForm : Form
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
-    public BenchForm(LauncherService launch, string host, int port, bool isLlamaFamily, string engineDisplay,
-                     string modelDisplay, BenchmarkConfig cfg, string appRoot, string[] existingLog,
-                     int? kvCapacity = null, string? apiKey = null)
+    public BenchForm(LauncherService launch, long runId, LaunchPlan plan, BenchmarkConfig cfg, string appRoot,
+                     string[] existingLog, int? kvCapacity = null)
     {
+        if (plan is null) throw new ArgumentNullException(nameof(plan));
+        if (plan.Endpoint is not { } endpoint || string.IsNullOrWhiteSpace(endpoint.Host)
+            || endpoint.Port is < 1 or > 65535)
+        {
+            throw new ArgumentException("测速需要启动计划里包含有效 host/port 端点。", nameof(plan));
+        }
+
         _launch = launch;
-        _host = host; _port = port;
-        _isLlamaFamily = isLlamaFamily; _engineDisplay = engineDisplay;
-        _modelDisplay = modelDisplay;
-        _apiKey = apiKey;
+        RunId = runId;
+        _host = endpoint.Host; _port = endpoint.Port;
+        _isLlamaFamily = plan.IsLlamaFamily; _engineDisplay = plan.EngineDisplay;
+        _modelDisplay = plan.ModelDisplay;
+        _apiKey = plan.ApiKey;
         _cfg = cfg; _appRoot = appRoot;
 
         // 引擎历史行先喂给收集器（实时行只能收到开窗之后的）
@@ -93,8 +107,12 @@ public sealed partial class BenchForm : Form
         _runBtn.Click += OnRunClick;
         _stopBtn.Click += (_, _) =>
         {
-            _readyCts?.Cancel();     // 还在等服务就绪（runner 未创建）时也要能停
-            _runner?.Stop();
+            if (IsInvalid)
+            {
+                SetStatus("本测速会话已失效：" + GetInvalidReason(), RedC);
+                return;
+            }
+            CancelActiveWork();     // 还在等服务就绪（runner 未创建）时也要能停
             SetStatus("正在停止（当前请求收尾后结束）…", CWarn);
         };
         _histBtn.Click += OnHistClick;
@@ -143,6 +161,7 @@ public sealed partial class BenchForm : Form
         LayoutCurveArea();
         // 状态文案满时截断成省略号，别顶出面板右边缘（原 AutoSize 无上限，长文案一路往右顶）
         _statusLbl.MaximumSize = new Size((int)Math.Round(560 * DeviceDpi / 96f), 0);
+        ApplyInvalidRunUi();
     }
 
     /// <summary>把窗口夹进当前显示器工作区：1080x760 是 96dpi 逻辑值，高缩放小屏（1080p@150%
@@ -228,6 +247,7 @@ public sealed partial class BenchForm : Form
     private async void OnRunClick(object? s, EventArgs e)
     {
         if (_running) return;
+        if (!CanStartRun(out var unavailable)) { ExplainCannotRun(unavailable); return; }
 
         // 上一轮结果先清空：_results 与 _grid.Rows 是并行累积的，只增不清会让第二次运行的
         // 表格行数翻倍，OnGridSelectionChanged 用 idx 取 _results 时会取到上一轮的行 → 曲线错位。
@@ -289,15 +309,44 @@ public sealed partial class BenchForm : Form
         // 加载中的引擎常常「端口还没监听 / 还没挂上模型」。不先探活就开跑，场景会在几秒内
         // 全部失败，历史 CSV 只剩一排 0（Basalt 三批全 0 就是这么来的，且看不出原因）。
         using var readyCts = new CancellationTokenSource();
-        _readyCts = readyCts;
-        var probe = await WaitForServiceReadyAsync(readyCts.Token);
-        _readyCts = null;
+        lock (_sessionGate)
+        {
+            if (_invalid)
+            {
+                EndRunUi("", RedC);
+                return;
+            }
+            _readyCts = readyCts;
+        }
+
+        BenchProbeResult? probe;
+        try
+        {
+            probe = await WaitForServiceReadyAsync(readyCts.Token);
+        }
+        finally
+        {
+            lock (_sessionGate)
+            {
+                if (ReferenceEquals(_readyCts, readyCts)) _readyCts = null;
+            }
+        }
         if (IsDisposed) return;                     // 等待期间用户把窗关了
 
         if (probe == null)
         {
+            if (IsInvalid)
+            {
+                EndRunUi("", RedC);
+                return;
+            }
             AppendLog("[取消] 未等服务就绪就停止了，本轮不测速");
             EndRunUi("已取消：未等服务就绪", DimC);
+            return;
+        }
+        if (IsInvalid)
+        {
+            EndRunUi("", RedC);
             return;
         }
         if (!probe.Ready)
@@ -314,13 +363,31 @@ public sealed partial class BenchForm : Form
         AppendLog(model.Length == 0
             ? "[就绪探测] 服务已就绪，开始跑场景（未配置 model，请求不带 model）"
             : $"[就绪探测] 服务已就绪，开始跑场景（model={model}）");
+
+        // 等待就绪期间主窗可能已经切换/停止引擎。真正开跑前再核对一次，避免拿旧端点污染新一轮数据。
+        if (!CanStartRun(out unavailable))
+        {
+            AppendLog("[不可开始] " + unavailable);
+            EndRunUi("无法开始测速：" + unavailable, RedC);
+            return;
+        }
         SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
 
-        _runner = new BenchmarkRunner(_svc, _host, _port, model, _apiKey);
-        _runner.LogLine += l => Ui(() => AppendLog(l));
-        _runner.ScenarioDone += r => Ui(() => AddRow(r));
-        _runner.AllDone += rows => Ui(() => FinishRun(rows));
-        _ = Task.Run(() => _runner.Run(o));   // 不 await：后台跑完整轮，结束走 AllDone 回调
+        var runner = new BenchmarkRunner(_svc, _host, _port, model, _apiKey);
+        runner.LogLine += l => Ui(() => AppendLog(l));
+        runner.ScenarioDone += r => Ui(() => AddRow(r));
+        runner.AllDone += rows => Ui(() => FinishRun(rows));
+        lock (_sessionGate)
+        {
+            if (_invalid)
+            {
+                runner.Stop();
+                EndRunUi("", RedC);
+                return;
+            }
+            _runner = runner;
+        }
+        _ = Task.Run(() => runner.Run(o));   // 不 await：后台跑完整轮，结束走 AllDone 回调
     }
 
     /// <summary>测速前等待服务就绪：每秒 GET /v1/models 一次，最多 <see cref="ReadyWaitSeconds"/> 秒。
@@ -364,14 +431,27 @@ public sealed partial class BenchForm : Form
     private void EndRunUi(string status, Color color)
     {
         _running = false;
+        _stopBtn.ForeColor = DimC;
+        if (IsInvalid)
+        {
+            _runBtn.BackColor = Surface;
+            _runBtn.ForeColor = DimC;
+            SetStatus("本测速会话已失效：" + GetInvalidReason(), RedC);
+            return;
+        }
         _runBtn.BackColor = StartBg;      // 与 OnRunClick 的降级成对
         _runBtn.ForeColor = Color.White;
-        _stopBtn.ForeColor = DimC;
         SetStatus(status, color);
     }
 
     private void FinishRun(IReadOnlyList<BenchScenarioResult> rows)
     {
+        if (IsInvalid)
+        {
+            EndRunUi("", RedC);
+            return;   // 会话失效后只保留失效说明，不能再弹「测速结束」误导用户
+        }
+
         var ok = rows.Count(r => !r.Failed && !r.Cancelled);
         var fail = rows.Count(r => r.Failed);
         EndRunUi($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
@@ -684,7 +764,97 @@ public sealed partial class BenchForm : Form
 
     // ================= 日志 / 状态 / 线程 =================
 
-    private void OnEngineLine(long runId, string line) => _svc.OfferEngineLine(line);   // 后台线程，收集器自带锁
+    private void OnEngineLine(long runId, string line)
+    {
+        if (runId != RunId) return;   // 旧会话的尾部日志不能污染本窗的 _svc / CSV
+        _svc.OfferEngineLine(line);    // 后台线程，收集器自带锁
+    }
+
+    private bool IsInvalid
+    {
+        get { lock (_sessionGate) return _invalid; }
+    }
+
+    private string GetInvalidReason()
+    {
+        lock (_sessionGate) return _invalidReason;
+    }
+
+    /// <summary>主窗在引擎重启、停止或切换会话时调用。可重复调用；只有第一次会改写状态/日志。</summary>
+    public void InvalidateRun(string reason)
+    {
+        var text = string.IsNullOrWhiteSpace(reason) ? "对应引擎会话已结束或切换。" : reason.Trim();
+        lock (_sessionGate)
+        {
+            if (_invalid) return;
+            _invalid = true;
+            _invalidReason = text;
+        }
+
+        CancelActiveWork();
+        UiThread.Post(this, ApplyInvalidRunUi);
+    }
+
+    private void ApplyInvalidRunUi()
+    {
+        lock (_sessionGate)
+        {
+            if (!_invalid || _invalidUiApplied) return;
+            _invalidUiApplied = true;
+        }
+        if (IsDisposed) return;
+
+        EndRunUi("", RedC);
+        AppendLog("[失效] " + GetInvalidReason());
+    }
+
+    private bool CanStartRun(out string reason)
+    {
+        lock (_sessionGate)
+        {
+            if (_invalid)
+            {
+                reason = _invalidReason;
+                return false;
+            }
+        }
+
+        var currentRunId = _launch.CurrentRunId;
+        if (currentRunId != RunId)
+        {
+            reason = $"当前引擎会话已切换（本窗 #{RunId}，当前 #{currentRunId}）";
+            return false;
+        }
+        if (!_launch.IsRunning)
+        {
+            reason = $"引擎会话 #{RunId} 已停止";
+            return false;
+        }
+
+        reason = "";
+        return true;
+    }
+
+    private void ExplainCannotRun(string reason)
+    {
+        SetStatus((IsInvalid ? "本测速会话已失效：" : "无法开始测速：") + reason, RedC);
+        AppendLog("[不可开始] " + reason);
+    }
+
+    private void CancelActiveWork()
+    {
+        CancellationTokenSource? ready;
+        BenchmarkRunner? runner;
+        lock (_sessionGate)
+        {
+            ready = _readyCts;
+            runner = _runner;
+        }
+
+        try { ready?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        runner?.Stop();
+    }
 
     private void AppendLog(string line)
     {
@@ -728,8 +898,7 @@ public sealed partial class BenchForm : Form
     public void CloseForRecreate()
     {
         _forceClose = true;
-        _readyCts?.Cancel();     // 还在等服务就绪时也要停
-        _runner?.Stop();
+        CancelActiveWork();     // 还在等服务就绪时也要停
         Close();
     }
 
@@ -740,7 +909,6 @@ public sealed partial class BenchForm : Form
         var r = MessageBox.Show(this, "测速还在跑，关闭窗口将停止它。继续？", "测速运行中",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (r != DialogResult.Yes) { e.Cancel = true; return; }
-        _readyCts?.Cancel();     // 等待服务就绪期间关窗：取消探活，async 续体见 IsDisposed 会直接退出
-        _runner?.Stop();
+        CancelActiveWork();     // 等待服务就绪期间关窗：取消探活，async 续体见 IsDisposed 会直接退出
     }
 }

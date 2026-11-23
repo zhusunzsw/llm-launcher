@@ -69,7 +69,7 @@
 | 非 NVIDIA 机器无 GPU 传感器 | `Available` 只看 CPU/内存；GPU 项显示 `—`，不抛异常 |
 | 测速读数被 KV 缓存命中污染 | prompt 首部拼随机盐（复用测试除外，它就是要测缓存） |
 | 引擎控制台行解析静默失配 | 正则**一律不 `^` 锚定**（行带时间戳 + 级别前缀） |
-| 测速窗/CSV 记录错误口径 | 启动那一刻定格快照 + `_benchRunGen`/`_benchFormGen` 代数比对 |
+| 测速窗/CSV 记录错误口径 | 启动那一刻的 `LaunchPlan` 快照 + `BenchForm.RunId` / `CurrentRunId` 比对 |
 | 深色配色模式下代码赋的控件配色静默失效（`Application.SetColorMode(Dark)`） | 被接管的只有**原生绘制那一层**：`FlatAppearance.BorderColor` 赋过值也不上屏。下拉框走 `OwnerDrawFixed` + `DrawItem`，按钮描边走 `ThemedButton.Rim` 自绘；**以 `PrintWindow` 取的像素为准**，别信赋过值 |
 | 空态只留一个「—」/ 一片空白，不说为什么 | 统一口径**「为什么空 —— 怎么办」**：原因写在读数同一行的 `DimC` 小字上（卡片条 `EmptyText`／日志 `LogHintLbl`／参数井 `ParamEmptyHint`／监控瓷砖 note） |
 | 同进程第二个 LHM `Computer` 被 `Close()`，打死还活着的第一个 | 显存预检 `ProbeVram` 的 GPU 专用 `Computer` 提成静态 `_probe`：**只开一次、进程内复用、绝不 `Close()`**（LHM 的 `Ring0` 进程级共享，任何 `Close()` 都会关掉它 —— 监控窗开着时点「启动服务」曾让面板永久变瞎） |

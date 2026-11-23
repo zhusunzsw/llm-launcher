@@ -28,24 +28,12 @@ public partial class MainForm : Form
     private readonly LogFile         _logFile = new();    // 引擎输出的磁盘副本（UI 只留 2000 行）
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
     private MonitorForm? _monitorForm;         // 性能面板（同上：非模态单实例，与引擎生命周期无关）
-    private long _benchRunGen;                 // 引擎启动代数：每次成功 Start 使用 RunId
-    private long _benchFormGen;                // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
-
-    /// <summary>测速口径 = **启动那一刻**的引擎/模型/host/port 快照（null = 启动时没解析出 host/port，无法测速）。
-    /// 不能在点「测速」时现读 _selEngine/_selModel：运行期两个下拉不禁用，改选后新建测速窗会把 B 的模型名
-    /// 写进连着的 A 进程的数据行，而端口相同时完全静默 —— 与「看到的 = 执行的」直接冲突。
-    /// IsLlamaFamily 也是快照的一部分：引擎族判据同样不能被运行期改选污染。</summary>
-    private (bool IsLlamaFamily, string Display, string ModelDisplay, string Host, int Port, string? ApiKey)? _benchSnapshot;
 
     /// <summary>本次运行的 KV 池容量（引擎 capacity 行解析结果，未出现 = null）。
     /// 在 OnLogLine 里**边收边解析**并常驻，而不是开测速窗时现从 LogBox 快照里找：
     /// 引擎日志超过 MaxUiLogLines 被裁切、或用户点了「清空」后，capacity 行就不在快照里了，
     /// 测速窗会静默退回默认 16384，导致换页场景永不触发（量到的是普通 prefill）。</summary>
     private int? _kvCapacity;
-
-    /// <summary>正在运行的模型显示名（标题栏/托盘用）。与 _benchSnapshot 分开：后者在参数里没写
-    /// --host/--port 时恒为 null（无法测速），但引擎照样在跑，标题不能因此不显示模型名。</summary>
-    private string? _runningModelDisplay;
 
     /// <summary>「最近」菜单（引擎 + 模型 + 参数档，见 UiState.Recents）：每次点开按当前记录重建。
     /// 最多 5 条，不值得缓存；重建才能立刻反映刚启动的那一次。</summary>
@@ -486,9 +474,10 @@ public partial class MainForm : Form
             : $"该引擎下没有 *.{_selEngine.ModelFormat} 模型 —— 放进模型目录后点右上角「重新扫描」";
         FillPresets();                       // _selModel 已清空 → 档位下拉隐藏
 
-        // 三个读数按引擎族解析（llama.cpp 与 NInfer 的日志完全不同）；换引擎必须换解析器，
-        // 否则切到另一个族后读数会一直停在上一族的旧值上。
-        lock (_liveGate) _live = new LiveGenParser(_selEngine?.IsLlamaFamily ?? true);
+        // 未运行时才按当前选择切换解析器；运行中改下拉只影响下次启动，
+        // 不能把当前进程的实时指标清空。
+        if (!_launch.IsRunning)
+            lock (_liveGate) _live = new LiveGenParser(_selEngine?.IsLlamaFamily ?? true);
         UpdateMetrics();
 
         if (_selEngine == null)       SetStatus("请选择引擎");
@@ -628,7 +617,8 @@ public partial class MainForm : Form
         // 「将执行」是点「启动服务」前唯一必须核对的一行 —— 放首屏，
         // 否则会被下面的参数明细挤到 168px 框的可视区之外（实测只看得见 1/7 内容）。
         // 运行中改选后必须点明：这行描述的是**下次启动**，不是正在跑的那个（下拉运行期不禁用）。
-        var stale = _launch.IsRunning && _benchSnapshot is { } snap && snap.ModelDisplay != _selModel.Display;
+        var stale = _launch.IsRunning && _launch.CurrentRun?.Plan is { } runPlan &&
+                    runPlan.ModelDisplay != _selModel.Display;
         sb.AppendLine("将执行" + (stale ? "（重启后生效，当前运行的是另一个模型）" : string.Empty) + ": "
                       + (BuildCurrentPlan()?.DisplayCommand ?? string.Empty));
         sb.AppendLine();
@@ -744,6 +734,7 @@ public partial class MainForm : Form
     private void OnStartClick(object? s, EventArgs e)
     {
         if (_selEngine == null || _selModel == null) { SetStatus("请先选择引擎和模型"); return; }
+        if (_launch.IsRunning) { SetStatus("已有引擎在运行，请先停止"); return; }
 
         // 启动前重读一次 .txt：用户常在记事本里改完参数直接点「启动」，不重选模型。
         // 不重读的话下面确认框显示的、以及真正执行的都还是改之前的旧参数。
@@ -795,22 +786,15 @@ public partial class MainForm : Form
         if (_logFile.Path.Length > 0) OnLogLine("[日志] 本次输出的磁盘副本：" + _logFile.Path);
         SetDot(CWarn);   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
+        _kvCapacity = null;
+        lock (_liveGate) _live = new LiveGenParser(plan.IsLlamaFamily);
+        UpdateMetrics();
 
         var runId = _launch.Start(plan, out var err);
         if (runId > 0)
         {
-            _benchRunGen = runId;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
-
-            // 测速口径定格在**启动这一瞬**：此后用户改下拉不再影响已跑起来的服务，
-            // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
-            // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
-            _benchSnapshot = plan.Endpoint == null ? null
-                : (plan.IsLlamaFamily, plan.EngineDisplay, plan.ModelDisplay,
-                   plan.Endpoint.Value.Host, plan.Endpoint.Value.Port, plan.ApiKey);
-            _kvCapacity = null;   // 新一代运行：容量行重新等（上一代的容量不适用于新进程）
-            lock (_liveGate) _live = new LiveGenParser(plan.IsLlamaFamily);   // 读数从零开始，不继承上一次运行
-            UpdateMetrics();
-            _runningModelDisplay = plan.ModelDisplay;
+            if (_benchForm is { IsDisposed: false })
+                _benchForm.InvalidateRun("引擎已重启，请重新打开测速窗");
             RememberRecent();     // 真跑起来了才记「最近」，失败的组合不进菜单
 
             SetRunning();
@@ -821,7 +805,7 @@ public partial class MainForm : Form
 
             // 进程活着 ≠ 服务可连（加载 27B 期间可达数十秒），而「测速」按钮只要进程活就可用
             if (plan.Endpoint is { } ready)
-                _ = ProbeReadyAsync(ready.Host, ready.Port, _benchRunGen);
+                _ = ProbeReadyAsync(ready.Host, ready.Port, runId);
         }
         else
         {
@@ -865,24 +849,22 @@ public partial class MainForm : Form
     private void OnBenchClick(object? s, EventArgs e)
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再测速"); return; }
-        if (_benchSnapshot == null) { SetStatus("启动参数里没有 --host/--port，无法测速", CWarn); return; }
-        if (_benchForm is { IsDisposed: false } && _benchFormGen == _benchRunGen)
+        if (_launch.CurrentRun is not { Plan: { Endpoint: not null } plan } run)
+        {
+            SetStatus("启动参数里没有 --host/--port，无法测速", CWarn);
+            return;
+        }
+        if (_benchForm is { IsDisposed: false } && _benchForm.RunId == run.RunId)
         { _benchForm.Show(); _benchForm.Activate(); return; }
 
-        // 引擎重启过（换引擎/换模型/改参数）→ 旧测速窗固化的 host/port/模型显示名/KV 池全部过期：
-        // 端口没变时能跑但 CSV 里引擎/模型列记错，端口变了直接连错服务。强制关旧窗重建。
+        // 引擎重启过 → 旧窗已失效；这里再兜底关闭，确保不能继续使用旧端点。
         if (_benchForm is { IsDisposed: false }) _benchForm.CloseForRecreate();
         _benchForm = null;
 
-        // 口径一律取启动快照，不现读当前下拉 —— 运行期改选只影响下一次启动，不污染本次数据行
-        var snap = _benchSnapshot.Value;
-
-        // LogBox.Lines 仍带过去：测速窗后开，实时行只能收到之后的。KV 池容量不走这份快照 ——
-        // 它可能已被 2000 行裁切或「清空」冲掉，所以由主窗边收边解析，这里直接传结果。
-        _benchForm = new BenchForm(_launch, snap.Host, snap.Port, snap.IsLlamaFamily, snap.Display,
-            snap.ModelDisplay, _cfg.Current.Benchmark, _cfg.AppRoot, LogBox.Lines, _kvCapacity, snap.ApiKey);
+        // 用未过滤的原始缓冲回灌；界面当前选择“仅错误”不应抽掉 tok/s / capacity 行。
+        _benchForm = new BenchForm(_launch, run.RunId, plan, _cfg.Current.Benchmark,
+            _cfg.AppRoot, _logLines.Select(x => x.Line).ToArray(), _kvCapacity);
         _benchForm.Notify += (title, body) => Ui(() => ShowBalloon(title, body));
-        _benchFormGen = _benchRunGen;
         _benchForm.Show(this);
         SetStatus("测速窗口已打开");
     }
@@ -893,14 +875,7 @@ public partial class MainForm : Form
         // 与「测速」不同：面板不依赖服务，未启动时也照常看 CPU/内存/GPU（那正是它的一半用途）
         if (_monitorForm is { IsDisposed: false }) { _monitorForm.Show(); _monitorForm.Activate(); return; }
 
-        // 引擎族决定解析哪一族实时格式串（gguf = llama.cpp 系 / ninfer = NInfer）；
-        // 未启动时按当前下拉选中的引擎给，够用——面板起来后引擎重启也不换族（用户重开面板即可）。
-        // 端点传的是取值函数而非值：引擎重启换端口后，面板下一次刷新就自己连到新服务，
-        // 不用重开窗（测速窗的教训见 OnBenchClick 里那段 CloseForRecreate 注释）。
-        _monitorForm = new MonitorForm(_launch, _selEngine?.IsLlamaFamily ?? true,
-            _selEngine?.Display ?? "未选择引擎", LogBox.Lines,
-            () => _benchSnapshot is { } bs ? (bs.Host, bs.Port, bs.ApiKey) : null,
-            _ui, _cfg.AppRoot);
+        _monitorForm = new MonitorForm(_launch, _logLines.Select(x => x.Line).ToArray(), _ui, _cfg.AppRoot);
         _monitorForm.Show(this);
         SetStatus("性能面板已打开");
     }
@@ -909,9 +884,9 @@ public partial class MainForm : Form
     private void OnWebClick(object? s, EventArgs e)
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
-        // 与测速同源：地址取**启动那一刻**的快照，不现读下拉 —— 运行期改选只影响下一次启动
-        if (_benchSnapshot == null) { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", CWarn); return; }
-        var url = LaunchProbe.WebUiUrl(_benchSnapshot.Value.Host, _benchSnapshot.Value.Port);
+        if (_launch.CurrentRun?.Plan?.Endpoint is not { } endpoint)
+        { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", CWarn); return; }
+        var url = LaunchProbe.WebUiUrl(endpoint.Host, endpoint.Port);
         try
         {
             // UseShellExecute 交给系统默认浏览器（与「打开参数文件」同一套做法）。
@@ -932,7 +907,7 @@ public partial class MainForm : Form
         var ok   = false;
         for (var i = 0; i < 30 && !ok; i++)            // 最多 30×1s = 30s
         {
-            if (gen != _benchRunGen || !_launch.IsRunning) return;
+            if (gen != _launch.CurrentRunId || !_launch.IsRunning) return;
             using (var c = new System.Net.Sockets.TcpClient())
             {
                 try
@@ -951,7 +926,7 @@ public partial class MainForm : Form
 
         Ui(() =>
         {
-            if (gen != _benchRunGen || !_launch.IsRunning) return;
+            if (gen != _launch.CurrentRunId || !_launch.IsRunning) return;
             if (ok)
             {
                 SetStatus($"服务已就绪（{host}:{port}）", COk);
@@ -970,6 +945,7 @@ public partial class MainForm : Form
     private void SetRunning()
     {
         var busy = _launch.IsRunning;
+        var hasEndpoint = _launch.CurrentRun?.Plan?.Endpoint != null;
         var ready = !busy && _selEngine != null && _selModel != null;
         // 「启动服务」不置灰，改手动降级背色/字色：SetColorMode(Dark) 下系统禁用态文字是近黑
         // （#070a0c 压 Surface 仅 1.15），看起来像渲染坏了 —— 与「停止/测速」用 ForeColor 表示
@@ -980,9 +956,9 @@ public partial class MainForm : Form
         // 改用灰色文字表示「当前没有可停的服务」，读得出且不抢眼（#8b94a3 压在 #171b22 上 ≈5.6:1）。
         StopBtn.ForeColor = busy ? RedC : DimC;
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
-        BenchBtn.ForeColor = busy ? TextC : DimC;
+        BenchBtn.ForeColor = busy && hasEndpoint ? TextC : DimC;
         // 「网页对话」与测速同一档：还多一个条件 —— 启动参数里没 host/port 时不知道开哪个地址
-        WebBtn.ForeColor = busy && _benchSnapshot != null ? TextC : DimC;
+        WebBtn.ForeColor = busy && hasEndpoint ? TextC : DimC;
         SetDot(busy ? COk : DimC);
 
         // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
@@ -993,18 +969,18 @@ public partial class MainForm : Form
             _trayToggle.Enabled = busy || (_selEngine != null && _selModel != null);
         }
         // 托盘里这个项只对应**正在跑的服务**：没在跑、或不知道 host/port 就置灰
-        if (_trayWeb != null) _trayWeb.Enabled = busy && _benchSnapshot != null;
+        if (_trayWeb != null) _trayWeb.Enabled = busy && hasEndpoint;
 
         UpdateTitle();
     }
 
     /// <summary>标题栏与托盘提示带上**正在运行**的模型名。
     /// 运行期两个下拉不禁用，改选后界面各处说的都是「下次启动」；标题若只说「本地大模型启动器」，
-    /// 切到别的窗口/缩进托盘后就再也认不出跑的是哪个模型（原先只有 _benchSnapshot 知道）。
+    /// 切到别的窗口/缩进托盘后就再也认不出跑的是哪个模型；运行名始终取 ActiveRun.Plan。
     /// 未运行时回到基础标题，不留上一次的名字。</summary>
     private void UpdateTitle()
     {
-        var running = _launch.IsRunning ? _runningModelDisplay : null;
+        var running = _launch.IsRunning ? _launch.CurrentRun?.Plan?.ModelDisplay : null;
         var title = running == null ? BaseTitle : $"{BaseTitle} — {running}";
         Text = title;
         if (_trayIcon != null) _trayIcon.Text = title;
@@ -1782,9 +1758,9 @@ public partial class MainForm : Form
 
     private void OnEngineExited(long runId, int code, bool userRequested) => Ui(() =>
     {
-        if (runId != _benchRunGen) return;
-        _benchSnapshot = null;   // 进程已退出：口径快照随之作废（下次启动重新定格）
-        _runningModelDisplay = null;
+        if (runId != _launch.CurrentRunId) return;
+        if (_benchForm is { IsDisposed: false })
+            _benchForm.InvalidateRun("引擎已停止，请重新启动后再测速");
         SetRunning();
         // 引擎被 taskkill 时退出代码同样是 1，所以「主动停止」不能靠代码判定 —— 否则每次按
         // 「停止」都以红点 + 失败文案收场（实测 logs/ 全部 10 个日志退出码都是 1）。

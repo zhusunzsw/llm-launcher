@@ -335,22 +335,19 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 否则（改了分辨率、拔了副屏）老老实实回 `CenterParent` —— 否则窗口会跑到看不见的地方，且用户无法自愈。
 最小化时 `Bounds` 是屏外值，取 `RestoreBounds`。
 
-`MonitorForm` 因此多收两个实参（`UiState ui`、`string appRoot`），由 `MainForm.OnMonitorClick` 传
-`_ui` 与 `_cfg.AppRoot`。
+`MonitorForm` 接收 `UiState ui` 与 `string appRoot`，由 `MainForm.OnMonitorClick` 传
+`_ui` 与 `_cfg.AppRoot`；引擎会话则从 `LauncherService.CurrentRun` / `RunChanged` 动态读取。
 
 ## 5. 主窗接线
 
 `MainForm.OnMonitorClick`：非模态单实例（`_monitorForm is { IsDisposed: false }` 则只置前）；
 **不加 `IsRunning` 前置判据**（与「测速」不同）。
-`_selEngine?.ModelFormat ?? string.Empty` 传给 `MonitorForm` —— 引擎族决定解析哪一族实时格式串；
-未启动时按当前下拉选中的引擎给，够用 —— **面板起来后引擎重启也不换族**（用户重开面板即可）。
-`LogBox.Lines` 作为 `existingLog` 快照先喂一遍（tok/s 行约每 3s 一条，不预热就白等一个周期）。
+主窗传入未过滤的原始日志快照；窗口常驻并订阅 `RunChanged`。新 `RunId` 到达时只更新 UI 一次：
+切 `LiveGenParser` 族、清峰值/曲线、丢弃旧 `EngineMetrics` 并重建新会话目标、刷新标题与状态。
+同一 `RunId` 的状态变化只更新 Starting/Running/Stopping/Stopped/Failed 文案，不重置解析器。
 
-第 6、7 个实参是 `UiState` 与 `AppRoot`（窗口几何/置顶的读写，见 §4.3）。
-
-**端点工厂**（第 5 个实参）：读 `_benchSnapshot` 的 `Host`/`Port`/`ApiKey` —— 那是启动成功那一刻
-定格的快照（与测速口径同一个来源，见 [`bench.md`](bench.md)），进程一退就置 `null`。
-所以面板不自己解析命令行，也不缓存端点。
+端点、API key、引擎族和存活时间全部来自同一个 `ActiveRun.Plan` 快照；`EngineMetrics` 目标带 `RunId`，
+所以同一端口快速重启也不会误复用旧轮询线程。metrics 线程释放放后台，避免切会话时 UI 等待 `Join`。
 
 底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，
 `StatusLbl` 占余下宽度。
@@ -383,7 +380,7 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | 速度类读数是灰的、旁边写着「上次」 | 正常：停下后刻意保留最后一次读数，不是实时（想确认是不是还在测就开一次生成） |
 | 速度类读数从没出现、一直是 `—` | `_liveSinceOpen` 是否挡住（历史回灌行不算），或该引擎的日志行压根没进 `Feed` |
 | 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
-| 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；端点是否取到了 `_benchSnapshot` |
+| 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
 | PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |

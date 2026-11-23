@@ -85,7 +85,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
-| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + 参数构建 + 预览 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId 状态 + 参数构建 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LaunchProbe.cs` | 命令行探测静态纯函数（host/port、api-key、端口占用、网页对话地址） | [`ui/main-form.md`](ui/main-form.md) |
@@ -146,12 +146,13 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 3. `Process` 启动（重定向输出，日志进环形缓冲；先记一行 `[cmd]`）。
 4. 前端**流式**接收日志；启动中禁用启动按钮。
 5. 按启动代数探活 host:port（最多 30s，**只改状态行；探活失败不算启动失败**）。
-6. 点**停止** → `taskkill /F /T`（后台执行，UI 不卡）→ 兜底 `Kill(entireProcessTree: true)` → 恢复按钮。
+6. 点**停止** → `StopAsync`（后台执行，UI 不卡）→ `taskkill /F /T` → 兜底 `Kill(entireProcessTree: true)` →
+   确认退出才恢复按钮；失败保留进程并提示。
 7. 进程自行退出 → 日志写退出码 → 恢复按钮。
 8. 失败（exe/模型缺失、参数错、已在运行）→ 明确提示，UI 状态恢复，**不 crash、不阻塞**。
-9. 关闭窗口时若引擎仍在跑 → 弹框确认 → 停止再退出（不留占显存的孤儿进程）。
+9. 关闭窗口时若引擎仍在跑 → 弹框确认 → 禁用窗口并后台停止 → 成功后才关闭（不留占显存的孤儿进程）。
 
-> 线程：日志与退出事件来自**后台线程**，必须 `Invoke`/`BeginInvoke` 回 UI 线程。
+> 线程：日志与退出事件来自**后台线程**且携带 `RunId`；UI 只处理当前会话，并 `Invoke`/`BeginInvoke` 回主线程。
 
 ## 5. 运行时旁生文件
 

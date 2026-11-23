@@ -7,6 +7,28 @@ using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
+public enum RunState { Idle, Starting, Running, Stopping, Stopped, Failed }
+
+/// <summary>当前或最近一次运行会话的不可变快照。</summary>
+public sealed record ActiveRun(
+    long RunId,
+    RunState State,
+    LaunchPlan? Plan,
+    DateTime? StartedAt,
+    int? ExitCode,
+    bool UserRequestedStop,
+    string? Error);
+
+/// <summary>停止结果。只有确认进程已经退出才算成功。</summary>
+public readonly record struct StopResult(
+    bool Stopped,
+    bool ProcessStillRunning,
+    int? ExitCode,
+    string? Error)
+{
+    public bool Success => Stopped && !ProcessStillRunning;
+}
+
 /// <summary>一次确认后真正要启动的不可变快照。预览、进程参数与环境变量都从这里读取。</summary>
 public sealed class LaunchPlan
 {

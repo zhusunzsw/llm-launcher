@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-11-23 — AR-02 RunId 与 StopAsync
+
+- **运行会话**：`LauncherService` 新增单调 `RunId`、`ActiveRun` 状态机与 `CurrentRun` 快照；日志、退出和状态事件都携带会话身份。
+- **生命周期**：启动前先登记运行身份和进程对象，极快退出不会被启动线程覆盖；旧会话迟到退出只释放自己的对象，不修改新会话。
+- **停止**：改成 `StopAsync`，taskkill/Kill 在后台执行并等待确认退出；失败时保留进程引用、返回结构化错误，允许重试。
+- **主窗**：停止和关窗等待 `StopAsync`；退出确认后先禁用窗口，成功才关闭。日志与退出事件按 `RunId` 过滤，`UiThread.Post` 处理关窗竞态。
+- **自检**：增加真实短时系统子进程的两次启动/停止、RunId 单调与状态断言。
+- **验证**：`dotnet build` 0 警告 0 错误；`--selftest` 通过；临时输出文件被旧实例短暂占用后重跑通过，锁进程已自行退出。
+
 ## 2026-11-23 — AR-01 LaunchPlan
 
 - **启动计划**：新增 `LaunchPlan` 与 `LaunchPlanBuilder`，把参数顺序、环境变量、预览命令、host/port、API key 和引擎族收成一次不可变快照。

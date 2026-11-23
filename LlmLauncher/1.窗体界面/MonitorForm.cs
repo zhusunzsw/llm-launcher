@@ -88,7 +88,7 @@ public sealed partial class MonitorForm : Form
     }
 
     /// <summary>LogLine 在后台线程触发（见 LauncherService），只喂解析器，不碰控件。</summary>
-    private void OnEngineLine(string line)
+    private void OnEngineLine(long runId, string line)
     {
         _liveSinceOpen = true;
         lock (_liveGate) _live.Feed(line);

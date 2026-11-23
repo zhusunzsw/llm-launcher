@@ -100,7 +100,8 @@ static class Program
         {
             RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
             Core.LaunchPlanBuilder.RunSelfTest();
-            Console.WriteLine("selftest OK: LiveGenParser 与 LaunchPlan 断言全部通过");
+            Core.LauncherService.RunSelfTest();
+            Console.WriteLine("selftest OK: LiveGenParser、LaunchPlan 与运行会话断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)

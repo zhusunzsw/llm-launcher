@@ -12,7 +12,12 @@ internal static class UiThread
     internal static void Post(System.Windows.Forms.Control owner, Action action)
     {
         if (owner.IsDisposed || !owner.IsHandleCreated) return;
-        if (owner.InvokeRequired) owner.BeginInvoke(action);
+        if (owner.InvokeRequired)
+        {
+            try { owner.BeginInvoke(action); }
+            catch (ObjectDisposedException) { }
+            catch (InvalidOperationException) { }
+        }
         else action();
     }
 }

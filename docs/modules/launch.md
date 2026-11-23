@@ -6,8 +6,8 @@
 
 ## 0. 一句话
 
-`LaunchPlanBuilder.Build(...)` 形成不可变启动计划 → 确认框与实际启动**共用同一份** → `Process` 起子进程 →
-stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
+`LaunchPlanBuilder.Build(...)` 形成不可变启动计划 → 确认框与实际启动**共用同一份** → 分配 `RunId` →
+`Process` 起子进程 → stdout/stderr 带 `RunId` 逐行转发 → `StopAsync` 杀整棵进程树并等待结果。
 
 ## 1. 启动计划与命令构建
 
@@ -50,8 +50,9 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 ## 2. `Start` 的前置检查
 
 1. `_proc != null && !_proc.HasExited` → 报「已有引擎在运行，请先停止。」（**单实例**）。
-2. `plan.BinaryPath` 不存在 → 报错返回 `false`。
-3. `plan.ModelPath` 不存在 → 报错返回 `false`。
+2. `plan.BinaryPath` 不存在 → 报错返回 `0`。
+3. `plan.ModelPath` 不存在 → 报错返回 `0`。
+4. 启动成功返回单调递增的 `RunId`；`0` 表示失败。
 
 ## 3. `ProcessStartInfo` 关键设置
 
@@ -66,39 +67,45 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 **环境变量注入**：`UseShellExecute = false` 时子进程继承本进程环境，逐条写 `psi.Environment[kv.Key] = kv.Value`，
 等效于终端里先 `set 变量名=值` 再启动引擎。每条同时 `Append("[env] {key}={value}")` 进日志。
 
-**启动竞态**：**先 `p.Start()`，再在锁里置 `_proc = p; _startedAt = DateTime.Now;`，最后才 `BeginOutputReadLine()`**。
-子进程即使极快退出，`OnExited` 也能靠 `ReferenceEquals(_proc, p)` 命中并把 `_proc` 置 `null`，
-不会把已 `Dispose` 的 `Process` 挂在 `_proc` 上。`Begin*` 抛异常时也走 `ReferenceEquals` 清理 + `Dispose`，不留孤儿。
+**启动竞态**：启动前先在锁内分配 `RunId`、创建 `ActiveRun(Starting)` 并置 `_proc = p`，事件处理器捕获该
+`RunId`，之后才 `p.Start()`。启动完成后只有当前会话仍为 `Starting` 时才转 `Running`；
+极快退出时 `Exited` 已把状态转成终态，不会被启动线程覆盖回 `Running`。
+旧会话的日志、退出和停止结果都因 `RunId` 不匹配而被丢弃。
 
 **启动前先记一行 `[cmd]`**（`LaunchPlan.DisplayCommand`）进日志。
 
-## 4. 停止语义（`Stop`）
+## 4. 停止语义（`StopAsync`）
 
 1. 取 `_proc`。
-2. 未退出 → 起 `taskkill.exe /F /T /PID {id}`，`WaitForExit(5000)`。
+2. 把当前 `ActiveRun` 状态切到 `Stopping`，登记 `_stopRequestedFor = p`。
+3. 后台执行 `taskkill.exe /F /T /PID {id}`，`WaitForExit(5000)`。
    - `/T` = **杀整个进程树**（引擎的子进程也要清）。
    - `taskkill` 自己也必须 `UseShellExecute = false` —— 若为 `true` 则不允许重定向，会抛 `InvalidOperationException`。
-   - 失败不致命（`catch` 吞掉），继续下一步。
-3. 兜底：仍未退出 → `p.Kill(entireProcessTree: true)`。
-4. 锁内置 `_proc = null`、`_startedAt = null`，`Dispose` 旧进程。
+   - 失败进入错误汇总，继续下一步。
+4. 兜底：仍未退出 → `p.Kill(entireProcessTree: true)`，再有界等待 3 秒。
+5. 确认退出 → `FinalizeExit` 清 `_proc`、写退出码、触发状态/退出事件，返回成功。
+6. 仍未退出 → 状态回到 `Running` 并附错误，保留 `_proc` 供下一次停止重试，返回失败。
 
-`Dispose()` 就是 `Stop()`。
+`Stop()` 是同步兼容入口，内部等待 `StopAsync()`；主窗停止和关窗流程直接等待异步版本。
 
-> UI 侧把 `Stop()` 放 `Task.Run` 里（最多等 5 秒 taskkill），别冻住 UI。
+> 只有确认进程退出才清引用。不得再用「吞掉异常后无条件 `_proc = null`」的旧语义。
 
 ## 5. 日志转发与线程模型
 
 | 事件 | 触发线程 | 说明 |
 |---|---|---|
-| `LogLine`（`Action<string>`） | **后台线程** | 子进程每产出一行。UI 必须 `Invoke`/`BeginInvoke` 回主线程 |
-| `Exited`（`Action<int, bool>`） | **后台线程** | 参数 = 退出代码 + `userRequested`（是否我方 `Stop()` 杀的） |
+| `LogLine`（`Action<long, string>`） | **后台线程** | 参数 = `RunId` + 文本。UI 必须 `Invoke`/`BeginInvoke` 回主线程 |
+| `Exited`（`Action<long, int, bool>`） | **后台线程** | 参数 = `RunId` + 退出代码 + `userRequested`（是否我方停止） |
+| `RunChanged`（`Action<ActiveRun>`） | **可能后台线程** | 启动、停止、退出引起状态变化；订阅方自行切线程 |
 
 - `OnOutput` 直接 `Append(e.Data)`。
 - `OnError` **必须先判空**：`DataReceivedEventArgs.Data` 在**流结束时为 `null`**，不判空就会拼出非空的
   `"[stderr] "`，`Append` 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
 - `Append` 对空/ null 短路，然后 `LogLine?.Invoke(line)`。
-- `OnExited`：取 `ExitCode`（失败记 `-1`）→ 判 `userRequested`（`ReferenceEquals(_stopRequestedFor, p)`）→
-  清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→ 触发 `Exited`。
+- `OnExited`：取 `ExitCode`（失败记 `-1`）→ `FinalizeExit` 校验 `RunId`/Process 仍是当前会话 →
+  清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→
+  触发 `RunChanged` 与 `Exited`。
+- 旧会话迟到 `Exited`：只释放自己的 `Process`，不修改当前 `ActiveRun`，也不向 UI 抛退出事件。
 
 > **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**
 > （实测 `taskkill` 掉的进程退出码就是 1，正常跑满几十分钟的长会话也一样）。只按 `code != 0` 判失败，
@@ -110,8 +117,9 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 
 | 成员 | 含义 |
 |---|---|
-| `StartedAt` | 引擎进程启动时刻；未运行为 `null`。**锁保护** |
-| `Uptime` | `DateTime.Now - _startedAt`；未运行为 `null`。**锁保护** |
+| `ActiveRun` | 最近一次会话快照：`RunId`、状态、计划、启动时刻、退出码与错误。**锁保护** |
+| `StartedAt` | 当前进程启动时刻；未运行为 `null`。**锁保护** |
+| `Uptime` | `DateTime.Now - ActiveRun.StartedAt`；未运行为 `null`。**锁保护** |
 | `IsRunning` | `_proc != null && !HasExited`。`HasExited` 抛异常（已 `Dispose`）→ `false`，不抛给调用方 |
 
 > 监控窗的「模型存活时间」读的就是这两个属性，**面板不自己数秒**。
@@ -139,9 +147,9 @@ UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑
 |---|---|
 | 引擎日志中文乱码 | `StandardOutputEncoding` / `StandardErrorEncoding` 是否被改成默认 |
 | 日志里每次收流多一条空的 `[stderr]` | `OnError` 的判空被删了 |
-| 停止后仍有占显存的进程 | `/T` 是否还在；`Kill(entireProcessTree: true)` 兜底是否还在 |
+| 停止后仍有占显存的进程 | `/T` 是否还在；`Kill(entireProcessTree: true)` 兜底是否还在；失败时 `_proc` 是否被错误清空 |
 | 确认框命令与实际执行不一致 | 确认框和 `Start` 是否都消费同一个 `LaunchPlan`（别自写重算） |
-| `logs/` 无限增长 | `TrimOld` 的 `KeepFiles` 与调用点 |
-| 启动失败但进程已起来 | `Start` 的竞态顺序（`_proc` 必须在 `Begin*` 之前置位） |
+| 旧会话退出把新会话打成已停止 | `FinalizeExit` 是否同时校验 `RunId` 与 Process 实例 |
+| 启动失败但进程已起来 | `Start` 的竞态顺序（`RunId`/`_proc` 必须先于 `p.Start()` 和事件绑定） |
 
 > AI生成

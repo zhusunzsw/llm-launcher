@@ -684,7 +684,7 @@ public sealed partial class BenchForm : Form
 
     // ================= 日志 / 状态 / 线程 =================
 
-    private void OnEngineLine(string line) => _svc.OfferEngineLine(line);   // 后台线程，收集器自带锁
+    private void OnEngineLine(long runId, string line) => _svc.OfferEngineLine(line);   // 后台线程，收集器自带锁
 
     private void AppendLog(string line)
     {

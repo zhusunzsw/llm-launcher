@@ -178,8 +178,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 3. 拼确认框内容：`LaunchPlan.DisplayCommand` + `Environment` + **参数来源**（`ParamSourceFile` 或「无同名 .txt → 引擎默认参数」）
    + **显存预检** + **端口占用警告**。
 4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
-5. `_launch.Start(...)`：
-   - 成功 → `_benchRunGen++`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
+5. `_launch.Start(plan, ...)`：
+   - 成功 → `_benchRunGen = RunId`（旧测速窗口径作废）→ **定格 `_benchSnapshot`** → 状态「运行中」（绿）
      → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
@@ -218,9 +218,11 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 **防连点不用 `StopBtn.Enabled = false`**：WinForms 给禁用的 Flat 按钮画的是近黑文字
 （实测 `#070a0c` 压在 `#171b22` 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
 改用 `_stopping` 重入标志，让「停止」始终以 `#f85149` 可读（5.2:1）；未运行时点击是 no-op。
-`Stop()` 放 `Task.Run`（最多等 5 秒 taskkill），别冻住 UI。
+`StopAsync()` 在后台执行 taskkill/Kill 和有界等待。成功才显示「已停止」；失败保留进程、红点，
+并把错误显示给用户，允许再次停止。
 
-**停止后的状态灯**（`OnEngineExited(int code, bool userRequested)`）：引擎被 taskkill 杀掉时退出代码
+**停止后的状态灯**（`OnEngineExited(long runId, int code, bool userRequested)`）：先校验 `runId` 仍是当前
+`_benchRunGen`，旧会话退出直接丢弃。引擎被 taskkill 杀掉时退出代码
 同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场。
 判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
@@ -346,7 +348,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 > **ESC / 右上角 × 的坑**：`TaskDialogPage` **没有** `CancelButton` 属性，取消语义由 `AllowCancel = true` 接管，
 > 而它返回的是**静态** `TaskDialogButton.Cancel`（Text 恒为英文 `Cancel`），**不是**我们自己 new 的「取消」按钮。
 > 所以判定必须写成 `r == btnNone || r == TaskDialogButton.Cancel`，漏掉后者会让 ESC 静默无响应。
-引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`，用户未点名，保持原样）确认强制停止。
+引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`）确认强制停止。确认后先 `e.Cancel = true`，
+禁用主窗并在后台 `await StopAsync()`；成功才真正 `Close()`，失败则恢复窗口并显示错误。
 
 `ShowBalloon(title, body, icon = Info)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件与
 本窗的状态播报用；托盘被关了（真退出路径）就跳过。
@@ -414,7 +417,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 `Main(args)` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
 用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
 （格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
-全过打印 `selftest OK` 退出码 0；断言失败时静态构造的异常被包成
+全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、`LaunchPlan` 和
+`LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
 `TypeInitializationException`，剥出内层消息打印，退出码 1。
 WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 挂回调用方的终端。
 这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。

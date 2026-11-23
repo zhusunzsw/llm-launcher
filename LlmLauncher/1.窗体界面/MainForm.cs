@@ -28,8 +28,8 @@ public partial class MainForm : Form
     private readonly LogFile         _logFile = new();    // 引擎输出的磁盘副本（UI 只留 2000 行）
     private BenchForm? _benchForm;             // 测速窗口（非模态，单实例：重复点「测速」只是置前）
     private MonitorForm? _monitorForm;         // 性能面板（同上：非模态单实例，与引擎生命周期无关）
-    private int _benchRunGen;                  // 引擎启动代数：每次成功 Start 自增
-    private int _benchFormGen;                 // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
+    private long _benchRunGen;                 // 引擎启动代数：每次成功 Start 使用 RunId
+    private long _benchFormGen;                // 现测速窗创建时的启动代数；不一致 = 窗内口径已过期，须重建
 
     /// <summary>测速口径 = **启动那一刻**的引擎/模型/host/port 快照（null = 启动时没解析出 host/port，无法测速）。
     /// 不能在点「测速」时现读 _selEngine/_selModel：运行期两个下拉不禁用，改选后新建测速窗会把 B 的模型名
@@ -80,6 +80,8 @@ public partial class MainForm : Form
     private readonly List<int> _logView = new();
     private int _logFilter;                   // 0 全部 / 1 警告+错误 / 2 仅错误
     private bool _stopping;                   // 「停止」重入保护（替代 StopBtn.Enabled=false，原因见 OnStopClick）
+    private bool _shutdownInProgress;
+    private bool _closeApproved;
 
     // 配置/引擎类警告（缺 config.json、exe 找不到…）：常驻状态栏前缀 + ToolTip 全文。
     // 不能只写一次就走了 —— 后续任何 SetStatus 都会把它盖掉，用户再也看不到。
@@ -156,7 +158,7 @@ public partial class MainForm : Form
         _metricsTimer.Start();
 
         // 这两个事件在**后台线程**触发（见 docs/modules/launch.md），必须切回 UI 线程
-        _launch.LogLine += OnLogLine;
+        _launch.LogLine += OnEngineLogLine;
         _launch.Exited  += OnEngineExited;
 
         BenchBtn.Click += OnBenchClick;
@@ -264,7 +266,7 @@ public partial class MainForm : Form
     {
         // 普通关窗（点右上角 ×）：问一句「缩小到托盘还是退出」；
         // 从托盘菜单「退出」点过来（_trayExit）则直接走真退出流程。
-        if (!_trayExit && e.CloseReason == CloseReason.UserClosing)
+        if (!_closeApproved && !_trayExit && e.CloseReason == CloseReason.UserClosing)
         {
             // 三个动作各配一个说人话的按钮（MessageBox 的「是/否/取消」对不上语义，所以用 TaskDialog）。
             var btnTray = new TaskDialogButton("最小化");
@@ -287,11 +289,44 @@ public partial class MainForm : Form
             // 「退出」→ 继续往下走
         }
 
-        if (!_launch.IsRunning) return;
+        if (_closeApproved || !_launch.IsRunning) return;
         var r2 = MessageBox.Show("引擎仍在运行，退出将强制停止它。继续？", "确认退出",
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
         if (r2 != DialogResult.Yes) { e.Cancel = true; return; }
-        _launch.Stop();   // 不留孤儿进程（llama-server / ninfer-serve 会一直占显存）
+        e.Cancel = true;
+        BeginShutdown();
+    }
+
+    private async void BeginShutdown()
+    {
+        if (_shutdownInProgress) return;
+        _shutdownInProgress = true;
+        _stopping = true;
+        Enabled = false;
+        SetStatus("正在停止…", CWarn);
+        try
+        {
+            var result = await _launch.StopAsync();
+            if (!result.Success)
+            {
+                Enabled = true;
+                SetRunning();
+                SetDot(CErr);
+                SetStatus(result.Error ?? "停止失败", CErr);
+                MessageBox.Show(this, result.Error ?? "停止失败", "停止失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            _closeApproved = true;
+            Enabled = true;
+            Close();
+        }
+        finally
+        {
+            _shutdownInProgress = false;
+            _stopping = false;
+        }
     }
 
     // ---------------- 扫描 / 刷新 ----------------
@@ -627,8 +662,9 @@ public partial class MainForm : Form
             sb.AppendLine(string.Join(" ", _selEngine?.DefaultArgs ?? new List<string>()));
         }
 
-        // 模型环境变量（config.json「模型」节点，「环境变量」按钮编辑）——
-        // 与启动时注入 LauncherService 的是同一份（GetModelEnv），保证"看到的 = 执行的"。
+        // 模型环境变量（runtime-overrides.json 优先，旧 config.json「模型」节点兼容回退，
+        // 「环境变量」按钮编辑）——与启动时注入 LauncherService 的是同一份（GetModelEnv），
+        // 保证"看到的 = 执行的"。
         var env = _cfg.GetModelEnv(_selModel.Path);
         sb.AppendLine();
         sb.AppendLine(env.Count > 0 ? $"环境变量 ({env.Count}):" : "环境变量: （无，点「环境变量」添加）");
@@ -760,9 +796,10 @@ public partial class MainForm : Form
         SetDot(CWarn);   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
 
-        if (_launch.Start(plan, out var err))
+        var runId = _launch.Start(plan, out var err);
+        if (runId > 0)
         {
-            _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
+            _benchRunGen = runId;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
 
             // 测速口径定格在**启动这一瞬**：此后用户改下拉不再影响已跑起来的服务，
             // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
@@ -807,9 +844,17 @@ public partial class MainForm : Form
             SetStatus("正在停止…", CWarn);
 
             // Stop() 里等 taskkill 最多 5 秒 → 放后台，别冻住 UI
-            await Task.Run(() => _launch.Stop());
+            var result = await _launch.StopAsync();
 
             SetRunning();
+            if (!result.Success)
+            {
+                SetDot(CErr);
+                SetStatus(result.Error ?? "停止失败", CErr);
+                MessageBox.Show(this, result.Error ?? "停止失败", "停止失败",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             SetStatus("已停止");
             if (MainWindowOutOfSight) ShowBalloon("已停止", "引擎已停止，显存已释放");
         }
@@ -881,7 +926,7 @@ public partial class MainForm : Form
     /// <summary>启动后等待服务真正可连：端口能连上即算就绪。**只更新状态行，不改变任何可用性判定**——
     /// 两个引擎的健康端点未实测，探活失败不能当成启动失败（进程可能只是还在加载权重）。
     /// 代数比对保证：期间又启动了一代 / 已停止时，这条晚到的结论直接丢弃。</summary>
-    private async Task ProbeReadyAsync(string host, int port, int gen)
+    private async Task ProbeReadyAsync(string host, int port, long gen)
     {
         var addr = System.Net.IPAddress.TryParse(host, out var ip) ? ip : System.Net.IPAddress.Loopback;
         var ok   = false;
@@ -1431,6 +1476,12 @@ public partial class MainForm : Form
     private void Ui(Action action) => UiThread.Post(this, action);
 
     // ---------------- 日志 / 退出（**后台线程 → Ui()**）----------------
+    private void OnEngineLogLine(long runId, string line)
+    {
+        if (runId != _launch.CurrentRunId) return;
+        OnLogLine(line);
+    }
+
     private void OnLogLine(string line)
     {
         // 落盘留在**调用线程**（LauncherService 的后台线程）做：UI 线程不必等磁盘。
@@ -1724,8 +1775,9 @@ public partial class MainForm : Form
         }
     }
 
-    private void OnEngineExited(int code, bool userRequested) => Ui(() =>
+    private void OnEngineExited(long runId, int code, bool userRequested) => Ui(() =>
     {
+        if (runId != _benchRunGen) return;
         _benchSnapshot = null;   // 进程已退出：口径快照随之作废（下次启动重新定格）
         _runningModelDisplay = null;
         SetRunning();

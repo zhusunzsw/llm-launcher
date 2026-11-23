@@ -237,6 +237,15 @@ public sealed class ConfigService
                     Engine: kv.Key));
                 kv.Value.ModelParameterMode = "auto";
             }
+            if (kv.Value.ModelParameterMode is "flag" or "config" &&
+                string.IsNullOrWhiteSpace(kv.Value.ModelArgFlag))
+            {
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Config,
+                    $"引擎 {kv.Key}：模型参数模式 {kv.Value.ModelParameterMode} 缺少模型参数 flag，按 auto 继续",
+                    Engine: kv.Key));
+                kv.Value.ModelParameterMode = "auto";
+            }
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
             // T6 两个可选键：缺省保持旧行为（不排除辅助文件 / 按格式推断族）。
             kv.Value.AuxModelPrefix = (kv.Value.AuxModelPrefix ?? string.Empty).Trim();

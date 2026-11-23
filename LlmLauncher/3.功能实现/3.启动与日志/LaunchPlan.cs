@@ -73,7 +73,8 @@ public static class LaunchPlanBuilder
             Arguments = frozenArgs,
             Environment = FreezeEnv(env),
             DisplayCommand = engine.BinaryPath + " " + string.Join(" ", frozenArgs.Select(Quote)),
-            ParamSourceFile = param?.SourceFile ?? string.Empty,
+            ParamSourceFile = engine.Capabilities.ModelParameterMode == ModelParameterMode.ConfigFile
+                ? string.Empty : param?.SourceFile ?? string.Empty,
             Endpoint = LaunchProbe.FindHostPort(frozenArgs),
             ApiKey = LaunchProbe.FindApiKey(frozenArgs),
             Capabilities = engine.Capabilities,
@@ -86,11 +87,26 @@ public static class LaunchPlanBuilder
     {
         var args = new List<string>();
 
-        if (!string.IsNullOrWhiteSpace(engine.Capabilities.ModelArgFlag))
-            args.Add(engine.Capabilities.ModelArgFlag);
-        args.Add(model.Path);
+        var capabilities = engine.Capabilities;
+        switch (capabilities.ModelParameterMode)
+        {
+            case ModelParameterMode.Positional:
+                args.Add(model.Path);
+                break;
+            case ModelParameterMode.ConfigFile:
+                if (!string.IsNullOrWhiteSpace(capabilities.ModelArgFlag))
+                    args.Add(capabilities.ModelArgFlag);
+                args.Add(model.Path);
+                break;
+            default:
+                if (!string.IsNullOrWhiteSpace(capabilities.ModelArgFlag))
+                    args.Add(capabilities.ModelArgFlag);
+                args.Add(model.Path);
+                break;
+        }
 
-        if (param is { HasFile: true, Args.Count: > 0 })
+        if (capabilities.ModelParameterMode != ModelParameterMode.ConfigFile &&
+            param is { HasFile: true, Args.Count: > 0 })
             args.AddRange(param.Args);
         else
             args.AddRange(engine.DefaultArgs);
@@ -220,6 +236,25 @@ public static class LaunchPlanBuilder
         };
         var config = Build(configEngine, model, null, null);
         Check(config.Arguments.Take(2).SequenceEqual(new[] { "--config", model.Path }), "launch plan config flag");
+        var configWithTxt = Build(configEngine, model, param, null);
+        Check(!configWithTxt.Arguments.Contains("--host") && configWithTxt.ParamSourceFile.Length == 0,
+              "config mode ignores external txt params");
+        var forcedPositional = new Engine
+        {
+            Name = "forced-positional",
+            Display = "forced-positional",
+            ModelFormat = "ninfer",
+            BinaryPath = @"C:\selftest\ninfer.exe",
+            BinaryName = "ninfer",
+            DefaultArgs = Array.Empty<string>(),
+            Capabilities = EngineCapabilities.Create(
+                "ninfer", "--ignored", "ninfer", false, "none", true, "/", null, null,
+                modelParameterMode: "positional"),
+        };
+        var forcedPositionalPlan = Build(forcedPositional, model, null, null);
+        Check(forcedPositionalPlan.Arguments[0] == model.Path &&
+              !forcedPositionalPlan.Arguments.Contains("--ignored"),
+              "explicit positional mode ignores model flag");
         Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080) == "http://127.0.0.1:8080/",
               "web ui root path");
         Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080, "chat") == "http://127.0.0.1:8080/chat",

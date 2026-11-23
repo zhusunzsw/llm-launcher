@@ -629,7 +629,8 @@ public partial class MainForm : Form
         if (_selModel == null) return string.Empty;
         if (_selEngine is { ModelIsConfigFile: true }) return "配置内参数";
         if (PresetCb.Visible && PresetCb.SelectedIndex > 0 &&
-            PresetCb.SelectedItem is string tag)
+            PresetCb.SelectedItem is string tag &&
+            _presetPaths.TryGetValue(tag, out var path) && File.Exists(path))
             return tag;
         return _selModel.HasParamFile ? "默认" : "引擎默认";
     }

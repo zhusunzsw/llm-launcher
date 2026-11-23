@@ -11,9 +11,6 @@ public sealed class Param
     /// <summary>被重写的路径："旧 → 新"（UI 提示用）</summary>
     public List<string> Rewritten { get; init; } = new();
 
-    /// <summary>无法解析的绝对路径等警告（UI 提示用）</summary>
-    public List<string> Warnings { get; init; } = new();
-
     /// <summary>来源 .txt 绝对路径；无同名 .txt 时为空。
     /// **可写**（不是 init）：读取失败时要清空它，让 `HasFile` 变回 false、改用默认参数。</summary>
     public string SourceFile { get; set; } = string.Empty;

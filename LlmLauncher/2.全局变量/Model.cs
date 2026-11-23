@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 
 namespace LlmLauncher.Data;
+
+/// <summary>One named parameter tier stored next to a model as <c>model.tier.txt</c>.</summary>
+public sealed record ParamTier(string Tag, string Path);
 
 /// <summary>模型。</summary>
 public sealed class Model
@@ -17,14 +21,16 @@ public sealed class Model
     /// <summary>同名 .txt 的绝对路径（= 模型路径换扩展名为 .txt）；不存在则为空</summary>
     public string ParamPath { get; init; } = string.Empty;
 
+    /// <summary>Preset parameter files discovered by the same catalog scan.</summary>
+    public IReadOnlyList<ParamTier> Presets { get; init; } = Array.Empty<ParamTier>();
+
     public bool HasParamFile => !string.IsNullOrEmpty(ParamPath);
 
-    /// <summary>文件字节数（-1 = 没取到）。只在**选中**时才填：枚举阶段对整个模型目录做 stat，
-    /// 模型多时（几十上百 GB 权重躺在盘上）会让切引擎卡在 UI 线程。</summary>
-    public long SizeBytes { get; set; } = -1;
+    /// <summary>File size captured by the background catalog scan; -1 when unavailable.</summary>
+    public long SizeBytes { get; init; } = -1;
 
-    /// <summary>文件修改时间（<see cref="DateTime.MinValue"/> = 没取到）。同 <see cref="SizeBytes"/>，惰性填。</summary>
-    public DateTime Modified { get; set; } = DateTime.MinValue;
+    /// <summary>Last write time captured by the background catalog scan.</summary>
+    public DateTime Modified { get; init; } = DateTime.MinValue;
 
     /// <summary>「1.94 GB · 2026-08-14」；取不到则空串（参数卡里显示一行空白比显示 "0 B" 好）。</summary>
     public string SizeText

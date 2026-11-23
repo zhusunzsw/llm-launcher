@@ -101,9 +101,11 @@ static class Program
             RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
             Core.LaunchPlanBuilder.RunSelfTest();
             Core.ConfigService.RunSelfTest();
+            Core.CatalogService.RunSelfTest();
+            Core.ParamService.RunSelfTest();
             Core.EngineOutputHub.RunSelfTest();
             Core.LauncherService.RunSelfTest();
-            Console.WriteLine("selftest OK: LiveGenParser、配置状态、LaunchPlan、输出 Hub 与运行会话断言全部通过");
+            Console.WriteLine("selftest OK: LiveGenParser、配置状态、目录快照、参数诊断、LaunchPlan、输出 Hub 与运行会话断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)

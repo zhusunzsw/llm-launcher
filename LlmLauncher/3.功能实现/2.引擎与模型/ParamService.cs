@@ -7,6 +7,10 @@ using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
+public sealed record ParamReadResult(
+    Param Param,
+    IReadOnlyList<CatalogDiagnostic> Diagnostics);
+
 /// <summary>同名 .txt 读取 + 规范化。只读，绝不写回文件。</summary>
 public sealed class ParamService
 {
@@ -27,12 +31,13 @@ public sealed class ParamService
     /// <param name="engine">当前引擎：提供 exe 名（去掉首 token 的 exe 名）与 模型参数 flag</param>
     /// <param name="modelFormats">配置里全部「模型格式」（已归一化）：裸位置模型路径按此后缀集合剔除
     /// （T6：原先写死 .gguf/.ninfer，新格式如 .strata/.cyber 接不上）</param>
-    public Param Read(string paramPath, string modelRoot, string templateRoot, Engine engine,
-                     IReadOnlyCollection<string> modelFormats)
+    public ParamReadResult Read(string paramPath, string modelRoot, string templateRoot, Engine engine,
+                                IReadOnlyCollection<string> modelFormats)
     {
         var p = new Param();
+        var diagnostics = new List<CatalogDiagnostic>();
         if (string.IsNullOrWhiteSpace(paramPath) || !File.Exists(paramPath))
-            return p;                       // HasFile == false ⇒ 调用方改用引擎默认参数
+            return new ParamReadResult(p, diagnostics); // HasFile == false ⇒ 调用方改用引擎默认参数
 
         p.SourceFile = paramPath;
         try
@@ -48,16 +53,19 @@ public sealed class ParamService
 
             var args = StripEngineName(tokens, engine?.BinaryName);
             args = StripModelArgs(args, engine?.ModelArgFlag, modelFormats);
-            args = RewritePaths(args, modelRoot, templateRoot, p);
+            args = RewritePaths(args, modelRoot, templateRoot, p, diagnostics);
             p.Args.AddRange(args);
         }
         catch (Exception ex)
         {
-            p.Warnings.Add($"参数文件读取失败（已忽略该文件，改用引擎默认参数）：{ex.Message}");
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Parameter,
+                $"参数文件读取失败（已忽略该文件，改用引擎默认参数）：{ex.Message}",
+                paramPath));
             p.Args.Clear();
             p.SourceFile = string.Empty;    // 视作"无参数文件"，让默认参数生效
         }
-        return p;
+        return new ParamReadResult(p, diagnostics);
     }
 
     /// <summary>引号感知分词：双引号内（含空格）算一个 token，引号去掉；未闭合的引号取到行尾。</summary>
@@ -153,7 +161,8 @@ public sealed class ParamService
 
     /// <summary>把绝对路径重写到当前配置根目录（规则见 docs/reference/params.md 的「路径重写」）。</summary>
     private static List<string> RewritePaths(List<string> tokens, string modelRoot,
-                                             string templateRoot, Param param)
+                                             string templateRoot, Param param,
+                                             List<CatalogDiagnostic> diagnostics)
     {
         var res = new List<string>(tokens.Count);
         foreach (var tok in tokens)
@@ -171,7 +180,9 @@ public sealed class ParamService
 
             res.Add(tok);   // 尾匹配失败：存在就合法保留，不存在才警告
             if (LooksLikePath(tok) && !IsUrl(tok) && !File.Exists(tok) && !Directory.Exists(tok))
-                param.Warnings.Add($"路径无法解析（保持原样，启动可能失败）: {tok}");
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Parameter,
+                    $"路径无法解析（保持原样，启动可能失败）: {tok}", tok));
         }
         return res;
     }
@@ -212,5 +223,50 @@ public sealed class ParamService
             }
         }
         return null;
+    }
+
+    internal static void RunSelfTest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "llm-param-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+        }
+        catch
+        {
+            root = Path.Combine(AppContext.BaseDirectory,
+                                "llm-param-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+        }
+        try
+        {
+            var model = Path.Combine(root, "model.gguf");
+            var param = Path.ChangeExtension(model, ".txt");
+            var missing = Path.Combine(root, "missing-" + Guid.NewGuid().ToString("N") + ".bin");
+            File.WriteAllText(model, "model");
+            File.WriteAllText(param,
+                $"engine.exe -m old.gguf --host 127.0.0.1 --port 8080 --prompt-file \"{missing}\"");
+
+            var engine = new Engine
+            {
+                Name = "selftest",
+                BinaryName = "engine",
+                ModelArgFlag = "-m",
+            };
+            var result = new ParamService().Read(param, root, root, engine, new[] { "gguf" });
+            Check(result.Param.HasFile && result.Param.Args.Contains("--host"), "parameter tokens parsed");
+            Check(!result.Param.Args.Contains("old.gguf"), "old model token stripped");
+            Check(result.Diagnostics.Any(x => x.Kind == CatalogDiagnosticKind.Parameter),
+                  "parameter diagnostics returned");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("ParamService selftest failed: " + name);
     }
 }

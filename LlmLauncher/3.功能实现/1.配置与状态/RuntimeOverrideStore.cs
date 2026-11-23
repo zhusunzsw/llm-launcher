@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -36,6 +37,7 @@ internal sealed class RuntimeOverrideStore
     private readonly string _lockPath;
     private Dictionary<string, IReadOnlyDictionary<string, string>> _models =
         new(StringComparer.Ordinal);
+    private long _version;
 
     public string FilePath { get; }
 
@@ -45,21 +47,43 @@ internal sealed class RuntimeOverrideStore
         _lockPath = FilePath + ".lock";
     }
 
-    /// <summary>重新加载运行覆盖；失败时返回诊断并退化为空覆盖（旧 config「模型」节点仍可用）。</summary>
-    public string? Reload()
+    internal RuntimeOverrideSnapshot LoadSnapshot()
     {
         lock (_gate)
         {
+            var version = _version;
             try
             {
-                _models = BuildSnapshot(ReadDocument().Models);
-                return null;
+                var document = ReadDocument(out var fingerprint);
+                return new RuntimeOverrideSnapshot(
+                    BuildSnapshot(document.Models), null, version, fingerprint);
             }
             catch (Exception ex)
             {
-                _models = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
-                return $"runtime-overrides.json 读取/解析失败（已忽略运行覆盖，继续使用 config.json 旧「模型」节点）：{ex.Message}";
+                return new RuntimeOverrideSnapshot(
+                    new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal),
+                    $"runtime-overrides.json 读取/解析失败（已忽略运行覆盖，继续使用 config.json 旧「模型」节点）：{ex.Message}",
+                    version, FileFingerprint());
             }
+        }
+    }
+
+    internal bool TryApplySnapshot(RuntimeOverrideSnapshot snapshot, out string? warning)
+    {
+        lock (_gate)
+        {
+            if (snapshot.Version != _version ||
+                !string.Equals(snapshot.Fingerprint, FileFingerprint(), StringComparison.Ordinal))
+            {
+                warning = "运行覆盖在目录扫描期间已变更；本次刷新未提交，请重新扫描";
+                return false;
+            }
+
+            _models = new Dictionary<string, IReadOnlyDictionary<string, string>>(
+                snapshot.Models, StringComparer.Ordinal);
+            _version++;
+            warning = snapshot.Warning;
+            return true;
         }
     }
 
@@ -94,7 +118,7 @@ internal sealed class RuntimeOverrideStore
                 Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
                 using var processLock = AcquireProcessLock();
 
-                var document = ReadDocument();
+                var document = ReadDocument(out _);
                 document.Models ??= new Dictionary<string, ModelConfig>(StringComparer.Ordinal);
                 document.Models[modelKey] = new ModelConfig
                 {
@@ -106,6 +130,7 @@ internal sealed class RuntimeOverrideStore
 
                 WriteAtomically(JsonSerializer.Serialize(document, WriteOptions));
                 _models = BuildSnapshot(document.Models);
+                _version++;
                 return true;
             }
             catch (Exception ex)
@@ -116,13 +141,18 @@ internal sealed class RuntimeOverrideStore
         }
     }
 
-    private RuntimeOverridesDocument ReadDocument()
+    private RuntimeOverridesDocument ReadDocument(out string fingerprint)
     {
-        if (!File.Exists(FilePath)) return new RuntimeOverridesDocument();
+        if (!File.Exists(FilePath))
+        {
+            fingerprint = "<missing>";
+            return new RuntimeOverridesDocument();
+        }
 
+        var bytes = File.ReadAllBytes(FilePath);
+        fingerprint = Convert.ToHexString(SHA256.HashData(bytes));
         string json;
-        using (var stream = new FileStream(
-                   FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var stream = new MemoryStream(bytes, writable: false))
         using (var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true))
         {
             json = reader.ReadToEnd();
@@ -155,6 +185,19 @@ internal sealed class RuntimeOverrideStore
 
         document.Models ??= new Dictionary<string, ModelConfig>(StringComparer.Ordinal);
         return document;
+    }
+
+    private string FileFingerprint()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return "<missing>";
+            return Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(FilePath)));
+        }
+        catch
+        {
+            return "<unreadable>";
+        }
     }
 
     private static Dictionary<string, IReadOnlyDictionary<string, string>> BuildSnapshot(
@@ -238,3 +281,9 @@ internal sealed class RuntimeOverrideStore
         public Dictionary<string, ModelConfig>? Models { get; set; }
     }
 }
+
+internal sealed record RuntimeOverrideSnapshot(
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Models,
+    string? Warning,
+    long Version,
+    string Fingerprint);

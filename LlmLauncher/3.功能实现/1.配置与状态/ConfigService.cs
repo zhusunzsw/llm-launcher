@@ -47,6 +47,7 @@ public sealed class EngineConfig
     [JsonPropertyName("模型格式")] public string ModelFormat { get; set; } = string.Empty;   // gguf / ninfer
     [JsonPropertyName("exe名")]    public string ExeName { get; set; } = string.Empty;       // 搜索用：llama-server.exe
     [JsonPropertyName("exe路径")]  public string ExePath { get; set; } = string.Empty;       // 显式指定优先；可空
+    [JsonIgnore] public bool ExePathInvalid { get; set; }
     [JsonPropertyName("模型参数")] public string ModelArgFlag { get; set; } = string.Empty;  // "-m" 或 ""（位置参数）
     [JsonPropertyName("默认参数")] public List<string> DefaultArgs { get; set; } = new();
     /// <summary>辅助模型前缀（如 "mmproj-"）：模型枚举排除此前缀的文件。可空，空 = 不排除。</summary>
@@ -55,10 +56,30 @@ public sealed class EngineConfig
     [JsonPropertyName("日志族")] public string LogFamily { get; set; } = string.Empty;
 }
 
+public sealed record ConfigLoadSnapshot(
+    Config Config,
+    IReadOnlyList<CatalogDiagnostic> Diagnostics)
+{
+    internal RuntimeOverrideSnapshot? RuntimeOverrides { get; init; }
+}
+
+public sealed record ModelEnvReadResult(
+    IReadOnlyDictionary<string, string> Environment,
+    IReadOnlyList<CatalogDiagnostic> Diagnostics);
+
+public sealed record ModelEnvSaveResult(
+    bool Success,
+    IReadOnlyList<CatalogDiagnostic> Diagnostics,
+    CatalogDiagnostic? MigrationNotice = null);
+
+public sealed record ConfigApplyResult(
+    bool Applied,
+    CatalogDiagnostic? Diagnostic = null);
+
 /// <summary>config.json 的只读加载，以及独立 runtime-overrides.json 的模型环境变量读写。
 /// <para><b>线程约定</b>：<see cref="Current"/> 以引用整体替换；配置重载、环境变量读写与运行覆盖
-/// 的读-改-写共用一把进程内锁，运行覆盖文件另用锁文件串行化跨进程写入。Warnings 仍按 UI 侧
-/// 单线程读取约定展示。</para></summary>
+/// 的读-改-写共用一把进程内锁，运行覆盖文件另用锁文件串行化跨进程写入。诊断随操作结果返回，
+/// 不再保存在服务字段里。</para></summary>
 public sealed class ConfigService
 {
     private readonly object _gate = new();
@@ -76,9 +97,6 @@ public sealed class ConfigService
 
     /// <summary>读取结果（读失败时是空配置 + Warnings，不抛异常）</summary>
     public Config Current { get; private set; } = new();
-
-    /// <summary>配置缺失 / 解析失败等警告（UI 提示用）</summary>
-    public List<string> Warnings { get; } = new();
 
     public string ConfigPath => Path.Combine(AppRoot, "config.json");
 
@@ -108,20 +126,54 @@ public sealed class ConfigService
     /// <summary>重新读取 config.json（刷新按钮调用）；清空旧警告后再加载。</summary>
     public void Reload()
     {
+        var snapshot = LoadSnapshot();
+        ApplySnapshot(snapshot);
+    }
+
+    /// <summary>Reads config without publishing it; runtime overrides reload only at apply time.</summary>
+    public ConfigLoadSnapshot LoadSnapshot()
+    {
         lock (_gate)
         {
-            Warnings.Clear();
-            Current = Load();
-            var runtimeWarning = _runtimeOverrides.Reload();
-            if (runtimeWarning != null) Warnings.Add(runtimeWarning);
+            var diagnostics = new List<CatalogDiagnostic>();
+            var config = Load(diagnostics);
+            return new ConfigLoadSnapshot(config, diagnostics.ToArray())
+            {
+                RuntimeOverrides = _runtimeOverrides.LoadSnapshot(),
+            };
         }
     }
 
-    private Config Load()
+    /// <summary>Publishes config and its candidate runtime overrides atomically for readers.</summary>
+    public ConfigApplyResult ApplySnapshot(ConfigLoadSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            CatalogDiagnostic? diagnostic = null;
+            if (snapshot.RuntimeOverrides != null)
+            {
+                if (!_runtimeOverrides.TryApplySnapshot(snapshot.RuntimeOverrides, out var warning))
+                {
+                    diagnostic = new CatalogDiagnostic(
+                        CatalogDiagnosticKind.Config,
+                        warning ?? "运行覆盖候选已失效，本次刷新未提交");
+                    return new ConfigApplyResult(false, diagnostic);
+                }
+                if (!string.IsNullOrWhiteSpace(warning))
+                    diagnostic = new CatalogDiagnostic(CatalogDiagnosticKind.Config, warning);
+            }
+
+            Current = snapshot.Config;
+            return new ConfigApplyResult(true, diagnostic);
+        }
+    }
+
+    private Config Load(List<CatalogDiagnostic> diagnostics)
     {
         if (!File.Exists(ConfigPath))
         {
-            Warnings.Add($"未找到配置文件：{ConfigPath}");
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"未找到配置文件：{ConfigPath}", ConfigPath));
             return new Config();
         }
 
@@ -132,27 +184,29 @@ public sealed class ConfigService
         }
         catch (Exception ex)
         {
-            Warnings.Add($"config.json 解析失败（已按空配置继续）：{ex.Message}");
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"config.json 解析失败（已按空配置继续）：{ex.Message}", ConfigPath));
             return new Config();
         }
 
         try
         {
-            NormalizeConfig(cfg);
+            NormalizeConfig(cfg, diagnostics);
         }
         catch (Exception ex)
         {
-            Warnings.Add($"config.json 归一化失败（已按空配置继续）：{ex.Message}");
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"config.json 归一化失败（已按空配置继续）：{ex.Message}", ConfigPath));
             return new Config();
         }
         return cfg;
     }
 
-    private void NormalizeConfig(Config cfg)
+    private void NormalizeConfig(Config cfg, List<CatalogDiagnostic> diagnostics)
     {
-        cfg.EngineDir   = ResolveWithWarning("引擎目录", cfg.EngineDir);
-        cfg.ModelDir    = ResolveWithWarning("模型目录", cfg.ModelDir);
-        cfg.TemplateDir = ResolveWithWarning("模板目录", cfg.TemplateDir);
+        cfg.EngineDir   = ResolveWithDiagnostic("引擎目录", cfg.EngineDir, diagnostics);
+        cfg.ModelDir    = ResolveWithDiagnostic("模型目录", cfg.ModelDir, diagnostics);
+        cfg.TemplateDir = ResolveWithDiagnostic("模板目录", cfg.TemplateDir, diagnostics);
 
         // null 节点兜底：JSON 显式写 null 会把属性置 null（绕过默认值），
         // 否则下游 foreach / AddRange 抛 NReferenceException/ArgumentNullException。
@@ -160,7 +214,10 @@ public sealed class ConfigService
         foreach (var kv in cfg.Engines)
         {
             if (kv.Value == null) continue;              // {"引擎":{"x":null}} 不崩
-            kv.Value.ExePath     = ResolveWithWarning($"引擎 {kv.Key} 的 exe路径", kv.Value.ExePath);
+            var hadExplicitPath = !string.IsNullOrWhiteSpace(kv.Value.ExePath);
+            kv.Value.ExePath = ResolveWithDiagnostic(
+                $"引擎 {kv.Key} 的 exe路径", kv.Value.ExePath, diagnostics, out var invalidPath);
+            kv.Value.ExePathInvalid = hadExplicitPath && invalidPath;
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
             // T6 两个可选键：缺省保持旧行为（不排除辅助文件 / 按格式推断族）。
@@ -169,7 +226,10 @@ public sealed class ConfigService
             if (kv.Value.LogFamily.Length > 0 &&
                 kv.Value.LogFamily is not ("llama" or "ninfer" or "strata"))
             {
-                Warnings.Add($"引擎 {kv.Key}：日志族 \"{kv.Value.LogFamily}\" 不是 llama/ninfer/strata，按缺省（按模型格式推断）继续");
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Config,
+                    $"引擎 {kv.Key}：日志族 \"{kv.Value.LogFamily}\" 不是 llama/ninfer/strata，按缺省（按模型格式推断）继续",
+                    Engine: kv.Key));
                 kv.Value.LogFamily = string.Empty;
             }
         }
@@ -184,18 +244,28 @@ public sealed class ConfigService
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
     }
 
-    private string ResolveWithWarning(string label, string value)
+    private string ResolveWithDiagnostic(
+        string label, string value, List<CatalogDiagnostic> diagnostics,
+        out bool invalid)
     {
+        invalid = false;
         try
         {
             return Resolve(value);
         }
         catch (Exception ex)
         {
-            Warnings.Add($"config.json 的「{label}」路径无效（已按空值继续）：{ex.Message}");
+            invalid = true;
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config,
+                $"config.json 的「{label}」路径无效（已按空值继续）：{ex.Message}"));
             return string.Empty;
         }
     }
+
+    private string ResolveWithDiagnostic(
+        string label, string value, List<CatalogDiagnostic> diagnostics) =>
+        ResolveWithDiagnostic(label, value, diagnostics, out _);
 
     /// <summary>"gguf" / ".GGUF" → "gguf"；空串保持空。</summary>
     public static string Normalize(string format) =>
@@ -218,7 +288,7 @@ public sealed class ConfigService
 
     /// <summary>读某模型配置的环境变量。runtime-overrides.json 中存在的键优先（空对象也优先），
     /// 未覆盖时只读兼容 config.json 旧「模型」节点；都未配置 → 空字典。</summary>
-    public IReadOnlyDictionary<string, string> GetModelEnv(string modelPath)
+    public ModelEnvReadResult ReadModelEnv(string modelPath)
     {
         lock (_gate)
         {
@@ -227,24 +297,30 @@ public sealed class ConfigService
                 var cfg = Current;
                 var key = ModelKey(cfg.ModelDir, modelPath);
                 if (_runtimeOverrides.TryGetModelEnv(key, out var runtimeEnv))
-                    return runtimeEnv;
+                    return new ModelEnvReadResult(runtimeEnv, Array.Empty<CatalogDiagnostic>());
 
                 if (cfg.Models.TryGetValue(key, out var mc) &&
                     mc?.EnvVars is { Count: > 0 })
-                    return mc.EnvVars;
-                return EmptyEnv;
+                    return new ModelEnvReadResult(mc.EnvVars, Array.Empty<CatalogDiagnostic>());
+                return new ModelEnvReadResult(EmptyEnv, Array.Empty<CatalogDiagnostic>());
             }
             catch (Exception ex)
             {
-                Warnings.Add($"读取模型环境变量失败（已按空值继续）：{ex.Message}");
-                return EmptyEnv;
+                return new ModelEnvReadResult(
+                    EmptyEnv,
+                    new[]
+                    {
+                        new CatalogDiagnostic(
+                            CatalogDiagnosticKind.Config,
+                            $"读取模型环境变量失败（已按空值继续）：{ex.Message}"),
+                    });
             }
         }
     }
 
     /// <summary>把模型环境变量原子写入 runtime-overrides.json；config.json 永不改写。
     /// env 为空 → 保留空覆盖节点，用来屏蔽旧 config 中该模型的环境变量。</summary>
-    public bool SaveModelEnv(string modelPath, IReadOnlyDictionary<string, string> env)
+    public ModelEnvSaveResult SaveModelEnv(string modelPath, IReadOnlyDictionary<string, string> env)
     {
         lock (_gate)
         {
@@ -257,22 +333,38 @@ public sealed class ConfigService
 
                 if (!_runtimeOverrides.SaveModelEnv(key, env, out var error))
                 {
-                    Warnings.Add($"runtime-overrides.json 写入失败：{error}");
-                    return false;
+                    return new ModelEnvSaveResult(
+                        false,
+                        new[]
+                        {
+                            new CatalogDiagnostic(
+                                CatalogDiagnosticKind.Config,
+                                $"runtime-overrides.json 写入失败：{error}"),
+                        });
                 }
 
+                CatalogDiagnostic? migration = null;
                 if (!_legacyMigrationNoticeAdded && hasLegacyEnv)
                 {
-                    Warnings.Add("环境变量已改存 runtime-overrides.json；config.json 旧「模型」节点仍保留，"
-                                 + "但今后不再自动更新。");
+                    migration = new CatalogDiagnostic(
+                        CatalogDiagnosticKind.Config,
+                        "环境变量已改存 runtime-overrides.json；config.json 旧「模型」节点仍保留，"
+                        + "但今后不再自动更新。");
                     _legacyMigrationNoticeAdded = true;
                 }
-                return true;
+                return new ModelEnvSaveResult(
+                    true, Array.Empty<CatalogDiagnostic>(), migration);
             }
             catch (Exception ex)
             {
-                Warnings.Add($"runtime-overrides.json 写入失败：{ex.Message}");
-                return false;
+                return new ModelEnvSaveResult(
+                    false,
+                    new[]
+                    {
+                        new CatalogDiagnostic(
+                            CatalogDiagnosticKind.Config,
+                            $"runtime-overrides.json 写入失败：{ex.Message}"),
+                    });
             }
         }
     }
@@ -313,28 +405,41 @@ public sealed class ConfigService
             var before = File.ReadAllBytes(configPath);
 
             var svc = new ConfigService(root);
-            var legacy = svc.GetModelEnv(modelPath);
+            var legacy = svc.ReadModelEnv(modelPath).Environment;
             Check(legacy.TryGetValue("LEGACY", out var old) && old == "old", "legacy env fallback");
 
             Check(svc.SaveModelEnv(modelPath,
-                new Dictionary<string, string> { ["NEW"] = "1" }), "runtime override save");
+                new Dictionary<string, string> { ["NEW"] = "1" }).Success, "runtime override save");
             Check(File.ReadAllBytes(configPath).SequenceEqual(before), "config stays byte-identical");
-            var runtime = svc.GetModelEnv(modelPath);
+            var runtime = svc.ReadModelEnv(modelPath).Environment;
             Check(runtime.TryGetValue("NEW", out var value) && value == "1", "runtime override priority");
             Check(!runtime.ContainsKey("LEGACY"), "runtime override replaces legacy group");
 
-            Check(svc.SaveModelEnv(modelPath, new Dictionary<string, string>()), "empty override save");
-            Check(svc.GetModelEnv(modelPath).Count == 0, "empty override masks legacy");
+            Check(svc.SaveModelEnv(modelPath, new Dictionary<string, string>()).Success,
+                  "empty override save");
+            Check(svc.ReadModelEnv(modelPath).Environment.Count == 0, "empty override masks legacy");
             Check(File.Exists(svc.RuntimeOverridesPath + ".bak"), "runtime override backup");
             Check(File.ReadAllBytes(configPath).SequenceEqual(before), "config unchanged after empty override");
+
+            var staleCandidate = svc.LoadSnapshot();
+            Check(svc.SaveModelEnv(modelPath,
+                new Dictionary<string, string> { ["LATEST"] = "yes" }).Success,
+                "latest runtime override saved");
+            var staleApply = svc.ApplySnapshot(staleCandidate);
+            Check(!staleApply.Applied &&
+                  staleApply.Diagnostic is { Kind: CatalogDiagnosticKind.Config },
+                  "stale runtime candidate rejected");
+            Check(svc.ReadModelEnv(modelPath).Environment.TryGetValue("LATEST", out var latest) &&
+                  latest == "yes", "latest runtime override retained");
 
             const string broken = "{ broken json";
             File.WriteAllText(svc.RuntimeOverridesPath, broken);
             var corrupt = new ConfigService(root);
-            Check(corrupt.GetModelEnv(modelPath).TryGetValue("LEGACY", out var fallback) && fallback == "old",
+            Check(corrupt.ReadModelEnv(modelPath).Environment.TryGetValue("LEGACY", out var fallback) &&
+                  fallback == "old",
                   "corrupt override falls back to legacy");
             Check(!corrupt.SaveModelEnv(modelPath,
-                new Dictionary<string, string> { ["SHOULD_NOT_WRITE"] = "1" }),
+                new Dictionary<string, string> { ["SHOULD_NOT_WRITE"] = "1" }).Success,
                   "corrupt override refuses overwrite");
             Check(File.ReadAllText(svc.RuntimeOverridesPath) == broken, "corrupt override preserved");
         }

@@ -21,8 +21,7 @@ public partial class MainForm : Form
     private const int LogTrimChunk  = 200;    // 一次多裁几行，摊还掉 RichTextBox 前部删除的搬移成本
 
     private readonly ConfigService   _cfg    = new();     // 路径基准 = AppContext.BaseDirectory
-    private readonly EngineService   _eng    = new();
-    private readonly ModelService    _mod    = new();
+    private readonly CatalogService  _catalogService = new();
     private readonly ParamService    _ps     = new();
     private readonly LauncherService _launch = new();
     private readonly UiState         _ui;                 // 上次的引擎/模型选择（跨重启）
@@ -39,15 +38,21 @@ public partial class MainForm : Form
 
     private List<Engine> _engines = new();
     private List<Model>  _models  = new();
+    private CatalogSnapshot? _catalog;
+    private long _scanGeneration;
+    private CancellationTokenSource? _scanCts;
     private Engine? _selEngine;
     private Model?  _selModel;
     private Param?  _selParam;
+    private IReadOnlyList<CatalogDiagnostic> _paramDiagnostics = Array.Empty<CatalogDiagnostic>();
+    private IReadOnlyDictionary<string, string> _selectedEnv = new Dictionary<string, string>();
+    private IReadOnlyList<CatalogDiagnostic> _envDiagnostics = Array.Empty<CatalogDiagnostic>();
     // ---------------- 参数档（同一模型的几套 .txt）----------------
     // 默认档 = 模型同名 .txt（Model.ParamPath）；预设档 = 同目录 `模型名.档名.txt`。
     // 参数文件仍然只读：这里只是「选读哪一个」，不提供任何写回。
     private readonly List<string> _presetTags = new();                      // 当前模型的预设档名（已排序）
     private readonly Dictionary<string, string> _presetPaths = new();        // 档名 → .txt 绝对路径
-    private readonly Dictionary<string, string> _presetPick = new();         // 模型路径 → 选中的档（空串 = 默认档）
+    private readonly Dictionary<string, string> _presetPick = new();         // 模型相对键 → 选中的档文件（空串 = 默认）
     private bool _presetFilling;                                            // 下拉回填中，别把回填当用户操作
 
     // ---------------- 运行指标条（日志标题下方一条）----------------
@@ -102,7 +107,7 @@ public partial class MainForm : Form
         PresetCb.SelectedIndexChanged += (_, _) =>
         {
             if (_presetFilling || _selModel == null) return;
-            _presetPick[_selModel.Path] = CurrentParamPath();   // 记住本会话的选择，切回来还在
+            _presetPick[CurrentModelKey] = CurrentParamPath();   // 记住本会话的选择，切回来还在
             ReloadParam();
         };
         RecentBtn.Click               += OnRecentClick;
@@ -243,6 +248,8 @@ public partial class MainForm : Form
 
         // _launch / 两个 Timer 都活到窗体销毁。Dispose(bool) 已被 Designer 占用（只
         // Dispose components），所以在这里一并收口，否则是句柄与进程对象的泄漏。
+        try { _scanCts?.Cancel(); }
+        catch (ObjectDisposedException) { }
         _logTimer.Stop();
         _metricsTimer.Stop();
         _launch.Dispose();            // 内部 => Stop()：顺带兜底不留占显存的孤儿进程
@@ -325,16 +332,76 @@ public partial class MainForm : Form
     }
 
     // ---------------- 扫描 / 刷新 ----------------
-    private void RefreshAll()
+    private async void RefreshAll()
     {
-        // 重扫前记住当前选择（用引擎名 / 模型全路径，而不是下拉索引——重扫后顺序可能变），
+        var cts = new CancellationTokenSource();
+        var previous = _scanCts;
+        _scanCts = cts;
+        try { previous?.Cancel(); }
+        catch (ObjectDisposedException) { }
+        var generation = ++_scanGeneration;
+        RefreshBtn.Text = "扫描中…";
+
+        // 重扫前记住当前选择（用引擎名 / 模型相对键，而不是下拉索引——重扫后顺序或模型根可能变），
         // 重扫后尽量回填。否则用户每点一次「重新扫描」都得把引擎和模型重选一遍。
         // 首次进窗口时没有当前选择，退回上次运行记住的那一组（_ui），重启即自动就位。
         var prevEngineName = _selEngine?.Name ?? NullIfEmpty(_ui.Engine);
-        var prevModelPath  = _selModel?.Path  ?? PathFromModelKey(_ui.Model);
+        var prevModelKey = _selEngine != null && _selModel != null
+            ? ConfigService.ModelKey(CatalogModelDir, _selModel.Path)
+            : NullIfEmpty(_ui.Model);
+        SetStatus("正在扫描引擎与模型…", CWarn);
 
-        _cfg.Reload();   // 刷新 = 重读 config.json（见 docs/reference/config.md），再重扫引擎目录
-        _engines = _eng.GetEngines(_cfg.Current);
+        try
+        {
+            // Load + discovery run off the UI path; only the newest complete snapshot is published.
+            var loaded = await Task.Run(() =>
+            {
+                cts.Token.ThrowIfCancellationRequested();
+                var configSnapshot = _cfg.LoadSnapshot();
+                cts.Token.ThrowIfCancellationRequested();
+                var catalog = _catalogService.Scan(
+                    configSnapshot.Config, generation, configSnapshot.Diagnostics, cts.Token);
+                return (configSnapshot, catalog);
+            }, cts.Token).ConfigureAwait(true);
+
+            if (IsDisposed || generation != _scanGeneration || cts.IsCancellationRequested) return;
+            var applyResult = _cfg.ApplySnapshot(loaded.configSnapshot);
+            if (!applyResult.Applied)
+            {
+                SetStatus(applyResult.Diagnostic?.Message ?? "刷新未提交，请重新扫描", CWarn);
+                return;
+            }
+            var currentModelKey = _selEngine != null && _selModel != null
+                ? ConfigService.ModelKey(CatalogModelDir, _selModel.Path)
+                : null;
+            ApplyCatalog(loaded.catalog,
+                         _selEngine?.Name ?? prevEngineName,
+                         currentModelKey ?? prevModelKey,
+                         applyResult.Diagnostic);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && generation == _scanGeneration)
+                SetStatus("扫描失败，仍保留原列表：" + ex.Message, CErr);
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_scanCts, cts))
+            {
+                _scanCts = null;
+                if (!IsDisposed && generation == _scanGeneration)
+                    RefreshBtn.Text = "重新扫描";
+            }
+        }
+    }
+
+    private void ApplyCatalog(CatalogSnapshot snapshot, string? prevEngineName, string? prevModelKey,
+                              CatalogDiagnostic? runtimeWarning)
+    {
+        _catalog = snapshot;
+        _engines = snapshot.Engines.ToList();
 
         EngineCb.Items.Clear();
         foreach (var en in _engines) EngineCb.Items.Add(en.Display);
@@ -343,18 +410,16 @@ public partial class MainForm : Form
 
         _models = new List<Model>();
         ModelCards.Clear();
+        ModelCards.EmptyText = "还没选择引擎 —— 用上面「引擎」下拉挑一个";
         _selEngine = null; _selModel = null; _selParam = null;
         ShowParamEmpty();
 
-        var warn = new List<string>();
-        warn.AddRange(_cfg.Warnings);      // 缺 config.json / 解析失败
-        warn.AddRange(_eng.Warnings);      // exe 找不到 / 命中多个
-        warn.AddRange(_mod.Warnings);      // 模型目录扫不动（不再静默）
-        if (_engines.Count == 0) warn.Add("未检测到任何可用引擎，请检查 config.json 的「引擎」节点。");
+        var warn = snapshot.Diagnostics.Select(x => x.Message).ToList();
+        if (runtimeWarning != null) warn.Add(runtimeWarning.Message);
 
         // 回填放在写状态**之前**：回填会经 OnEngineChanged / OnModelChanged 级联，而它们
         // 各自会写自己的状态文案；警告存成常驻字段（见 SetStatus），不会被后续文案盖掉。
-        RestoreSelection(prevEngineName, prevModelPath);
+        RestoreSelection(prevEngineName, prevModelKey);
 
         _warnCount    = warn.Count;
         _cfgWarnText  = string.Join("\n", warn);
@@ -365,7 +430,7 @@ public partial class MainForm : Form
 
     /// <summary>重扫后按名字回填原选择。逐级赋 SelectedIndex，让既有的
     /// OnEngineChanged / OnModelChanged 照常级联刷新模型列表与参数卡，不另写一份逻辑。</summary>
-    private void RestoreSelection(string? engineName, string? modelPath)
+    private void RestoreSelection(string? engineName, string? modelKey)
     {
         if (engineName == null) return;
 
@@ -373,23 +438,21 @@ public partial class MainForm : Form
         if (ei < 0) return;                     // 该引擎已从 config.json 拿掉 → 保持未选
         EngineCb.SelectedIndex = ei;            // → OnEngineChanged：填 _models 与卡片条
 
-        if (modelPath == null) return;
+        if (modelKey == null) return;
 
-        var mi = _models.FindIndex(m => m.Path == modelPath);
+        var mi = _models.FindIndex(m =>
+            string.Equals(ConfigService.ModelKey(CatalogModelDir, m.Path), modelKey,
+                          StringComparison.OrdinalIgnoreCase));
         if (mi < 0) return;                     // 模型文件已不在 → 停在引擎级
         ModelCards.SelectedIndex = mi;          // → OnModelChanged：读参数、刷参数卡
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 
-    /// <summary>ui-state.json 里的「模型」是相对 模型目录 的键；还原成绝对路径，文件已不在则返回 null。
-    /// 键是按 <see cref="ConfigService.ModelKey"/> 存的，所以换了模型根目录也仍然命中。</summary>
-    private string? PathFromModelKey(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key)) return null;
-        var full = Path.Combine(_cfg.Current.ModelDir, key.Replace('/', Path.DirectorySeparatorChar));
-        return File.Exists(full) ? full : null;
-    }
+    private string CatalogModelDir => _catalog?.ModelDir ?? _cfg.Current.ModelDir;
+    private string CatalogTemplateDir => _catalog?.TemplateDir ?? _cfg.Current.TemplateDir;
+    private string CurrentModelKey =>
+        _selModel == null ? string.Empty : ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
 
     // ---------------- 最近使用（引擎 + 模型 + 参数档） ----------------
 
@@ -400,7 +463,7 @@ public partial class MainForm : Form
         if (_selEngine == null || _selModel == null) return;
         var preset = PresetCb.Visible && PresetCb.SelectedIndex > 0 && PresetCb.SelectedItem is string tag
             ? tag : string.Empty;
-        var key = ConfigService.ModelKey(_cfg.Current.ModelDir, _selModel.Path);
+        var key = ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
 
         _ui.Recents.RemoveAll(r => r.Engine == _selEngine.Name && r.Model == key && r.Preset == preset);
         _ui.Recents.Insert(0, new UiState.Recent { Engine = _selEngine.Name, Model = key, Preset = preset });
@@ -419,7 +482,11 @@ public partial class MainForm : Form
         foreach (var r in _ui.Recents)
         {
             var engine = _engines.Find(en => en.Name == r.Engine);
-            var modelPath = PathFromModelKey(r.Model);
+            var model = engine == null || _catalog == null
+                ? null
+                : _catalog.ModelsFor(engine.Name).FirstOrDefault(m =>
+                    string.Equals(ConfigService.ModelKey(CatalogModelDir, m.Path), r.Model,
+                                  StringComparison.OrdinalIgnoreCase));
 
             var item = new ToolStripMenuItem();
             if (engine == null)
@@ -427,17 +494,17 @@ public partial class MainForm : Form
                 item.Text = $"{r.Engine} · （引擎已不在配置里）";
                 item.Enabled = false;
             }
-            else if (modelPath == null)
+            else if (model == null)
             {
                 item.Text = $"{engine.Display} · {r.Model}（模型文件已不在）";
                 item.Enabled = false;
             }
             else
             {
-                item.Text = engine.Display + " · " + Path.GetFileNameWithoutExtension(modelPath)
+                item.Text = engine.Display + " · " + Path.GetFileNameWithoutExtension(model.Path)
                           + (r.Preset.Length > 0 ? " · " + r.Preset : string.Empty);
                 var pick = r;                       // 闭包捕获：循环变量在 C# 里已是每轮新变量，这里显式取一份更清楚
-                item.Click += (_, _) => ApplyRecent(pick, modelPath);
+                item.Click += (_, _) => ApplyRecent(pick);
             }
             _recentMenu.Items.Add(item);
         }
@@ -447,14 +514,14 @@ public partial class MainForm : Form
 
     /// <summary>切到记录里的组合：先走既有的 RestoreSelection（会级联刷模型列表与参数卡），再补参数档。
     /// 档文件后来被删了 → 回落到默认档，而不是报错。</summary>
-    private void ApplyRecent(UiState.Recent r, string modelPath)
+    private void ApplyRecent(UiState.Recent r)
     {
-        RestoreSelection(r.Engine, modelPath);
+        RestoreSelection(r.Engine, r.Model);
         if (_selModel == null) return;
 
         var idx = r.Preset.Length == 0 ? 0 : _presetTags.IndexOf(r.Preset) + 1;   // 0 = 默认档
         if (idx < 0 || idx >= PresetCb.Items.Count) idx = 0;
-        _presetPick[_selModel.Path] = string.Empty;   // 以这条记录为准，覆盖该模型上次的会话记忆
+        _presetPick[CurrentModelKey] = string.Empty;   // 以这条记录为准，覆盖该模型上次的会话记忆
         PresetCb.SelectedIndex = idx;                 // → SelectedIndexChanged：写 _presetPick + ReloadParam
 
         SetStatus($"已切到「{_selModel.Display}」" + (idx > 0 ? $" · 参数档 {r.Preset}" : string.Empty), DimC);
@@ -470,7 +537,7 @@ public partial class MainForm : Form
 
         _models = _selEngine == null
             ? new List<Model>()
-            : _mod.GetModels(_cfg.Current.ModelDir, _selEngine);   // 传整个 Engine，不硬编码格式
+            : (_catalog?.ModelsFor(_selEngine.Name) ?? Array.Empty<Model>()).ToList();
 
         // 换引擎 = 换一整套模型：不保留旧选中（旧的属于另一个引擎，留着只会指错）。
         ModelCards.SetCards(_models.Select(BuildCard));
@@ -495,7 +562,7 @@ public partial class MainForm : Form
     {
         _selModel = ModelCards.SelectedIndex >= 0 ? _models[ModelCards.SelectedIndex] : null;
 
-        // 文件元信息（大小/修改时间）已在 BuildCard 建卡时取过并回填 _selModel —— 这里不再 stat。
+        // 文件元信息与参数档都由 CatalogSnapshot 后台扫描完成，这里不再访问模型目录。
 
         FillPresets();                       // 换模型 = 换一整套档位，必须在读参数之前
         ReloadParam();
@@ -505,7 +572,7 @@ public partial class MainForm : Form
         if (_selEngine != null && _selModel != null)
         {
             _ui.Engine = _selEngine.Name;
-            _ui.Model  = ConfigService.ModelKey(_cfg.Current.ModelDir, _selModel.Path);
+            _ui.Model  = ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
             _ui.Save(_cfg.AppRoot);
         }
     }
@@ -521,22 +588,13 @@ public partial class MainForm : Form
 
         if (_selModel != null)
         {
-            var dir = Path.GetDirectoryName(_selModel.Path) ?? string.Empty;
-            var baseName = Path.GetFileNameWithoutExtension(_selModel.Path);
-            try
+            // `模型名.*.txt`：真实文件是 X.gguf 配 X.txt，所以档位形如 X.低显存.txt。
+            // 同行文件已由 CatalogService 一次扫描完成，这里只消费快照。
+            foreach (var preset in _selModel.Presets)
             {
-                // `模型名.*.txt`：注意真实文件是 `X.gguf` 配 `X.txt`（换扩展名），
-                // 所以档位形如 `X.低显存.txt`，而不是 `X.gguf.低显存.txt`。
-                foreach (var f in Directory.EnumerateFiles(dir, baseName + ".*.txt"))
-                {
-                    var name = Path.GetFileName(f);
-                    var tag = name.Substring(baseName.Length + 1, name.Length - baseName.Length - 5);
-                    if (tag.Length == 0) continue;
-                    _presetPaths[tag] = f;
-                    _presetTags.Add(tag);
-                }
+                _presetPaths[preset.Tag] = preset.Path;
+                _presetTags.Add(preset.Tag);
             }
-            catch { /* 目录读不动 → 当作没有预设档，不提示（参数卡里仍显示默认档） */ }
             _presetTags.Sort(StringComparer.OrdinalIgnoreCase);
         }
 
@@ -544,7 +602,7 @@ public partial class MainForm : Form
         foreach (var tag in _presetTags) PresetCb.Items.Add(tag);
         PresetLbl.Visible = PresetCb.Visible = _presetTags.Count > 0;
 
-        var want = _selModel != null && _presetPick.TryGetValue(_selModel.Path, out var v) ? v : string.Empty;
+        var want = _selModel != null && _presetPick.TryGetValue(CurrentModelKey, out var v) ? v : string.Empty;
         var idx = 0;
         if (want.Length > 0)
         {
@@ -572,14 +630,22 @@ public partial class MainForm : Form
     /// 而确认框显示的也是旧命令，「看到的 = 执行的」在那一刻不成立。</summary>
     private void ReloadParam()
     {
-        _selParam = _selEngine != null && _selModel != null
-            ? _ps.Read(
+        if (_selEngine != null && _selModel != null)
+        {
+            var result = _ps.Read(
                 CurrentParamPath(),           // 选了预设档就是那个文件；都没有时为空 → HasFile = false
-                _cfg.Current.ModelDir,
-                _cfg.Current.TemplateDir,
+                CatalogModelDir,
+                CatalogTemplateDir,
                 _selEngine,                   // 契约：整个 Engine（用于剔除 exe 名与模型参数）
-                AllModelFormats())            // 裸位置模型路径的剔除后缀 = 配置全部「模型格式」（T6）
-            : null;
+                AllModelFormats());           // 裸位置模型路径的剔除后缀 = 配置全部「模型格式」（T6）
+            _selParam = result.Param;
+            _paramDiagnostics = result.Diagnostics;
+        }
+        else
+        {
+            _selParam = null;
+            _paramDiagnostics = Array.Empty<CatalogDiagnostic>();
+        }
 
         UpdateParamCard();
     }
@@ -588,16 +654,12 @@ public partial class MainForm : Form
         _selEngine == null || _selModel == null
             ? null
             : LaunchPlanBuilder.Build(_selEngine, _selModel, _selParam,
-                                      _cfg.GetModelEnv(_selModel.Path), portOverride);
+                                      _selectedEnv, portOverride);
 
     /// <summary>配置里全部「模型格式」值（已归一化，去重）。ParamService 剔除裸位置模型路径用；
     /// 配置新增格式后无需改代码（T6：原先 ParamService 写死 .gguf/.ninfer）。</summary>
     private List<string> AllModelFormats() =>
-        _cfg.Current.Engines.Values
-            .Where(v => v != null && v.ModelFormat.Length > 0)
-            .Select(v => v.ModelFormat)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        _catalog?.ModelFormats.ToList() ?? new List<string>();
 
     /// <summary>参数卡空态。原先三处直接 Clear()，168px 高的井里一片纯黑、一个字都不说（UI 评审 S4）：
     /// 用户分不清「还没选模型」和「这个模型没有参数文件」。</summary>
@@ -616,6 +678,10 @@ public partial class MainForm : Form
         if (_selModel == null) { ShowParamEmpty(); return; }
 
         var sb = new StringBuilder();
+        var envResult = _cfg.ReadModelEnv(_selModel.Path);
+        var env = envResult.Environment;
+        _selectedEnv = env;
+        _envDiagnostics = envResult.Diagnostics;
 
         // 「将执行」是点「启动服务」前唯一必须核对的一行 —— 放首屏，
         // 否则会被下面的参数明细挤到 168px 框的可视区之外（实测只看得见 1/7 内容）。
@@ -656,21 +722,17 @@ public partial class MainForm : Form
         }
 
         // 模型环境变量（runtime-overrides.json 优先，旧 config.json「模型」节点兼容回退，
-        // 「环境变量」按钮编辑）——与启动时注入 LauncherService 的是同一份（GetModelEnv），
-        // 保证"看到的 = 执行的"。
-        var env = _cfg.GetModelEnv(_selModel.Path);
+        // 「环境变量」按钮编辑）——与启动时注入 LauncherService 的是同一份。
         sb.AppendLine();
         sb.AppendLine(env.Count > 0 ? $"环境变量 ({env.Count}):" : "环境变量: （无，点「环境变量」添加）");
         foreach (var kv in env) sb.AppendLine("  " + kv.Key + "=" + kv.Value);
 
-        // 缺陷#4：Warnings 无条件渲染 — 读失败时 SourceFile 清空但 Warnings 有内容。
-        // 用模式匹配取非空实例，而不是先把 hasFile 收进 bool：后者编译器无法据此收窄
-        // _selParam，会留下两处 CS8602（解引用可能出现空引用）。
-        if (_selParam is { Warnings.Count: > 0 } pw)
+        var diagnostics = _paramDiagnostics.Concat(_envDiagnostics).ToArray();
+        if (diagnostics.Length > 0)
         {
             sb.AppendLine();
             sb.AppendLine("警告:");
-            foreach (var w in pw.Warnings) sb.AppendLine("  " + w);
+            foreach (var diagnostic in diagnostics) sb.AppendLine("  " + diagnostic.Message);
         }
 
         ParamBox.Text = sb.ToString();
@@ -1042,21 +1104,26 @@ public partial class MainForm : Form
         lbl.ForeColor = text == Dash ? DimC : COk;
     }
 
-    /// <summary>卡片所需的三项元信息一次取全：格式、大小、参数档数。
-    /// 顺手把 SizeBytes / Modified 回填进 Model —— 参数卡的「大小」行与显存预检都要用，
-    /// 在这里填过，选中时就不必再读一次盘（原实现是在 OnModelChanged 里惰性 stat）。</summary>
+    /// <summary>卡片只消费 CatalogSnapshot 已扫描好的格式、大小与参数档。</summary>
     private ModelCardStrip.Card BuildCard(Model m)
     {
-        long bytes = -1;
-        try
-        {
-            var fi = new FileInfo(m.Path);
-            if (fi.Exists) { bytes = fi.Length; m.SizeBytes = bytes; m.Modified = fi.LastWriteTime; }
-        }
-        catch { /* 取不到就显示「—」，参数卡少一行而已 —— 不为一次 stat 失败拦住整个列表 */ }
-
-        var tiers = 1 + CountPresetTiers(m.Path);
-        var dir   = _cfg.Current.ModelDir;
+        var bytes = m.SizeBytes;
+        var totalTiers = (m.HasParamFile ? 1 : 0) + m.Presets.Count;
+        var tierText = _selEngine is { ModelIsConfigFile: true }
+            ? "配置内参数"
+            : m.HasParamFile
+                ? (m.Presets.Count == 0 ? "仅默认档" : $"{totalTiers} 档参数")
+                : (m.Presets.Count == 0 ? "引擎默认" : $"{m.Presets.Count} 个预设档");
+        var tip = _selEngine is { ModelIsConfigFile: true }
+            ? "\n参数在该模型配置文件内"
+            : m.HasParamFile
+                ? (m.Presets.Count == 0
+                    ? "\n只有默认档（模型同名 .txt）"
+                    : $"\n{totalTiers} 套参数：默认档 + {m.Presets.Count} 个预设档")
+                : (m.Presets.Count == 0
+                    ? "\n无同名 .txt，使用引擎默认参数"
+                    : $"\n{m.Presets.Count} 个预设档（无同名默认档）");
+        var dir   = CatalogModelDir;
         var rel   = dir.Length > 0 && m.Path.StartsWith(dir, StringComparison.OrdinalIgnoreCase)
             ? m.Path[dir.Length..].TrimStart('\\', '/')
             : string.Empty;
@@ -1072,22 +1139,8 @@ public partial class MainForm : Form
             sub,
             "." + (_selEngine?.ModelFormat ?? string.Empty),
             bytes < 0 ? Dash : FormatSize(bytes),
-            tiers,
-            m.Path + (tiers > 1 ? $"\n{tiers} 套参数：默认档 + {tiers - 1} 个预设档" : "\n只有默认档（模型同名 .txt）"));
-    }
-
-    /// <summary>该模型有几个预设档（不含默认档）。与 FillPresets 用同一条命名约定
-    /// （`模型名.档名.txt`），但不共用代码：这里只要个数、那里要档名与排序。</summary>
-    private static int CountPresetTiers(string modelPath)
-    {
-        try
-        {
-            var baseName = Path.GetFileNameWithoutExtension(modelPath);
-            var dir = Path.GetDirectoryName(modelPath);
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return 0;
-            return Directory.GetFiles(dir, baseName + ".*.txt").Length;
-        }
-        catch { return 0; }
+            tierText,
+            m.Path + tip);
     }
 
     private static string FormatSize(long bytes)
@@ -1146,7 +1199,8 @@ public partial class MainForm : Form
     /// 嵌套在 MainForm 内：直接复用 Designer 的调色板与字体常量，不另造一份副本。</summary>
     private sealed class ModelCardStrip : Panel
     {
-        internal sealed record Card(string Title, string Sub, string Format, string Size, int Tiers, string Tip);
+        internal sealed record Card(string Title, string Sub, string Format, string Size,
+                                    string TierText, string Tip);
 
         private const int CardW = 236;
         private const int CardH = 72;
@@ -1378,10 +1432,9 @@ public partial class MainForm : Form
             using (var b = new SolidBrush(BodyC))
                 g.DrawString(card.Size, MonoSmFont, b, new PointF(tx + fw + Px(10), fy + Px(1)));
 
-            var tier  = card.Tiers > 1 ? $"{card.Tiers} 档参数" : "仅默认档";
-            var tierW = g.MeasureString(tier, UiFont).Width;
+            var tierW = g.MeasureString(card.TierText, UiFont).Width;
             using (var b = new SolidBrush(DimC))
-                g.DrawString(tier, UiFont, b, new PointF(r.Right - pad - tierW, fy + Px(2)));
+                g.DrawString(card.TierText, UiFont, b, new PointF(r.Right - pad - tierW, fy + Px(2)));
         }
 
         /// <summary>焦点圈画在卡片**外侧** 2px：卡片自身已有 1px 边框和选中时的 3px 绿条，
@@ -1799,22 +1852,24 @@ public partial class MainForm : Form
     private void OnEnvClick(object? s, EventArgs e)    {
         if (_selModel == null) { SetStatus("请先选择模型"); return; }
 
-        var edited = EnvDialog.Edit(this, _selModel.Display, _cfg.GetModelEnv(_selModel.Path));
+        var current = _cfg.ReadModelEnv(_selModel.Path);
+        if (current.Diagnostics.Count > 0)
+            SetStatus(current.Diagnostics[^1].Message, CWarn);
+        var edited = EnvDialog.Edit(this, _selModel.Display, current.Environment);
         if (edited == null) return;                      // 取消
 
-        var warningCount = _cfg.Warnings.Count;
-        if (_cfg.SaveModelEnv(_selModel.Path, edited))
+        var saved = _cfg.SaveModelEnv(_selModel.Path, edited);
+        if (saved.Success)
         {
             SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
             UpdateParamCard();                           // 参数卡立即反映新配置
-            var migration = _cfg.Warnings.Skip(warningCount)
-                .LastOrDefault(w => w.Contains("runtime-overrides.json", StringComparison.Ordinal));
-            if (migration != null)
-                MessageBox.Show(this, migration, "环境变量已迁移", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (saved.MigrationNotice is { } migration)
+                MessageBox.Show(this, migration.Message, "环境变量已迁移",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         else
         {
-            var why = _cfg.Warnings.Count > 0 ? _cfg.Warnings[^1] : "未知错误";
+            var why = saved.Diagnostics.LastOrDefault()?.Message ?? "未知错误";
             SetStatus("保存失败：" + why, CErr);
             MessageBox.Show(why, "保存失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }

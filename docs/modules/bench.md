@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：4ee5ccc（P0：开跑前探测 `/v1/models`，连接类失败只留一行原因）
+> 校对：fa7d49d（P0：开跑前探测 `/v1/models`，连接类失败只留一行原因；model 为空时用 `/v1/models` 首个 id）
 
 ## 0. 一句话
 
@@ -48,6 +48,8 @@ public sealed class BenchmarkService
 **开跑前先探测就绪**：`BenchForm` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
 200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
 只弹一次原因；`BenchmarkRunner` 把这条失败标 Fatal 后立即收尾，CSV 备注写 `失败：<原因>`。
+
+就绪探测的 200 响应同时带回第一个 `data[].id`。config「测速.model」为空时，`BenchForm` 用它作为 chat 请求的 `model`；不配这个兜底，Basalt 等要求 model 的服务会在正式请求时报 404 `model is required`（就绪探测仍 200，六个场景全 0 行）。config 显式填了 model 时以 config 为准。
 
 全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
 （每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，

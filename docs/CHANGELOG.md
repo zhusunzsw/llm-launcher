@@ -8,6 +8,11 @@
 
 ---
 
+## 2026-11-23 — 测速自动发现模型 id
+
+- **修复**（`fa7d49d`）：`BenchProbeResult` 增加 `ModelId`，`ProbeReadyAsync` 从 `GET /v1/models` 读取第一个 `data[].id`；`BenchForm` 在 config「测速.model」为空时改用它。解决 Basalt 等 OpenAI 服务因缺少 `model` 返回 404 `model is required` 的问题（此前就绪探测 200，正式请求全部 0 行、CSV 无读数）。
+- **验证**：`dotnet build LlmLauncher/LlmLauncher.csproj --no-incremental -p:OutputPath=C:/Users/Zhang/AppData/Local/Temp/llm-build` 0 警告 0 错误；`--selftest` 通过；live harness 对运行中的 8092 实测 `probe Ready=True Model=Qwen3.8-Flash-Next UD-IQ3_XXS`、`run Ok=True Out=2 Decode=7.9`。
+
 ## 2026-11-23 — 测速就绪探测 + Basalt 监控适配
 
 - **P0**（`4ee5ccc`）：测速窗开跑前用 `BenchmarkService:ProbeReadyAsync` 轮询 `GET /v1/models`（120s）；连接拒绝/5xx 可重试，401/403/404 直接判永久失败。失败只弹一次原因，不再跑六场景、不再追加全 0 行。预热/场景失败标 Fatal 即止，CSV 备注写 `失败：<原因>`。

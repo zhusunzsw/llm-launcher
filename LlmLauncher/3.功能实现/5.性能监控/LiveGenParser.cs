@@ -8,7 +8,7 @@ namespace LlmLauncher.Core;
 /// <summary>引擎实时读数（面板用）：实时 tok/s 与投机解码命中率。
 /// 喂的是 LauncherService 的 LogLine 原始行（带 `0.29.965.203 I ` 时间戳+级别前缀），
 /// 所以**所有正则一律不 ^ 锚定** —— 早期锚 ^ 被前缀打空、读数静默退回，是 BenchmarkService 踩过的坑。
-/// 数据源按引擎族分（ninfer = NInfer；其余 = llama.cpp 系，**Strata 也走这一支**）：
+/// 数据源按引擎族分（ninfer = NInfer；其余 = llama.cpp 系，**Strata 也走这一支**；Basalt 的 `[server]` 行与族无关，两边都解析）：
 ///   llama.cpp 实时：`n_gen = 217, tg = 71.91 t/s, tg_3s = 72.25 t/s`（约 3s 一行，tg_3s 是近 3 秒窗口，比自算差分准）
 ///   llama.cpp draft：`draft acceptance = 0.99 (101 accepted / 102 generated), mean len = 3.5`
 ///   Strata   实时：`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`（约 1s 一行；phase 另有
@@ -18,6 +18,11 @@ namespace LlmLauncher.Core;
 ///   NInfer   实时：`throughput | 5.0s | decode 38.6 tok/s (193 tok) | ...`（约 5s 一行）
 ///   NInfer   draft：只在请求结束的 `req#N done` 行里（`mtp accepted 381/944 (40.4%)` /
 ///                   `mixed speculation accepted 4,057/9,096 (44.6%)`），实时行里没有 → 标为「上一请求」。
+///   Basalt   实时：`[server] live | s1 tg=85/119522 40.4t/s | total 40t/s`（每 2s 一行；total 是各槽合计）
+///   Basalt   读取：`[server] s1 read  pp=50/205 10t/s 5s`（每约 1s；pp=已读/总 prompt token）
+///   Basalt   末行：`[server] s1 done  pp=205/0c 14.9s  tg=39 36.1t/s acc=0% dl=2.4  ttft=15.0s  end=stop  hit=60.3% pcie=0.0%`
+///   Basalt   加载：`[server] loading model weights [===> ] 23.0/51.7 GiB 3756 MB/s`（非 TTY 无方括号）
+///            `acc` 是草稿接受率、`hit` 是专家缓存命中率（**不是** draft 命中，别混）；两者都只在该行出现。
 /// 注意：`/metrics` 的 counter 在请求结束前不更新（实测），**不能**做实时读数，故不在此接入。
 /// Strata 的 draft 命中率**取不到**：它只在 HTTP 响应的 `timings.draft_n/draft_n_accepted` 里，
 /// 控制台行（server.py 的 stdout）不含这两个数 → 面板该瓷砖对 Strata 恒为 `—`，不是解析失败。</summary>
@@ -39,6 +44,37 @@ public sealed class LiveGenParser
     private static readonly Regex RxNInferPrefill = new(@"\|\s*prefill\s+([\d.]+)\s*tok/s\s*\(\s*([\d,]+)\s*tok\)", RegexOptions.Compiled);
     private static readonly Regex RxNInferMtp    = new(@"mtp accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxNInferMixed  = new(@"mixed speculation accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
+
+    // ── Basalt ──（[server] 行与引擎族无关，Feed 里不分族都过一遍；同样不锚 ^）
+    // read（约 1s）：`[server] s1 read  pp=50/205 10t/s 5s`（总数为未知时引擎只给已读数）
+    private static readonly Regex RxBasaltRead = new(
+        @"\[server\]\s+\S+\s+read\s+pp=(\d[\d,]*)(?:/(\d[\d,]*))?(?:\s+([\d.]+)t/s)?",
+        RegexOptions.Compiled);
+    // live（每 2s）：`[server] live | s1 tg=85/119522 40.4t/s | total 40t/s`（分母可能是字面量 None）
+    private static readonly Regex RxBasaltLiveTg = new(
+        @"\[server\]\s+live\b[^\r\n]*?\btg=(\d[\d,]*)(?:/(?:\d[\d,]*|None))?",
+        RegexOptions.Compiled);
+    private static readonly Regex RxBasaltLiveTotal = new(
+        @"\[server\]\s+live\b[^\r\n]*?\btotal\s+([\d.]+)t/s",
+        RegexOptions.Compiled);
+    // done（请求末行）：pp=总数/缓存c [读耗时] [读速率]  tg=生成数 [生成速率]  acc=..%  ttft=..s  hit=..%
+    private static readonly Regex RxBasaltDone = new(
+        @"\[server\]\s+\S+\s+done\s+pp=(\d[\d,]*)/(\d[\d,]*)c\s+(?:([\d.]+)s\s+)?(?:([\d.]+)t/s\s+)?tg=(\d[\d,]*)(?:\s+([\d.]+)t/s)?",
+        RegexOptions.Compiled);
+    private static readonly Regex RxBasaltTtft = new(
+        @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bttft=([\d.]+)s", RegexOptions.Compiled);
+    private static readonly Regex RxBasaltAcc = new(
+        @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bacc=([\d.]+)%", RegexOptions.Compiled);
+    private static readonly Regex RxBasaltHit = new(
+        @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bhit=([\d.]+)%", RegexOptions.Compiled);
+    // loading：TTY 带方括号、非 TTY 不带；总量后面必须有 GiB，才不会被 TTY 的 per-card 小字（3.1/12.5，无 GiB）冒充
+    private static readonly Regex RxBasaltLoad = new(
+        @"\[server\]\s+loading model weights[^\r\n]*?([\d.]+)\s*/\s*([\d.]+)\s*GiB", RegexOptions.Compiled);
+    private static readonly Regex RxBasaltLoadGib = new(
+        @"\[server\]\s+loading model weights\s+([\d.]+)\s+GiB", RegexOptions.Compiled);
+    // 加载结束把进度清掉：`[server] weights  loaded, ...` / `[server] ready ...` / `[server] swap: M ready in X s`
+    private static readonly Regex RxBasaltLoaded = new(
+        @"\[server\]\s+(?:weights\s+loaded|ready\b|swap:.*\bready)", RegexOptions.Compiled);
 
     // ── Strata ──（引擎族判据把它算进 llama 系，但格式串与 llama.cpp 无交集，故并列而不冲突）
     // server.py 自己的 stdout 每约 1s 打一行进度（`_progress`，`serve/server.py:3402`）：
@@ -93,9 +129,25 @@ public sealed class LiveGenParser
     /// 与 <see cref="PrefillTokSPerSec"/> 同源同行，所以新鲜度/采集时刻共用 <see cref="PrefillFreshness"/> 与 <see cref="PrefillAt"/>。</summary>
     public double? PrefillMs { get; private set; }
 
+    // ── Basalt（`[server]` 行；与引擎族无关，Feed 里不分族都过一遍）──
+    /// <summary>加载进度的日志兜底：percent 0..100，gib = 已放置 GiB。
+    /// /metrics 的 live.load 才是主来源，这里给 401 / 老服务端留一条。</summary>
+    public double? LoadPercent { get; private set; }
+    public double? LoadGib { get; private set; }
+
+    /// <summary>提示词读取进度（read 行的 pp=已读/总数）；总数为空 = 引擎没给。</summary>
+    public long? PromptRead { get; private set; }
+    public long? PromptTotal { get; private set; }
+    /// <summary>当前/刚结束请求的生成 token 数（live 行 tg=，多槽时取第一个槽）。</summary>
+    public long? Generated { get; private set; }
+    /// <summary>专家缓存命中率（done 行 hit=，**不是** draft 命中率）。</summary>
+    public double? ExpertCacheHitPct { get; private set; }
+
     public void Feed(string line)
     {
         if (string.IsNullOrEmpty(line)) return;
+        // Basalt 的 [server] 行先过：它的格式串与另外两族无交集，不会抢走 llama/Strata/NInfer 的行。
+        FeedBasalt(line);
         if (_llama) FeedLlama(line); else FeedNInfer(line);
     }
 
@@ -206,6 +258,90 @@ public sealed class LiveGenParser
         }
     }
 
+    private void FeedBasalt(string line)
+    {
+        // ── 加载权重（只有 Basalt 打这一行；非 TTY 没有方括号）──
+        var m = RxBasaltLoad.Match(line);
+        if (m.Success && D(m.Groups[1].Value) is { } have && D(m.Groups[2].Value) is { } plan && plan > 0)
+        {
+            LoadGib = have;
+            // 日志里的比例是「已放置 / 计划」，与 /metrics 的 percent 同口径（上限截到 100）。
+            LoadPercent = Math.Clamp(have / plan * 100.0, 0, 100);
+        }
+        else if ((m = RxBasaltLoadGib.Match(line)).Success && D(m.Groups[1].Value) is { } gibOnly)
+        {
+            LoadGib = gibOnly;
+            LoadPercent = null;   // 没有总量就不编百分比
+        }
+        else if (RxBasaltLoaded.IsMatch(line))
+        {
+            LoadGib = null;
+            LoadPercent = null;
+        }
+
+        // ── 读提示词（约 1s 一条 → 真实时；done 行只在请求末出现）──
+        m = RxBasaltRead.Match(line);
+        if (m.Success)
+        {
+            PromptRead = L(m.Groups[1].Value);
+            PromptTotal = L(m.Groups[2].Value);
+            if (D(m.Groups[3].Value) is { } readRate && readRate > 0)
+            {
+                PrefillTokSPerSec = readRate;
+                PrefillFreshness = Freshness.Live;
+                PrefillAt = DateTime.Now;
+            }
+        }
+
+        // ── 生成中（每 2s）：tg= 给本槽 token 数，total 给各槽合计速率 ──
+        m = RxBasaltLiveTg.Match(line);
+        if (m.Success && L(m.Groups[1].Value) is { } gen)
+        {
+            Generated = gen;
+            if (RxBasaltLiveTotal.Match(line) is { Success: true } tm && D(tm.Groups[1].Value) is { } tps)
+            {
+                TokSPerSec = tps;
+                TokSFreshness = Freshness.Live;
+                TokSAt = DateTime.Now;
+            }
+        }
+
+        // ── 请求末行：prefill 速率/耗时、tg 速率、draft 接受率、专家命中率都只在这里 ──
+        m = RxBasaltDone.Match(line);
+        if (!m.Success) return;
+
+        var total = L(m.Groups[1].Value);
+        var cached = L(m.Groups[2].Value);
+        PromptTotal = total;
+        if (L(m.Groups[5].Value) is { } doneGen) Generated = doneGen;
+        // 与 llama.cpp 的 prompt tokens 同口径：缓存命中的部分没被重新读入。
+        PrefillTokens = total is { } tt && cached is { } cc ? Math.Max(0, tt - cc) : total;
+        // 末行属于已经结束的那个请求 → 有速率就标 LastRequest，面板写明「上一请求」而不是冒充实时。
+        // 长 prompt 的末行可能不带 t/s，此时别动 read 行留下的 Live 读数。
+        if (D(m.Groups[4].Value) is { } ppRate)
+        {
+            PrefillTokSPerSec = ppRate;
+            PrefillFreshness = Freshness.LastRequest;
+            PrefillAt = DateTime.Now;
+        }
+        if (D(m.Groups[6].Value) is { } tgRate)
+        {
+            TokSPerSec = tgRate;
+            TokSFreshness = Freshness.LastRequest;
+            TokSAt = DateTime.Now;
+        }
+        if (RxBasaltTtft.Match(line) is { Success: true } ttft && D(ttft.Groups[1].Value) is { } secs)
+            PrefillMs = secs * 1000.0;
+        if (RxBasaltAcc.Match(line) is { Success: true } acc && D(acc.Groups[1].Value) is { } accPct)
+        {
+            DraftPct = accPct;
+            DraftFreshness = Freshness.LastRequest;
+            // 只有百分比，没有 accepted/offered 计数 → 计数保持 null，别编。
+        }
+        if (RxBasaltHit.Match(line) is { Success: true } hit && D(hit.Groups[1].Value) is { } hitPct)
+            ExpertCacheHitPct = hitPct;
+    }
+
     private static double? Ratio(long? a, long? b) =>
         a is { } x && b is { } y && y > 0 ? 100.0 * x / y : null;
 
@@ -298,6 +434,67 @@ public sealed class LiveGenParser
         p = new LiveGenParser(true);
         p.Feed("[strata] model unloaded after 600 s idle; the next request starts the engine again");
         Check("strata 非读数行无 tok/s", p.TokSPerSec == null && p.PrefillTokSPerSec == null);
+
+        // ── Basalt（[server] 行；与引擎族无关，true/false 两种构造都要认）──
+        // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
+        p = new LiveGenParser(true);
+        p.Feed("2026-11-23 12:00:00,123 [server] s1 read  pp=50/205 10t/s 5s");
+        Check("basalt read 进度", p.PromptRead == 50 && p.PromptTotal == 205);
+        Check("basalt read 速率", p.PrefillTokSPerSec is { } br1 && Math.Abs(br1 - 10.0) < 0.001);
+        Check("basalt read 应标 Live", p.PrefillFreshness == Freshness.Live);
+
+        p = new LiveGenParser(false);
+        p.Feed("INFO [server] live | s1 tg=85/119522 40.4t/s | total 40t/s");
+        Check("basalt live tok/s（取合计）", p.TokSPerSec is { } bl1 && Math.Abs(bl1 - 40.0) < 0.001);
+        Check("basalt live 已生成", p.Generated == 85);
+        Check("basalt live 应标 Live", p.TokSFreshness == Freshness.Live);
+
+        // 多槽：合计速率才是面板上的 tok/s，单槽 tg= 只当生成数
+        p = new LiveGenParser(true);
+        p.Feed("[server] live | s1 tg=10/4096 20.0t/s | s2 tg=30/4096 60.0t/s | total 80t/s");
+        Check("basalt 多槽合计 tok/s", p.TokSPerSec is { } bl2 && Math.Abs(bl2 - 80.0) < 0.001);
+
+        p = new LiveGenParser(true);
+        p.Feed("I [server] s1 done  pp=205/0c 14.9s  tg=39 36.1t/s acc=0% dl=2.4  ttft=15.0s  end=stop  hit=60.3%  pcie=0.0%");
+        Check("basalt done token 数（总-缓存）", p.PrefillTokens == 205 && p.PromptTotal == 205);
+        Check("basalt done 首 token 延迟", p.PrefillMs is { } bm && Math.Abs(bm - 15000.0) < 0.01);
+        Check("basalt done tg 速率", p.TokSPerSec is { } bt && Math.Abs(bt - 36.1) < 0.001);
+        Check("basalt done 应标 LastRequest", p.TokSFreshness == Freshness.LastRequest);
+        Check("basalt done draft 接受率", p.DraftPct is { } da && Math.Abs(da - 0.0) < 0.001);
+        Check("basalt acc 只是百分比，不编计数", p.DraftAccepted == null && p.DraftGenerated == null);
+        Check("basalt done 专家命中率", p.ExpertCacheHitPct is { } bh && Math.Abs(bh - 60.3) < 0.01);
+
+        // 带读速率的 done 行（短 prompt 才有 t/s）
+        p = new LiveGenParser(true);
+        p.Feed("[server] s1 done  pp=96/89c 0.1s 14.9t/s  tg=1720 119.6t/s acc=65% dl=2.9  ttft=0.1s  end=stop  hit=89.7%  pcie=39.3%");
+        Check("basalt done 读速率", p.PrefillTokSPerSec is { } bd && Math.Abs(bd - 14.9) < 0.001);
+        Check("basalt done 缓存命中的 token 数", p.PrefillTokens == 7);
+
+        // 加载：TTY 带方括号 / 非 TTY 不带，两种都要命中；TTY 的 per-card 小字（3.1/12.5，无 GiB）不能当总量
+        p = new LiveGenParser(true);
+        p.Feed("I [server] loading model weights [==========>             ]  23.0/51.7 GiB  3756 MB/s");
+        Check("basalt 加载 GiB", p.LoadGib is { } bg && Math.Abs(bg - 23.0) < 0.001);
+        Check("basalt 加载百分比", p.LoadPercent is { } bp && Math.Abs(bp - 23.0 / 51.7 * 100) < 0.01);
+
+        p = new LiveGenParser(true);
+        p.Feed("I [server] loading model weights  23.0/51.7 GiB  3756 MB/s");
+        Check("basalt 非 TTY 加载", p.LoadGib is { } bg2 && Math.Abs(bg2 - 23.0) < 0.001);
+
+        p = new LiveGenParser(true);
+        p.Feed("[server] loading model weights: cuda0 3.1/12.5 23.0/51.7 GiB 3756 MB/s");
+        Check("basalt TTY 加载取 GiB 那对", p.LoadGib is { } bg3 && Math.Abs(bg3 - 23.0) < 0.001);
+
+        p = new LiveGenParser(true);
+        p.Feed("I [server] loading model weights  23.0 GiB  3756 MB/s");
+        Check("basalt 无总量时只有 GiB", p.LoadGib == 23.0 && p.LoadPercent == null);
+
+        p.Feed("[server] weights  loaded, ctx=8192 images=off");
+        Check("basalt 加载完成清进度", p.LoadGib == null && p.LoadPercent == null);
+
+        // read 行没给总数时只记已读，不编分母
+        p = new LiveGenParser(true);
+        p.Feed("[server] s1 read  pp=50 10t/s 5s");
+        Check("basalt read 无总数", p.PromptRead == 50 && p.PromptTotal == null);
 
         if (errs.Count > 0)
             throw new InvalidOperationException("LiveGenParser 自检失败：" + string.Join("；", errs));

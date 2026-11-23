@@ -10,9 +10,9 @@ namespace LlmLauncher;
 /// 数据分三路，职责不混：
 ///   ① 硬件（CPU/内存/GPU/显存/温度/功耗/磁盘吞吐/PCIe 吞吐）← SystemSampler 后台线程每秒采，UI 只读快照；
 ///   ② 引擎实时（tok/s、draft 命中）← 订阅 LauncherService.LogLine 喂 LiveGenParser；
-///   ③ 引擎自报（模型状态/上下文占用/专家缓存/功耗上限/PCIe 代数宽度）← EngineMetrics 每秒 GET /metrics，
-///      只有 strata 家族有这个端点，其余引擎整路不可用、对应瓷砖显「—」。
-///   磁盘/PCIe 速率两条路都有：本地采样优先，缺了才回退 ③（strata 的 psutil / NVML 口径）。
+///   ③ 引擎自报（模型状态/加载进度/上下文占用/专家缓存/功耗上限/PCIe 代数宽度）← EngineMetrics 每秒 GET /metrics，
+///      strata 家族与 Basalt 有这个端点；其余引擎整路不可用、对应瓷砖显「—」。
+///   磁盘/PCIe 速率两条路都有：本地采样优先，缺了才回退 ③（引擎自己的 psutil / NVML 口径）。
 ///   ④ 存活时间 ← LauncherService.Uptime（启动时刻由服务自己记，面板不自己数秒）。
 /// UI 侧只有一个 1s Timer 负责读快照 + 攒曲线历史 + 重画，绝不在 UI 线程做采样。</summary>
 public sealed partial class MonitorForm : Form
@@ -113,33 +113,67 @@ public sealed partial class MonitorForm : Form
         var e = Engine()?.Read() ?? EngineMetrics.Snapshot.None;
 
         // ── 模型状态（跨列）：状态 + 阶段文字 + 进度条 ──
-        // 进度条口径照 strata 自己的面板：读提示词时用 prompt_read/prompt_total，生成时用 generated/max_tokens。
+        // 进度条口径：加载用 Basalt 的 live.load.percent（0..99）；读提示词用 prompt_read/prompt_total，
+        // 生成时用 generated/max_tokens。Basalt 的 /metrics 没有后几项，缺的从日志行兜底
+        // （LiveGenParser 的 pp= / tg= / loading 行），且只在同一状态下取 —— 免得上一请求的旧数留在屏上。
+        double? liveLoadPct, liveLoadGib, liveGen, liveHit;
+        long? liveRead, liveReadTotal;
+        lock (_liveGate)
+        {
+            liveLoadPct = _live.LoadPercent; liveLoadGib = _live.LoadGib;
+            liveRead = _live.PromptRead; liveReadTotal = _live.PromptTotal;
+            liveGen = _live.Generated; liveHit = _live.ExpertCacheHitPct;
+        }
+
+        var loadPct = e.LoadPercent ?? (e.State == "loading" ? liveLoadPct : null);
+        var loadGib = e.LoadGib ?? (e.State == "loading" ? liveLoadGib : null);
+        var read = e.PromptRead ?? liveRead;
+        var readTotal = e.PromptTotal ?? liveReadTotal;
+        var gen = e.Generated ?? liveGen;
+
         double? progress = null;
         string phase = string.Empty;
-        if (e.State == "reading" && e.PromptRead is { } pr && e.PromptTotal is > 0)
+        if (e.State == "loading" && (loadPct is not null || loadGib is not null))
         {
-            progress = pr / (double)e.PromptTotal.Value;
-            phase = $"{pr:N0} / {e.PromptTotal:N0} tokens";
+            if (loadPct is { } lp) progress = lp / 100.0;
+            phase = loadGib is { } lg ? $"{lg:F1} GiB" : string.Empty;
         }
-        else if (e.Generated is { } gen && e.MaxTokens is > 0)
+        else if (e.State == "reading" && read is { } pr && readTotal is { } pt && pt > 0)
         {
-            progress = gen / (double)e.MaxTokens.Value;
-            phase = $"{gen:N0} / {e.MaxTokens.Value:N0} tokens";
+            progress = pr / (double)pt;
+            phase = $"{pr:N0} / {pt:N0} tokens";
+        }
+        else if (gen is { } g)
+        {
+            // 有 max_tokens 才画进度；Basalt 的 live 没有这个字段 → 只报「已生成 N tokens」，
+            // 不能拿别的数当分母，画一条没有意义的进度。
+            if (e.MaxTokens is { } mx && mx > 0)
+            {
+                progress = g / (double)mx;
+                phase = $"{g:N0} / {mx:N0} tokens";
+            }
+            else if (e.State is "generating" or "reading")
+            {
+                phase = $"已生成 {g:N0} tokens";
+            }
         }
 
         var stateText = e.State switch
         {
+            "loading"    => "加载中",
             "reading"    => "读取提示词",
             "generating" => "生成中",
             "idle"       => "空闲",
             "unloaded"   => "未载入",
+            "asleep"     => "休眠",
             _            => null,
         };
         SetValue(T_STATE, stateText ?? (e.Available ? "—" : "无引擎读数"),
-            stateText is "generating" or "reading" ? GreenC : stateText != null ? TextC : DimC);
+            stateText is "generating" or "reading" or "loading" ? GreenC : stateText != null ? TextC : DimC);
+        // 进度存在时才报百分比；加载早期可能只有 GiB、还没有 percent，不能留一个孤零零的「 · 44 %」。
         SetNote(T_STATE, progress is { } pg
-            ? $"{phase} · {pg * 100:F0} %" + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
-            : e.Phase ?? string.Empty);
+            ? Append(phase, $"{pg * 100:F0} %") + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
+            : Append(phase, e.Phase ?? string.Empty));
         SetBar(T_STATE, progress, GreenC, T_STATE, progress * 100, 100);
 
         // ── CPU / 内存 ──
@@ -186,12 +220,25 @@ public sealed partial class MonitorForm : Form
             vramFrac is { } vfc ? LoadColor(vfc * 100) : DimC);
         SetBar(T_VRAM, vramFrac, LoadColor(vramFrac is { } vf ? vf * 100 : 0),
             T_VRAM, vramFrac * 100, 100);
-        // 专家缓存是 strata 独有的 VRAM 构成，有就替掉「余量」那行 —— 否则「显存 14.9 GB」说不清里面装了什么。
-        var vramNote = e.ExpertCacheMib is { } ecm
-            ? (e.ExpertSlots is { } es
+        // 专家缓存/专家槽是「显存里装了什么」的唯一解释，有就替掉「余量」那行。
+        // strata 只有缓存 MiB；Basalt 给 slots（每卡现有）与 expert_total（全模型），外加落盘量与专家缓存命中率。
+        string vramNote;
+        if (e.ExpertCacheMib is { } ecm)
+        {
+            vramNote = e.ExpertSlots is { } es
                 ? $"{es:N0} slots · {ecm / 1024.0:F1} GB"
-                : $"专家缓存 {ecm / 1024.0:F1} GB")
-            : vramFrac is { } vf2 ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+                : $"专家缓存 {ecm / 1024.0:F1} GB";
+        }
+        else if (e.ExpertSlots is { } es2)
+        {
+            vramNote = e.ExpertTotal is { } et ? $"{es2:N0}/{et:N0} slots" : $"{es2:N0} slots";
+        }
+        else
+        {
+            vramNote = vramFrac is { } vf2 ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+        }
+        if (e.SpillMib is { } spill) vramNote = Append(vramNote, $"落盘 {spill / 1024.0:F1} GB");
+        if (liveHit is { } hit) vramNote = Append(vramNote, $"命中 {hit:F0} %");
         SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk
             ? Append(vramNote, $"峰 {vpk / 1024.0:F1} GB") : vramNote);
 
@@ -200,13 +247,16 @@ public sealed partial class MonitorForm : Form
         SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
 
         // GPU 功耗：上限（如 180 W）来自引擎自报，LHM 不暴露 → 非 strata 仍只有裸数字、无条。
+        // 读数优先 LHM；LHM 读不到时用引擎自报的每卡功耗（Basalt 的 hardware.gpus[0].power）。
+        var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
         var gpLimit = e.GpuPowerLimitW;
-        SetValue(T_GPUP, s.GpuPowerW is { } gp ? $"{gp:F1} W" : "—", s.GpuPowerW is null ? DimC : TextC);
-        SetBar(T_GPUP, s.GpuPowerW is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
-            gpLimit is { } lim3 ? LoadColor((s.GpuPowerW ?? 0) / lim3 * 100) : GreenC,
-            T_GPUP, s.GpuPowerW, gpLimit);
-        SetNote(T_GPUP, Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
-            Peak(T_GPUP, s.GpuPowerW) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty));
+        SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimC : TextC);
+        SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
+            gpLimit is { } lim3 ? LoadColor((gpuPower ?? 0) / lim3 * 100) : GreenC,
+            T_GPUP, gpuPower, gpLimit);
+        SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
+                Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
+            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
 
         // 磁盘：读写是平级的两个数，并排放在同一个粗体读数里，小字只标哪边是哪边 ——
         // 不把「写」降级成小号灰字旁注（用户 2026-10-17：读写平级、都加粗）。
@@ -372,7 +422,8 @@ public sealed partial class MonitorForm : Form
         // 引擎不提供 /metrics 时，只有引擎这一个数据源的四格只剩一个「—」，而原因原先只写在底栏
         // 8pt 小字里说一次 —— 用户盯着一排「—」无从判断。与上面「服务未运行」「上次」同一套写法：
         // 原因就写在读数同一行的小字上（UI 评审 S4）。有 LHM 兜底的格子（显存/功耗上限）不在此列。
-        if (!e.Available)
+        // 401（密钥被拒）不是「没有这个端点」，别写错归因 —— 底栏照抄 Error 就够。
+        if (!e.Available && e.Error is null)
             foreach (var ti in new[] { T_CTX, T_PREFILL, T_DRAFT, T_PCIE })
                 if (_tiles[ti].Value.Text == "—") SetNote(ti, "该引擎无 /metrics");
 
@@ -389,7 +440,9 @@ public sealed partial class MonitorForm : Form
             : string.Empty;
         _subLbl.Text = (s.GpuName is { } gn ? gn : "未检测到 GPU")
             + hint
-            + (e.Available ? string.Empty : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
+            + (e.Available ? string.Empty
+                : e.Error is { } ee ? " · " + ee
+                : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
     }
 
     /// <summary>占用率配色：越高越红。温度同理，按 70/85 两档。

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
@@ -410,8 +411,9 @@ public sealed class LauncherService : IDisposable
             ModelFormat = "exe",
             BinaryPath = cmd,
             BinaryName = "cmd",
-            ModelArgFlag = "/c",
             DefaultArgs = new[] { "127.0.0.1", "-n", "5" },
+            Capabilities = EngineCapabilities.Create(
+                "exe", "/c", string.Empty, false, "none", false, "/", null, null),
         };
         var model = new LlmLauncher.Data.Model
         {

@@ -24,7 +24,7 @@ public sealed partial class BenchForm : Form
     private readonly string _host;                   // 以下快照字段全部一次性取自 LaunchPlan
     private readonly int _port;
     private readonly string _engineDisplay;
-    private readonly bool _isLlamaFamily;             // 引擎族（Engine.IsLlamaFamily）：决定发不发 stream_options
+    private readonly bool _supportsStreamUsage;       // explicit engine capability, not log-family inference
     private readonly string _modelDisplay;
     private readonly string? _apiKey;               // 启动参数里的 --api-key；null = 引擎未开鉴权
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
@@ -81,7 +81,8 @@ public sealed partial class BenchForm : Form
         RunId = runId;
         _svc = new BenchmarkService(launch.Output, runId);
         _host = endpoint.Host; _port = endpoint.Port;
-        _isLlamaFamily = plan.IsLlamaFamily; _engineDisplay = plan.EngineDisplay;
+        _supportsStreamUsage = plan.Capabilities.SupportsStreamUsage;
+        _engineDisplay = plan.EngineDisplay;
         _modelDisplay = plan.ModelDisplay;
         _apiKey = plan.ApiKey;
         _cfg = cfg; _appRoot = appRoot;
@@ -263,7 +264,7 @@ public sealed partial class BenchForm : Form
             MaxTokens = _cfg.MaxTokens,
             TimeoutSeconds = _cfg.TimeoutSeconds,
             ReasoningEffort = string.IsNullOrWhiteSpace(_cfg.ReasoningEffort) ? "" : _cfg.ReasoningEffort,
-            SendStreamOptions = _isLlamaFamily,
+            SendStreamOptions = _supportsStreamUsage,
             KvPoolTokens = _kvPool,
             EngineDisplay = _engineDisplay,
             ModelDisplay = _modelDisplay,

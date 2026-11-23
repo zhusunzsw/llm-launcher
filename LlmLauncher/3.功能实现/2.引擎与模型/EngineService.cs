@@ -58,6 +58,11 @@ public sealed class EngineService
                 continue;
             }
 
+            var capabilities = EngineCapabilities.Create(
+                ec.ModelFormat, ec.ModelArgFlag, ec.LogFamily,
+                ec.SupportsStreamUsage, ec.MetricsMode, ec.WebUiEnabled, ec.WebUiPath,
+                ec.ExtraModelFlags, ec.ExtraPathValueFlags, ec.ModelParameterMode,
+                ec.AuxModelPrefix);
             res.Add(new Engine
             {
                 Name           = name,
@@ -65,10 +70,8 @@ public sealed class EngineService
                 ModelFormat    = ec.ModelFormat,
                 BinaryPath     = bin,
                 BinaryName     = Path.GetFileNameWithoutExtension(bin),
-                ModelArgFlag   = ec.ModelArgFlag,
                 DefaultArgs    = Array.AsReadOnly(ec.DefaultArgs.ToArray()),
-                AuxModelPrefix = ec.AuxModelPrefix,   // T6：模型枚举排除辅助文件
-                LogFamily      = ec.LogFamily,         // T6：日志族（空=按格式推断，旧行为）
+                Capabilities   = capabilities,
             });
         }
         return new EngineScanResult(res, diagnostics);

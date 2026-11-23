@@ -73,6 +73,9 @@ public sealed class CatalogService
             File.WriteAllText(Path.Combine(modelDir, "mmproj-vision.gguf"), "aux");
             File.WriteAllText(Path.Combine(modelDir, "sub", "b.gguf"), "01234");
             File.WriteAllText(Path.Combine(modelDir, "sub", "b.low.txt"), "--ctx 2048");
+            File.WriteAllText(Path.Combine(modelDir, "c.strata"), "{}");
+            File.WriteAllText(Path.Combine(modelDir, "c.txt"), "--ignored");
+            File.WriteAllText(Path.Combine(modelDir, "c.fast.txt"), "--ignored-too");
 
             var cfg = new Config
             {
@@ -96,6 +99,15 @@ public sealed class CatalogService
                         ExeName = "missing.exe",
                         ModelFormat = "ninfer",
                     },
+                    ["strata"] = new()
+                    {
+                        Display = "strata",
+                        ExePath = exe,
+                        ExeName = "llama-server.exe",
+                        ModelFormat = "strata",
+                        ModelArgFlag = "--config",
+                        LogFamily = "strata",
+                    },
                 },
             };
 
@@ -106,8 +118,8 @@ public sealed class CatalogService
             Check(snapshot.Generation == 7, "generation preserved");
             Check(snapshot.Diagnostics.Any(x => x.Kind == CatalogDiagnosticKind.Config &&
                                                 x.Message == "config warning"), "config diagnostic preserved");
-            Check(snapshot.Engines.Count == 1, "engine discovered");
-            Check(snapshot.ModelFormats.SequenceEqual(new[] { "gguf", "ninfer" }),
+            Check(snapshot.Engines.Count == 2, "engines discovered");
+            Check(snapshot.ModelFormats.SequenceEqual(new[] { "gguf", "ninfer", "strata" }),
                   "declared formats preserved");
             Check(snapshot.Diagnostics.Any(x => x.Engine == "broken" &&
                                                 x.Message.Contains("显式 exe路径", StringComparison.Ordinal)),
@@ -122,11 +134,14 @@ public sealed class CatalogService
             var b = models.Single(x => x.Display == "sub/b");
             Check(!b.HasParamFile && b.Presets.Count == 1 && b.Presets[0].Tag == "low",
                   "nested preset without default scanned");
+            var configModel = snapshot.ModelsFor("strata").Single(x => x.Display == "c");
+            Check(!configModel.HasParamFile && configModel.Presets.Count == 0,
+                  "config-file model ignores sibling txt tiers");
 
             cfg.ModelDir = Path.Combine(root, "mutated");
             cfg.Engines.Clear();
-            Check(snapshot.ModelDir == modelDir && snapshot.Engines.Count == 1 &&
-                  snapshot.ModelsFor("llama").Count == 2 && snapshot.ModelFormats.Count == 2,
+            Check(snapshot.ModelDir == modelDir && snapshot.Engines.Count == 2 &&
+                  snapshot.ModelsFor("llama").Count == 2 && snapshot.ModelFormats.Count == 3,
                   "snapshot detached from mutable config");
 
             var missing = new Config

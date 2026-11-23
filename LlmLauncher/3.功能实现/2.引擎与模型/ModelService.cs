@@ -106,8 +106,8 @@ public sealed class ModelService
                 {
                     Display = artifact.Display,
                     Path = artifact.Path,
-                    ParamPath = artifact.ParamPath,
-                    Presets = artifact.Presets,
+                    ParamPath = engine.ModelIsConfigFile ? string.Empty : artifact.ParamPath,
+                    Presets = engine.ModelIsConfigFile ? Array.Empty<ParamTier>() : artifact.Presets,
                     SizeBytes = artifact.SizeBytes,
                     Modified = artifact.Modified,
                 });

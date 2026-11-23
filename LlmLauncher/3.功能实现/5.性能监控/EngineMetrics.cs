@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
+using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
@@ -68,10 +69,14 @@ public sealed class EngineMetrics : IDisposable
     private readonly Thread _thread;
     private readonly Uri _url;
     private readonly string? _apiKey;
+    private readonly MetricsSchema _schema;
     private Snapshot _snap = Snapshot.None;
 
-    public EngineMetrics(string host, int port, string? apiKey)
+    public EngineMetrics(string host, int port, string? apiKey, MetricsSchema schema)
     {
+        if (schema == MetricsSchema.None)
+            throw new ArgumentOutOfRangeException(nameof(schema), "metrics schema is disabled");
+        _schema = schema;
         // 0.0.0.0 / :: 是「监听全部网卡」，本机连不上这两个地址，换回环；
         // 含冒号的 IPv6 字面量必须加方括号，否则端口会被解析成路径的一部分（与 LaunchProbe.WebUiUrl 同规矩）。
         var h = host is "0.0.0.0" or "::" or "[::]" ? "127.0.0.1" : host;
@@ -106,10 +111,10 @@ public sealed class EngineMetrics : IDisposable
                 s = Snapshot.None with { Error = ex.Message };
                 wait = 5000;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                // 没有该端点的引擎（llama.cpp / NInfer）：别每秒撞一次，退避到 5s。
-                s = Snapshot.None;
+                // 能力声明了 schema 但端点失败：保留原因，退避到 5s，不假装“没有 /metrics”。
+                s = Snapshot.None with { Error = ex.Message };
                 wait = 5000;
             }
 
@@ -138,11 +143,16 @@ public sealed class EngineMetrics : IDisposable
         var hw = Obj(root, "hardware");
         if (live.ValueKind != JsonValueKind.Object) throw new JsonException("no live block");
         // Basalt 的每卡读数在 hardware.gpus[0]（主卡在前）；strata 只有顶层字段 → 后者作回退。
-        var gpus = Arr(hw, "gpus");
-        var gpu = gpus.ValueKind == JsonValueKind.Array && gpus.GetArrayLength() > 0 ? gpus[0] : default;
+        var gpu = default(JsonElement);
+        if (_schema == MetricsSchema.Basalt)
+        {
+            var gpus = Arr(hw, "gpus");
+            if (gpus.ValueKind == JsonValueKind.Array && gpus.GetArrayLength() > 0)
+                gpu = gpus[0];
+        }
         // 加载进度只有 Basalt 有；kind==wake（睡眠唤醒）时 percent/gib 没有意义。
         var load = Obj(live, "load");
-        var weights = Str(load, "kind") == "weights";
+        var weights = _schema == MetricsSchema.Basalt && Str(load, "kind") == "weights";
         var spill = Obj(eng, "spill");
 
         return new Snapshot(

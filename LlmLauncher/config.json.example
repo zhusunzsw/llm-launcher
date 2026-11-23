@@ -9,6 +9,9 @@
   "引擎目录": "C:\\Local_Llm\\engines",
   "模型目录": "C:\\Local_Llm\\models",
   "模板目录": "C:\\Local_Llm\\models\\templates",
+  // 可选能力（缺省保持旧行为）：日志族(none/llama/ninfer/strata/basalt)、流式用量、
+  // metrics格式(auto/none)、网页对话、网页对话路径、模型参数模式、额外模型参数、路径参数。
+  // 字段语义见 docs/reference/config.md §2。
   "引擎": {
     // 键 = 引擎内部名（可任意增删）。字段含义见 docs/reference/config.md §2。
     "llama_cpp_CUDA": {

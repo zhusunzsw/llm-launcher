@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
 /// <summary>引擎实时读数（面板用）：实时 tok/s 与投机解码命中率。
 /// 喂的是 LauncherService 的 LogLine 原始行（带 `0.29.965.203 I ` 时间戳+级别前缀），
 /// 所以**所有正则一律不 ^ 锚定** —— 早期锚 ^ 被前缀打空、读数静默退回，是 BenchmarkService 踩过的坑。
-/// 数据源按引擎族分（ninfer = NInfer；其余 = llama.cpp 系，**Strata 也走这一支**；Basalt 的 `[server]` 行与族无关，两边都解析）：
+/// 数据源按显式 <see cref="LogParserFamily"/> 选择；不再把日志格式和 API 能力混成一个 bool。
 ///   llama.cpp 实时：`n_gen = 217, tg = 71.91 t/s, tg_3s = 72.25 t/s`（约 3s 一行，tg_3s 是近 3 秒窗口，比自算差分准）
 ///   llama.cpp draft：`draft acceptance = 0.99 (101 accepted / 102 generated), mean len = 3.5`
 ///   Strata   实时：`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`（约 1s 一行；phase 另有
@@ -45,7 +46,7 @@ public sealed class LiveGenParser
     private static readonly Regex RxNInferMtp    = new(@"mtp accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxNInferMixed  = new(@"mixed speculation accepted\s+([\d,]+)/([\d,]+)", RegexOptions.Compiled);
 
-    // ── Basalt ──（[server] 行与引擎族无关，Feed 里不分族都过一遍；同样不锚 ^）
+    // ── Basalt ──
     // read（约 1s）：`[server] s1 read  pp=50/205 10t/s 5s`（总数为未知时引擎只给已读数）
     private static readonly Regex RxBasaltRead = new(
         @"\[server\]\s+\S+\s+read\s+pp=(\d[\d,]*)(?:/(\d[\d,]*))?(?:\s+([\d.]+)t/s)?",
@@ -76,7 +77,7 @@ public sealed class LiveGenParser
     private static readonly Regex RxBasaltLoaded = new(
         @"\[server\]\s+(?:weights\s+loaded|ready\b|swap:.*\bready)", RegexOptions.Compiled);
 
-    // ── Strata ──（引擎族判据把它算进 llama 系，但格式串与 llama.cpp 无交集，故并列而不冲突）
+    // ── Strata ──
     // server.py 自己的 stdout 每约 1s 打一行进度（`_progress`，`serve/server.py:3402`）：
     //   `[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`
     // phase 取 `thinking` / `answering` / `writing a tool call: <名>` / `tool call complete`，
@@ -94,11 +95,9 @@ public sealed class LiveGenParser
     /// <summary>本次读数来自实时行还是「上一请求结束」的汇总行。</summary>
     public enum Freshness { None, Live, LastRequest }
 
-    private readonly bool _llama;
+    private readonly LogParserFamily _family;
 
-    /// <param name="isLlamaFamily">是否 llama.cpp 系（<see cref="Data.Engine.IsLlamaFamily"/>），
-    /// 决定解析哪一族格式串。**不在这里按引擎名/格式名重判** —— 判据只有一份。</param>
-    public LiveGenParser(bool isLlamaFamily) => _llama = isLlamaFamily;
+    public LiveGenParser(LogParserFamily family) => _family = family;
 
     /// <summary>最近一次实时生成速度（tok/s）；null = 还没读到过。</summary>
     public double? TokSPerSec { get; private set; }
@@ -129,7 +128,7 @@ public sealed class LiveGenParser
     /// 与 <see cref="PrefillTokSPerSec"/> 同源同行，所以新鲜度/采集时刻共用 <see cref="PrefillFreshness"/> 与 <see cref="PrefillAt"/>。</summary>
     public double? PrefillMs { get; private set; }
 
-    // ── Basalt（`[server]` 行；与引擎族无关，Feed 里不分族都过一遍）──
+    // ── Basalt ──
     /// <summary>加载进度的日志兜底：percent 0..100，gib = 已放置 GiB。
     /// /metrics 的 live.load 才是主来源，这里给 401 / 老服务端留一条。</summary>
     public double? LoadPercent { get; private set; }
@@ -146,9 +145,13 @@ public sealed class LiveGenParser
     public void Feed(string line)
     {
         if (string.IsNullOrEmpty(line)) return;
-        // Basalt 的 [server] 行先过：它的格式串与另外两族无交集，不会抢走 llama/Strata/NInfer 的行。
-        FeedBasalt(line);
-        if (_llama) FeedLlama(line); else FeedNInfer(line);
+        switch (_family)
+        {
+            case LogParserFamily.Llama: FeedLlama(line); break;
+            case LogParserFamily.NInfer: FeedNInfer(line); break;
+            case LogParserFamily.Strata: FeedStrata(line); break;
+            case LogParserFamily.Basalt: FeedBasalt(line); break;
+        }
     }
 
     private void FeedLlama(string line)
@@ -195,9 +198,12 @@ public sealed class LiveGenParser
             DraftFreshness = Freshness.Live;
         }
 
-        // ── Strata（同属 llama 系，但格式串独立）──
-        // 进度行约 1s 一条，是真正的实时窗口 → Live。与 llama.cpp 的 tg_3s 同义（引擎自算的速率）。
-        m = RxStrataTokS.Match(line);
+    }
+
+    private void FeedStrata(string line)
+    {
+        // 进度行约 1s 一条，是真正的实时窗口 → Live。
+        var m = RxStrataTokS.Match(line);
         if (m.Success && D(m.Groups[1].Value) is { } st && st > 0)
         {
             TokSPerSec = st;
@@ -206,16 +212,11 @@ public sealed class LiveGenParser
         }
 
         // 引擎自己的 prefill 速率只在请求末行出现一次（且要 STRATA_REQUEST_LINES=1）→ LastRequest。
-        // 不取该行的 decode：实时进度行已经在给同一件事，且标成 LastRequest 会让面板在请求结束那刻
-        // 从绿色读数跳成「空闲」，丢掉本可继续显示的实时值。
         m = RxStrataRequest.Match(line);
         if (m.Success && D(m.Groups[5].Value) is { } spf)
         {
             PrefillTokSPerSec = spf;
-            // prompt_read 是「读完提示词」的毫秒数，即首 token 延迟；total 是整个请求，不取。
             PrefillMs = D(m.Groups[3].Value);
-            // 第 1 组是 prompt 总 token 数、第 2 组是缓存命中数 —— 本次真正读入的是两者之差，
-            // 与 llama.cpp 的 prompt tokens 口径一致（命中部分没被重新处理）。
             var total = L(m.Groups[1].Value);
             var cached = L(m.Groups[2].Value);
             PrefillTokens = total is { } tt && cached is { } cc ? Math.Max(0, tt - cc) : total;
@@ -359,21 +360,21 @@ public sealed class LiveGenParser
 
         // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
         const string llamaTokS = "0.29.965.203 I slot print_timing: id  3 | task 1 | n_gen =    217, tg =  71.91 t/s, tg_3s =  72.25 t/s";
-        var p = new LiveGenParser(true);
+        var p = new LiveGenParser(LogParserFamily.Llama);
         p.Feed(llamaTokS);
         Check("llama tg_3s", p.TokSPerSec is { } v && Math.Abs(v - 72.25) < 0.001);
         Check("llama tok/s 应标 Live", p.TokSFreshness == Freshness.Live);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Llama);
         p.Feed("0.30.1.2 I slot print_timing: id  3 | task 1 | draft acceptance = 0.99020 (  101 accepted /   102 generated), mean len =   3.50");
         Check("llama draft pct", p.DraftPct is { } d && Math.Abs(d - 99.02) < 0.01);
         Check("llama draft 计数", p.DraftAccepted == 101 && p.DraftGenerated == 102);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Llama);
         p.Feed("1.2.3.4 I slot launch_slot_: id 3 | task 0 | accepted 101/102 draft tokens");
         Check("llama accept 兜底", p.DraftPct is { } d2 && Math.Abs(d2 - 99.019) < 0.01);
 
-        p = new LiveGenParser(false);
+        p = new LiveGenParser(LogParserFamily.NInfer);
         p.Feed("INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1 (decode-ready 1) | batch 1.00 | host 2.3% (114 ms)");
         Check("ninfer decode", p.TokSPerSec is { } n && Math.Abs(n - 38.6) < 0.001);
         p.Feed("INFO  throughput | 5.0s | prefill 235.9 tok/s (1,177 tok) | decode 20.4 tok/s (102 tok) | running 1");
@@ -383,42 +384,48 @@ public sealed class LiveGenParser
         Check("ninfer 首 token 延迟（token 数 ÷ 速率）", p.PrefillMs is { } nms && Math.Abs(nms - 1177 / 235.9 * 1000) < 0.5);
 
         // llama.cpp 的 prefill 只在请求结束行里 —— 必须标 LastRequest，不能冒充实时
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Llama);
         p.Feed("0.31.700.319 I slot print_timing: id  3 | task 0 | prompt eval time =     412.16 ms /  2410 tokens (    0.17 ms per token,  5847.30 tokens per second)");
         Check("llama prefill", p.PrefillTokSPerSec is { } lp && Math.Abs(lp - 5847.30) < 0.01);
         Check("llama prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
         Check("llama prefill token 数", p.PrefillTokens == 2410);
         Check("llama 首 token 延迟", p.PrefillMs is { } lms && Math.Abs(lms - 412.16) < 0.01);
 
-        p = new LiveGenParser(false);
+        p = new LiveGenParser(LogParserFamily.NInfer);
         p.Feed("req#7 done | openai-chat | stop | mixed speculation accepted 4,057/9,096 (44.6%) | ngram 863/2,933 accepted, 107 rounds");
         Check("ninfer mixed draft", p.DraftPct is { } md && Math.Abs(md - 44.6) < 0.05);
         Check("ninfer draft 应标 LastRequest", p.DraftFreshness == Freshness.LastRequest);
 
         // 空闲行不该产出读数（NInfer 空闲只打 running 0，没有 decode 字段）
-        p = new LiveGenParser(false);
+        p = new LiveGenParser(LogParserFamily.NInfer);
         p.Feed("INFO  throughput | 5.0s | running 0 | batch 1.00 | host 5.2% (262 ms)");
         Check("ninfer 空闲无读数", p.TokSPerSec == null && p.DraftPct == null);
 
-        // ── Strata（走 llama 族分支，但格式串是它自己的）──
+        p = new LiveGenParser(LogParserFamily.Llama);
+        p.Feed("[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s");
+        p.Feed("[server] live | s1 tg=85/119522 40.4t/s | total 40t/s");
+        Check("llama parser 不串用 Strata/Basalt 规则",
+              p.TokSPerSec == null && p.Generated == null);
+
+        // ── Strata ──
         // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("2026-10-11 00:01:23,456 [strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s");
         Check("strata 进度 tok/s", p.TokSPerSec is { } sv && Math.Abs(sv - 15.7) < 0.001);
         Check("strata 进度应标 Live", p.TokSFreshness == Freshness.Live);
 
         // phase 含冒号的那两种（工具调用）也必须命中 —— 这是 `.*?` 吸收 phase 段的理由
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("2026-10-11 00:01:24,456 [strata] writing a tool call: read_file 41 of max 48 tokens, 14.0 tok/s, 5 s");
         Check("strata 工具调用 tok/s", p.TokSPerSec is { } sv2 && Math.Abs(sv2 - 14.0) < 0.001);
 
         // token 数带千分位逗号（长回复时 server.py 用 `%d`，但缓存/总数走格式化路径时可能带逗号）
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("[strata] answering: 1,234 of max 4,096 tokens, 9.5 tok/s, 12 s");
         Check("strata 带逗号 tok/s", p.TokSPerSec is { } sv3 && Math.Abs(sv3 - 9.5) < 0.001);
 
         // 请求末行 → prefill 标 LastRequest，token 数 = 总数 - 缓存命中
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("[strata] request prompt 58 cached 0 output 32 prompt_read 5472 ms total 7488 ms prefill 10.6 tok/s decode 15.9 tok/s");
         Check("strata prefill", p.PrefillTokSPerSec is { } sp && Math.Abs(sp - 10.6) < 0.001);
         Check("strata prefill 应标 LastRequest", p.PrefillFreshness == Freshness.LastRequest);
@@ -426,35 +433,35 @@ public sealed class LiveGenParser
         Check("strata 首 token 延迟取 prompt_read", p.PrefillMs is { } sms && Math.Abs(sms - 5472) < 0.01);
         Check("strata 末行不覆盖实时 tok/s", p.TokSPerSec == null);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("[strata] request prompt 1,024 cached 512 output 8 prompt_read 900 ms total 1200 ms prefill 240.5 tok/s decode 12.0 tok/s");
         Check("strata 末行带缓存时 token 数", p.PrefillTokens == 512);
 
         // 非读数行不得误命中（phase 文本里没有 `of max ... tokens, X tok/s` 结构）
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Strata);
         p.Feed("[strata] model unloaded after 600 s idle; the next request starts the engine again");
         Check("strata 非读数行无 tok/s", p.TokSPerSec == null && p.PrefillTokSPerSec == null);
 
-        // ── Basalt（[server] 行；与引擎族无关，true/false 两种构造都要认）──
+        // ── Basalt ──
         // 行首带真实前缀：正则若误加 ^ 锚定，这里必然失败
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("2026-11-23 12:00:00,123 [server] s1 read  pp=50/205 10t/s 5s");
         Check("basalt read 进度", p.PromptRead == 50 && p.PromptTotal == 205);
         Check("basalt read 速率", p.PrefillTokSPerSec is { } br1 && Math.Abs(br1 - 10.0) < 0.001);
         Check("basalt read 应标 Live", p.PrefillFreshness == Freshness.Live);
 
-        p = new LiveGenParser(false);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("INFO [server] live | s1 tg=85/119522 40.4t/s | total 40t/s");
         Check("basalt live tok/s（取合计）", p.TokSPerSec is { } bl1 && Math.Abs(bl1 - 40.0) < 0.001);
         Check("basalt live 已生成", p.Generated == 85);
         Check("basalt live 应标 Live", p.TokSFreshness == Freshness.Live);
 
         // 多槽：合计速率才是面板上的 tok/s，单槽 tg= 只当生成数
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("[server] live | s1 tg=10/4096 20.0t/s | s2 tg=30/4096 60.0t/s | total 80t/s");
         Check("basalt 多槽合计 tok/s", p.TokSPerSec is { } bl2 && Math.Abs(bl2 - 80.0) < 0.001);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("I [server] s1 done  pp=205/0c 14.9s  tg=39 36.1t/s acc=0% dl=2.4  ttft=15.0s  end=stop  hit=60.3%  pcie=0.0%");
         Check("basalt done token 数（总-缓存）", p.PrefillTokens == 205 && p.PromptTotal == 205);
         Check("basalt done 首 token 延迟", p.PrefillMs is { } bm && Math.Abs(bm - 15000.0) < 0.01);
@@ -465,26 +472,26 @@ public sealed class LiveGenParser
         Check("basalt done 专家命中率", p.ExpertCacheHitPct is { } bh && Math.Abs(bh - 60.3) < 0.01);
 
         // 带读速率的 done 行（短 prompt 才有 t/s）
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("[server] s1 done  pp=96/89c 0.1s 14.9t/s  tg=1720 119.6t/s acc=65% dl=2.9  ttft=0.1s  end=stop  hit=89.7%  pcie=39.3%");
         Check("basalt done 读速率", p.PrefillTokSPerSec is { } bd && Math.Abs(bd - 14.9) < 0.001);
         Check("basalt done 缓存命中的 token 数", p.PrefillTokens == 7);
 
         // 加载：TTY 带方括号 / 非 TTY 不带，两种都要命中；TTY 的 per-card 小字（3.1/12.5，无 GiB）不能当总量
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("I [server] loading model weights [==========>             ]  23.0/51.7 GiB  3756 MB/s");
         Check("basalt 加载 GiB", p.LoadGib is { } bg && Math.Abs(bg - 23.0) < 0.001);
         Check("basalt 加载百分比", p.LoadPercent is { } bp && Math.Abs(bp - 23.0 / 51.7 * 100) < 0.01);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("I [server] loading model weights  23.0/51.7 GiB  3756 MB/s");
         Check("basalt 非 TTY 加载", p.LoadGib is { } bg2 && Math.Abs(bg2 - 23.0) < 0.001);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("[server] loading model weights: cuda0 3.1/12.5 23.0/51.7 GiB 3756 MB/s");
         Check("basalt TTY 加载取 GiB 那对", p.LoadGib is { } bg3 && Math.Abs(bg3 - 23.0) < 0.001);
 
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("I [server] loading model weights  23.0 GiB  3756 MB/s");
         Check("basalt 无总量时只有 GiB", p.LoadGib == 23.0 && p.LoadPercent == null);
 
@@ -492,7 +499,7 @@ public sealed class LiveGenParser
         Check("basalt 加载完成清进度", p.LoadGib == null && p.LoadPercent == null);
 
         // read 行没给总数时只记已读，不编分母
-        p = new LiveGenParser(true);
+        p = new LiveGenParser(LogParserFamily.Basalt);
         p.Feed("[server] s1 read  pp=50 10t/s 5s");
         Check("basalt read 无总数", p.PromptRead == 50 && p.PromptTotal == null);
 

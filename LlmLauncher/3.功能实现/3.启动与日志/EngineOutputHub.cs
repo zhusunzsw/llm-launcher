@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
@@ -75,7 +76,9 @@ public sealed class EngineOutputHub
             {
                 if (_session?.RunId == run.RunId) return;
                 if (_session != null && run.RunId < _session.RunId) return;
-                _session = new Session(run.RunId, run.Plan?.IsLlamaFamily ?? true);
+                _session = new Session(
+                    run.RunId,
+                    run.Plan?.Capabilities.LogParser ?? LogParserFamily.None);
             }
             RaiseSessionChanged(run.RunId);
         }
@@ -175,6 +178,8 @@ public sealed class EngineOutputHub
             Arguments = Array.Empty<string>(),
             Environment = new Dictionary<string, string>(),
             DisplayCommand = "engine model",
+            Capabilities = EngineCapabilities.Create(
+                "bin", string.Empty, string.Empty, null, string.Empty, null, "/", null, null),
         };
         var first = new ActiveRun(1, RunState.Starting, plan, null, null, false, null);
         var hub = new EngineOutputHub(3);
@@ -227,10 +232,10 @@ public sealed class EngineOutputHub
 
     private sealed class Session
     {
-        internal Session(long runId, bool isLlamaFamily)
+        internal Session(long runId, LogParserFamily parserFamily)
         {
             RunId = runId;
-            Live = new LiveGenParser(isLlamaFamily);
+            Live = new LiveGenParser(parserFamily);
         }
 
         internal long RunId { get; }

@@ -958,9 +958,11 @@ public partial class MainForm : Form
     private void OnWebClick(object? s, EventArgs e)
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
-        if (_launch.CurrentRun?.Plan?.Endpoint is not { } endpoint)
+        if (_launch.CurrentRun?.Plan is not { } plan || plan.Endpoint is not { } endpoint)
         { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", CWarn); return; }
-        var url = LaunchProbe.WebUiUrl(endpoint.Host, endpoint.Port);
+        if (!plan.Capabilities.WebUiEnabled)
+        { SetStatus("该引擎未声明网页对话能力", CWarn); return; }
+        var url = LaunchProbe.WebUiUrl(endpoint.Host, endpoint.Port, plan.Capabilities.WebUiPath);
         try
         {
             // UseShellExecute 交给系统默认浏览器（与「打开参数文件」同一套做法）。
@@ -1019,7 +1021,9 @@ public partial class MainForm : Form
     private void SetRunning()
     {
         var busy = _launch.IsRunning;
-        var hasEndpoint = _launch.CurrentRun?.Plan?.Endpoint != null;
+        var plan = _launch.CurrentRun?.Plan;
+        var hasEndpoint = plan?.Endpoint != null;
+        var hasWebUi = hasEndpoint && plan!.Capabilities.WebUiEnabled;
         var ready = !busy && _selEngine != null && _selModel != null;
         // 「启动服务」不置灰，改手动降级背色/字色：SetColorMode(Dark) 下系统禁用态文字是近黑
         // （#070a0c 压 Surface 仅 1.15），看起来像渲染坏了 —— 与「停止/测速」用 ForeColor 表示
@@ -1032,7 +1036,7 @@ public partial class MainForm : Form
         // 「测速」同理：服务未运行时灰字提示不可用（点下去会被 OnBenchClick 拦下）
         BenchBtn.ForeColor = busy && hasEndpoint ? TextC : DimC;
         // 「网页对话」与测速同一档：还多一个条件 —— 启动参数里没 host/port 时不知道开哪个地址
-        WebBtn.ForeColor = busy && hasEndpoint ? TextC : DimC;
+        WebBtn.ForeColor = busy && hasWebUi ? TextC : DimC;
         SetDot(busy ? COk : DimC);
 
         // 托盘动态项跟着走：文字说清点下去会发生什么，不可用时置灰（ToolStripMenuItem 的
@@ -1043,7 +1047,7 @@ public partial class MainForm : Form
             _trayToggle.Enabled = busy || (_selEngine != null && _selModel != null);
         }
         // 托盘里这个项只对应**正在跑的服务**：没在跑、或不知道 host/port 就置灰
-        if (_trayWeb != null) _trayWeb.Enabled = busy && hasEndpoint;
+        if (_trayWeb != null) _trayWeb.Enabled = busy && hasWebUi;
 
         UpdateTitle();
     }

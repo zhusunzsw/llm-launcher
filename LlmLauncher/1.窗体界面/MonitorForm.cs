@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LlmLauncher.Core;
+using LlmLauncher.Data;
 
 namespace LlmLauncher;
 
@@ -119,13 +120,16 @@ public sealed partial class MonitorForm : Form
     private EngineMetrics? Engine(ActiveRun? run)
     {
         var live = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
-        var target = live && run?.Plan?.Endpoint is { } endpoint
+        var metrics = live && run?.Plan?.Capabilities.Metrics != MetricsSchema.None;
+        var target = metrics && run?.Plan?.Endpoint is { } endpoint
             ? (run.RunId, endpoint.Host, endpoint.Port, run.Plan.ApiKey)
             : ((long RunId, string Host, int Port, string? ApiKey)?)null;
         if (target != _engineTarget)
         {
             DisposeMetricsAsync(_engine);
-            _engine = target is { } t ? new EngineMetrics(t.Host, t.Port, t.ApiKey) : null;
+            _engine = target is { } t
+                ? new EngineMetrics(t.Host, t.Port, t.ApiKey, run!.Plan!.Capabilities.Metrics)
+                : null;
             _engineTarget = target;
         }
         return _engine;

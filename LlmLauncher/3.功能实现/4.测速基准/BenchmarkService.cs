@@ -236,17 +236,13 @@ public sealed class BenchmarkService
         {
             // 随机盐放最前：KV 前缀复用会让第二轮起 TTFT 掉到毫秒级，测的是缓存命中不是 prefill
             var salt = $"【随机编号 {Random.Shared.Next(1_000_000_000):D9}】";
-            var root = new JsonObject
-            {
-                ["messages"] = rq.Messages?.DeepClone()
-                              ?? new JsonArray(new JsonObject { ["role"] = "user", ["content"] = salt + rq.Prompt }),
-                ["max_tokens"] = rq.MaxTokens,
-                ["stream"] = true,
-                ["temperature"] = 0,
-            };
-            if (!string.IsNullOrEmpty(rq.ReasoningEffort)) root["reasoning_effort"] = rq.ReasoningEffort;
-            if (!string.IsNullOrEmpty(rq.Model)) root["model"] = rq.Model;
-            if (rq.SendStreamOptions) root["stream_options"] = new JsonObject { ["include_usage"] = true };
+            var messages = rq.Messages?.DeepClone() as JsonArray
+                           ?? new JsonArray(new JsonObject
+                           {
+                               ["role"] = "user",
+                               ["content"] = salt + rq.Prompt,
+                           });
+            var root = BuildRequestJson(rq, messages);
 
             // 发请求前记水位：水位之后出现的 req# started/done 行才是本次请求的
             var watermark = rq.UseEngineLine ? CurrentSeq() : 0L;
@@ -550,6 +546,45 @@ public sealed class BenchmarkService
         public double CachePct { get; set; } = -1;
         public string FinishReason { get; set; } = "";
         public string SpecAccepted { get; set; } = "";
+    }
+
+    internal static JsonObject BuildRequestJson(BenchRequest rq, JsonArray messages)
+    {
+        var root = new JsonObject
+        {
+            ["messages"] = messages,
+            ["max_tokens"] = rq.MaxTokens,
+            ["stream"] = true,
+            ["temperature"] = 0,
+        };
+        if (!string.IsNullOrEmpty(rq.ReasoningEffort)) root["reasoning_effort"] = rq.ReasoningEffort;
+        if (!string.IsNullOrEmpty(rq.Model)) root["model"] = rq.Model;
+        if (rq.SendStreamOptions)
+            root["stream_options"] = new JsonObject { ["include_usage"] = true };
+        return root;
+    }
+
+    internal static void RunSelfTest()
+    {
+        static JsonArray Messages() =>
+            new(new JsonObject { ["role"] = "user", ["content"] = "x" });
+
+        var rq = new BenchRequest { Host = "127.0.0.1", Port = 1, MaxTokens = 1 };
+        var off = BuildRequestJson(rq, Messages());
+        Check(!off.ContainsKey("stream_options"), "stream_options absent when capability is false");
+        var on = BuildRequestJson(new BenchRequest
+        {
+            Host = "127.0.0.1", Port = 1, MaxTokens = 1, SendStreamOptions = true,
+        }, Messages());
+        Check(on["stream_options"] is JsonObject { } options &&
+              options["include_usage"]?.GetValue<bool>() == true,
+              "stream_options enabled explicitly");
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition)
+            throw new InvalidOperationException("BenchmarkService selftest failed: " + name);
     }
 
     // 实测行格式（时间戳 + INFO 前缀；TTFT ≥1s 时单位是 s 不是 ms）：

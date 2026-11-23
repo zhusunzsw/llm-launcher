@@ -53,13 +53,15 @@ public static class LaunchProbe
     /// NInfer 的 --no-webui 不传即内嵌提供），所以一律 <c>http://host:port/</c>，无需额外 flag。
     /// 只做地址拼装，不带 <c>--api-key</c> —— 实测 WebUI 不需要它（<c>GET /</c> 无 key 返回 200，
     /// 而 <c>/v1/models</c> 无 key 返回 401），把 key 写进地址栏等于留在浏览器历史里，不做。</summary>
-    public static string WebUiUrl(string host, int port)
+    public static string WebUiUrl(string host, int port, string path = "/")
     {
         // 0.0.0.0 / :: 表示「监听全部网卡」，浏览器连不上这两个地址，换回环；
         // 含冒号的 IPv6 字面量必须加方括号，否则端口会被解析成路径的一部分。
         var h = host is "0.0.0.0" or "::" or "[::]" ? "127.0.0.1" : host;
         if (h.Contains(':') && !h.StartsWith('[')) h = "[" + h + "]";
-        return $"http://{h}:{port}/";
+        var p = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
+        if (!p.StartsWith("/", StringComparison.Ordinal)) p = "/" + p;
+        return $"http://{h}:{port}{p}";
     }
 
     /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。

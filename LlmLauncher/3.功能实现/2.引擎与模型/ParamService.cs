@@ -14,17 +14,6 @@ public sealed record ParamReadResult(
 /// <summary>同名 .txt 读取 + 规范化。只读，绝不写回文件。</summary>
 public sealed class ParamService
 {
-    /// <summary>"取路径值"的 flag：它后面那个 token 是路径，必须连值一起保留；
-    /// `mmproj-*.gguf` 同样是 `.gguf`，只按后缀判断会误删。</summary>
-    private static readonly string[] PathValueFlags =
-    {
-        "--mmproj", "--chat-template-file", "--grammar-file", "--prompt-file",
-        "--lora", "--lora-scaled", "--draft-model", "--model-draft", "--mmproj-url",
-    };
-
-    /// <summary>指向"模型"的 flag：一律剔除（模型由 UI 选中项决定）。</summary>
-    private static readonly string[] ModelFlags = { "-m", "--model", "--hf", "-hf" };
-
     /// <param name="paramPath">同名 .txt 绝对路径；为空或不存在 → 返回"无参数文件"结果（<c>HasFile == false</c>）</param>
     /// <param name="modelRoot">模型根：路径重写目标之一</param>
     /// <param name="templateRoot">模板根：路径重写目标之一</param>
@@ -52,7 +41,7 @@ public sealed class ParamService
             }
 
             var args = StripEngineName(tokens, engine?.BinaryName);
-            args = StripModelArgs(args, engine?.ModelArgFlag, modelFormats);
+            args = StripModelArgs(args, engine?.Capabilities, modelFormats);
             args = RewritePaths(args, modelRoot, templateRoot, p, diagnostics);
             p.Args.AddRange(args);
         }
@@ -104,11 +93,11 @@ public sealed class ParamService
     }
 
     /// <summary>剔除指向"模型"的参数，避免 txt 里的旧模型顶掉 UI 选中模型。</summary>
-    private static List<string> StripModelArgs(List<string> tokens, string? modelFlag,
+    private static List<string> StripModelArgs(List<string> tokens, EngineCapabilities? capabilities,
                                                IReadOnlyCollection<string> modelFormats)
     {
-        var modelFlags = new List<string>(ModelFlags);
-        if (!string.IsNullOrWhiteSpace(modelFlag)) modelFlags.Add(modelFlag.Trim());
+        var modelFlags = capabilities?.ModelFlags ?? Array.Empty<string>();
+        var pathValueFlags = capabilities?.PathValueFlags ?? Array.Empty<string>();
 
         var res = new List<string>();
         for (var i = 0; i < tokens.Count; i++)
@@ -116,7 +105,7 @@ public sealed class ParamService
             var t = tokens[i];
 
             // 1) 取路径值的 flag：连值一起保留
-            if (PathValueFlags.Any(f => string.Equals(f, t, StringComparison.OrdinalIgnoreCase)))
+            if (pathValueFlags.Any(f => string.Equals(f, t, StringComparison.OrdinalIgnoreCase)))
             {
                 res.Add(t);
                 if (i + 1 < tokens.Count) res.Add(tokens[++i]);
@@ -137,6 +126,11 @@ public sealed class ParamService
                 var name = t.Substring(0, eq);
                 if (modelFlags.Any(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase)))
                     continue;
+                if (pathValueFlags.Any(f => string.Equals(f, name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    res.Add(t);
+                    continue;
+                }
             }
 
             // 4) 裸位置模型路径（NInfer：`ninfer-serve.exe X.ninfer ...`）
@@ -245,17 +239,19 @@ public sealed class ParamService
             var missing = Path.Combine(root, "missing-" + Guid.NewGuid().ToString("N") + ".bin");
             File.WriteAllText(model, "model");
             File.WriteAllText(param,
-                $"engine.exe -m old.gguf --host 127.0.0.1 --port 8080 --prompt-file \"{missing}\"");
+                $"engine.exe -m old.gguf --host 127.0.0.1 --port 8080 --mmproj=vision.gguf --prompt-file \"{missing}\"");
 
             var engine = new Engine
             {
                 Name = "selftest",
                 BinaryName = "engine",
-                ModelArgFlag = "-m",
+                Capabilities = EngineCapabilities.Create(
+                    "gguf", "-m", "llama", false, "none", true, "/", null, null),
             };
             var result = new ParamService().Read(param, root, root, engine, new[] { "gguf" });
             Check(result.Param.HasFile && result.Param.Args.Contains("--host"), "parameter tokens parsed");
             Check(!result.Param.Args.Contains("old.gguf"), "old model token stripped");
+            Check(result.Param.Args.Contains("--mmproj=vision.gguf"), "inline path flag retained");
             Check(result.Diagnostics.Any(x => x.Kind == CatalogDiagnosticKind.Parameter),
                   "parameter diagnostics returned");
         }

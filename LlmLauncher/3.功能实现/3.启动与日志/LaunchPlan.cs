@@ -45,7 +45,7 @@ public sealed class LaunchPlan
     public string ParamSourceFile { get; init; } = string.Empty;
     public (string Host, int Port)? Endpoint { get; init; }
     public string? ApiKey { get; init; }
-    public bool IsLlamaFamily { get; init; }
+    public required EngineCapabilities Capabilities { get; init; }
     public int? PortOverride { get; init; }
 }
 
@@ -76,7 +76,7 @@ public static class LaunchPlanBuilder
             ParamSourceFile = param?.SourceFile ?? string.Empty,
             Endpoint = LaunchProbe.FindHostPort(frozenArgs),
             ApiKey = LaunchProbe.FindApiKey(frozenArgs),
-            IsLlamaFamily = engine.IsLlamaFamily,
+            Capabilities = engine.Capabilities,
             PortOverride = portOverride,
         };
     }
@@ -86,8 +86,8 @@ public static class LaunchPlanBuilder
     {
         var args = new List<string>();
 
-        if (!string.IsNullOrWhiteSpace(engine.ModelArgFlag))
-            args.Add(engine.ModelArgFlag);
+        if (!string.IsNullOrWhiteSpace(engine.Capabilities.ModelArgFlag))
+            args.Add(engine.Capabilities.ModelArgFlag);
         args.Add(model.Path);
 
         if (param is { HasFile: true, Args.Count: > 0 })
@@ -147,8 +147,9 @@ public static class LaunchPlanBuilder
             ModelFormat = "gguf",
             BinaryPath = @"C:\selftest\server.exe",
             BinaryName = "server",
-            ModelArgFlag = "-m",
             DefaultArgs = new[] { "--host", "127.0.0.1", "--port", "8080" },
+            Capabilities = EngineCapabilities.Create(
+                "gguf", "-m", "llama", false, "none", true, "/", null, null),
         };
         var model = new Model
         {
@@ -199,8 +200,9 @@ public static class LaunchPlanBuilder
             ModelFormat = "ninfer",
             BinaryPath = @"C:\selftest\ninfer.exe",
             BinaryName = "ninfer",
-            ModelArgFlag = string.Empty,
             DefaultArgs = Array.Empty<string>(),
+            Capabilities = EngineCapabilities.Create(
+                "ninfer", string.Empty, "ninfer", false, "none", true, "/", null, null),
         };
         var positional = Build(positionalEngine, model, null, null);
         Check(positional.Arguments[0] == model.Path, "launch plan positional model");
@@ -212,11 +214,16 @@ public static class LaunchPlanBuilder
             ModelFormat = "strata",
             BinaryPath = @"C:\selftest\run.cmd",
             BinaryName = "run",
-            ModelArgFlag = "--config",
             DefaultArgs = Array.Empty<string>(),
+            Capabilities = EngineCapabilities.Create(
+                "strata", "--config", "strata", true, "strata", true, "/", null, null),
         };
         var config = Build(configEngine, model, null, null);
         Check(config.Arguments.Take(2).SequenceEqual(new[] { "--config", model.Path }), "launch plan config flag");
+        Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080) == "http://127.0.0.1:8080/",
+              "web ui root path");
+        Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080, "chat") == "http://127.0.0.1:8080/chat",
+              "web ui custom path");
     }
 
     private static void Check(bool condition, string name)

@@ -49,11 +49,18 @@ public sealed class EngineConfig
     [JsonPropertyName("exe路径")]  public string ExePath { get; set; } = string.Empty;       // 显式指定优先；可空
     [JsonIgnore] public bool ExePathInvalid { get; set; }
     [JsonPropertyName("模型参数")] public string ModelArgFlag { get; set; } = string.Empty;  // "-m" 或 ""（位置参数）
+    [JsonPropertyName("模型参数模式")] public string ModelParameterMode { get; set; } = string.Empty;
     [JsonPropertyName("默认参数")] public List<string> DefaultArgs { get; set; } = new();
     /// <summary>辅助模型前缀（如 "mmproj-"）：模型枚举排除此前缀的文件。可空，空 = 不排除。</summary>
     [JsonPropertyName("辅助模型前缀")] public string AuxModelPrefix { get; set; } = string.Empty;
-    /// <summary>日志族 "llama"/"ninfer"/"strata"。可空，空 = 按模型格式推断（ninfer→ninfer，其余→llama）。</summary>
+    /// <summary>日志族 "llama"/"ninfer"/"strata"/"basalt"。可空，空 = 按模型格式推断。</summary>
     [JsonPropertyName("日志族")] public string LogFamily { get; set; } = string.Empty;
+    [JsonPropertyName("流式用量")] public bool? SupportsStreamUsage { get; set; }
+    [JsonPropertyName("metrics格式")] public string MetricsMode { get; set; } = string.Empty;
+    [JsonPropertyName("网页对话")] public bool? WebUiEnabled { get; set; }
+    [JsonPropertyName("网页对话路径")] public string WebUiPath { get; set; } = "/";
+    [JsonPropertyName("额外模型参数")] public List<string> ExtraModelFlags { get; set; } = new();
+    [JsonPropertyName("路径参数")] public List<string> ExtraPathValueFlags { get; set; } = new();
 }
 
 public sealed record ConfigLoadSnapshot(
@@ -219,19 +226,45 @@ public sealed class ConfigService
                 $"引擎 {kv.Key} 的 exe路径", kv.Value.ExePath, diagnostics, out var invalidPath);
             kv.Value.ExePathInvalid = hadExplicitPath && invalidPath;
             kv.Value.ModelFormat = Normalize(kv.Value.ModelFormat);
+            kv.Value.ModelParameterMode = Normalize(kv.Value.ModelParameterMode);
+            if (kv.Value.ModelParameterMode.Length == 0) kv.Value.ModelParameterMode = "auto";
+            if (kv.Value.ModelParameterMode is not ("auto" or "flag" or "positional" or "config"))
+            {
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Config,
+                    $"引擎 {kv.Key}：模型参数模式 \"{kv.Value.ModelParameterMode}\" 不是 auto/flag/positional/config，按 auto 继续",
+                    Engine: kv.Key));
+                kv.Value.ModelParameterMode = "auto";
+            }
             kv.Value.DefaultArgs ??= new();              // {"默认参数":null} 不崩
             // T6 两个可选键：缺省保持旧行为（不排除辅助文件 / 按格式推断族）。
             kv.Value.AuxModelPrefix = (kv.Value.AuxModelPrefix ?? string.Empty).Trim();
             kv.Value.LogFamily = Normalize(kv.Value.LogFamily);
             if (kv.Value.LogFamily.Length > 0 &&
-                kv.Value.LogFamily is not ("llama" or "ninfer" or "strata"))
+                kv.Value.LogFamily is not ("none" or "llama" or "ninfer" or "strata" or "basalt"))
             {
                 diagnostics.Add(new CatalogDiagnostic(
                     CatalogDiagnosticKind.Config,
-                    $"引擎 {kv.Key}：日志族 \"{kv.Value.LogFamily}\" 不是 llama/ninfer/strata，按缺省（按模型格式推断）继续",
+                    $"引擎 {kv.Key}：日志族 \"{kv.Value.LogFamily}\" 不是 none/llama/ninfer/strata/basalt，按 none（不解析实时日志）继续",
                     Engine: kv.Key));
-                kv.Value.LogFamily = string.Empty;
+                kv.Value.LogFamily = "none";
             }
+
+            kv.Value.MetricsMode = Normalize(kv.Value.MetricsMode);
+            if (kv.Value.MetricsMode.Length > 0 &&
+                kv.Value.MetricsMode is not ("auto" or "none" or "strata" or "basalt"))
+            {
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Config,
+                    $"引擎 {kv.Key}：metrics格式 \"{kv.Value.MetricsMode}\" 不是 auto/none/strata/basalt，按 auto 继续",
+                    Engine: kv.Key));
+                kv.Value.MetricsMode = "auto";
+            }
+
+            kv.Value.WebUiPath = string.IsNullOrWhiteSpace(kv.Value.WebUiPath)
+                ? "/" : kv.Value.WebUiPath.Trim();
+            kv.Value.ExtraModelFlags = NormalizeFlags(kv.Value.ExtraModelFlags);
+            kv.Value.ExtraPathValueFlags = NormalizeFlags(kv.Value.ExtraPathValueFlags);
         }
 
         cfg.Models ??= new();
@@ -242,6 +275,17 @@ public sealed class ConfigService
         }
 
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
+    }
+
+    private static List<string> NormalizeFlags(List<string>? values)
+    {
+        if (values == null) return new List<string>();
+        return values
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Select(x => x.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     private string ResolveWithDiagnostic(
@@ -393,6 +437,24 @@ public sealed class ConfigService
             var cfg = new
             {
                 模型目录 = modelDir,
+                引擎 = new Dictionary<string, object>
+                {
+                    ["selftest"] = new
+                    {
+                        显示名 = "selftest",
+                        模型格式 = "gguf",
+                        exe名 = "selftest.exe",
+                        模型参数 = "--load",
+                        模型参数模式 = "config",
+                        日志族 = "none",
+                        流式用量 = false,
+                        metrics格式 = "none",
+                        网页对话 = false,
+                        网页对话路径 = "chat",
+                        额外模型参数 = new[] { "--load-file" },
+                        路径参数 = new[] { "--vision" },
+                    },
+                },
                 模型 = new Dictionary<string, object>
                 {
                     ["selftest.gguf"] = new
@@ -405,6 +467,13 @@ public sealed class ConfigService
             var before = File.ReadAllBytes(configPath);
 
             var svc = new ConfigService(root);
+            var engineCfg = svc.Current.Engines["selftest"];
+            Check(engineCfg.ModelParameterMode == "config" && engineCfg.LogFamily == "none" &&
+                  engineCfg.SupportsStreamUsage == false && engineCfg.MetricsMode == "none" &&
+                  engineCfg.WebUiEnabled == false && engineCfg.WebUiPath == "chat" &&
+                  engineCfg.ExtraModelFlags.SequenceEqual(new[] { "--load-file" }) &&
+                  engineCfg.ExtraPathValueFlags.SequenceEqual(new[] { "--vision" }),
+                  "engine capability config parsed");
             var legacy = svc.ReadModelEnv(modelPath).Environment;
             Check(legacy.TryGetValue("LEGACY", out var old) && old == "old", "legacy env fallback");
 

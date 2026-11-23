@@ -172,8 +172,20 @@ public static class LaunchPlanBuilder
         }
         catch { }
         Add("model", model.Path);
-        Add("model-size", model.SizeBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Add("model-ticks", model.Modified.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        long modelSize = model.SizeBytes;
+        long modelTicks = model.Modified.Ticks;
+        try
+        {
+            var currentModel = new FileInfo(model.Path);
+            if (currentModel.Exists)
+            {
+                modelSize = currentModel.Length;
+                modelTicks = currentModel.LastWriteTimeUtc.Ticks;
+            }
+        }
+        catch { }
+        Add("model-size", modelSize.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add("model-ticks", modelTicks.ToString(System.Globalization.CultureInfo.InvariantCulture));
         Add("tier", parameterTier);
         Add("param-source", paramSource);
         Add("model-mode", capabilities.ModelParameterMode.ToString());
@@ -182,6 +194,7 @@ public static class LaunchPlanBuilder
         Add("stream-usage", capabilities.SupportsStreamUsage.ToString());
         Add("metrics", capabilities.Metrics.ToString());
         Add("web-ui", capabilities.WebUiEnabled + ":" + capabilities.WebUiPath);
+        Add("engine-version", capabilities.VersionTag);
         Add("aux-prefix", capabilities.AuxModelPrefix);
         foreach (var arg in args) Add("arg", arg);
         foreach (var flag in capabilities.ModelFlags) Add("model-flag-set", flag);

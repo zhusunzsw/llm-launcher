@@ -59,6 +59,7 @@ public sealed class EngineConfig
     [JsonPropertyName("metrics格式")] public string MetricsMode { get; set; } = string.Empty;
     [JsonPropertyName("网页对话")] public bool? WebUiEnabled { get; set; }
     [JsonPropertyName("网页对话路径")] public string WebUiPath { get; set; } = "/";
+    [JsonPropertyName("引擎版本")] public string VersionTag { get; set; } = string.Empty;
     [JsonPropertyName("额外模型参数")] public List<string> ExtraModelFlags { get; set; } = new();
     [JsonPropertyName("路径参数")] public List<string> ExtraPathValueFlags { get; set; } = new();
 }
@@ -273,6 +274,7 @@ public sealed class ConfigService
 
             kv.Value.WebUiPath = string.IsNullOrWhiteSpace(kv.Value.WebUiPath)
                 ? "/" : kv.Value.WebUiPath.Trim();
+            kv.Value.VersionTag = (kv.Value.VersionTag ?? string.Empty).Trim();
             kv.Value.ExtraModelFlags = NormalizeFlags(kv.Value.ExtraModelFlags);
             kv.Value.ExtraPathValueFlags = NormalizeFlags(kv.Value.ExtraPathValueFlags);
         }
@@ -461,6 +463,7 @@ public sealed class ConfigService
                         metrics格式 = "none",
                         网页对话 = false,
                         网页对话路径 = "chat",
+                        引擎版本 = "test-v1",
                         额外模型参数 = new[] { "--load-file" },
                         路径参数 = new[] { "--vision" },
                     },
@@ -481,6 +484,7 @@ public sealed class ConfigService
             Check(engineCfg.ModelParameterMode == "config" && engineCfg.LogFamily == "none" &&
                   engineCfg.SupportsStreamUsage == false && engineCfg.MetricsMode == "none" &&
                   engineCfg.WebUiEnabled == false && engineCfg.WebUiPath == "chat" &&
+                  engineCfg.VersionTag == "test-v1" &&
                   engineCfg.ExtraModelFlags.SequenceEqual(new[] { "--load-file" }) &&
                   engineCfg.ExtraPathValueFlags.SequenceEqual(new[] { "--vision" }),
                   "engine capability config parsed");

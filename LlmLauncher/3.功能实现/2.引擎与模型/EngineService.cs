@@ -62,7 +62,7 @@ public sealed class EngineService
                 ec.ModelFormat, ec.ModelArgFlag, ec.LogFamily,
                 ec.SupportsStreamUsage, ec.MetricsMode, ec.WebUiEnabled, ec.WebUiPath,
                 ec.ExtraModelFlags, ec.ExtraPathValueFlags, ec.ModelParameterMode,
-                ec.AuxModelPrefix);
+                ec.AuxModelPrefix, ec.VersionTag);
             res.Add(new Engine
             {
                 Name           = name,

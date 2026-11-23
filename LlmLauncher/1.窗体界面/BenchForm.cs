@@ -245,37 +245,26 @@ public sealed partial class BenchForm : Form
 
     // ================= 运行 =================
 
-    private async void OnRunClick(object? s, EventArgs e)
+    private BenchOptions CollectOptions()
     {
-        if (_running) return;
-        if (!CanStartRun(out var unavailable)) { ExplainCannotRun(unavailable); return; }
-
-        // 上一轮结果先清空：_results 与 _grid.Rows 是并行累积的，只增不清会让第二次运行的
-        // 表格行数翻倍，OnGridSelectionChanged 用 idx 取 _results 时会取到上一轮的行 → 曲线错位。
-        _results.Clear();
-        _grid.Rows.Clear();
-        _grid.Invalidate();                                        // 回到空态占位文案
-        _curve = null;
-        _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";   // 同 Designer 初值
-        _curvePanel.Invalidate();
-        LayoutCurveArea();                                         // 表已清空 → 曲线区收回空态高度
-
         var o = new BenchOptions
         {
-            Level = _rbFast.Checked ? BenchLevel.Fast : _rbStd.Checked ? BenchLevel.Standard : BenchLevel.Full,
+            Level = _rbFast.Checked ? BenchLevel.Fast
+                : _rbStd.Checked ? BenchLevel.Standard : BenchLevel.Full,
             Rounds = (int)_rounds.Value,
             CustomPrompt = _cfg.Prompt ?? "",
             MaxTokens = _cfg.MaxTokens,
             TimeoutSeconds = _cfg.TimeoutSeconds,
-            ReasoningEffort = string.IsNullOrWhiteSpace(_cfg.ReasoningEffort) ? "" : _cfg.ReasoningEffort,
+            ReasoningEffort = string.IsNullOrWhiteSpace(_cfg.ReasoningEffort)
+                ? "" : _cfg.ReasoningEffort,
             SendStreamOptions = _supportsStreamUsage,
             KvPoolTokens = _kvPool,
             EngineDisplay = _engineDisplay,
             ModelDisplay = _modelDisplay,
+            RequestModel = _cfg.Model ?? "",
             ParameterTier = _parameterTier,
-            LaunchFingerprint = _launchFingerprint,
             AppRoot = _appRoot,
-            HistoryRuns = _cfg.HistoryRuns,   // 0 = 不裁（config 显式关掉）
+            HistoryRuns = _cfg.HistoryRuns,
         };
         if (_ckCount.Checked) o.Corpora.Add(BenchCorpus.Counting);
         if (_ckRand.Checked) o.Corpora.Add(BenchCorpus.RandomDigits);
@@ -291,12 +280,32 @@ public sealed partial class BenchForm : Form
         if (_ckCc8.Checked) o.Concurrency.Add(8);
         o.ReuseTest = _ckReuse.Checked;
         o.PagingTest = _ckPaging.Checked;
+        return o;
+    }
+
+    private async void OnRunClick(object? s, EventArgs e)
+    {
+        if (_running) return;
+        if (!CanStartRun(out var unavailable)) { ExplainCannotRun(unavailable); return; }
+
+        // 上一轮结果先清空：_results 与 _grid.Rows 是并行累积的，只增不清会让第二次运行的
+        // 表格行数翻倍，OnGridSelectionChanged 用 idx 取 _results 时会取到上一轮的行 → 曲线错位。
+        _results.Clear();
+        _grid.Rows.Clear();
+        _grid.Invalidate();                                        // 回到空态占位文案
+        _curve = null;
+        _curveTitle.Text = "decode 逐段速度（选中上面的结果行）";   // 同 Designer 初值
+        _curvePanel.Invalidate();
+        LayoutCurveArea();                                         // 表已清空 → 曲线区收回空态高度
+
+        var o = CollectOptions();
 
         if (o.Level != BenchLevel.Fast && o.Corpora.Count == 0 && o.LadderTokens.Count == 0)
         {
             MessageBox.Show(this, "至少勾一个语料或长度阶梯。", "没有可跑的场景", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        o.HistoryFingerprint = BenchmarkRunner.RunFingerprint(_launchFingerprint, o);
 
         _running = true;
         // 「开始」跑起来后手动降级，不用 Enabled=false：SetColorMode(Dark) 的禁用态文字是近黑
@@ -571,26 +580,34 @@ public sealed partial class BenchForm : Form
         var row = _grid.CurrentRow?.Index ?? -1;
         if (row < 0 || row >= _results.Count) { SetStatus("先选中一行结果，再看该场景的历次趋势", CWarn); return; }
         var name = _results[row].Name;
+        var source = _results[row].Source;
+        var fingerprint = _results[row].HistoryFingerprint;
+        if (fingerprint.Length == 0)
+        {
+            SetStatus("该结果行没有运行指纹，无法建立可比趋势", CWarn);
+            return;
+        }
 
         List<(DateTime At, double TokS)> pts;
-        try { pts = LoadTrend(name, _launchFingerprint); }
+        try { pts = LoadTrend(name, fingerprint, source); }
         catch (Exception ex) { SetStatus("读历史 CSV 失败：" + ex.Message, RedC); return; }
         if (pts.Count < 2)
         {
-            SetStatus($"「{name}」同启动指纹历史里只有 {pts.Count} 次运行，至少 2 次才画得出趋势" +
-                      "（旧 17 列行没有指纹，不混入）", CWarn);
+            SetStatus($"「{name}」同运行指纹/读数来源历史里只有 {pts.Count} 次运行，至少 2 次才画得出趋势" +
+                      "（旧 17/19 列行没有完整口径，不混入）", CWarn);
             return;
         }
 
         _trend = pts;
-        _curveTitle.Text = $"历史趋势 — {name}（{pts.Count} 次 · 指纹 {_launchFingerprint} · decode 中位 tok/s）";
+        _curveTitle.Text =
+            $"历史趋势 — {name}（{pts.Count} 次 · {fingerprint} · {source} · decode 中位 tok/s）";
         _curvePanel.Invalidate();
         SetStatus($"历史趋势：{pts.Count} 次运行，最早 {pts[0].At:MM-dd HH:mm}", DimC);
     }
 
     /// <summary>取本引擎 + 本模型 + 该场景的历次 decode 中位，按时间正序。同一时间戳只留一行。
     /// 表头与坏行靠「第 0 列能解析成时间」自然跳过，不另做列名匹配。</summary>
-    private List<(DateTime At, double TokS)> LoadTrend(string scenario, string fingerprint)
+    private List<(DateTime At, double TokS)> LoadTrend(string scenario, string fingerprint, string source)
     {
         var byStamp = new Dictionary<string, (DateTime At, double TokS)>();
         if (!File.Exists(HistoryPath)) return new();
@@ -599,11 +616,12 @@ public sealed partial class BenchForm : Form
         {
             if (line.Length == 0) continue;
             var c = SplitCsv(line);
-            if (c.Count < 19) continue;
-            if (!DateTime.TryParseExact(c[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
+            if (c.Count < 20) continue;
+            if (!DateTime.TryParseExact(c[0], "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var at)) continue;
             if (c[1] != _engineDisplay || c[2] != _modelDisplay || c[3] != scenario) continue;
             if (c[18] != fingerprint) continue;
+            if (c[19] != source) continue;
             if (!double.TryParse(c[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v <= 0) continue;
             byStamp[c[0]] = (at, v);
         }

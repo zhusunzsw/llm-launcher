@@ -16,6 +16,7 @@ public sealed record EngineCapabilities(
     MetricsSchema Metrics,
     bool WebUiEnabled,
     string WebUiPath,
+    string VersionTag,
     string AuxModelPrefix,
     IReadOnlyList<string> ModelFlags,
     IReadOnlyList<string> PathValueFlags)
@@ -42,7 +43,8 @@ public sealed record EngineCapabilities(
         IReadOnlyList<string>? extraModelFlags,
         IReadOnlyList<string>? extraPathValueFlags,
         string? modelParameterMode = null,
-        string auxModelPrefix = "")
+        string auxModelPrefix = "",
+        string versionTag = "")
     {
         var parser = ParseLogFamily(modelFormat, logFamily);
         var configuredMode = (modelParameterMode ?? string.Empty).Trim().ToLowerInvariant();
@@ -68,7 +70,7 @@ public sealed record EngineCapabilities(
 
         return new EngineCapabilities(
             mode, modelArgFlag, parser, stream, metrics,
-            webUiEnabled ?? true, path, auxModelPrefix.Trim(),
+            webUiEnabled ?? true, path, versionTag.Trim(), auxModelPrefix.Trim(),
             modelFlags, pathFlags);
     }
 
@@ -155,13 +157,15 @@ public sealed record EngineCapabilities(
         Check(basalt.WebUiEnabled && basalt.WebUiPath == "/chat", "web ui capability");
 
         var custom = Create("gguf", "-m", "llama", false, "none", false, "ui",
-                            new[] { "--model-file" }, new[] { "--vision-file" });
+                            new[] { "--model-file" }, new[] { "--vision-file" },
+                            versionTag: "engine-v2");
         Check(custom.LogParser == LogParserFamily.Llama && !custom.SupportsStreamUsage,
               "explicit stream capability wins");
         Check(custom.Metrics == MetricsSchema.None && !custom.WebUiEnabled &&
               custom.WebUiPath == "/ui", "metrics and web ui overrides");
         Check(custom.ModelFlags.Contains("--model-file") && custom.PathValueFlags.Contains("--vision-file"),
               "extra parameter flags");
+        Check(custom.VersionTag == "engine-v2", "explicit engine version tag");
         var engine = new Engine { Capabilities = custom };
         Check(ReferenceEquals(engine.Capabilities, custom), "engine keeps one frozen capability instance");
         Check(Create("json", "--config", "strata", true, "auto", true, "/", null, null)

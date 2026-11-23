@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：8b7a2ef（AR-03 后复校：测速/监控/WebUI/标题统一读 ActiveRun.Plan）
+> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/Program.cs`
+> 校对：31e4f7c（AR-04：主窗按 Hub 游标批量刷新，清空只影响本视图）
 
 ## 0. 一句话
 
@@ -74,13 +74,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（标题行、「启动命令」右侧）：`默认` = 模型同名 `.txt`，其余 = 同目录 `模型名.档名.txt`。**没有预设档时两者都隐藏**（不常驻只有一个选项的下拉）。只决定「读哪一份」，参数文件仍然只读，见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
-| ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写回 `config.json`「模型」节点，启动时注入） |
+| ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入；`config.json` 只读） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 同时归零行计数器并恢复 `LogHintLbl`） |
-| ④ | `MetricsBar` + `MTpsK` `MTpsV` `MPfK` `MPfV` `MDraftK` `MDraftV` | Panel + Label ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**，高 34）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从主窗自己的 `LiveGenParser` 快照取，未运行或没有新鲜读数一律 `—`。见 §3.2 |
-| ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只决定「显示哪些行」，**不清空缓冲**；切过滤按缓冲整体重画，所以缓冲行号与可见行号分开记账（`_logLines` / `_logView`），`ClearLog()` 两处一起清。见 §6.2 |
+| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
+| ④ | `MetricsBar` + `MTpsK` `MTpsV` `MPfK` `MPfV` `MDraftK` `MDraftV` | Panel + Label ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**，高 34）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。见 §3.2 |
+| ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
-| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；**按行批量裁切封顶 2000 行**（裁切后按缓冲整体重画，见 §6.2）。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给（见 `OnLogLine`），**不要靠右移控件** |
+| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；只保存当前通过过滤的可见行，封顶 2000 行；新行由 80ms timer 从 Hub 批量取。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给，**不要靠右移控件** |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总。**有配置警告时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与状态行 ToolTip 同一份 `_cfgWarnText`，只写一处）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **ThemedButton**（`Button` 子类，自绘 `Rim` 描边，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
 | 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
@@ -119,18 +119,16 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ### 3.2 运行指标条（`MetricsBar`）
 
 日志标题行**下面**一条 34 高的条，三组读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）。
-数据源是主窗**自己**的一份 `LiveGenParser`（不是监控窗那份），由 `OnLogLine` 在**日志落盘之后**顺带 `Feed` ——
-于是指标条与监控窗/测速窗吃的是同一族正则，判据只有一份（见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
+数据源是 `EngineOutputHub.Snapshot().Live`：每个 `RunId` 只有一份 `LiveGenParser`，
+主窗指标条与监控窗读同一份字段快照（解析正则与新鲜度定义见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
 
-- **每秒刷一次**（`_metricsTimer`，1s）：锁内取一次快照 → 写 label 文本；文本与上次相同就直接返回（`SetMetric` 短路）。
+- **每秒刷一次**（`_metricsTimer`，1s）：取一次 Hub 快照 → 写 label 文本；文本与上次相同就直接返回（`SetMetric` 短路）。
 - **没有实时读数一律写 `—`**：`_launch.IsRunning` 为假、新鲜度不是 `Live`、**或者这条读数已经超过 6 秒没更新**
   （`MetricStaleAfter`），三者占一个就写 `—` 转暗色；全通过才写 `{v:0.0} tok/s` / `{v:0} %` 转绿。
   **绝不把上一趟的值留在屏幕上冒充实时** —— 新鲜度只说明「最后是从哪种行读到的」（实时行 / 请求末行），
   **不说明「多久以前」**：生成一停，tok/s 几秒后照样是 `Live` 但早已过期。窗口取 6s，与监控窗的 `StaleAfter` 同口径。
   draft 与 prefill 同一行到达，共用 `PrefillAt`（解析器只有这一个时刻）。
-- **换引擎 / 每次启动都重置解析器**：`new LiveGenParser(IsLlamaFamily)` —— 不重置就是拿上一族的解析器去读新引擎的行。
-- **线程**：跨线程只有两个入口 —— `OnLogLine`（后台线程）喂行、UI 线程读快照，两边走同一把 `_liveGate` 锁；
-  **替换解析器实例也在锁里**。
+- **会话隔离**：Hub 在新 `RunId` 时新建解析器；主窗不再持有 `_live` 或 `_liveGate`。
 
 ## 4. 参数卡（`UpdateParamCard`）
 
@@ -177,12 +175,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 2. **`ReloadParam()`** —— 重读 `.txt`，让确认框与真正执行的命令都用改后的参数（见 §4）。
 3. 拼确认框内容：`LaunchPlan.DisplayCommand` + `Environment` + **参数来源**（`ParamSourceFile` 或「无同名 .txt → 引擎默认参数」）
    + **显存预检** + **端口占用警告**。
-4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
+4. 确认后：`ClearLog()` 只推进本窗游标 → 在同一落盘锁内解除旧 `RunId` 并开新文件 →
+   状态转「正在启动…」（黄）。
 5. `_launch.Start(plan, ...)`：
-   - 启动前先重置主窗 `_live` 与 `_kvCapacity`，避免首批日志被上一会话的解析器消费。
-   - 成功 → 读取新 `RunId` 并立即失效旧测速窗 → 状态「运行中」（绿）
+   - Hub 在第一条 `[env]`/`[cmd]` 前建立新会话，原文与解析器一起从空开始。
+   - 成功 → 按新 `RunId` 从 Hub 回放启动期日志并绑定落盘 → 立即失效旧测速窗 → 状态「运行中」（绿）
      → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
-   - 失败 → 状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
+   - 失败但已建立新 `RunId` → 同样回放已产生的错误日志；状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
 **运行口径定格在启动这一瞬**：`ActiveRun.Plan` 同时包含模型、host/port、API key、引擎族和显示名。
 此后用户改下拉不再影响已跑起来的服务；测速、监控、WebUI 与 CSV 都读同一份快照。
@@ -231,11 +230,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 1. 服务未运行 → 提示；`ActiveRun.Plan.Endpoint == null` → 提示「启动参数里没有 --host/--port」。
 2. 已有窗且 `_benchForm.RunId == ActiveRun.RunId` → 只置前。
 3. 新运行启动时主窗立即调用旧窗 `InvalidateRun(...)`：取消 readiness、停止 Runner、禁止再开跑。
-4. 新建窗只接收 `RunId + LaunchPlan`（不再传散装端点/显示名）与未过滤的原始日志快照。
+4. 新建窗只接收 `RunId + LaunchPlan`；`BenchmarkService` 按该 `RunId` 直接查询
+   `EngineOutputHub`，不再由主窗传日志数组。
 
 ### 5.4 监控（`OnMonitorClick`）
 非模态单实例；**不加 `IsRunning` 前置判据**。窗口常驻并跟随 `LauncherService.RunChanged`：
-新 `RunId` 时原子切换解析器、metrics 目标、标题和曲线历史。详见 [`../modules/monitor.md`](../modules/monitor.md)。
+新 `RunId` 时重建 metrics 目标、标题和曲线历史；实时解析单元始终读 Hub 的会话快照。
+详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
@@ -264,27 +265,28 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
     由 Windows 弹「你要如何打开这个文件？」让用户自己选（用户明确要求如此，不要替他决定用什么软件）。
     本机 `.strata` / `.json` 已由用户关联到 Notepad++（`HKCU\...\FileExts\.strata\UserChoice`）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
-- **清空日志**：`ClearLog()` 必须**同时归零行计数器**，否则下一次裁切会按过期的行号算错位置。
+- **清空日志**：`ClearLog()` 把 `_displayStartSeq/_displayCursor` 推到 Hub 当前 `LastSeq`，
+  只清本窗可见行；后开窗口仍能回灌完整现存会话。
 - **复制命令**：`Clipboard.SetText(LaunchPlan.DisplayCommand)` + 按钮文案变「已复制 ✓」，
   `_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
 
-## 6. 日志流（`OnLogLine`）
+## 6. 日志流
 
-1. `_logFile.Write(line)` —— **先落盘**，UI 只是副本。
-2. `Ui(() => ...)` 切回主线程：按内容分级着色（`LogClassify.Classify`）→ `AppendText`。
-   同一步顺带 `if (_kvCapacity == null) _kvCapacity = BenchmarkService.ParseKvCapacity(new[] { line });`
-   —— KV 池容量**边收边解析**并常驻，测速窗直接读这个值（见 [`aux-forms.md`](aux-forms.md) §2）。
-   从 `LogBox.Lines` 快照里回头找是不行的：capacity 行会被 2000 行裁切或「清空」冲掉。
-3. **按行批量裁切**：`RichTextBox` 没有内建行数上限。先把行存进**缓冲**（`_logLines`：行文本 + 颜色），
-   超过 `MaxUiLogLines`（2000）时一次删掉最旧的 `LogTrimChunk` 行，摊还到每行只承担 `1/LogTrimChunk` 次原生删除，
-   再调 `RebuildLog()` 按缓冲重画（有了等级过滤后，可见行号与缓冲行号不再一一对应，**必须**能整体重画）。
-   > 原来的「逐行 `SelectedText = ""` 裁切」已废弃：那是按**可见行**删，过滤开着时删的是错的行。
-   > **别用「取全文 `Split` + `Join` 重建」**：每来一行就重建全文是 O(n²)（2000 行时每行约 200KB 字符串）。
-4. **删除期间临时摘掉 `ReadOnly`**：`ReadOnly` 的 `RichTextBox` 会**吞掉** `SelectedText = ""`
-   （实测置空无效，反而写入非空内容会生效），删完立刻恢复。
+1. `EngineOutputHub.LineAdded` 在后台线程只做两件事：按 `RunId + Seq` 写本次落盘副本、把
+   `_logPending` 置 1。**不再为每条日志 `BeginInvoke`**。
+2. 80ms 的 `_logTimer` 取一次 `EngineOutputHub.EntriesAfter(runId, _displayCursor)`；
+   处理完本批后游标推到最后一条 `Seq`，因此一次 UI 投递可吸收任意多条引擎输出。
+3. 等级已经由 Hub 在收行时计算一次；主窗只调用 `LogClassify.ColorFor(level)` 取颜色，
+   不重复跑关键词/正则。过滤不通过的行也推进游标，但只把通过的行放进 `_visibleLog` 并绘到 `LogBox`。
+4. `LogBox` 没有内建行数上限。`_visibleLog`/绘制文本超过 2000 行时一次裁掉最旧一段并整体重画；
+   Hub 的会话原文缓冲不随主窗裁切或清空变化，容量与淘汰规则见
+   [`../modules/launch.md`](../modules/launch.md) §5.1。
 
-着色逻辑**只有一份**，在 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:Classify`，
-主窗与测速窗共用（两份各自维护必然分叉：一份缺单字母级别与 ` ready` 前导空格判据）。分两级：
+> `capacity`、`tok/s` 等派生数据由 Hub 的会话摘要/解析器维护；主窗不再从 `LogBox.Lines` 回头找，
+> 因而过滤、清空和 2000 行裁切都不会破坏测速窗或监控窗的数据。
+
+着色等级**只有一份**，在 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ClassifyLevel`，
+主窗与测速窗共用。分两级：
 
 1. **引擎级别标记优先**：行首 40 字符内扫「空格 + 单字母 + 空格 + 小写子系统名」，
    `E` → 红、`W` → 黄。llama.cpp 在时间戳后打的就是这种单字母级别（`E srv` / `W common`），
@@ -312,14 +314,13 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.2 等级过滤与跳错误
 
-- **过滤**（`LogFilterCb` → `PassFilter(Color)`）：三档 —— 全部等级 / 警告+错误 / 仅错误。
-  判据是 `LogClassify.Classify` 算出的**颜色**，不是再匹配一遍关键词：着色逻辑仍然只有一份（§6）。
-- **切过滤 = 整体重画**（`RebuildLog()`）：`LogBox.Clear()` 后按 `_logLines` 逐行重画，颜色与左内边距
-  由 `AppendRendered` 重给（`SelectionColor` + `SelectionIndent`，与首画同一段代码，不复制一份绘制路径）。
-  `_logView` 记「第几可见行 = 缓冲第几行」，`_logLineCount` 取 `_logView.Count`。
-- **过滤不清空缓冲**：切回「全部等级」时被藏起来的行原样回来。所以 `ClearLog()` 必须**同时清 `_logLines` 与 `_logView`**，
-  否则清空后切一次过滤，旧行会从缓冲里冒回来。
-- **跳下一条错误**（`ErrNavBtn` → `OnLogErrClick`）：从当前选区所在行的下一行往下找第一条颜色 == `LogClassify.Err` 的行，
+- **过滤**（`LogFilterCb` → `PassFilter(EngineLogLevel)`）：三档 —— 全部等级 / 警告+错误 / 仅错误。
+  判据是 Hub 已算好的 `EngineLogLevel`，不是再匹配一遍关键词。
+- **切过滤 = 从 Hub 重建本窗投影**（`RebuildLog()`）：以 `_displayStartSeq` 为下限取现存记录，
+  通过过滤的行进入 `_visibleLog` 并绘制；同时把 `_displayCursor` 推到实际读取的最后一条 `Seq`。
+- **过滤不移动清空边界**：切回「全部等级」时，清空点之后被藏起来的行会回来；清空点之前的行不会。
+- **跳下一条错误**（`ErrNavBtn` → `OnLogErrClick`）：从当前选区所在行的下一行往下找第一条
+  `Level == EngineLogLevel.Error` 的可见记录，
   **到底回绕**；命中后选中整行（`GetFirstCharIndexFromLine`）并 `ScrollToCaret`，状态行写行号与前 60 字。
   找不到（日志里一条错误都没有）只在状态行说明，不动选区。
 
@@ -417,8 +418,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 `Main(args)` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
 用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
 （格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
-全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、`LaunchPlan` 和
-`LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
+全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、`LaunchPlan`、
+`EngineOutputHub` 的有界缓冲/顺序/订阅隔离和 `LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
 `TypeInitializationException`，剥出内层消息打印，退出码 1。
 WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 挂回调用方的终端。
 这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。
@@ -441,10 +442,11 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 |---|---|
 | 控件被盖住 / 标题看不见 | `Fill` 是否先加了；标题是否用了浮动 Label |
 | 底栏出现只有红框的空按钮 | 是否把 `StopBtn.Enabled` 设成了 `false` |
-| 日志清空后裁切位置错乱 | `ClearLog()` 是否归零 `_logLineCount` |
+| 日志清空后后开窗口也缺历史 | `ClearLog()` 是否误清 Hub；正确行为只推进本窗游标 |
 | 日志空态提示不显示 | `LogHintLbl` 是否 `BringToFront()`；`BackColor` 是否误用 `Transparent`；是否误改成 `LogBox.Paint`（原生控件画不上） |
-| 日志删不掉旧行 | 删除期间是否临时摘掉 `ReadOnly` |
-| 切过滤后行少了 / 清空后旧行又冒回来 | 是否还在按「可见行」删（应删 `_logLines` 缓冲）；`ClearLog()` 是否同时清了 `_logLines` 与 `_logView` |
+| 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `BeginInvoke`；应只置脏标记并由 80ms timer 批量取 |
+| 切过滤后行少了 / 清空后旧行又冒回来 | 是否从 `_displayStartSeq` 之后的 Hub 记录重建；清空边界是否只前进不后退 |
+| 主窗指标条与监控窗不一致 | 两处是否都读 `EngineOutputHub.Snapshot().Live` |
 | 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
 | 切回「最近」某一组后参数档不对 | 档名已不存在（`_presetTags.IndexOf` 越界回默认档）或记档时还没选档 |

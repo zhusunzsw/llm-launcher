@@ -2,7 +2,7 @@
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
 > 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher/2.全局变量/`、`LlmLauncher/3.功能实现/` 的相关实现）。
-> 校对：8b7a2ef（AR-01/02/03/06 完成后同步；后续完成任一工作包必须继续更新“状态”表）
+> 校对：31e4f7c（AR-04 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 
 ## 0. 结论
 
@@ -69,7 +69,7 @@
 | **AR-01** | 引入 `LaunchPlan`，统一预览、参数、环境变量、端口和端点 | 无 | `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:FindHostPort` |
 | **AR-02** | 引入 `RunId`、`ActiveRun`、`StopAsync` 和可靠退出语义 | AR-01 | `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Stop`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:OnExited`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick` |
 | **AR-03** | 测速、监控、WebUI、托盘统一消费 `ActiveRun`，旧会话立即失效 | AR-02 | `LlmLauncher/1.窗体界面/MainForm.cs:OnBenchClick`、`LlmLauncher/1.窗体界面/MainForm.cs:OnMonitorClick`、`LlmLauncher/1.窗体界面/BenchForm.cs:OnRunClick` |
-| **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher/1.窗体界面/MainForm.cs:OnLogLine`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:OfferEngineLine`、`LlmLauncher/1.窗体界面/MonitorForm.cs:OnEngineLine` |
+| **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs:Append`、`LlmLauncher/1.窗体界面/MainForm.cs:FlushOutput`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` |
 | **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs:GetEngines`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:GetModels`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
 | **AR-06** | `config.json` 保持只读，环境变量迁到独立可写状态文件 | 无 | `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv`、`LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` |
 | **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs:Feed` |
@@ -160,19 +160,22 @@
 
 - 每条记录包含序号、时间、原文、等级。
 - 每个 `ActiveRun` 拥有一个有界环形缓冲，容量沿用现有 2000 行。
+- 会话快照同时给出 `FirstSeq` / `LastSeq`；调用方知道当前还能回灌哪一段。
 - 日志分级只做一次。
 - 多个订阅者独立分发；一个订阅者异常不得中断其他订阅者或日志接收。
-- UI 订阅采用批量刷新，例如每 50 至 100 ms 合并一次，限制并发投递数量。
-- 子窗后开时从同一环形缓冲回灌，不读取 `LogBox.Lines`。
+- 需要连续显示日志的主窗采用批量刷新：事件只置脏标记，UI 按自己的游标取新增段。
+- 测速窗按 `RunId` 查询同一环形缓冲，不读取 `LogBox.Lines`；监控窗读取会话解析快照。
 - `LiveGenParser` 快照由会话唯一维护；主窗指标条、监控窗复用同一快照。
-- 每个视图有独立的“从此序号开始显示”游标；主窗“清空日志”只移动游标，不清会话缓冲。
+- 主窗有独立的显示起点/消费游标；“清空日志”只移动该游标，不清会话缓冲。
 
 **完成判据**
 
-- 日志过滤为“仅错误”后再开监控，仍能回灌之前的 tok/s、capacity 等原始行。
-- 清空主窗视图不破坏会话缓冲；过滤切换遵守主窗游标，后开的测速/监控仍能回灌完整会话历史。
+- 日志过滤为“仅错误”后再开监控，仍能从共享解析快照读到之前的 tok/s / prefill / draft；
+  再开测速仍能从会话摘要拿到 capacity。
+- 清空主窗视图不破坏会话缓冲；过滤切换遵守主窗游标，后开窗口仍能使用当前环形缓冲内存活的历史。
 - 高速日志下内存有上限，关闭窗口后不再收到投递。
-- `LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:OfferEngineLine`、`LlmLauncher/1.窗体界面/MonitorForm.cs:OnEngineLine` 和主窗指标不再各自维护第二份原文历史。
+- `LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、
+  `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` 和主窗指标不再各自维护第二份原文历史。
 
 ### AR-05：CatalogSnapshot
 
@@ -301,7 +304,11 @@
 | 停止失败 | 模拟 taskkill 与 Kill 均失败 | 显示停止失败，保留进程引用并可重试 |
 | 运行中改选 | A 运行，切到 B，再开监控与测速 | 仍使用 A 的计划、端点和日志族 |
 | 子窗跨代 | 打开测速窗后重启引擎 | 旧测速立即取消，不能继续跑旧端点 |
-| 过滤日志后开窗 | 日志切到“仅错误”再开监控 | 历史 tok/s 与 capacity 仍可回灌 |
+| 过滤后开监控 | 日志切到“仅错误”再开监控 | 会话解析快照中的历史 tok/s / prefill / draft 仍可用 |
+| 过滤后开测速 | 日志切到“仅错误”再开测速 | KV capacity 与 `req#` 查询仍使用 Hub 原文/摘要，不受主窗过滤影响 |
+| 清空后开窗 | 主窗清空日志后再开测速/监控 | 监控仍读解析快照；测速仍可查询当前环形缓冲内存活的历史 |
+| 旧会话迟到 | 新 `RunId` 建立后投递旧记录 | 新会话原文、解析快照和日志文件都不变 |
+| 订阅者异常 | 一个 UI/收集订阅回调主动抛异常 | 其它订阅者继续收到后续记录，引擎不受影响 |
 | 高速日志 | 持续输出大量行 | UI 有批量刷新，内存有界，关窗后无投递 |
 | 慢盘扫描 | 模型位于慢盘或网络盘 | 主窗响应，旧列表可用，可取消或等待最新快照 |
 | 无权限目录 | 锁定一个子目录 | 列表给出诊断，不静默空白 |
@@ -318,6 +325,7 @@
 - `LaunchPlan` 对 flag、位置参数、`--config`、缺 host/port 四类输入的输出。
 - `--port 1234` 与 `--port=1234` 的端点解析。
 - 旧 `RunId` 事件过滤。
+- `EngineOutputHub` 的环形上限、Seq 顺发、订阅异常隔离与旧会话拒绝。
 - `StopAsync` 失败时保留状态的结构化结果。
 - `CatalogSnapshot` 对乱序警告和空列表原因的组装。
 - 能力配置缺省值映射到现有引擎行为。
@@ -343,7 +351,7 @@
 | AR-01 | 已完成 | 0c4c10a + 8f6922f | 启动计划统一预览、环境、端点与实际进程参数 |
 | AR-02 | 已完成 | 2b44da1 | RunId、ActiveRun、StopAsync、旧事件隔离 |
 | AR-03 | 已完成 | 8b7a2ef | 子窗绑定 RunId/LaunchPlan；Monitor 跟随 ActiveRun |
-| AR-04 | 待办 | | |
+| AR-04 | 已完成 | 31e4f7c | Hub 统一有界原文、分级、订阅与解析快照；测速直接查询 Hub；主窗游标批量刷新 |
 | AR-05 | 待办 | | |
 | AR-06 | 已完成 | c94edb5 | config 只读；环境变量写 runtime-overrides.json |
 | AR-07 | 待办 | | |

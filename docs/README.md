@@ -22,15 +22,14 @@
 | [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
 | [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs`、`3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`config.json.example` |
 | [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs` |
-| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
+| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`modules/discovery.md`](modules/discovery.md) | `2.全局变量/` 实体字段表 + 引擎/模型枚举与对应规则 | `2.全局变量/`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
-| [`modules/launch.md`](modules/launch.md) | 参数规范化与启动链、LaunchPlan、RunId/ActiveRun 与停止语义 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LaunchPlan.cs`、`3.功能实现/3.启动与日志/LauncherService.cs` |
-| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
-| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、实时读数解析、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
-| [`ui/main-form.md`](ui/main-form.md) | 四区布局、布局铁律、主窗控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs` |
+| [`modules/launch.md`](modules/launch.md) | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与日志落盘 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LaunchPlan.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
+| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 17 列与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
+| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
+| [`ui/main-form.md`](ui/main-form.md) | 四区布局、Hub 日志游标、控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
 | [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `1.窗体界面/BenchForm.cs`、`1.窗体界面/BenchForm.Designer.cs`、`1.窗体界面/MonitorForm.cs`、`1.窗体界面/MonitorForm.Designer.cs`、`1.窗体界面/EnvDialog.cs`、`1.窗体界面/EnvDialog.Designer.cs` |
 | [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
-| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、转发壳、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
 | [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
 | [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
 | [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |

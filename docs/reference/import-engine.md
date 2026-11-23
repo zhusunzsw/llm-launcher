@@ -1,8 +1,8 @@
 # 新引擎 / 新模型导入指南
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：8b7a2ef（AR-03 后复校：导入链参数/端点说明不变；ActiveRun 由启动器内部管理）
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
+> 校对：31e4f7c（AR-04 后复校：导入参数与端点契约不变；输出统一经 Hub 解析）
 
 ## 0. 一句话
 

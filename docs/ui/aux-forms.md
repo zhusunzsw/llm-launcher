@@ -1,8 +1,8 @@
 # UI：附属窗口（测速 / 监控 / 环境变量）
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：8b7a2ef（AR-03：BenchForm 绑定 RunId/LaunchPlan；MonitorForm 跟随 ActiveRun）
+> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`
+> 校对：31e4f7c（AR-04：BenchForm 按 RunId 查 Hub；MonitorForm 读共享解析快照）
 
 ## 0. 一句话
 
@@ -56,14 +56,12 @@
 
 ## 2. `BenchForm` —— 测速窗
 
-**构造注入**：`LauncherService`（订阅 `LogLine` 喂引擎行，`FormClosed` 退订）、`RunId`、
+**构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
 `LaunchPlan`（端点、API key、模型显示名与 `IsLlamaFamily` 的启动快照）、`BenchmarkConfig`、
-`AppRoot`（历史 CSV 落点）、主窗原始日志快照、**`kvCapacity`**（可空，主窗启动期边收边解析的
-KV 池大小；`null` 才退回默认 16384 并在就绪日志里说明）。
+`AppRoot`（历史 CSV 落点）。
 
-> KV 池**不从 `existingLog` 里解析**：那份快照可能已被 2000 行裁切或「清空」冲掉，
-> 回头找会静默退回 16384。主窗在 `OnLogLine` 里解析一次并常驻，这里直接读结果
-> （见 [`main-form.md`](main-form.md) §6）。
+构造时用 `RunId` 建立 `BenchmarkService(EngineOutputHub, RunId)`；KV 池从 Hub 会话摘要读取。
+`null` 才退回默认 16384 并在就绪日志里说明。
 
 窗体 `ClientSize = 1080×760`、`MinimumSize = 880×540`（`OnLoad` 里按当前显示器工作区夹取）。
 
@@ -106,7 +104,7 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 
 **运行流**：开跑前校验 `RunId == LauncherService.CurrentRunId` 且服务仍运行 →
 `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`
-（`_svc` 是窗体持有的 `BenchmarkService`，**跨次运行复用**、行序号单调）→ `Task.Run(() => runner.Run(opt))`；
+（`_svc` 绑定本窗 `RunId`，每次查询 Hub 当前会话原文）→ `Task.Run(() => runner.Run(opt))`；
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Ui()` 回 UI 线程。
 
 **关窗**：运行中先确认再 `runner.Stop()`。
@@ -119,10 +117,10 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 
 ## 3. `MonitorForm` —— 性能监控窗
 
-**构造签名**：`MonitorForm(LauncherService launch, string[] existingLog, UiState ui, string appRoot)`
+**构造签名**：`MonitorForm(LauncherService launch, UiState ui, string appRoot)`
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
-新 `RunId` 到达时原子切换 `LiveGenParser` 族、`EngineMetrics` 目标、标题、曲线与峰值历史；
-`existingLog` 是主窗当前未过滤日志快照，先回灌再继续消费实时行；`ui`/`appRoot` 用来读写窗口几何与置顶。
+新 `RunId` 到达时切换 `EngineMetrics` 目标、标题、曲线与峰值历史；实时读数始终读
+`EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui`/`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**有三项：`窗口置顶`（`CheckOnClick` → 直接写 `TopMost`）、`重置窗口位置`、`峰值清零`
 （清空各瓷砖的峰值记录 `_peak[]` 并立刻刷新——峰值小字从下一次采样重新累积）。

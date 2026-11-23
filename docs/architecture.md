@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：8b7a2ef（AR-03 后复校：子窗统一消费 ActiveRun/RunId，监控跟随运行会话切换）
+> 校对：31e4f7c（AR-04 后复校：运行输出统一进 EngineOutputHub，视图按游标消费）
 
 ## 0. 目标与边界
 
@@ -67,7 +67,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
 │   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
-│   │   ├── 3.启动与日志/        # LaunchPlan.cs · LauncherService.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
+│   │   ├── 3.启动与日志/        # LaunchPlan.cs · LauncherService.cs · EngineOutputHub.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
 │   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
 │   │   └── 5.性能监控/          # SystemSampler.cs · EngineMetrics.cs · LiveGenParser.cs
 │   ├── Assets/Icons/            # 图标：SVG 设计源 → build_icons.py 出多尺寸 PNG/ICO；*.ico 嵌入 exe 资源
@@ -88,10 +88,11 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
 | `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId 状态 + 参数构建 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/EngineOutputHub.cs` | 当前会话有界原文、Seq/等级、订阅分发与唯一实时解析快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LaunchProbe.cs` | 命令行探测静态纯函数（host/port、api-key、端口占用、网页对话地址） | [`ui/main-form.md`](ui/main-form.md) |
-| `3.启动与日志/LogClassify.cs` | 引擎行分级着色（主窗与测速窗**共用同一份**） | [`ui/main-form.md`](ui/main-form.md) |
-| `4.测速基准/BenchmarkService.cs` | 单请求测速 + 引擎行收集 / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
+| `3.启动与日志/LogClassify.cs` | 引擎行只分级一次；UI 把等级映射为颜色 | [`modules/launch.md`](modules/launch.md) |
+| `4.测速基准/BenchmarkService.cs` | 单请求测速 + 按 RunId 查询 Hub / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/BenchmarkRunner.cs` | 场景编排（预热/语料/阶梯/并发/复用/换页/CSV） | [`modules/bench.md`](modules/bench.md) |
 | `4.测速基准/CorpusGen.cs` | 三语料生成（数数字 / 随机四位数 / 散文） | [`modules/bench.md`](modules/bench.md) |
 | `5.性能监控/SystemSampler.cs` | 硬件采样（每秒读 CPU/内存/GPU 传感器） | [`modules/monitor.md`](modules/monitor.md) |
@@ -144,8 +145,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
    否则进入 `Application.Run`。详见 [`ui/main-form.md`](ui/main-form.md) §8。
 1. UI 点**启动** → 校验选中项 → 生成不可变 `LaunchPlan` 并弹确认框。
 2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。
-3. `Process` 启动（重定向输出，日志进环形缓冲；先记一行 `[cmd]`）。
-4. 前端**流式**接收日志；启动中禁用启动按钮。
+3. `Process` 启动（重定向输出先记 `[cmd]`，再写入当前 `RunId` 的 `EngineOutputHub` 环形缓冲）。
+4. 主窗按显示游标批量读取 Hub；监控读同一会话的解析快照，测速按 `RunId` 查询原始行。
 5. 按 `RunId` 探活 host:port（最多 30s，**只改状态行；探活失败不算启动失败**）。
 6. 点**停止** → `StopAsync`（后台执行，UI 不卡）→ `taskkill /F /T` → 兜底 `Kill(entireProcessTree: true)` →
    确认退出才恢复按钮；失败保留进程并提示。
@@ -153,8 +154,9 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 8. 失败（exe/模型缺失、参数错、已在运行）→ 明确提示，UI 状态恢复，**不 crash、不阻塞**。
 9. 关闭窗口时若引擎仍在跑 → 弹框确认 → 禁用窗口并后台停止 → 成功后才关闭（不留占显存的孤儿进程）。
 
-> 线程：日志与退出事件来自**后台线程**且携带 `RunId`；UI 只处理当前会话，并 `Invoke`/`BeginInvoke` 回主线程。
-> 测速窗绑定启动时的 `RunId + LaunchPlan`；监控窗常驻并跟随最新 `ActiveRun`，新会话到达时重置 parser 与 metrics。
+> 线程：记录发布在引擎读线程，Hub 以 `RunId + Seq` 串行化并逐订阅者隔离异常；UI 不逐行投递，
+> 由 timer 按视图游标批量刷新。测速窗绑定启动时的 `RunId + LaunchPlan`；
+> 监控窗跟随最新 `ActiveRun`，但解析读数始终来自 Hub。
 
 ## 5. 运行时旁生文件
 

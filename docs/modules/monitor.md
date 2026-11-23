@@ -1,8 +1,8 @@
 # 模块：性能监控采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：8b7a2ef（AR-03：MonitorForm 跟随 ActiveRun 切换 parser/metrics/曲线，RunId 隔离迟到事件）
+> 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
+> 校对：31e4f7c（AR-04：MonitorForm 读取 Hub 的会话级解析快照，不再维护第二份 LiveGenParser）
 
 ## 0. 一句话
 
@@ -11,7 +11,7 @@
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
 | 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
-| 实时 | `LiveGenParser`（喂引擎控制台行） | 事件驱动 | tok/s / prefill / draft 命中 |
+| 实时 | `EngineOutputHub` 托管的 `LiveGenParser` 快照 | 引擎行到达时解析 | tok/s / prefill / draft 命中 |
 | 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**Strata 家族与 Basalt** |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
@@ -97,7 +97,8 @@ LHM 打不开）→ 调用方不显示那一行，**绝不让预算检查挡住�
 
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
-数据源是**引擎控制台行**（`LauncherService.LogLine`，后台线程），不额外开 HTTP 轮询。
+数据源是**引擎控制台行**（`LauncherService` 写入 `EngineOutputHub`），不额外开 HTTP 轮询。
+每个 `RunId` 只有一份 `LiveGenParser`；主窗指标条和监控窗都读同一份字段快照，不各喂一份。
 按 `Engine.IsLlamaFamily` 分两族（`ninfer` → NInfer 规则，其余 → llama.cpp 规则）；
 ctor 收 `bool isLlamaFamily` 而不是格式名，**判据只有 `Engine.IsLlamaFamily` 一份**。
 
@@ -270,10 +271,11 @@ Windows 在缩放时只把「新露出来」的窄带标记成待重绘，瓷砖
 16 块瓷砖各自重画一遍，梳齿就没了。真实屏幕抓图才看得见，`PrintWindow` 反而抓不到（它逼窗口重画）。
 
 ### 4.1 线程模型（与 `BenchForm` 同规矩）
-- `_launch.LogLine += OnEngineLine` —— **后台线程触发，只 `lock (_liveGate) _live.Feed(line)`，绝不碰控件**；
-- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()` + `Engine()?.Read()` 快照
-  + 读解析器属性 → `SetValue/SetBar/SetNote`；
-- `FormClosed`：`_timer.Stop()` + `_launch.LogLine -= OnEngineLine` + `_sampler.Dispose()` + `_engine?.Dispose()`。
+- `EngineOutputHub` 在引擎读线程内更新该会话唯一的 `LiveGenParser`；每条新记录给监控窗一次
+  轻量回调，只把 `_liveSinceOpen` 置真，不投递 UI、**不碰控件**；
+- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()`、`Engine()?.Read()` 与
+  `EngineOutputHub.Snapshot()` → `SetValue/SetBar/SetNote`；
+- `FormClosed`：停 timer、退订 Hub 通知与 `RunChanged`、释放 sampler/metrics。
 
 **`Engine()` 只在端点变化时才重建轮询线程**：每次 `Refresh_()` 都 `new EngineMetrics(...)` 等于每秒
 起一个新线程再扔掉一个。端点由 ctor 注入的 `Func<...>` 现取，取到的值和 `_engineTarget` 不同才动手 ——
@@ -281,15 +283,10 @@ Windows 在缩放时只把「新露出来」的窄带标记成待重绘，瓷砖
 
 ### 4.2 陈旧读数守卫
 
-```csharp
-// 生成停下后 tok/s 会一直停在最后一次读数上 —— 超过 StaleAfter 就灰掉，别冒充实时。
-// _liveSinceOpen 挡住「开窗前回灌的历史行」：那些行没经过 OnEngineLine。
-var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.Freshness.Live
-            || DateTime.Now - tpsAt > StaleAfter;
-```
-
-`StaleAfter = 6s`。prefill 的 `Live` 分支同判据；draft 与 prefill 的 `LastRequest` 分支**只判
-`!_launch.IsRunning`** —— 它们天然不新鲜，用文字写明「上一请求」而不是靠过期灰掉。
+生成停下后 tok/s 会一直停在最后一次读数上；超过 `StaleAfter = 6s`、服务不再运行、新鲜度不是 `Live`，
+或开窗后还没收到任何新记录（`!_liveSinceOpen`）时都按陈旧处理。prefill 的 `Live` 分支同判据；
+draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们天然是请求末读数，
+用文字写明「上一请求」并在服务停止后继续保留。
 
 **陈旧 = 转灰 + 小字标来路，绝不置空**（`LiveGenParser` 从不清值，只有「从没读到过」才是 `—`）：
 生成停下 / 服务已停 / 过期，都继续显示最后一次读数，只是转 `DimC` 并把 note 写成 `上次`，
@@ -336,15 +333,17 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 最小化时 `Bounds` 是屏外值，取 `RestoreBounds`。
 
 `MonitorForm` 接收 `UiState ui` 与 `string appRoot`，由 `MainForm.OnMonitorClick` 传
-`_ui` 与 `_cfg.AppRoot`；引擎会话则从 `LauncherService.CurrentRun` / `RunChanged` 动态读取。
+`_ui` 与 `_cfg.AppRoot`；引擎会话与解析快照分别从 `LauncherService.CurrentRun` /
+`RunChanged` 和 `EngineOutputHub.Snapshot` 动态读取。
 
 ## 5. 主窗接线
 
 `MainForm.OnMonitorClick`：非模态单实例（`_monitorForm is { IsDisposed: false }` 则只置前）；
 **不加 `IsRunning` 前置判据**（与「测速」不同）。
-主窗传入未过滤的原始日志快照；窗口常驻并订阅 `RunChanged`。新 `RunId` 到达时只更新 UI 一次：
-切 `LiveGenParser` 族、清峰值/曲线、丢弃旧 `EngineMetrics` 并重建新会话目标、刷新标题与状态。
-同一 `RunId` 的状态变化只更新 Starting/Running/Stopping/Stopped/Failed 文案，不重置解析器。
+主窗不再传日志数组；窗口常驻并订阅 `RunChanged`，解析数据始终查同一个
+`EngineOutputHub.Snapshot()`。新 `RunId` 到达时只更新 UI 一次：清峰值/曲线、
+丢弃旧 `EngineMetrics` 并重建新会话目标、刷新标题与状态。
+同一 `RunId` 的状态变化只更新 Starting/Running/Stopping/Stopped/Failed 文案。
 
 端点、API key、引擎族和存活时间全部来自同一个 `ActiveRun.Plan` 快照；`EngineMetrics` 目标带 `RunId`，
 所以同一端口快速重启也不会误复用旧轮询线程。metrics 线程释放放后台，避免切会话时 UI 等待 `Join`。
@@ -352,10 +351,10 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，
 `StatusLbl` 占余下宽度。
 
-**主窗自己的那条指标条**（`MetricsBar`，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）：主窗也从 `OnLogLine` 喂
-**自己的一份** `LiveGenParser`，每秒把 解码 / prefill / draft 命中 三格刷新到日志区顶上那条小条上。
-**故意不复用监控窗的解析器** —— 监控窗可开可不开，而主窗这条要一直在；两边各自吃同一批日志行、各自读快照，谁也不依赖谁。
-读写规则与面板一致（没有实时读数就 `—`，不把上一趟的值冒充实时），但没有面板那套陈旧转灰与小字来路（这条没有小字行）。
+**主窗指标条**（`MetricsBar`，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）与监控窗共用
+`EngineOutputHub` 的同一份 `EngineLiveSnapshot`；关闭监控窗不会影响 Hub 中的解析。
+主窗每秒只把 解码 / prefill / draft 命中 三格刷新到日志区顶上那条小条上，
+没有实时读数就 `—`，不把上一趟的值冒充实时。
 
 ## 6. 验证方法
 
@@ -378,7 +377,9 @@ var stale = !_liveSinceOpen || !_launch.IsRunning || tpsFresh != LiveGenParser.F
 | CPU 温度/功耗恒 0 | LHM 版本是否 ≥0.9.6；是否管理员运行；PawnIO 是否装了 |
 | 所有读数恒空 | `ModelFormat` 是否传对（族选错）；引擎行是否根本没进 `Feed` |
 | 速度类读数是灰的、旁边写着「上次」 | 正常：停下后刻意保留最后一次读数，不是实时（想确认是不是还在测就开一次生成） |
-| 速度类读数从没出现、一直是 `—` | `_liveSinceOpen` 是否挡住（历史回灌行不算），或该引擎的日志行压根没进 `Feed` |
+| 速度类读数从没出现、一直是 `—` | Hub 快照是否从未收到该引擎行；或该族根本没有解析规则 |
+| 刚开监控时数值是灰的「上次」 | 正常：Hub 中已有的历史快照不算本窗实时，收到新记录后才转绿 |
+| 监控与主窗指标条数值不一致 | 两者是否都读 `EngineOutputHub.Snapshot()`；不应再有窗体私有 `LiveGenParser` |
 | 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
 | 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |

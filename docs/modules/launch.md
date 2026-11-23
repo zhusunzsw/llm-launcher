@@ -1,13 +1,14 @@
 # 模块：启动链
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：8b7a2ef（AR-03 后复校：Starting 状态先于日志发布；RunChanged 与 ActiveRun 生命周期一致）
+> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
+> 校对：31e4f7c（AR-04：EngineOutputHub 统一会话原文、分级、订阅与实时解析快照）
 
 ## 0. 一句话
 
 `LaunchPlanBuilder.Build(...)` 形成不可变启动计划 → 确认框与实际启动**共用同一份** → 分配 `RunId` →
-`Process` 起子进程 → stdout/stderr 带 `RunId` 逐行转发 → `StopAsync` 杀整棵进程树并等待结果。
+`Process` 起子进程 → stdout/stderr 带 `RunId` 写入 `EngineOutputHub` → 视图按需读快照或游标 →
+`StopAsync` 杀整棵进程树并等待结果。
 
 ## 1. 启动计划与命令构建
 
@@ -98,18 +99,36 @@
 
 | 事件 | 触发线程 | 说明 |
 |---|---|---|
-| `LogLine`（`Action<long, string>`） | **后台线程** | 参数 = `RunId` + 文本。UI 必须 `Invoke`/`BeginInvoke` 回主线程 |
+| `EngineOutputHub.SessionChanged` | 启动线程 | 参数 = 新 `RunId`；旧 `RunId` 或更低 `RunId` 不替换当前会话 |
+| `EngineOutputHub.LineAdded` | **后台线程** | 参数 = `EngineLogEntry`；只读通知，UI 不得逐行 `BeginInvoke` |
+| `LogLine`（`Action<long, string>`） | **后台线程** | 兼容低层入口；窗体现在统一消费 Hub |
 | `Exited`（`Action<long, int, bool>`） | **后台线程** | 参数 = `RunId` + 退出代码 + `userRequested`（是否我方停止） |
 | `RunChanged`（`Action<ActiveRun>`） | **可能后台线程** | 启动、停止、退出引起状态变化；订阅方自行切线程 |
 
 - `OnOutput` 直接 `Append(e.Data)`。
 - `OnError` **必须先判空**：`DataReceivedEventArgs.Data` 在**流结束时为 `null`**，不判空就会拼出非空的
   `"[stderr] "`，`Append` 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
-- `Append` 对空/ null 短路，然后 `LogLine?.Invoke(line)`。
+- `Append` 对空/ null 短路，先写 `EngineOutputHub`，再分发兼容 `LogLine`。
 - `OnExited`：取 `ExitCode`（失败记 `-1`）→ `FinalizeExit` 校验 `RunId`/Process 仍是当前会话 →
   清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→
   触发 `RunChanged` 与 `Exited`。
 - 旧会话迟到 `Exited`：只释放自己的 `Process`，不修改当前 `ActiveRun`，也不向 UI 抛退出事件。
+
+### 5.1 `EngineOutputHub` 会话与订阅
+
+- 每个当前 `RunId` 只有一个 `EngineOutputHub.Session`；新会话替换旧会话，旧 `RunId` 的后续写入直接丢弃。
+- 每条 `EngineLogEntry` 含 `RunId`、会话内单调 `Seq`、时间、原文和 `EngineLogLevel`；
+  等级由 `LogClassify.ClassifyLevel` 只计算一次，颜色由 UI 映射。
+- 原文环形缓冲容量 **2000 条**；超出后一次淘汰最旧一段。`EngineOutputSnapshot.FirstSeq/LastSeq`
+  同时给出当前可回灌范围，调用方不得把已淘汰的水位当成仍可查询。
+- 会话同时维护唯一的 `LiveGenParser` 和 KV capacity 摘要；主窗指标条、监控窗、测速窗都从
+  `EngineOutputHub.Snapshot()` 读同一份派生状态。
+- `Append` 由独立发布锁串行化“分配 Seq → 更新原文/解析器 → 分发通知”，因此订阅者看到的 Seq 有序；
+  `BeginRun` 也走同一把锁，旧会话事件不会跨进新会话。
+- 每个订阅者单独 `try/catch`；一个订阅者抛异常不阻断其他订阅者，也不影响引擎读取。
+- 需要连续显示日志的视图把事件当脏通知，再按自己的游标批量读取 `EntriesAfter(runId, seq)`；
+  具体 UI 节拍归各窗体文档。主窗清空只把它自己的游标推进到当前 `LastSeq`。
+- 测速窗按 `RunId` 查询现存范围并维护请求水位；监控窗读会话解析快照；都不读取 `LogBox.Lines`。
 
 > **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**
 > （实测 `taskkill` 掉的进程退出码就是 1，正常跑满几十分钟的长会话也一样）。只按 `code != 0` 判失败，
@@ -130,20 +149,21 @@
 
 ## 7. 日志落盘（`LogFile`）
 
-UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑半小时以上 —— 启动期那几行
-（KV 池容量、绑定端口、加载失败原因）恰恰最有用，却最先被裁掉。`LogFile` 给它们一份不被 UI 影响的副本。
+Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标，而 L3 全面测跑半小时以上；
+`LogFile` 仍提供跨进程启动保留的磁盘副本。
 
 - **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss-fff.log`（`UTF8Encoding(false)`，无 BOM，`AutoFlush`）。
   时间戳带**毫秒**：秒级粒度下「停止后立刻重启」会撞进同一文件名，而 `StreamWriter` 是 `append: false`，
   直接把上一次的日志截掉。毫秒撞名对人工点击可忽略。
 - 首行写 `# {时间} · {引擎显示名}`。
 - **只保留最近 `KeepFiles = 10` 个** `engine-*.log`，按文件名排序（= 时间顺序）删最旧的。
-- 写入发生在**后台线程**（`LogLine` 的触发线程）→ 内部加锁；**任何 IO 异常都吞掉** ——
+- 写入发生在**记录发布线程**（通常为引擎读线程）→ `LogFile` 内部加锁；**任何 IO 异常都吞掉** ——
   日志副本失败绝不能让引擎启动或界面受影响。
 - 开文件失败 → `_w = null`、`Path = ""`，`Write` 变 no-op。
 
-`MainForm` 在 `Start` 前调 `_logFile.Begin(_cfg.AppRoot, plan.EngineDisplay)`，
-并把 `Path` 写一行进 UI 日志（`[日志] 本次输出的磁盘副本：…`）。
+`MainForm` 在开新文件前、同一把落盘锁内先解除旧 `RunId` 绑定，避免迟到行写进新文件。
+`Start` 返回后按实际新 `RunId` 从 Hub 回放已有记录并重新绑定；之后只接受同一 `RunId`、更大 `Seq`
+的记录。绑定完成后把路径写一行进会话日志（`[日志] 本次输出的磁盘副本：…`）。
 
 ## 8. 排查清单
 
@@ -155,5 +175,9 @@ UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑
 | 确认框命令与实际执行不一致 | 确认框和 `Start` 是否都消费同一个 `LaunchPlan`（别自写重算） |
 | 旧会话退出把新会话打成已停止 | `FinalizeExit` 是否同时校验 `RunId` 与 Process 实例 |
 | 启动失败但进程已起来 | `Start` 的竞态顺序（`RunId`/`_proc` 必须先于 `p.Start()` 和事件绑定） |
+| 新日志文件混入上一轮尾部 | 开文件前是否在同一落盘锁内解除旧 `RunId`，之后是否校验 `RunId + Seq` |
+| 高速日志下 UI 卡顿 | 是否仍逐行 `BeginInvoke`；应从 Hub 游标批量读取，事件只置脏标记 |
+| 后开测速缺历史行 | 是否按 RunId 查询 Hub 的现存缓冲；不要从 `LogBox.Lines` 或主窗过滤结果回灌 |
+| 后开监控缺历史读数 | 是否读 `EngineOutputHub.Snapshot().Live`；不要新建窗体私有解析器 |
 
 > AI生成

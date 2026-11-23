@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-11-23 — AR-04 EngineOutputHub
+
+- **日志单一来源**：新增 `EngineOutputHub`，按 `RunId` 持有 2000 条有界原文、会话内单调 `Seq`、一次分级结果和唯一 `LiveGenParser` 快照；旧会话或更低 `RunId` 迟到记录直接丢弃。
+- **分发**：记录发布与会话替换串行化，订阅者按 `Seq` 收通知；每个订阅者独立捕获异常。主窗改为事件只置脏标记、80ms timer 批量取游标，不再逐行 `BeginInvoke`。
+- **视图语义**：主窗过滤从 Hub 原文重建，清空只把本窗起点推进到当前 `LastSeq`；后开测速/监控仍能读取同一会话现存历史。
+- **测速**：`BenchmarkService` 删除自建原文列表，按构造时 `RunId` 直接查询 Hub；`req#` 水位改取 Hub 当前 `LastSeq`，水位早于 `FirstSeq` 时放弃猜测。
+- **监控/指标**：主窗指标条与监控窗共读 `EngineOutputHub.Snapshot().Live`，关闭任一窗口不销毁会话解析。
+- **落盘**：日志文件与明确 `RunId + Seq` 绑定；替换文件前先在同一锁内解绑旧会话，启动后从 Hub 回放已有记录，避免旧行写入新文件。
+- **自检/验证**：`--selftest` 增加环形上限、Seq 顺发、订阅异常隔离、旧会话拒绝断言；`dotnet build` 0 警告 0 错误；WinForms 烟雾验证主窗与性能监控正常打开。
+
 ## 2026-11-23 — AR-03 子窗绑定 ActiveRun
 
 - **测速**：`BenchForm` 改为接收 `RunId + LaunchPlan`，端点、API key、模型名与引擎族全部取启动快照；只消费同 RunId 日志。

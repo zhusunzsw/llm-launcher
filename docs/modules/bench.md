@@ -1,8 +1,8 @@
 # 模块：测速窗与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：8b7a2ef（AR-03：BenchForm 绑定 RunId/LaunchPlan，并支持新会话即时失效）
+> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
+> 校对：31e4f7c（AR-04：BenchmarkService 按 RunId 查询 Hub，水位取自 Hub 会话序号）
 
 ## 0. 一句话
 
@@ -10,7 +10,7 @@
 `bench-history.csv` 供换版本后回归对比。
 
 **分层**：
-- `BenchmarkService` = 单请求引擎（发一条流式 chat + 收齐读数 + 引擎控制台行收集器）；
+- `BenchmarkService` = 单请求引擎（发一条流式 chat + 从 Hub 查询对应控制台行 + 收齐读数）；
 - `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / 历史 CSV）；
 - `CorpusGen` = 三语料生成；
 - `BenchForm` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
@@ -33,17 +33,17 @@
 ```csharp
 public sealed class BenchmarkService
 {
+    public BenchmarkService(EngineOutputHub output, long runId);
     public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数（阻塞，约定后台线程调用）
     public Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel);
-    public void OfferEngineLine(string line);              // 引擎控制台行喂入口（含启动期历史行）
-    public long CurrentSeq();                              // 行序号（做水位）
+    public long CurrentSeq();                              // Hub 当前会话序号（做水位）
     public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
     public static int? ParseKvCapacity(IEnumerable<string> lines);   // capacity | KV N tokens
 }
 ```
 
-> `ParseKvCapacity` 的调用方是**主窗**（`MainForm.OnLogLine` 边收边解析一次并常驻），不是测速窗 ——
-> 测速窗后开，它手上的日志快照可能已被 2000 行裁切或「清空」冲掉。
+> `ParseKvCapacity` 由 `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
+> 测速窗打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
 
 **开跑前先探测就绪**：`BenchForm` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
 200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
@@ -98,7 +98,8 @@ llama 系加 `stream_options.include_usage=true`。
 
 llama.cpp 不打 `req#` 行 → 水位后找不到 `started` → 不等待、零开销。
 
-1. `RunOnce` 发请求前记 `_seq` 水位，水位之后才认 `req#N started`（最近一条）与本请求对应；
+1. `RunOnce` 发请求前直接取 `EngineOutputHub` 当前 `LastSeq` 作为水位；水位之后才认
+   `req#N started`（最近一条）与本请求对应。水位不依赖后台消费线程，避免队列积压把请求前的旧行算进来；
 2. 客户端读完 SSE 流后轮询（100ms × 上限 3s）等 `req#N done` 行 —— 引擎打这行可能晚于客户端读完流；
 3. 控制台窄行折行：续行以 `|` 或含 `tok/s|accepted|cache` 键拼回，最多拼 3 个物理行；
 4. 正则逐项抽取（数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`）：
@@ -127,9 +128,10 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 > 读数**静默**退回响应 timings（cache% / 投机接受 / 结束原因全丢）。
 > 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
 
-**收行器**：`OfferEngineLine` 剥 `[stderr] ` 前缀后入 `(Seq, Line)` 列表（锁保护，**封顶 4096 行、超出裁前 1/4**）
-—— 测速只需最近几十行，防无界增长。`BenchForm` 开窗时把主窗未过滤的原始日志快照喂进去，
-并只接受与构造时 `RunId` 相同的实时日志。
+**会话数据源**：`BenchForm` 只把自己的 `RunId` 和 Hub 交给 `BenchmarkService`。
+查询时会剥掉 `[stderr] ` 前缀，并只读该 `RunId` 的原始环形缓冲；不存在测速窗自己的第二份日志列表。
+若 `watermark + 1 < FirstSeq`，说明水位后的第一行已被环形缓冲淘汰；`req#` 等待会放弃而不是猜测错配。
+`CountSelectLines` 只统计当前仍存活的 SELECT 行，不做越界补偿。
 
 **会话失效**：主窗启动新运行、停止或引擎退出时调用 `BenchForm.InvalidateRun`。若 Runner 或 readiness
 仍在跑会立即取消；旧的“开始”按钮不再有效，迟到结果不能覆盖失效状态。
@@ -234,5 +236,7 @@ public static class CorpusGen
 | 第二轮 TTFT 塌到毫秒级 | 随机盐是否还在拼 |
 | CSV 列错位 | 表头 17 列与写入 `string.Join` 的字段数是否一致 |
 | 换页测试恒为 0 个 SELECT | 题面是否真超过 KV 池；`ParseKvCapacity` 是否解析到池大小 |
+| 测速显示默认 KV 池 | Hub 会话摘要是否没解析到 capacity 行；不要把主窗 `LogBox` 当数据源 |
+| `req#` 权威读数偶发退回响应 timings | 当前服务是否仍用同一 `RunId` 查询 Hub；是否出现 `watermark + 1 < FirstSeq` |
 
 > AI生成

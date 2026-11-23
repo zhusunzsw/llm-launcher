@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-11-23 — AR-01 LaunchPlan
+
+- **启动计划**：新增 `LaunchPlan` 与 `LaunchPlanBuilder`，把参数顺序、环境变量、预览命令、host/port、API key 和引擎族收成一次不可变快照。
+- **主窗**：确认框、端口覆盖、复制命令和实际启动统一消费同一 `LaunchPlan`；换端口时重建整份计划，不在窗体里另拼参数。
+- **启动服务**：`LauncherService.Start` 改为接收 `LaunchPlan`，进程参数、工作目录和环境变量都从计划读取。
+- **自检**：`--selftest` 增加 flag 模型、位置参数模型、`--config` 模型、端口覆盖和环境变量冻结断言。
+- **验证**：`dotnet build` 0 警告 0 错误；`--selftest` 通过；真实配置发现 1 个引擎/1 个模型，并用临时 `cmd.exe + ping` 计划验证启动/停止链。
+
 ## 2026-11-23 — 架构重构方案落档
 
 - **文档**：新增 [`plan/architecture-refactor.md`](plan/architecture-refactor.md)，把架构复核收口为 AR-01 至 AR-09 工作包。优先级固定为运行会话身份与停止语义、`LaunchPlan`、子窗会话、统一日志、后台发现、配置只读化，最后才扩引擎能力与目录/多文件模型。

@@ -67,7 +67,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
 │   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
-│   │   ├── 3.启动与日志/        # LauncherService.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
+│   │   ├── 3.启动与日志/        # LaunchPlan.cs · LauncherService.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
 │   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
 │   │   └── 5.性能监控/          # SystemSampler.cs · EngineMetrics.cs · LiveGenParser.cs
 │   ├── Assets/Icons/            # 图标：SVG 设计源 → build_icons.py 出多尺寸 PNG/ICO；*.ico 嵌入 exe 资源
@@ -85,7 +85,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
-| `3.启动与日志/LauncherService.cs` | 命令构建 + Process + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + 参数构建 + 预览 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LaunchProbe.cs` | 命令行探测静态纯函数（host/port、api-key、端口占用、网页对话地址） | [`ui/main-form.md`](ui/main-form.md) |
 | `3.启动与日志/LogClassify.cs` | 引擎行分级着色（主窗与测速窗**共用同一份**） | [`ui/main-form.md`](ui/main-form.md) |
@@ -137,10 +138,10 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 
 ## 4. 端到端启动流程
 
-0. `Program.cs` 最前面拦 `--selftest`：不建窗口、直接跑解析器自检断言后退出（见 [`ui/main-form.md`](ui/main-form.md) §8.1）；
+0. `Program.cs` 最前面拦 `--selftest`：不建窗口、直接跑解析器与启动计划自检断言后退出（见 [`ui/main-form.md`](ui/main-form.md) §8.1）；
    否则做**单实例**判定：已有一个实例在跑 → 叫醒它（`ShowFromTray`）后自己立即退出；
    否则进入 `Application.Run`。详见 [`ui/main-form.md`](ui/main-form.md) §8。
-1. UI 点**启动** → 校验选中项 → 用 `BuildArgs` 生成**真实命令**并弹确认框。
+1. UI 点**启动** → 校验选中项 → 生成不可变 `LaunchPlan` 并弹确认框。
 2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。
 3. `Process` 启动（重定向输出，日志进环形缓冲；先记一行 `[cmd]`）。
 4. 前端**流式**接收日志；启动中禁用启动按钮。

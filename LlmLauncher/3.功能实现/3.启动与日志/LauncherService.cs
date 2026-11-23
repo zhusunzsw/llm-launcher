@@ -1,10 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Linq;
-using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
@@ -52,49 +49,7 @@ public sealed class LauncherService : IDisposable
         }
     }
 
-    /// <summary>拼参数。确认对话框与真正启动**共用这一份**，保证"看到的 = 执行的"。
-    /// <paramref name="portOverride"/> 非 null 时替换最后一个 <c>--port</c> 的值（没有该 flag 就追加），
-    /// 用于「端口被占用 → 换一个空闲端口启动」。**替换而非追加**：追加会留下两个 --port，
-    /// 最终哪个生效取决于引擎的解析实现，不是可依赖的契约。</summary>
-    public static List<string> BuildArgs(Engine engine, Model model, Param? param, int? portOverride = null)
-    {
-        var args = new List<string>();
-
-        // 传模型：llama 用 "-m <path>"；NInfer 的 ModelArgFlag 为空 ⇒ 位置参数 "<path>"
-        if (!string.IsNullOrWhiteSpace(engine.ModelArgFlag))
-            args.Add(engine.ModelArgFlag);
-        args.Add(model.Path);
-
-        // 二选一：有同名 .txt **且解析出参数**才只用 .txt；没有（或空/全注释）才用引擎默认参数。
-        // 只看 HasFile 会让 0 字节/全注释的 .txt 把 --host/--port/--ngl 整体吞掉。
-        if (param is { HasFile: true, Args.Count: > 0 })
-            args.AddRange(param.Args);
-        else
-            args.AddRange(engine.DefaultArgs);
-
-        if (portOverride is { } np)
-        {
-            var at = -1;
-            for (var i = 0; i + 1 < args.Count; i++)
-                if (args[i] == "--port") at = i + 1;   // 取最后一次出现
-            if (at >= 0) args[at] = np.ToString(CultureInfo.InvariantCulture);
-            else { args.Add("--port"); args.Add(np.ToString(CultureInfo.InvariantCulture)); }
-        }
-
-        return args;
-    }
-
-    /// <summary>可读命令行（仅为 UI 展示；启动走 ArgumentList）。</summary>
-    public static string Preview(Engine engine, Model model, Param? param, int? portOverride = null) =>
-        engine.BinaryPath + " " + string.Join(" ", BuildArgs(engine, model, param, portOverride).Select(Quote));
-
-    private static string Quote(string a) =>
-        a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
-            ? a
-            : "\"" + a.Replace("\"", "\\\"") + "\"";
-
-    public bool Start(Engine engine, Model model, Param? param,
-                      IReadOnlyDictionary<string, string>? env, out string error, int? portOverride = null)
+    public bool Start(LaunchPlan plan, out string error)
     {
         error = string.Empty;
 
@@ -107,32 +62,30 @@ public sealed class LauncherService : IDisposable
             }
         }
 
-        if (!File.Exists(engine.BinaryPath)) { error = $"找不到可执行文件: {engine.BinaryPath}"; return false; }
-        if (!File.Exists(model.Path))        { error = $"模型文件不存在: {model.Path}"; return false; }
+        if (!File.Exists(plan.BinaryPath)) { error = $"找不到可执行文件: {plan.BinaryPath}"; return false; }
+        if (!File.Exists(plan.ModelPath))  { error = $"模型文件不存在: {plan.ModelPath}"; return false; }
 
         var psi = new ProcessStartInfo
         {
-            FileName               = engine.BinaryPath,
+            FileName               = plan.BinaryPath,
             UseShellExecute        = false,   // 必须 false，否则拿不到 stdout/stderr
             CreateNoWindow         = true,
-            WorkingDirectory       = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
+            WorkingDirectory       = plan.WorkingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError  = true,
             // 两个引擎都输出 UTF-8；不设则 WinExe 无控制台时按系统 ANSI(936) 解码 → 中文乱码
             StandardOutputEncoding = System.Text.Encoding.UTF8,
             StandardErrorEncoding  = System.Text.Encoding.UTF8,
         };
-        foreach (var a in BuildArgs(engine, model, param, portOverride)) psi.ArgumentList.Add(a);
+        foreach (var a in plan.Arguments) psi.ArgumentList.Add(a);
 
         // 模型环境变量：UseShellExecute=false 时子进程继承本进程环境，这里逐条
         // 覆盖/新增 —— 等效于终端里先「set 变量名=值」再启动引擎。
-        if (env != null)
-            foreach (var kv in env)
-            {
-                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
-                psi.Environment[kv.Key] = kv.Value;
-                Append($"[env] {kv.Key}={kv.Value}");
-            }
+        foreach (var kv in plan.Environment)
+        {
+            psi.Environment[kv.Key] = kv.Value;
+            Append($"[env] {kv.Key}={kv.Value}");
+        }
 
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         p.OutputDataReceived += OnOutput;     // DataReceivedEventHandler
@@ -141,7 +94,7 @@ public sealed class LauncherService : IDisposable
 
         try
         {
-            Append($"[cmd] {Preview(engine, model, param, portOverride)}");
+            Append($"[cmd] {plan.DisplayCommand}");
             if (!p.Start())
             {
                 p.Dispose();

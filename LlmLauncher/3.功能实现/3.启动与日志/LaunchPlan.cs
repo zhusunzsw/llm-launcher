@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using LlmLauncher.Data;
+
+namespace LlmLauncher.Core;
+
+/// <summary>一次确认后真正要启动的不可变快照。预览、进程参数与环境变量都从这里读取。</summary>
+public sealed class LaunchPlan
+{
+    public required string EngineName { get; init; }
+    public required string EngineDisplay { get; init; }
+    public required string ModelDisplay { get; init; }
+    public required string ModelPath { get; init; }
+    public required string ModelFormat { get; init; }
+    public required string BinaryPath { get; init; }
+    public required string WorkingDirectory { get; init; }
+    public required IReadOnlyList<string> Arguments { get; init; }
+    public required IReadOnlyDictionary<string, string> Environment { get; init; }
+    public required string DisplayCommand { get; init; }
+    public string ParamSourceFile { get; init; } = string.Empty;
+    public (string Host, int Port)? Endpoint { get; init; }
+    public string? ApiKey { get; init; }
+    public bool IsLlamaFamily { get; init; }
+    public int? PortOverride { get; init; }
+}
+
+/// <summary>把当前选择与参数结果收成一份 <see cref="LaunchPlan"/>。纯逻辑，不启动进程。</summary>
+public static class LaunchPlanBuilder
+{
+    private static readonly IReadOnlyDictionary<string, string> EmptyEnv =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string>());
+
+    public static LaunchPlan Build(Engine engine, Model model, Param? param,
+                                   IReadOnlyDictionary<string, string>? env,
+                                   int? portOverride = null)
+    {
+        var args = BuildArgs(engine, model, param, portOverride);
+        var frozenArgs = Array.AsReadOnly(args.ToArray());
+        return new LaunchPlan
+        {
+            EngineName = engine.Name,
+            EngineDisplay = engine.Display,
+            ModelDisplay = model.Display,
+            ModelPath = model.Path,
+            ModelFormat = engine.ModelFormat,
+            BinaryPath = engine.BinaryPath,
+            WorkingDirectory = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
+            Arguments = frozenArgs,
+            Environment = FreezeEnv(env),
+            DisplayCommand = engine.BinaryPath + " " + string.Join(" ", frozenArgs.Select(Quote)),
+            ParamSourceFile = param?.SourceFile ?? string.Empty,
+            Endpoint = LaunchProbe.FindHostPort(frozenArgs),
+            ApiKey = LaunchProbe.FindApiKey(frozenArgs),
+            IsLlamaFamily = engine.IsLlamaFamily,
+            PortOverride = portOverride,
+        };
+    }
+
+    /// <summary>拼参数。确认预览与进程启动共用，端口覆盖只改这一份结果。</summary>
+    public static List<string> BuildArgs(Engine engine, Model model, Param? param, int? portOverride = null)
+    {
+        var args = new List<string>();
+
+        if (!string.IsNullOrWhiteSpace(engine.ModelArgFlag))
+            args.Add(engine.ModelArgFlag);
+        args.Add(model.Path);
+
+        if (param is { HasFile: true, Args.Count: > 0 })
+            args.AddRange(param.Args);
+        else
+            args.AddRange(engine.DefaultArgs);
+
+        if (portOverride is { } np)
+        {
+            var at = -1;
+            for (var i = 0; i + 1 < args.Count; i++)
+                if (args[i] == "--port") at = i + 1;
+            if (at >= 0) args[at] = np.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            else { args.Add("--port"); args.Add(np.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        }
+
+        return args;
+    }
+
+    private static IReadOnlyDictionary<string, string> FreezeEnv(IReadOnlyDictionary<string, string>? env)
+    {
+        if (env is not { Count: > 0 }) return EmptyEnv;
+
+        var copy = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in env)
+            if (!string.IsNullOrWhiteSpace(kv.Key))
+                copy[kv.Key] = kv.Value;
+        return new ReadOnlyDictionary<string, string>(copy);
+    }
+
+    private static string Quote(string a) =>
+        a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
+            ? a
+            : "\"" + a.Replace("\"", "\\\"") + "\"";
+
+    internal static void RunSelfTest()
+    {
+        var engine = new Engine
+        {
+            Name = "selftest",
+            Display = "selftest",
+            ModelFormat = "gguf",
+            BinaryPath = @"C:\selftest\server.exe",
+            BinaryName = "server",
+            ModelArgFlag = "-m",
+            DefaultArgs = new[] { "--host", "127.0.0.1", "--port", "8080" },
+        };
+        var model = new Model
+        {
+            Display = "model",
+            Path = @"C:\selftest\model.gguf",
+        };
+        var param = new Param
+        {
+            SourceFile = @"C:\selftest\model.txt",
+            Args = { "--host", "127.0.0.1", "--port", "8080" },
+        };
+        var sourceEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["TEST_ENV"] = "1",
+        };
+
+        var plan = Build(engine, model, param, sourceEnv);
+        Check(plan.Arguments.Take(2).SequenceEqual(new[] { "-m", model.Path }), "launch plan model flag");
+        Check(plan.Endpoint is ("127.0.0.1", 8080), "launch plan endpoint");
+        Check(plan.Environment["TEST_ENV"] == "1", "launch plan env copy");
+        sourceEnv["TEST_ENV"] = "2";
+        Check(plan.Environment["TEST_ENV"] == "1", "launch plan env freeze");
+
+        var overridden = Build(engine, model, param, null, 9090);
+        Check(overridden.Endpoint is ("127.0.0.1", 9090), "launch plan port override");
+        Check(overridden.DisplayCommand.Contains("9090", StringComparison.Ordinal), "launch plan preview");
+
+        var positionalEngine = new Engine
+        {
+            Name = "positional",
+            Display = "positional",
+            ModelFormat = "ninfer",
+            BinaryPath = @"C:\selftest\ninfer.exe",
+            BinaryName = "ninfer",
+            ModelArgFlag = string.Empty,
+            DefaultArgs = Array.Empty<string>(),
+        };
+        var positional = Build(positionalEngine, model, null, null);
+        Check(positional.Arguments[0] == model.Path, "launch plan positional model");
+
+        var configEngine = new Engine
+        {
+            Name = "config",
+            Display = "config",
+            ModelFormat = "strata",
+            BinaryPath = @"C:\selftest\run.cmd",
+            BinaryName = "run",
+            ModelArgFlag = "--config",
+            DefaultArgs = Array.Empty<string>(),
+        };
+        var config = Build(configEngine, model, null, null);
+        Check(config.Arguments.Take(2).SequenceEqual(new[] { "--config", model.Path }), "launch plan config flag");
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("LaunchPlan selftest failed: " + name);
+    }
+}

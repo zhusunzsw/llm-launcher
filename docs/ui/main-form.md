@@ -156,7 +156,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 该行加粗提亮（`CmdLineFont` + `TextC`），与下面的元数据拉开层次。
 
 内容顺序：
-1. `将执行: {Preview 命令}` —— 运行中且选中模型 ≠ 运行中模型时，追加
+1. `将执行: {LaunchPlan.DisplayCommand}` —— 运行中且选中模型 ≠ 运行中模型时，追加
    `（重启后生效，当前运行的是另一个模型）`（**下拉运行期不禁用**）。
 2. 模型 `Display` / 大小（`SizeText` 非空才写；**1 MB 以下按 KB** —— 与卡片条同一口径，见 §3.1）/ 文件绝对路径。
 3. 有同名 `.txt` → `参数文件: {路径}` + 规范化后 token（**空格连接**，不逐 token 换行 ——
@@ -175,7 +175,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 ### 5.1 启动（`OnStartClick`）
 1. 未选引擎或模型 → 提示返回。
 2. **`ReloadParam()`** —— 重读 `.txt`，让确认框与真正执行的命令都用改后的参数（见 §4）。
-3. 拼确认框内容：`Preview` 命令 + env 列表 + **参数来源**（`SourceFile` 或「无同名 .txt → 引擎默认参数」）
+3. 拼确认框内容：`LaunchPlan.DisplayCommand` + `Environment` + **参数来源**（`ParamSourceFile` 或「无同名 .txt → 引擎默认参数」）
    + **显存预检** + **端口占用警告**。
 4. 确认后：`ClearLog()` → `_logFile.Begin(...)` → 状态转「正在启动…」（黄）。
 5. `_launch.Start(...)`：
@@ -199,8 +199,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 1. `FindFreePort(host, port)` 从 `port+1` 起试到 `+50`，找到一个**确实空闲**的端口（找不到返回 null）。
 2. `OccupierOf(port)` 用系统自带 `netstat -ano -p TCP` 解析出占用者「进程名 (PID N)」，失败静默返回 null。
    **状态在第 4 列、PID 在第 5 列** —— 不能拿行尾判状态（行尾是 PID）。
-3. 弹「端口被占用（谁占着）→ 是否改用空闲端口 N 启动？」，**是** → 记 `portOverride` 并用它重算命令行
-   （`BuildArgs(..., portOverride)`）；**否** → 仍按原端口启动（用户可能故意要先起来）。
+3. 弹「端口被占用（谁占着）→ 是否改用空闲端口 N 启动？」，**是** → 用 `portOverride` 重建整份
+   `LaunchPlan`；**否** → 仍按原端口启动（用户可能故意要先起来）。
    只改这一次，**不写回 `.txt`**（参数文件只读）。
 
 **显存预检**（`VramBudgetNote` → `SystemSampler.ProbeVram()`）：确认框里一行
@@ -263,7 +263,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
     本机 `.strata` / `.json` 已由用户关联到 Notepad++（`HKCU\...\FileExts\.strata\UserChoice`）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
 - **清空日志**：`ClearLog()` 必须**同时归零行计数器**，否则下一次裁切会按过期的行号算错位置。
-- **复制命令**：`Clipboard.SetText(Preview(...))` + 按钮文案变「已复制 ✓」，
+- **复制命令**：`Clipboard.SetText(LaunchPlan.DisplayCommand)` + 按钮文案变「已复制 ✓」，
   `_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
 
 ## 6. 日志流（`OnLogLine`）

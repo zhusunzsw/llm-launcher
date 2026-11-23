@@ -49,9 +49,9 @@
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
 ## 当前状态
-- 全部功能已实现并交付。
+- 既有功能已实现并交付；架构重构已启动，当前进度见 `docs/plan/architecture-refactor.md`。
 - 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 无未决项。
+- 架构重构仍有待办工作包，状态以 `docs/plan/architecture-refactor.md` 为准。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `config.json.bak` / `logs/` / `bench-history.csv`。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
 

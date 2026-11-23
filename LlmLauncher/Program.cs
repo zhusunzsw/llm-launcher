@@ -99,12 +99,18 @@ static class Program
         try
         {
             RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
-            Console.WriteLine("selftest OK: LiveGenParser 解析断言全部通过");
+            Core.LaunchPlanBuilder.RunSelfTest();
+            Console.WriteLine("selftest OK: LiveGenParser 与 LaunchPlan 断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)
         {
             Console.WriteLine(e.InnerException?.Message ?? e.Message);
+            return 1;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e.Message);
             return 1;
         }
     }

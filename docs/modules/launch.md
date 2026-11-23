@@ -1,15 +1,15 @@
 # 模块：启动链
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
+> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
 > 校对：4be94ab（对照 T6 增量复校：`ParamService` 改动 = 裸位置路径后缀集合参数化，其规则文档在 params.md §3；本页启动矩阵与 `--model-id` 段描述不受影响，文字无需改）
 
 ## 0. 一句话
 
-`BuildArgs(engine, model, param)` 拼参数 → 确认框与实际启动**共用同一份** → `Process` 起子进程 →
+`LaunchPlanBuilder.Build(...)` 形成不可变启动计划 → 确认框与实际启动**共用同一份** → `Process` 起子进程 →
 stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 
-## 1. 命令构建（`BuildArgs`）
+## 1. 启动计划与命令构建
 
 | 引擎 | 最终命令 |
 |---|---|
@@ -26,7 +26,7 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 `run-strata.bat` 转发的是分发包自带源码检出里的 `serve\server.py`（见 `docs/reference/config.md` §2），
 默认端口 8091 与 `strata` 分开。C# 侧无分支：两者都只是 `ModelArgFlag = "--config"` 的引擎。
 
-拼装顺序（`LauncherService.BuildArgs`）：
+拼装顺序（`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs:BuildArgs`）：
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。
 2. 加 `model.Path`（模型**永远由 UI 选中项决定**，只加这一次）。
 3. **二选一**：`param.HasFile && param.Args.Count > 0` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。
@@ -40,17 +40,18 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 **NInfer 不加 `--model-id`**：引擎读 `.ninfer` 内置 `model_id`；仅当 `.txt` 显式写了才覆盖。
 （`--help` 原文：`--model-id overrides the artifact identity.model_id reported by the server`。）
 
-**确认框与实际启动共用同一份 `BuildArgs`**：`Preview()` 也是调它，所以「看到的 = 执行的」不可能不一致。
-`Preview()` 只为 UI 展示，加了 `Quote()` 转义；**真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
+**确认框与实际启动共用同一份 `LaunchPlan`**：`DisplayCommand`、`Arguments`、`Environment`、`Endpoint`
+和 `ApiKey` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
+**真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
 
 > **`DisplayCommand()` 式的自写重算必须避免**：另写一份命令行拼装会在**无同名 `.txt` 时把默认参数整个丢掉**，
-> 造成确认框与实际执行不一致。命令行只有 `BuildArgs` 一份来源。
+> 造成确认框与实际执行不一致。命令行只有 `LaunchPlan` 一份来源。
 
 ## 2. `Start` 的前置检查
 
 1. `_proc != null && !_proc.HasExited` → 报「已有引擎在运行，请先停止。」（**单实例**）。
-2. `engine.BinaryPath` 不存在 → 报错返回 `false`。
-3. `model.Path` 不存在 → 报错返回 `false`。
+2. `plan.BinaryPath` 不存在 → 报错返回 `false`。
+3. `plan.ModelPath` 不存在 → 报错返回 `false`。
 
 ## 3. `ProcessStartInfo` 关键设置
 
@@ -58,7 +59,7 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 |---|---|---|
 | `UseShellExecute` | `false` | 必须，否则拿不到 stdout/stderr |
 | `CreateNoWindow` | `true` | 不弹控制台窗 |
-| `WorkingDirectory` | exe 所在目录 | llama 要同目录 dll，NInfer 要同目录 ffmpeg 等 dll |
+| `WorkingDirectory` | `LaunchPlan.WorkingDirectory` | 生成计划时取 exe 所在目录；llama 要同目录 dll，NInfer 要同目录 ffmpeg 等 dll |
 | `RedirectStandardOutput` / `Error` | `true` | 流式日志 |
 | `StandardOutputEncoding` / `StandardErrorEncoding` | **UTF-8** | 两个引擎都输出 UTF-8；不设则 WinExe 无控制台时按系统 ANSI(936) 解码 → 中文乱码 |
 
@@ -69,7 +70,7 @@ stdout/stderr 逐行转发 → 停止时 `taskkill /F /T` 杀整棵进程树。
 子进程即使极快退出，`OnExited` 也能靠 `ReferenceEquals(_proc, p)` 命中并把 `_proc` 置 `null`，
 不会把已 `Dispose` 的 `Process` 挂在 `_proc` 上。`Begin*` 抛异常时也走 `ReferenceEquals` 清理 + `Dispose`，不留孤儿。
 
-**启动前先记一行 `[cmd]`**（`Preview()` 的输出）进日志。
+**启动前先记一行 `[cmd]`**（`LaunchPlan.DisplayCommand`）进日志。
 
 ## 4. 停止语义（`Stop`）
 
@@ -129,7 +130,7 @@ UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑
   日志副本失败绝不能让引擎启动或界面受影响。
 - 开文件失败 → `_w = null`、`Path = ""`，`Write` 变 no-op。
 
-`MainForm` 在 `Start` 前调 `_logFile.Begin(_cfg.AppRoot, _selEngine.Display)`，
+`MainForm` 在 `Start` 前调 `_logFile.Begin(_cfg.AppRoot, plan.EngineDisplay)`，
 并把 `Path` 写一行进 UI 日志（`[日志] 本次输出的磁盘副本：…`）。
 
 ## 8. 排查清单
@@ -139,7 +140,7 @@ UI 的 `LogBox` 封顶 2000 行且「清空」一键即清，而 L3 全面测跑
 | 引擎日志中文乱码 | `StandardOutputEncoding` / `StandardErrorEncoding` 是否被改成默认 |
 | 日志里每次收流多一条空的 `[stderr]` | `OnError` 的判空被删了 |
 | 停止后仍有占显存的进程 | `/T` 是否还在；`Kill(entireProcessTree: true)` 兜底是否还在 |
-| 确认框命令与实际执行不一致 | `Preview` 是否还在调 `BuildArgs`（别自写重算） |
+| 确认框命令与实际执行不一致 | 确认框和 `Start` 是否都消费同一个 `LaunchPlan`（别自写重算） |
 | `logs/` 无限增长 | `TrimOld` 的 `KeepFiles` 与调用点 |
 | 启动失败但进程已起来 | `Start` 的竞态顺序（`_proc` 必须在 `Begin*` 之前置位） |
 

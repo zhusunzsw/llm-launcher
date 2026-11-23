@@ -557,6 +557,12 @@ public partial class MainForm : Form
         UpdateParamCard();
     }
 
+    private LaunchPlan? BuildCurrentPlan(int? portOverride = null) =>
+        _selEngine == null || _selModel == null
+            ? null
+            : LaunchPlanBuilder.Build(_selEngine, _selModel, _selParam,
+                                      _cfg.GetModelEnv(_selModel.Path), portOverride);
+
     /// <summary>配置里全部「模型格式」值（已归一化，去重）。ParamService 剔除裸位置模型路径用；
     /// 配置新增格式后无需改代码（T6：原先 ParamService 写死 .gguf/.ninfer）。</summary>
     private List<string> AllModelFormats() =>
@@ -589,7 +595,7 @@ public partial class MainForm : Form
         // 运行中改选后必须点明：这行描述的是**下次启动**，不是正在跑的那个（下拉运行期不禁用）。
         var stale = _launch.IsRunning && _benchSnapshot is { } snap && snap.ModelDisplay != _selModel.Display;
         sb.AppendLine("将执行" + (stale ? "（重启后生效，当前运行的是另一个模型）" : string.Empty) + ": "
-                      + (_selEngine == null ? string.Empty : LauncherService.Preview(_selEngine, _selModel, _selParam)));
+                      + (BuildCurrentPlan()?.DisplayCommand ?? string.Empty));
         sb.AppendLine();
 
         sb.AppendLine("模型: " + _selModel.Display);
@@ -707,12 +713,10 @@ public partial class MainForm : Form
         // 不重读的话下面确认框显示的、以及真正执行的都还是改之前的旧参数。
         ReloadParam();
 
-        // 确认框里显示的就是真正要执行的命令与注入的环境变量：与 docs/modules/launch.md 的
-        // BuildArgs 及 Start 里的 psi.Environment 同源，不另写一份
-        var args   = _selParam is { HasFile: true, Args.Count: > 0 } ? _selParam.Args : _selEngine.DefaultArgs;
-        var hp     = LaunchProbe.FindHostPort(args);
-        int? portOverride = null;
-        if (hp is { } hpv && !LaunchProbe.IsPortFree(hpv.Host, hpv.Port))
+        // 确认框、进程参数与环境变量全部取同一份 LaunchPlan。
+        var plan = BuildCurrentPlan();
+        if (plan == null) return;
+        if (plan.Endpoint is { } hpv && !LaunchProbe.IsPortFree(hpv.Host, hpv.Port))
         {
             var busy = LaunchProbe.OccupierOf(hpv.Port);
             var free = LaunchProbe.FindFreePort(hpv.Host, hpv.Port);
@@ -726,25 +730,23 @@ public partial class MainForm : Form
                 "端口被占用", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (ans2 == DialogResult.Yes && free is { } chosen)
             {
-                portOverride = chosen;
-                hp = (hpv.Host, chosen);
-                args = LauncherService.BuildArgs(_selEngine, _selModel, _selParam, chosen);
+                plan = BuildCurrentPlan(chosen);
+                if (plan == null) return;
             }
         }
 
-        var cmd = LauncherService.Preview(_selEngine, _selModel, _selParam, portOverride);
-        var src = _selParam is { HasFile: true } ? _selParam.SourceFile : "无同名 .txt → 引擎默认参数";
-        var env = _cfg.GetModelEnv(_selModel.Path);
+        var cmd = plan.DisplayCommand;
+        var src = plan.ParamSourceFile.Length > 0 ? plan.ParamSourceFile : "无同名 .txt → 引擎默认参数";
 
         var envNote = new StringBuilder();
-        if (env.Count > 0)
+        if (plan.Environment.Count > 0)
         {
             envNote.AppendLine("环境变量（调起前等效 set）:");
-            foreach (var kv in env) envNote.AppendLine("  " + kv.Key + "=" + kv.Value);
+            foreach (var kv in plan.Environment) envNote.AppendLine("  " + kv.Key + "=" + kv.Value);
             envNote.AppendLine();
         }
 
-        var portNote = portOverride is { } po ? $"⚠ 已改用端口 {po}（原端口被占用）\n\n" : string.Empty;
+        var portNote = plan.PortOverride is { } po ? $"⚠ 已改用端口 {po}（原端口被占用）\n\n" : string.Empty;
         var vramNote = VramBudgetNote();
 
         var ans = MessageBox.Show(
@@ -753,35 +755,36 @@ public partial class MainForm : Form
         if (ans != DialogResult.Yes) return;
 
         ClearLog();
-        _logFile.Begin(_cfg.AppRoot, _selEngine.Display);   // 一次启动一个日志文件
+        _logFile.Begin(_cfg.AppRoot, plan.EngineDisplay);   // 一次启动一个日志文件
         if (_logFile.Path.Length > 0) OnLogLine("[日志] 本次输出的磁盘副本：" + _logFile.Path);
         SetDot(CWarn);   // 启动中 → 黄
         SetStatus("正在启动…", CWarn);
 
-        if (_launch.Start(_selEngine, _selModel, _selParam, env, out var err, portOverride))
+        if (_launch.Start(plan, out var err))
         {
             _benchRunGen++;   // 新一代运行：旧测速窗（若有）固化的 host/port/模型/KV 池作废
 
             // 测速口径定格在**启动这一瞬**：此后用户改下拉不再影响已跑起来的服务，
             // 测速窗与 CSV 记录的永远是真正被启动的那个组合。
             // ponytail: 只认参数里的 --host/--port；.txt 没写就退化成「不可测速」（引擎自身默认端口不猜）
-            _benchSnapshot = hp == null ? null
-                : (_selEngine.IsLlamaFamily, _selEngine.Display, _selModel.Display, hp.Value.Host, hp.Value.Port,
-                   LaunchProbe.FindApiKey(args));
+            _benchSnapshot = plan.Endpoint == null ? null
+                : (plan.IsLlamaFamily, plan.EngineDisplay, plan.ModelDisplay,
+                   plan.Endpoint.Value.Host, plan.Endpoint.Value.Port, plan.ApiKey);
             _kvCapacity = null;   // 新一代运行：容量行重新等（上一代的容量不适用于新进程）
-            lock (_liveGate) _live = new LiveGenParser(_selEngine.IsLlamaFamily);   // 读数从零开始，不继承上一次运行
+            lock (_liveGate) _live = new LiveGenParser(plan.IsLlamaFamily);   // 读数从零开始，不继承上一次运行
             UpdateMetrics();
-            _runningModelDisplay = _selModel.Display;
+            _runningModelDisplay = plan.ModelDisplay;
             RememberRecent();     // 真跑起来了才记「最近」，失败的组合不进菜单
 
             SetRunning();
             SetStatus("运行中", COk);
 
             // 主窗缩在托盘/最小化时，启动成功的唯一反馈就是这条气泡（确认框点完就没了）
-            if (MainWindowOutOfSight) ShowBalloon("已启动", $"「{_selModel.Display}」正在加载…");
+            if (MainWindowOutOfSight) ShowBalloon("已启动", $"「{plan.ModelDisplay}」正在加载…");
 
             // 进程活着 ≠ 服务可连（加载 27B 期间可达数十秒），而「测速」按钮只要进程活就可用
-            if (hp != null) _ = ProbeReadyAsync(hp.Value.Host, hp.Value.Port, _benchRunGen);
+            if (plan.Endpoint is { } ready)
+                _ = ProbeReadyAsync(ready.Host, ready.Port, _benchRunGen);
         }
         else
         {
@@ -1527,7 +1530,9 @@ public partial class MainForm : Form
         if (_selEngine == null || _selModel == null) { SetStatus("未选择模型，无可复制的命令"); return; }
 
         ReloadParam();   // 与「启动」同源：复制的必须是将要执行的那条命令
-        Clipboard.SetText(LauncherService.Preview(_selEngine, _selModel, _selParam));
+        var plan = BuildCurrentPlan();
+        if (plan == null) return;
+        Clipboard.SetText(plan.DisplayCommand);
         CopyBtn.Text = "已复制 ✓";
 
         _copyTimer.Stop();   // 重复点击 = 重新计时（Stop+Start 才会重置倒数）

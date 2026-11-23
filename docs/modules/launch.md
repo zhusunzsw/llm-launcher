@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`
-> 校对：8f6922f（AR-01/02 后复校：不可变 LaunchPlan、RunId/ActiveRun、StopAsync 与旧事件隔离）
+> 校对：8b7a2ef（AR-03 后复校：Starting 状态先于日志发布；RunChanged 与 ActiveRun 生命周期一致）
 
 ## 0. 一句话
 
@@ -73,6 +73,8 @@
 `RunId`，之后才 `p.Start()`。启动完成后只有当前会话仍为 `Starting` 时才转 `Running`；
 极快退出时 `Exited` 已把状态转成终态，不会被启动线程覆盖回 `Running`。
 旧会话的日志、退出和停止结果都因 `RunId` 不匹配而被丢弃。
+`RunChanged(Starting)` 在第一条 `[env]`/`[cmd]` 日志和 `p.Start()` 之前发布，
+让监控等订阅者先切换解析器与 metrics 目标，再接收新会话输出。
 
 **启动前先记一行 `[cmd]`**（`LaunchPlan.DisplayCommand`）进日志。
 

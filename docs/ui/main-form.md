@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/Program.cs`
-> 校对：8f6922f（AR-01/02/06 后复校：LaunchPlan、RunId/StopAsync、运行覆盖与关窗等待均同步）
+> 校对：8b7a2ef（AR-03 后复校：测速/监控/WebUI/标题统一读 ActiveRun.Plan）
 
 ## 0. 一句话
 

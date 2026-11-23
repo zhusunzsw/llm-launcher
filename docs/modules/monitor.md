@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：8f6922f（AR-02 后复校：MonitorForm 仅日志回调改为携带 RunId，采样与 metrics 语义未变）
+> 校对：8b7a2ef（AR-03：MonitorForm 跟随 ActiveRun 切换 parser/metrics/曲线，RunId 隔离迟到事件）
 
 ## 0. 一句话
 

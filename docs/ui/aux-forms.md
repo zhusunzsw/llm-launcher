@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：8f6922f（AR-02 后复校：子窗日志回调仅新增 RunId 参数，布局与控件职责未变）
+> 校对：8b7a2ef（AR-03：BenchForm 绑定 RunId/LaunchPlan；MonitorForm 跟随 ActiveRun）
 
 ## 0. 一句话
 

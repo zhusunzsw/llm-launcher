@@ -2,7 +2,7 @@
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
 > 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher/2.全局变量/`、`LlmLauncher/3.功能实现/` 的相关实现）。
-> 校对：8f6922f（AR-01/02/06 与端点补全后同步；后续完成任一工作包必须继续更新“状态”表）
+> 校对：8b7a2ef（AR-01/02/03/06 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 
 ## 0. 结论
 
@@ -342,7 +342,7 @@
 | 方案 | 已落文档 | 待填 | 本轮只新增方案，不改运行代码 |
 | AR-01 | 已完成 | 0c4c10a + 8f6922f | 启动计划统一预览、环境、端点与实际进程参数 |
 | AR-02 | 已完成 | 2b44da1 | RunId、ActiveRun、StopAsync、旧事件隔离 |
-| AR-03 | 已完成 | 本次提交 | 子窗绑定 RunId/LaunchPlan；Monitor 跟随 ActiveRun |
+| AR-03 | 已完成 | 8b7a2ef | 子窗绑定 RunId/LaunchPlan；Monitor 跟随 ActiveRun |
 | AR-04 | 待办 | | |
 | AR-05 | 待办 | | |
 | AR-06 | 已完成 | c94edb5 | config 只读；环境变量写 runtime-overrides.json |

@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：8f6922f（AR-02 后复校：BenchForm 仅日志回调改为携带 RunId，测速口径与三级矩阵不变）
+> 校对：8b7a2ef（AR-03：BenchForm 绑定 RunId/LaunchPlan，并支持新会话即时失效）
 
 ## 0. 一句话
 

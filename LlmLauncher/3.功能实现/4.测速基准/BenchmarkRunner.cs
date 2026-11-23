@@ -493,6 +493,8 @@ public sealed class BenchmarkRunner
 
     private const string HistoryHeader =
         "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,启动指纹";
+    private const string LegacyHistoryHeader =
+        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
 
     /// <summary>历史只保留最近 <paramref name="keepRuns"/> 次**测速运行**（同一时间戳 = 同一次运行，
     /// 一次运行会写多行场景），顺手丢掉空行/脏行。每次落盘后都重写一遍（文件很小），
@@ -633,7 +635,7 @@ public sealed class BenchmarkRunner
             var lines = File.ReadAllLines(path);
             if (lines.Length == 0) return true;
             if (lines[0] == HistoryHeader) return true;
-            if (!lines[0].StartsWith("时间,引擎,", StringComparison.Ordinal)) return false;
+            if (lines[0] != LegacyHistoryHeader) return false;
             lines[0] = HistoryHeader;
             File.WriteAllLines(path, lines, new UTF8Encoding(true));
             return true;

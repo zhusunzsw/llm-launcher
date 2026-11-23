@@ -1,8 +1,8 @@
 # UI：附属窗口（测速 / 监控 / 环境变量）
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
-> 校对：5c30ae2（AR-07：Bench 消费 stream 能力；Monitor 按 metrics schema 建采样）
+> 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
+> 校对：9b11864（AR-09：历史趋势按运行指纹、参数档和读数来源隔离）
 
 ## 0. 一句话
 
@@ -78,13 +78,14 @@
 
 > 结果表不设「语料」列 —— 场景名以语料开头，信息重复。
 
-**历史趋势**（`ToggleTrend` / `LoadTrend` / `PaintTrend`）：把同一**引擎 + 模型 + 场景**在
+**历史趋势**（`ToggleTrend` / `LoadTrend` / `PaintTrend`）：把同一**引擎 + 模型 + 场景 + 运行指纹 + 读数来源**在
 `bench-history.csv` 里的历次运行画成折线 —— y = 第 11 列 decode 中位，x = **第几次运行等距排列**
 （不是时间轴：中间隔一周也不会把那一段拉宽，图上等距 = 「第 N 次」）。带均值虚线、首末 `MM-dd HH:mm` 刻度，
 以及最新一次相对上次的涨跌（tok/s + 百分比，绿涨红跌）。再点一次按钮、或点选任意结果行，即回到逐段曲线
 （`OnGridSelectionChanged` 里 `_trend = null`）；没选中行、或匹配到的点少于 2 个，只提示不切视图。
 CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',')` 会把带逗号的场景名切坏）；
 表头与坏行跳过，同一时间戳只留一行（一次运行的多场景共用同一时间戳）。
+旧 17/19 列行缺少完整运行指纹或来源，不混入新曲线；标题显示当前结果行的短指纹与来源。
 
 **空态**：结果表无行时 `_grid.Paint` 居中画「尚未运行 · 点「开始」后每个场景一行结果」，
 曲线区同样居中画提示；此时 `LayoutCurveArea()` 把 `curveWrap` 收到 **96px**（有行时恢复 188px），

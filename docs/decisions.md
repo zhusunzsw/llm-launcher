@@ -2,7 +2,7 @@
 
 > 读者：要改错误处理策略、评估风险、查「为什么这么定」的人。
 > 覆盖源码：（无对应源码；决策类文档，横跨全局）
-> 校对：5c30ae2
+> 校对：9b11864
 
 ## 0. 一句话
 
@@ -53,6 +53,9 @@
 | 新日志/metrics 格式不认识 | `日志族=none` / `metrics格式=none` 显式关闭；未知格式默认不猜 llama 或轮询 `/metrics` |
 | 配置类模型旁有同名 `.txt` | `ModelParameterMode=config` 时忽略默认/预设参数文件，命令只传模型配置本身 |
 | 自定义模型/路径 flag | `额外模型参数` / `路径参数` 进入冻结能力；inline `--flag=value` 不会被裸后缀规则误删 |
+| 同名模型换参数档 / args / 环境 / 后端后趋势失真 | CSV 追加参数档与启动指纹；趋势默认只比较同指纹；旧行保留但不混画 |
+| 包装脚本路径不变但底层引擎升级 | 配置 `引擎版本` 显式参与启动指纹 |
+| 历史 CSV 被占用 / 空文件 / 未知表头 | 写入重试一次；空文件补表头；未知布局拒绝追加并保留原因，不误标已落盘 |
 | 两个 `ninfer-serve.exe` 无法靠搜索决定 | `config.json` 的 `exe路径` 显式钉死 + 命中多个时警告 |
 | 路径基准用错 API（`AppContext.ExecutablePath` 并不存在） | 统一 `AppContext.BaseDirectory` + `config.json` 唯一一份、运行时向上定位 |
 | 双份 `config.json`（源文件 + 输出目录副本）导致改了不生效 | 去复制，`ConfigService.FindRoot` 只认第一份命中的 `config.json` |

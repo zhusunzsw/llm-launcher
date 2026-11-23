@@ -1,8 +1,8 @@
 # 模块：测速窗与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：5c30ae2（AR-07：stream_options 只由 SupportsStreamUsage 决定）
+> 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
+> 校对：9b11864（AR-09：20 列历史、运行指纹/来源隔离与持久化重试）
 
 ## 0. 一句话
 
@@ -201,18 +201,29 @@ public static class CorpusGen
 
 跑完把汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好）。
 
-**表头（17 列，常量 `BenchmarkRunner.HistoryHeader`）**：
+**表头（20 列，常量 `BenchmarkRunner.HistoryHeader`）**：
 ```
-时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注
+时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源
 ```
 
 > **列号就是接口**：测速窗的「历史趋势」视图（`BenchForm.LoadTrend`）按**固定列号**读这份 CSV
-> （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位）——写侧与读侧改列必须同步，
-> 表头串与读侧都只认位置不认列名（坏行/表头靠「第 0 列解析不出时间」自然跳过）。
+> （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位、第 18 列运行指纹、第 19 列读数来源）——
+> 写侧与读侧改列必须同步，表头串与读侧都只认位置不认列名。
 
 - `出tok` = **实际完成中位**（非上限）；
+- `参数档` = 默认/预设档名/配置内参数/引擎默认；
+- `运行指纹` = 启动指纹 + 当前测速矩阵（级别/轮数/语料/阶梯/并发/复用/换页/reasoning/max_tokens等）的稳定短哈希；
+- `读数来源` = 引擎控制台行 / 响应 timings / 客户端估算 / 并发合计；
 - **语料种子** + 场景长度可复现随机数语料；
 - **速度数连同口径（引擎/模型/场景/并发）一起入行** —— 缺口径的数不许进结论。
+
+**趋势同时比较同一运行指纹与读数来源**。参数档、命令行、环境变量、模型/二进制、测速矩阵或读数口径变化后，
+旧点不会混进新曲线；标题显示短指纹与来源。旧 17/19 列历史行仍保留，但缺少完整口径，不进入新趋势。
+
+**表头迁移不在测速前清空文件**：追加新结果前，已知旧表头原位升级为 20 列，旧数据行原样保留。
+零字节文件会先补表头；未知列布局拒绝追加。读历史时旧行和 20 列新行可共存；只有新行参与同口径趋势。
+
+**一次运行的身份用毫秒时间戳**，裁剪按时间列排序而不是文件出现顺序，避免 Excel 重排后误删新批次。
 
 **落盘后按 `测速.historyRuns`（默认 10）裁剪**（`TrimHistoryFile`）：同一时间戳 = 同一次运行，取末 N 组。
 每次落盘后重写整个文件（文件很小），顺带：
@@ -235,7 +246,9 @@ public static class CorpusGen
 | decode 显示「-」 | 是否全部轮早停；看备注里的 finish 原因 |
 | 数数字场景 output 只有几百 token | 续数指令是否带终点 |
 | 第二轮 TTFT 塌到毫秒级 | 随机盐是否还在拼 |
-| CSV 列错位 | 表头 17 列与写入 `string.Join` 的字段数是否一致 |
+| CSV 列错位 | 表头 20 列与写入 `string.Join` 的字段数是否一致 |
+| 历史趋势跳过旧数据 | 正常：旧行没有完整运行指纹/来源，不与新配置混画 |
+| Excel 占用 CSV 导致本轮没落盘 | 写盘失败会 250ms 重试一次；仍失败时本轮不标记已写，日志保留原因 |
 | 换页测试恒为 0 个 SELECT | 题面是否真超过 KV 池；`ParseKvCapacity` 是否解析到池大小 |
 | 测速显示默认 KV 池 | Hub 会话摘要是否没解析到 capacity 行；不要把主窗 `LogBox` 当数据源 |
 | `req#` 权威读数偶发退回响应 timings | 当前服务是否仍用同一 `RunId` 查询 Hub；是否出现 `watermark + 1 < FirstSeq` |

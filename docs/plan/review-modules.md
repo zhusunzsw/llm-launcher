@@ -23,9 +23,9 @@
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M4** | 引擎/模型发现与对应 | `2.引擎与模型/EngineService.cs`、`ModelService.cs`、[`../modules/discovery.md`](../modules/discovery.md) | 引擎按 `exe名` 识别不依赖目录名；格式过滤正确（`.gguf`/`.ninfer`/`.strata` 互不串）；同名 exe 命中多个 → 字典序第一 + 警告；扫不动目录**不静默返回空** | 手动：造一个双同名 exe 目录 + 一个无权限目录 |
-| **M5** | 参数与启动链（核心纵向切片） | `2.引擎与模型/ParamService.cs`、`3.启动与日志/LauncherService.cs`、[`../modules/launch.md`](../modules/launch.md) | 「二选一不叠加」；`.txt` 永不写回；剔除 `-m` 且 `--mmproj` 连值保留；参数解析判据是 `HasFile && Args.Count > 0`；停止 = `taskkill /F /T` + 进程树兜底；端口预检在确认框内 | 手动：一个带旧 `-m` 与 `--mmproj` 的 `.txt` 走全链，核对最终命令行 |
-| **M6** | 测速基准 | `4.测速基准/`、[`../modules/bench.md`](../modules/bench.md) | 三级矩阵每级场景可跑完；CSV 17 列稳定 + 历史裁剪正确；口径快照启动即定格（已知坑 4：运行中改选不得污染在跑进程的显示名） | 手动：快测一遍 → `bench-history.csv` 行数 +1、列数 =17 |
+| **M4** | 引擎/模型发现与对应 | `2.引擎与模型/CatalogService.cs`、`CatalogSnapshot.cs`、`EngineService.cs`、`ModelService.cs`、[`../modules/discovery.md`](../modules/discovery.md) | 一次后台扫描；格式/辅助前缀投影正确；显式 exe 错误失败关闭；扫不动目录返回结构化诊断且保留旧列表 | 手动：构造双同名 exe + 多格式模型 + 无权限目录，核对快照与诊断 |
+| **M5** | 参数与启动链（核心纵向切片） | `2.引擎与模型/ParamService.cs`、`2.全局变量/EngineCapabilities.cs`、`3.启动与日志/LauncherService.cs`、[`../modules/launch.md`](../modules/launch.md) | positional/flag/config 模式一致；`.txt` 永不写回；模型 flag 与路径 flags 来自能力；config 模式忽略外部 `.txt`；停止 = 进程树兜底；端口预检在确认框内 | 手动：旧 `-m`、inline `--mmproj=...`、`--config` 三类走全链核对命令行 |
+| **M6** | 测速基准 | `4.测速基准/`、[`../modules/bench.md`](../modules/bench.md) | 三级矩阵每级场景可跑完；CSV 20 列稳定 + 旧表头原位迁移；趋势只比较同运行指纹/读数来源；口径快照启动即定格 | 手动：快测一遍 → 行数 +1、新行列数 =20；同/异参数档各一次看趋势隔离 |
 | **M7** | 性能监控与硬件采样 | `5.性能监控/`、[`../modules/monitor.md`](../modules/monitor.md) | LHM ≥0.9.6；读不到一律 `null`（用 0 顶替处 = 0）；CPU 温度/功耗有 `>0` 守卫；GPU 专用 `Computer` 只开一次、进程内不 Close（已知坑 6）；正则不 `^` 锚定（已知坑 2）；Freshness 区分 Live/LastRequest | 手动：监控窗开着点「启动服务」→ 面板不得整排变「—」；停止后实时瓷砖立即撤下 |
 
 ## C 组 · 效率（1 个）

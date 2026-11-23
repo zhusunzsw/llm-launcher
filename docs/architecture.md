@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：5c30ae2（AR-07 后复校：EngineCapabilities 拆分日志、stream、metrics 与参数策略）
+> 校对：9b11864（AR-09 后复校：运行指纹、20 列历史与持久化保护）
 
 ## 0. 目标与边界
 
@@ -89,7 +89,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `2.引擎与模型/CatalogSnapshot.cs` | 一次刷新的不可变引擎/模型/参数档/诊断快照 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
 | `2.全局变量/EngineCapabilities.cs` | 冻结参数策略、日志 parser、stream、metrics、WebUI 与 flags | [`modules/discovery.md`](modules/discovery.md) |
-| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId + 参数构建 + 端点/API key/能力快照 | [`modules/launch.md`](modules/launch.md) |
+| `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId + 参数构建 + 端点/API key/能力/参数档指纹快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/EngineOutputHub.cs` | 当前会话有界原文、Seq/等级、订阅分发与唯一实时解析快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |

@@ -2,7 +2,7 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：5c30ae2（AR-07：EngineCapabilities 冻结、默认映射与参数策略解耦）
+> 校对：9b11864（AR-09 后复校：能力对象增加引擎版本并进入运行指纹）
 
 ## 0. 一句话
 
@@ -37,6 +37,7 @@
 显式 `日志族`、`流式用量`、`metrics格式`、`网页对话` 等字段优先于上表；非法显式日志族落 none，
 不再猜成 llama。能力里的 `ModelFlags`、`PathValueFlags`、`AuxModelPrefix` 都是只读集合，
 发布后修改原配置列表不会改变快照。
+包装脚本可配 `引擎版本`；它冻结进能力并参与测速启动指纹，用于识别同一壳路径下的底层升级。
 
 ### 1.2 `Model`
 

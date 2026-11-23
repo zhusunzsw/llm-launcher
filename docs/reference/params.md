@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
-> 校对：5c30ae2（AR-07：模型 flags/路径 flags 来自 EngineCapabilities）
+> 校对：9b11864（AR-09 后复校：参数规则不变，能力版本参与指纹）
 
 ## 0. 一句话
 

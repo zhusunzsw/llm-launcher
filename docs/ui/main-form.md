@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/Program.cs`
-> 校对：5c30ae2（AR-07：WebUI 能力与路径来自 LaunchPlan 快照）
+> 校对：9b11864（AR-09：实际参数档、引擎版本与现读模型元信息进入运行指纹）
 
 ## 0. 一句话
 

@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：5c30ae2（AR-07：导入能力选择、stream/metrics/日志族分离）
+> 校对：9b11864（AR-09 后复校：包装脚本支持引擎版本标识）
 
 ## 0. 一句话
 
@@ -84,6 +84,7 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
    - `exe名` 按**文件名**识别引擎，不依赖目录名；而引擎目录下同名 exe 是真实情况 ⇒
      **一律显式写 `exe路径`**。写错会失败关闭，不会偷偷选另一份同名 exe；
      留空才递归搜索 + 命中多个时取字典序第一个并产生诊断。
+   - 转发脚本（`.bat`/`.cmd`）应填 `引擎版本`；底层组件升级但脚本路径不变时，它是测速历史区分版本的关键。
 3. **`默认参数` 或同名 `.txt` 二选一，不叠加**（[`params.md`](params.md) §0）。
    `--host`/`--port` 必须出现在其中之一，否则丢掉 §2 的前两行能力。
 4. **`模型.<相对路径>.环境变量`**：只在引擎需要按模型注入变量时才加（[`config.md`](config.md) §3）。

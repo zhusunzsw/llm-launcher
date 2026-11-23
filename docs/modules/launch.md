@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
-> 校对：5c30ae2（AR-07：LaunchPlan 携带冻结 EngineCapabilities）
+> 校对：9b11864（AR-09：LaunchPlan 携带参数档、引擎版本与现读启动指纹）
 
 ## 0. 一句话
 
@@ -46,6 +46,7 @@
 **确认框与实际启动共用同一份 `LaunchPlan`**：`DisplayCommand`、`Arguments`、`Environment`、`Endpoint`
 、`ApiKey` 与冻结的 `EngineCapabilities` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
 **真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
+计划同时保存 `ParameterTier` 与 `LaunchFingerprint`，供测速历史区分参数档/参数/环境/模型/二进制变化。
 
 > **`DisplayCommand()` 式的自写重算必须避免**：另写一份命令行拼装会在**无同名 `.txt` 时把默认参数整个丢掉**，
 > 造成确认框与实际执行不一致。命令行只有 `LaunchPlan` 一份来源。

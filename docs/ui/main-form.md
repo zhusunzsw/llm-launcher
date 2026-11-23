@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/Program.cs`
-> 校对：31e4f7c（AR-04：主窗按 Hub 游标批量刷新，清空只影响本视图）
+> 校对：0406ff5（AR-05：异步目录快照、相对键恢复与结构化诊断）
 
 ## 0. 一句话
 
@@ -66,13 +66,13 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
-| ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：重读 `config.json` → 引擎 → 模型；**并保留原引擎/模型选择** |
-| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；由 `MakeDarkCombo()` 创建（自绘条目，见 §1）；顺序 = `EngineService.GetEngines` 的返回顺序（按引擎名排序，稳定可预期） |
+| ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：后台重读配置并建立新 `CatalogSnapshot`；扫描中保留旧列表，新请求会取消旧请求 |
+| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；由 `MakeDarkCombo()` 创建（自绘条目，见 §1）；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序 |
 | ② 模型 | `ModelCards` | **`ModelCardStrip`**（`MainForm.cs` 里的嵌套 `Panel`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 显示名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
 | ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
-| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（标题行、「启动命令」右侧）：`默认` = 模型同名 `.txt`，其余 = 同目录 `模型名.档名.txt`。**没有预设档时两者都隐藏**（不常驻只有一个选项的下拉）。只决定「读哪一份」，参数文件仍然只读，见 [`../reference/params.md`](../reference/params.md) §1.1 |
+| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入；`config.json` 只读） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
@@ -81,7 +81,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 | ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；只保存当前通过过滤的可见行，封顶 2000 行；新行由 80ms timer 从 Hub 批量取。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给，**不要靠右移控件** |
-| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎警告汇总。**有配置警告时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与状态行 ToolTip 同一份 `_cfgWarnText`，只写一处）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
+| ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **ThemedButton**（`Button` 子类，自绘 `Rim` 描边，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
 | 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
 | 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
@@ -101,7 +101,9 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 |---|---|
 | 卡片尺寸 | 236×72，间距 8 —— 尺寸**按 96 DPI 写** |
 | 缩放 | 绘制与命中判定一律过 `Px(v) = round(v × DeviceDpi / 96)`。`AutoScaleMode.Dpi` 只缩控件外框，**不会缩自绘内容**；少了 `Px` 就是字变大卡不变大、字被裁 |
-| 卡上内容 | 标题 = **模型文件名**（`Path.GetFileNameWithoutExtension`）；副标题 = **相对模型目录的子目录**（模型就在模型目录根下时不写 —— 标题已经是文件名，再写一遍是小字浪费；有子目录才写，用来区分不同子目录下的同名模型）；底行 = 格式徽章 + 大小 + `N 档参数`／「仅默认档」 |
+| 卡上内容 | 标题 = **模型文件名**；副标题 = **相对模型目录的子目录**（根目录为空）；底行 = 格式徽章 + 大小 + 参数档摘要 |
+| 数据来源 | `Model.SizeBytes` / `Modified` / `ParamPath` / `Presets` 全部由 `CatalogSnapshot` 后台扫描定格；`BuildCard` 不再 `FileInfo` 或 `Directory.GetFiles` |
+| 档数文案 | 有默认 `.txt` 时计 1 档；两者都无写「引擎默认」；只有预设无默认写「N 个预设档」；`ModelIsConfigFile` 引擎写「配置内参数」 |
 | 为什么标题不用 `Model.Display` | 真实仓库里模型都在子目录（`models\Qwen3.8-27B\kvmem_ninfer\xxx.ninfer`）：用相对路径当标题既跟副标题重复，又会被卡片宽度从**右边**截断 —— 几张同目录模型的前缀一模一样，区分全在被截掉那段（实测三张卡只剩 `Qwen3.8-27B/kvmem_ninfer/…`）。文件名 + 子目录合起来仍然唯一，全路径在 ToolTip 里 |
 | 空态 | `EmptyText`：未选引擎写「还没选择引擎 —— 用上面「引擎」下拉挑一个」，选了引擎但一个模型都没有写「该引擎下没有 *.<格式> 模型 —— 放进模型目录后点右上角「重新扫描」」；此时整条 `Enabled = false` |
 | 空态统一口径 | **「为什么空 —— 怎么办」一句写全**，`DimC` 一档色，与 `LogHintLbl`、参数井 `ParamEmptyHint`、监控瓷砖的小字行同一句读法。只写「为什么」（如旧的「先选择引擎」）或只写「怎么办」都算不合口径 |
@@ -160,8 +162,8 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 3. 有同名 `.txt` → `参数文件: {路径}` + 规范化后 token（**空格连接**，不逐 token 换行 ——
    参数文件一行可能含多个 token，拆行会平白多出几十行）+ 已重写路径；
    否则 → `（无同名 .txt → 启动时使用引擎默认参数）` + 默认参数。
-4. 环境变量（`GetModelEnv`，与启动时注入的是**同一份**）。
-5. 警告（**无条件渲染** —— 读失败时 `SourceFile` 清空但 `Warnings` 有内容）。
+4. 环境变量（`ReadModelEnv` 返回的 `Environment`，与启动时注入的是**同一份缓存**）。
+5. 诊断（**无条件渲染**）：合并 `ParamReadResult.Diagnostics` 与 `ModelEnvReadResult.Diagnostics`。
 
 **参数串三色**（`ColorArgs`）：那行 token 串按类型染色 —— **开关**（`-` 开头且第二个字符是字母或又一个 `-`）蓝、
 **路径**（含 `\` `/` 或 `X:`）绿、其余（数值 / 枚举）正文色。`-1` 这类负数**不是**开关。
@@ -169,6 +171,14 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 按整篇查找会把上面那段元信息行也一起染了（已踩过）。
 
 ## 5. 事件
+
+### 5.0 扫描刷新（`RefreshAll`）
+
+1. 每次点击新建 `CancellationTokenSource` 并递增 generation，取消上一次扫描；按钮文案切「扫描中…」。
+2. `ConfigService.LoadSnapshot` 与 `CatalogService.Scan` 一起在后台执行；期间旧引擎/模型列表仍可选。
+3. 只有最新 generation、未取消且窗口仍存活时，才原子发布配置候选、运行覆盖候选与 `CatalogSnapshot`。
+4. 选择恢复用 **引擎名 + 模型相对键**，并优先读取扫描完成瞬间用户仍选中的组合；模型根迁移或盘符变化不丢选择。
+5. 扫描失败保留旧列表，只在状态行显示原因；不先清空界面。
 
 ### 5.1 启动（`OnStartClick`）
 1. 未选引擎或模型 → 提示返回。
@@ -418,8 +428,8 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 `Main(args)` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
 用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
 （格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
-全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、`LaunchPlan`、
-`EngineOutputHub` 的有界缓冲/顺序/订阅隔离和 `LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
+全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、配置候选快照、目录/参数诊断、
+`LaunchPlan`、`EngineOutputHub` 的有界缓冲/顺序/订阅隔离和 `LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
 `TypeInitializationException`，剥出内层消息打印，退出码 1。
 WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 挂回调用方的终端。
 这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。
@@ -434,7 +444,8 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
   最多 5 条。写入只在**启动成功后**（`RememberRecent()`）—— 只是选来选去不算「用过」；
   同组合先 `RemoveAll` 再 `Insert(0)`（去重 + 置顶），超长截断。读回时 `ApplyRecent` 先 `RestoreSelection`
   再把参数档选回去，与手工选一遍走**同一条路径**（所以档名已消失 / 模型已删时也只会退回默认档，不会报错）。
-  菜单条目按可用性**置灰**：引擎不在 `_engines` → 「（引擎已不在配置里）」；`PathFromModelKey` 返回 null →「（模型文件已不在）」。
+  菜单条目按可用性**置灰**：引擎不在 `_engines`，或模型相对键不在当前 `CatalogSnapshot` →
+  「（模型文件已不在）」。不再用 `File.Exists` 现查磁盘。
 
 ## 10. 排查清单
 
@@ -449,12 +460,12 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 主窗指标条与监控窗不一致 | 两处是否都读 `EngineOutputHub.Snapshot().Live` |
 | 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
-| 切回「最近」某一组后参数档不对 | 档名已不存在（`_presetTags.IndexOf` 越界回默认档）或记档时还没选档 |
+| 切回「最近」某一组后参数档不对 | 档名不在当前 `Model.Presets`（越界回默认档）或记档时还没选档 |
 | 测速结果里引擎/模型列记错 | `BenchForm.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否调用 `InvalidateRun` |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
-| 参数档下拉不出现 | 同目录有没有 `模型名.档名.txt`（`FillPresets` 在 `OnModelChanged` 里跑）；**只认换扩展名的配对**，`X.gguf.档名.txt` 不算 |
+| 参数档下拉不出现 | 同目录档文件是否被上次 `CatalogSnapshot` 扫到；新建/删除后点「重新扫描」 |
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
-| 确认框里没有显存预检那一行 | 模型 `SizeBytes` 是否为 -1（`FileInfo` 失败）；`ProbeVram()` 是否返回 null（无显卡/驱动不给 SmallData）；预检只提示、不拦启动 |
+| 确认框里没有显存预检那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null；预检只提示、不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
 | 托盘里「打开网页对话」点不动 | 同上，且多一条：`.txt` 里没写 `--host`/`--port` 时快照为 null → 地址无从确定 |

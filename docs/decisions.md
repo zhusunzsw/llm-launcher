@@ -2,7 +2,7 @@
 
 > 读者：要改错误处理策略、评估风险、查「为什么这么定」的人。
 > 覆盖源码：（无对应源码；决策类文档，横跨全局）
-> 校对：4570ac3
+> 校对：0406ff5
 
 ## 0. 一句话
 
@@ -13,22 +13,22 @@
 
 | 场景 | 处理 |
 |---|---|
-| `config.json` 缺失 | `Warnings` 记录，按空配置继续（引擎列表空 + UI 提示），**不抛异常** |
+| `config.json` 缺失 | `ConfigLoadSnapshot.Diagnostics` 返回结构化诊断，按空配置继续（引擎列表空 + UI 提示），**不抛异常** |
 | `config.json` 解析失败 | 同上（catch + 提示） |
-| `runtime-overrides.json` 读取/解析失败 | `Warnings` 记原因并忽略运行覆盖，旧 `config.json` 的「模型」节点继续生效；保留原文件，不用空快照覆盖 |
-| `runtime-overrides.json` 写入失败 | `SaveModelEnv` 返回 `false` + `Warnings`；原文件不变，不放宽为仅内存保存 |
+| `runtime-overrides.json` 读取/解析失败 | 返回候选快照诊断并忽略运行覆盖，旧 `config.json` 的「模型」节点继续生效；保留原文件，不用空快照覆盖 |
+| `runtime-overrides.json` 写入失败 | `ModelEnvSaveResult.Success = false` + 结构化诊断；原文件不变，不放宽为仅内存保存 |
 | `runtime-overrides.json` 并发保存 | 进程内锁 + `runtime-overrides.json.lock` 跨进程锁；在锁内重新读-改-写，避免后写覆盖前写 |
 | 已存在的运行覆盖文件损坏后再次保存 | 拒绝覆盖并报错；先由用户修复或用 `.bak` 恢复，避免丢掉其他模型 |
-| 引擎 exe 不存在 | 该引擎不列入列表，`EngineService.Warnings` 说明原因 |
+| 引擎 exe 不存在 | 该引擎不列入列表，`CatalogSnapshot.Diagnostics` 说明原因 |
 | 同名 exe 命中多个 | 取全路径**字典序第一个**（确定性）+ 警告提示用 `exe路径` 明确指定 |
-| `exe路径` 写了但不存在 | 警告 + **回退**到按 `exe名` 搜索 |
+| `exe路径` 写了但不存在/格式非法 | **失败关闭**并诊断；不回退搜索另一份同名 exe |
 | 模型目录为空 | UI 空态（「该引擎下未找到 *.<格式> 模型」） |
-| 模型目录**扫不动**（IO/权限异常） | `ModelService.Warnings` 记原因 + 主窗警告区展示，**不静默返回空**（否则「没模型」与「扫不动」不可分） |
+| 模型目录/子目录**扫不动**（IO/权限异常） | 返回 `CatalogDiagnostic`，其余目录继续扫描，主窗诊断区展示 |
 | `config.json` 的「测速」被显式写成 `null` | `ConfigService.Load` 的 `??=` 兜底补成默认值（属性初始化器挡不住显式 `null`），不把 NRE 留给测速窗 |
 | 参数文件缺失 | 用引擎默认参数；参数卡明确写出「无同名 .txt → 使用默认参数」 |
 | 参数文件存在但**解析不出参数**（0 字节 / 全注释） | 同样回退引擎默认参数 —— 判据是 `HasFile && Args.Count > 0`，只看 `HasFile` 会吞掉 `--host/--port/--ngl` |
 | 参数文件读失败 | 视作无（`HasFile = false`）→ 改用默认参数 + 警告，不 crash |
-| 路径重写未命中且文件不存在 | 原样保留 + `Param.Warnings` 提示「启动可能失败」 |
+| 路径重写未命中且文件不存在 | 原样保留 + `ParamReadResult.Diagnostics` 提示「启动可能失败」 |
 | 模型文件不存在（启动时） | `Start` 返回 false + 明确文案，UI 恢复按钮 |
 | 启动异常 | catch 后返回 false + 文案，UI 恢复按钮 |
 | 已有引擎在运行 | 拒绝第二次启动（「已有引擎在运行，请先停止。」） |

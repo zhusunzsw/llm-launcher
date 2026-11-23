@@ -12,7 +12,7 @@
   磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、PCIe 代数宽度 —— Strata 家族与 Basalt 都有该端点，不提供的引擎这几格显「—」）
 - 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 6 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份 `LlmLauncher/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
-  - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 只记 `Warnings` 按空配置继续
+  - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 返回配置诊断并按空配置继续
   - `config.json` 对程序只读；「模型」环境变量写入 AppRoot 下 `runtime-overrides.json`（原子替换 + 单份 `.bak`），旧 `config.json` 的「模型」节点只读兼容
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
@@ -34,7 +34,7 @@
 - [`docs/reference/config.md`](docs/reference/config.md) — `config.json` 全部键 + 定位规则
 - [`docs/reference/params.md`](docs/reference/params.md) — 参数文件规格 + 规范化规则
 - [`docs/reference/import-engine.md`](docs/reference/import-engine.md) — 新引擎 / 新模型导入流程与验证清单
-- [`docs/modules/discovery.md`](docs/modules/discovery.md) — 引擎/模型枚举与对应
+- [`docs/modules/discovery.md`](docs/modules/discovery.md) — 后台目录快照、引擎/模型枚举与诊断
 - [`docs/modules/launch.md`](docs/modules/launch.md) — 参数规范化与启动链
 - [`docs/modules/bench.md`](docs/modules/bench.md) — 测速窗与三级基准矩阵
 - [`docs/modules/monitor.md`](docs/modules/monitor.md) — 性能监控采样与实时读数解析

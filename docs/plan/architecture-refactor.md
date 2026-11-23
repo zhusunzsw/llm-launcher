@@ -2,7 +2,7 @@
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
 > 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher/2.全局变量/`、`LlmLauncher/3.功能实现/` 的相关实现）。
-> 校对：31e4f7c（AR-04 完成后同步；后续完成任一工作包必须继续更新“状态”表）
+> 校对：0406ff5（AR-05 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 
 ## 0. 结论
 
@@ -70,10 +70,10 @@
 | **AR-02** | 引入 `RunId`、`ActiveRun`、`StopAsync` 和可靠退出语义 | AR-01 | `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Stop`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:OnExited`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick` |
 | **AR-03** | 测速、监控、WebUI、托盘统一消费 `ActiveRun`，旧会话立即失效 | AR-02 | `LlmLauncher/1.窗体界面/MainForm.cs:OnBenchClick`、`LlmLauncher/1.窗体界面/MainForm.cs:OnMonitorClick`、`LlmLauncher/1.窗体界面/BenchForm.cs:OnRunClick` |
 | **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs:Append`、`LlmLauncher/1.窗体界面/MainForm.cs:FlushOutput`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` |
-| **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs:GetEngines`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:GetModels`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
+| **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
 | **AR-06** | `config.json` 保持只读，环境变量迁到独立可写状态文件 | 无 | `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv`、`LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` |
 | **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs:Feed` |
-| **AR-08** | 可选：目录/多文件模型与参数模板 | AR-07 | `LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:GetModels`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start` |
+| **AR-08** | 可选：目录/多文件模型与参数模板 | AR-07 | `LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start` |
 | **AR-09** | 可选：测速历史增加参数档与启动指纹 | AR-01、AR-06 | `LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs:Run`、bench CSV |
 
 ### AR-01：LaunchPlan
@@ -190,13 +190,14 @@
 3. 所有 `Warnings` 从服务字段改为返回值中的诊断列表。
 4. 扫描在后台执行；每次刷新带 generation，只有最新结果可以应用到 UI。
 5. 刷新期间保留旧列表并显示进度，不先清空界面。
-6. `FillPresets` 与 `CountPresetTiers` 共用同一参数档发现结果。
+6. 模型卡档数、`FillPresets` 与参数选择共用扫描阶段生成的 `Model.Presets`，窗体不再二次访盘。
 
 **完成判据**
 
-- 锁定或无权限的模型子目录会让主窗保持响应，并显示扫描诊断。
-- 首次加载和手动切换引擎都能看到该次扫描产生的警告。
-- 大模型目录刷新期间旧列表仍可选择，迟到结果不会覆盖新配置。
+- 锁定或无权限的模型子目录会让主窗保持响应，其余可读目录继续扫描并显示结构化诊断。
+- 首次加载、手动刷新和切换引擎都只消费当前 `CatalogSnapshot`，不在 UI 线程递归枚举。
+- 大模型目录刷新期间旧列表仍可选择；新请求取消旧请求，迟到结果不能覆盖新配置。
+- 显式 `exe路径` 错误时该引擎失败关闭，不得回退到另一份同名 exe。
 - 引擎路径显式配置错误时，默认策略必须明确：失败关闭，或在用户显式允许后搜索；不得静默启动另一份同名 exe。
 
 ### AR-06：运行状态与环境变量
@@ -311,6 +312,8 @@
 | 订阅者异常 | 一个 UI/收集订阅回调主动抛异常 | 其它订阅者继续收到后续记录，引擎不受影响 |
 | 高速日志 | 持续输出大量行 | UI 有批量刷新，内存有界，关窗后无投递 |
 | 慢盘扫描 | 模型位于慢盘或网络盘 | 主窗响应，旧列表可用，可取消或等待最新快照 |
+| 连续刷新 | 扫描中再次点重新扫描 | 旧请求取消，只有最新 generation 可提交 |
+| 显式 exe 错误 | `exe路径` 指向不存在或非法路径 | 该引擎不出现并显示诊断，不回退搜索同名 exe |
 | 无权限目录 | 锁定一个子目录 | 列表给出诊断，不静默空白 |
 | 非法配置路径 | 写入非法或超长路径 | 记警告并降级，不崩溃 |
 | 环境变量保存 | 修改某模型环境变量 | `config.json` 不变，新状态文件原子更新 |
@@ -326,6 +329,7 @@
 - `--port 1234` 与 `--port=1234` 的端点解析。
 - 旧 `RunId` 事件过滤。
 - `EngineOutputHub` 的环形上限、Seq 顺发、订阅异常隔离与旧会话拒绝。
+- `CatalogSnapshot` 的格式投影、辅助前缀、参数档、元信息、快照只读性与诊断去重。
 - `StopAsync` 失败时保留状态的结构化结果。
 - `CatalogSnapshot` 对乱序警告和空列表原因的组装。
 - 能力配置缺省值映射到现有引擎行为。
@@ -352,7 +356,7 @@
 | AR-02 | 已完成 | 2b44da1 | RunId、ActiveRun、StopAsync、旧事件隔离 |
 | AR-03 | 已完成 | 8b7a2ef | 子窗绑定 RunId/LaunchPlan；Monitor 跟随 ActiveRun |
 | AR-04 | 已完成 | 31e4f7c | Hub 统一有界原文、分级、订阅与解析快照；测速直接查询 Hub；主窗游标批量刷新 |
-| AR-05 | 待办 | | |
+| AR-05 | 已完成 | 0406ff5 | 后台 CatalogSnapshot、一次模型树遍历、结构化诊断、取消/generation、参数档与元信息预取 |
 | AR-06 | 已完成 | c94edb5 | config 只读；环境变量写 runtime-overrides.json |
 | AR-07 | 待办 | | |
 | AR-08 | 条件触发 | | 首个目录/多文件模型接入时实施 |

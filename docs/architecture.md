@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（`LlmLauncher/` 整体结构与启动流程）。
-> 校对：31e4f7c（AR-04 后复校：运行输出统一进 EngineOutputHub，视图按游标消费）
+> 校对：0406ff5（AR-05 后复校：后台 CatalogSnapshot 统一发现、诊断与参数档）
 
 ## 0. 目标与边界
 
@@ -66,7 +66,7 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 │   ├── 2.全局变量/              # Engine.cs · Model.cs · Param.cs
 │   ├── 3.功能实现/              # 五个模块子目录，见下表
 │   │   ├── 1.配置与状态/        # ConfigService.cs · UiState.cs
-│   │   ├── 2.引擎与模型/        # EngineService.cs · ModelService.cs · ParamService.cs
+│   │   ├── 2.引擎与模型/        # CatalogService.cs · CatalogSnapshot.cs · EngineService.cs · ModelService.cs · ParamService.cs
 │   │   ├── 3.启动与日志/        # LaunchPlan.cs · LauncherService.cs · EngineOutputHub.cs · LogFile.cs · LaunchProbe.cs · LogClassify.cs
 │   │   ├── 4.测速基准/          # BenchmarkService.cs · BenchmarkRunner.cs · CorpusGen.cs
 │   │   └── 5.性能监控/          # SystemSampler.cs · EngineMetrics.cs · LiveGenParser.cs
@@ -85,6 +85,8 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 | `1.配置与状态/UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
 | `2.引擎与模型/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
+| `2.引擎与模型/CatalogService.cs` | 后台扫描门面：一次遍历模型根并合并配置/引擎/模型诊断 | [`modules/discovery.md`](modules/discovery.md) |
+| `2.引擎与模型/CatalogSnapshot.cs` | 一次刷新的不可变引擎/模型/参数档/诊断快照 | [`modules/discovery.md`](modules/discovery.md) |
 | `2.引擎与模型/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
 | `3.启动与日志/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId 状态 + 参数构建 + 端点/API key 快照 | [`modules/launch.md`](modules/launch.md) |
 | `3.启动与日志/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
@@ -140,9 +142,11 @@ llm-launcher/                    # 仓库根（**只放启动器本身**）
 
 ## 4. 端到端启动流程
 
-0. `Program.cs` 最前面拦 `--selftest`：不建窗口、直接跑解析器与启动计划自检断言后退出（见 [`ui/main-form.md`](ui/main-form.md) §8.1）；
+0. `Program.cs` 最前面拦 `--selftest`：不建窗口、直接跑解析器/目录快照/参数/启动计划断言后退出（见 [`ui/main-form.md`](ui/main-form.md) §8.1）；
    否则做**单实例**判定：已有一个实例在跑 → 叫醒它（`ShowFromTray`）后自己立即退出；
    否则进入 `Application.Run`。详见 [`ui/main-form.md`](ui/main-form.md) §8。
+0.1 `RefreshAll` 在后台建立 `CatalogSnapshot`：一次扫描模型根，缓存模型元信息/参数档，
+    以 generation + 取消令牌只发布最新结果；旧列表在扫描期间保持可用。详见 [`modules/discovery.md`](modules/discovery.md)。
 1. UI 点**启动** → 校验选中项 → 生成不可变 `LaunchPlan` 并弹确认框。
 2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。
 3. `Process` 启动（重定向输出先记 `[cmd]`，再写入当前 `RunId` 的 `EngineOutputHub` 环形缓冲）。

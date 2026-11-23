@@ -1,95 +1,103 @@
 # 模块：引擎与模型枚举
 
-> 读者：要加引擎、排查「引擎/模型列表里没出现」的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
-> 校对：4be94ab（T6：Engine 表新增 `AuxModelPrefix`/`LogFamily`，`IsLlamaFamily` 经 `EffectiveFamily`；枚举第 4 步与排查清单的 mmproj 判据改为读 `辅助模型前缀`）
+> 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/Model.cs`
+> 校对：0406ff5（AR-05：后台目录快照、结构化诊断与参数档一次发现）
 
 ## 0. 一句话
 
-`config.json` 的「引擎」节点 → 补全 exe 路径 → `Engine` 列表；选中的 `Engine` → 递归扫模型根 → 按格式过滤 → `Model` 列表。
-**引擎↔模型靠 `模型格式` 对应**（`gguf` / `ninfer` / `strata` / `cyber`），不是靠名字。
+配置读取完成后，`CatalogService` 在后台补全引擎、一次遍历模型根、缓存模型元信息与参数档，
+最后发布不可变 `CatalogSnapshot`。主窗只消费快照，不在 UI 线程递归扫目录。
+**引擎↔模型仍只靠 `模型格式` 对应**。
 
-## 1. `2.全局变量/Engine.cs`
+## 1. 数据实体
 
-由「引擎」节 + `EngineService` 搜索补全后的实体：
-
-| 成员 | 含义 |
-|---|---|
-| `Name` | 引擎标识，与 `config.json` 键一致（如 `llama_cpp_CUDA`） |
-| `Display` | 显示名（UI 下拉用） |
-| `ModelFormat` | `gguf` / `ninfer` / `strata` / `cyber`（小写，不含点） |
-| `BinaryPath` | 可执行文件绝对路径 |
-| `BinaryName` | exe 主名（去扩展名），用于剔除 `.txt` 首行的 exe 名 |
-| `ModelArgFlag` | 传模型的 flag：`-m`；**空串 = 位置参数** |
-| `DefaultArgs` | 默认参数，**无同名 `.txt` 或 `.txt` 没解析出参数时**才用 |
-| `AuxModelPrefix` | 来自 `辅助模型前缀`（T6）。模型枚举排除此前缀开头的文件（gguf = `mmproj-`）；空 = 不排除 |
-| `LogFamily` | 来自 `日志族`（T6）。`llama`/`ninfer`/`strata`；空 = 按 `ModelFormat` 推断 |
-| `IsLlamaFamily` | `!EffectiveFamily.Equals("ninfer", OrdinalIgnoreCase)`，其中 `EffectiveFamily` = `LogFamily` 非空取它、否则按格式推断（ninfer→ninfer，其余→llama）。**引擎族判据的唯一来源** —— 测速窗的 `stream_options.include_usage`、监控窗的实时读数解析、`LiveGenParser` 都读它，不再各自按引擎名/格式名重判。老配置（无 `日志族` 键）行为与 T6 之前逐字一致 |
-| `ModelIsConfigFile` | `ModelArgFlag.Equals("--config", OrdinalIgnoreCase)`。**模型文件即配置文件**（strata / cyber-strata：`--config <json>`，引擎参数在那个 json 的 `args` 里，没有同名 `.txt` 这一说）。判据同样取自 flag 而非引擎名/格式名。`MainForm` 的「打开参数文件」与参数卡据此分支：直接开模型文件本身（记事本），不弹「新建 .txt」 |
-
-## 2. `2.全局变量/Model.cs`
+### 1.1 `Engine`
 
 | 成员 | 含义 |
 |---|---|
-| `Display` | 显示名 = 相对模型根的路径去扩展名（`/` 分隔） |
+| `Name` / `Display` | 配置键 / UI 显示名 |
+| `ModelFormat` | 该引擎可接受的单一格式（`gguf` / `ninfer` / `strata` / `cyber`） |
+| `BinaryPath` / `BinaryName` | 已解析 exe 绝对路径 / 去扩展名主名 |
+| `ModelArgFlag` | 传模型 flag；空串 = 位置参数 |
+| `DefaultArgs` | 只读默认参数；无有效 `.txt` 时使用 |
+| `AuxModelPrefix` | 模型枚举排除的辅助文件前缀；空 = 不排除 |
+| `LogFamily` | 日志解析族；空 = 按格式推断 |
+| `IsLlamaFamily` / `ModelIsConfigFile` | 由上述字段派生的能力判断，不在调用方重写 |
+
+同一个 exe 可以配成多个引擎条目，只要 `Name` 和 `ModelFormat` 不同；每个条目仍只表达一个格式。
+
+### 1.2 `Model`
+
+| 成员 | 含义 |
+|---|---|
+| `Display` | 相对模型根、去扩展名的路径（`/` 分隔） |
 | `Path` | 模型文件绝对路径 |
-| `ParamPath` | 同名 `.txt` 绝对路径；不存在则空 |
-| `HasParamFile` | `!string.IsNullOrEmpty(ParamPath)` |
-| `SizeBytes` | 文件字节数，`-1` = 没取到。**`set` 可写** |
-| `Modified` | 文件修改时间，`DateTime.MinValue` = 没取到。**`set` 可写** |
-| `SizeText` | `"1.94 GB · 2026-08-14"`（大小 + 修改日期）；大小三档：<1 MB 按 KB、<1 GB 取整 MB、≥1 GB 两位小数 GB（strata 描述符只有几 KB，按 MB 会显示 `0 MB`）；取不到则空串 |
+| `ParamPath` | 同目录默认参数文件；不存在则为空 |
+| `Presets` | `ParamTier` 只读列表，扫描阶段一次发现并按档名排序 |
+| `SizeBytes` / `Modified` | 扫描阶段定格的元信息；不是 UI 惰性 stat |
+| `SizeText` / `HasParamFile` | 由上述字段派生 |
 
-**模型格式不存进 `Model`** —— 由 `engine.ModelFormat` 决定，避免两处不一致。
+`SizeBytes`、`Modified`、`Presets` 都是 `init`，发布后不再由窗体写回。
+参数档的命名与读取规则只在 [`../reference/params.md`](../reference/params.md) §1.1 定义。
 
-**`SizeBytes` / `Modified` 为什么是惰性填的**：枚举阶段对整个模型目录做 `stat`，模型多时（几十上百 GB 权重躺在盘上）
-会让**切引擎卡在 UI 线程**。所以只在**选中**时才填，取不到就留 `-1` / `MinValue`。
-`SizeText` 取不到时返回**空串**（参数卡里显示一行空白，比显示 `0 B` 好）。
+## 2. `CatalogSnapshot`
 
-## 3. `EngineService.GetEngines(cfg)`
+`CatalogSnapshot` 是一次刷新的不可变结果：
 
-流程：
-1. `cfg.Engines` 为空 → 记警告「「引擎」节点为空」，返回空列表。
-2. `引擎目录` 为空或不存在 → 记警告（**不中止**，仍继续尝试）。
-3. 按**引擎名的序数排序**遍历 → UI 里顺序稳定可预期（不依赖 JSON 书写顺序）。
-4. 每项：配置节点为 `null` → 记警告并跳过；`ResolveBinary` 返回 `null` → 记警告并跳过。
-5. 否则造 `Engine`：`Display` 为空时退回 `Name`；`BinaryName = Path.GetFileNameWithoutExtension(bin)`。
+| 字段 | 内容 |
+|---|---|
+| `Generation` | 建立快照的刷新代号 |
+| `EngineDir` / `ModelDir` / `TemplateDir` | 本次配置快照使用的目录 |
+| `ModelFormats` | 配置中**全部声明格式**（包括暂时没找到 exe 的引擎） |
+| `Engines` | 已成功解析的引擎只读列表 |
+| `ModelsByEngine` / `ModelsFor` | 按引擎名分组的模型只读列表 |
+| `Diagnostics` | 结构化、去重且稳定排序的 `CatalogDiagnostic` |
+| `CreatedAt` | 快照建立时刻 |
 
-**`ResolveBinary` 的定位顺序**：
-1. `exe路径` 非空 → 存在就用它；**不存在** → 记警告，**降级**为按 `exe名` 搜索（不是直接失败）。
-2. `exe名` 为空或 `引擎目录` 不存在 → 返回 `null`。
-3. `Directory.EnumerateFiles(引擎目录, exe名, AllDirectories)`，按**全路径字典序**排序。
-4. 0 个命中 → `null`（调用方记「未找到」）。
-5. 多个命中 → 取**字典序第一个**（确定性，不再「看枚举顺序」）+ 记警告，提示用 `exe路径` 明确指定。
-6. 枚举本身抛异常（`IOException` / `UnauthorizedAccessException`）→ 记警告 + `null`，不崩。
+`CatalogDiagnostic` 至少包含 `Kind`、`Message`，并按来源可选携带 `Path`、`Engine`。
+配置问题、引擎定位、模型目录、模型文件和参数读取因此不再走服务级 `Warnings` 第二通道。
 
-**警告都进 `EngineService.Warnings`**（每次 `GetEngines` 开头清空），由 UI 在引擎区下方的 `Label` 展示。
+## 3. 扫描流程
 
-## 4. `ModelService.GetModels(modelRoot, engine)`
+1. `ConfigService.LoadSnapshot` 读取并归一化配置，诊断以结构化列表返回；此时不发布新配置。
+2. `EngineService.Scan` 按引擎名排序解析 exe：
+   - 显式 `exe路径` 存在 → 直接使用；
+   - 显式 `exe路径` **不存在或格式非法** → 失败关闭，不回退搜索；
+   - 未写路径才按 `exe名` 递归搜索，命中多个取全路径字典序第一个并诊断；
+   - 目录遍历跳过重解析点，无法读取的子目录记诊断后继续。
+3. `ModelService.Scan` 对模型根做**一次**深度遍历：
+   - 只收集配置中声明的模型扩展名和 `.txt`；
+   - 每个模型文件只读取一次 `FileInfo` 和参数档；
+   - 同一批 artifact 投影到各引擎，再按该引擎的 `AuxModelPrefix` 排除辅助文件；
+   - 跳过重解析点、无法读取的目录和文件元信息失败都进入诊断。
+4. `CatalogService` 合并配置/引擎/模型诊断，去重排序后发布快照。
 
-1. `engine` 为空 / `ModelFormat` 为空 / `modelRoot` 不存在 → 返回空列表（不抛）。
-2. `pattern = "*." + engine.ModelFormat` → `Directory.EnumerateFiles(modelRoot, pattern, AllDirectories)`。
-   **枚举失败不崩 UI，但也不静默**：记进 `ModelService.Warnings`（每次 `GetModels` 开头清空），
-   由主窗并入警告区展示 —— 与 `EngineService` / `ConfigService` 同一套策略。
-   静默返回空会让用户看到「没模型」却不知是扫不动还是真没有。
-3. 跳过主名为空的文件。
-4. **排除辅助模型**（T6 起判据来自配置）：`engine.AuxModelPrefix` 非空且文件名主名以它开头 → 跳过。
-   gguf 引擎配 `mmproj-`：`mmproj-*.gguf` 是视觉辅助模型，不是可启动模型。键缺省 = 不排除。
-5. 同名参数 = `Path.ChangeExtension(f, ".txt")` —— **换扩展名**，真实文件是 `X.gguf` + `X.txt`，
-   **不是** `X.gguf.txt`。存在才记 `ParamPath`。
-6. 按 `Display` 序数不区分大小写排序返回。
+扫描期间可取消；只有最新 generation 的结果能提交给 UI。具体交互见
+[`../ui/main-form.md`](../ui/main-form.md) §5.0。
 
-**`ToDisplay` = 相对模型根、去扩展名的路径（`\` 换成 `/`）**。
-用相对路径而不是纯文件名：真实仓库里 `mmproj-Qwen3.8-27B-BF16.gguf` 这类文件**在不同子目录重名**，
-纯文件名无法区分。相对路径为 `.` 时退回纯文件名。
+## 4. 空列表如何解释
 
-## 5. 排查清单：某引擎/模型没出现
+| 现象 | 诊断/显示 |
+|---|---|
+| `引擎` 节点为空 | 配置诊断直接说明「未检测到任何可用引擎」 |
+| 引擎目录不存在 | 引擎诊断带目录路径；仍继续处理显式可用的 exe |
+| 显式 exe 路径错误 | 该引擎失败关闭，诊断提示修正路径或删除字段后再搜索 |
+| 同名 exe 多个 | 取字典序第一个并提示用 `exe路径` 钉死 |
+| 模型根不存在 | 模型目录诊断；所有已发现引擎返回空模型列表 |
+| 某格式没有模型 | 主窗空态说明当前引擎没有 `*.<格式>` 模型及下一步操作 |
+| 所有匹配文件都被辅助前缀排除 | 诊断给出引擎、数量和实际前缀 |
+| 子目录/文件元信息读失败 | 对应目录或文件诊断；其余目录继续扫描 |
+
+## 5. 排查清单
 
 | 现象 | 查什么 |
 |---|---|
-| 引擎整个不在列表 | `引擎目录` 是否存在；`exe路径` 是否写错（写错会降级为搜索，搜不到就整个不列）；`exe名` 是否拼错 |
-| 引擎在但顺序怪 | 按引擎名序数排序，与 JSON 书写顺序无关 |
-| 模型不在列表 | 引擎的 `模型格式` 与实际扩展名是否一致；文件是否在 `模型目录` 下；文件名是否命中 `辅助模型前缀`（会被排除，gguf 默认配 `mmproj-`） |
-| 模型在但参数卡说「无同名 .txt」 | 同名 `.txt` 是否**同目录同主名**（`X.gguf` 配 `X.txt`，不是 `X.gguf.txt`） |
-| 列表里有重复显示名 | 显示名带父目录，理论上不会重；若重说明两个文件相对路径真相同 |
+| 引擎整个不在列表 | `exe路径` 是否写错；写错已失败关闭，不再偷偷搜索另一份同名 exe |
+| 引擎在但顺序怪 | 引擎按配置键序数排序，与 JSON 书写顺序无关 |
+| 模型不在列表 | `模型格式` 与实际扩展名是否一致；是否被当前引擎的 `辅助模型前缀` 排除 |
+| 模型大小/档数不是最新 | 目录状态在刷新时定格；改文件后点「重新扫描」 |
+| 某个 junction 下的模型没出现 | 遍历默认跳过重解析点并写诊断，避免循环 |
+| 参数卡显示读取诊断 | 看参数卡「警告」段；诊断来自本次 `ParamReadResult`，不是窗体私有列表 |
 
 > AI生成

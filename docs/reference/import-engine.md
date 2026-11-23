@@ -1,8 +1,8 @@
 # 新引擎 / 新模型导入指南
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：31e4f7c（AR-04 后复校：导入参数与端点契约不变；输出统一经 Hub 解析）
+> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
+> 校对：0406ff5（AR-05 后复校：导入列表来自 CatalogSnapshot；显式 exe 错误失败关闭）
 
 ## 0. 一句话
 
@@ -73,23 +73,24 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 ## 3. 填 `config.json`（四处）
 
 1. **放模型**：模型必须落在 `模型目录` 下（递归扫描）。不在里面，下拉里就没有它 ——
-   `ModelService.GetModels` 扫的是 `*.{模型格式}`，`模型格式` 就是扩展名本身（无点，如 `gguf` / `ninfer`）。
+   `CatalogSnapshot.ModelsFor` 只给当前引擎提供 `{模型格式}` 文件，`模型格式` 就是扩展名本身
+   （无点，如 `gguf` / `ninfer`）。
 2. **`引擎` 加一项**：6 个必填字段与 2 个可选字段（`辅助模型前缀` / `日志族`，T6；不填即保持默认行为）
    的语义见 [`config.md`](config.md) §2。两条导入专属的坑：
    - `模型格式` 是**引擎↔模型的唯一连接键**。新引擎给一个**新**格式名，否则两个引擎会互相扫到对方的模型。
    - `exe名` 按**文件名**识别引擎，不依赖目录名；而引擎目录下同名 exe 是真实情况 ⇒
-     **一律显式写 `exe路径`**。留空会退化成递归搜索 + 命中多个时取字典序第一个，
-     只由 `EngineService.ResolveBinary` 发一条警告，很容易漏看。
+     **一律显式写 `exe路径`**。写错会失败关闭，不会偷偷选另一份同名 exe；
+     留空才递归搜索 + 命中多个时取字典序第一个并产生诊断。
 3. **`默认参数` 或同名 `.txt` 二选一，不叠加**（[`params.md`](params.md) §0）。
    `--host`/`--port` 必须出现在其中之一，否则丢掉 §2 的前两行能力。
 4. **`模型.<相对路径>.环境变量`**：只在引擎需要按模型注入变量时才加（[`config.md`](config.md) §3）。
 
 ## 4. 验证（4 步，从便宜到贵）
 
-1. 打开启动器 → 引擎下拉里出现该引擎。**没出现**就去看界面提示的警告，文案只有两种：
-   `引擎 <名>：未找到 <exe名>，不列入列表`（拼错或不在 `引擎目录` 下）、
-   `引擎 <名>：exe路径 不存在（…），改为按 exe名 搜索`（走了搜索兜底）。
-2. 选引擎 → 模型下拉里出现目标模型。**空的** = 扩展名与 `模型格式` 不匹配，或模型不在 `模型目录` 下。
+1. 打开启动器并等「正在扫描…」结束 → 引擎下拉里出现该引擎。**没出现**就点状态行看诊断：
+   `未找到 <exe名>`（未写显式路径且搜索无结果）或 `显式 exe路径 不存在/格式无效`。
+2. 选引擎 → 模型卡片条出现目标模型。**空的** = 扩展名与 `模型格式` 不匹配、
+   模型不在 `模型目录` 下，或文件名被该引擎的 `辅助模型前缀` 排除；诊断会给出其中可确定的原因。
 3. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LaunchPlan`，
    不可能不一致）。对照 §1 的结论检查模型参数的位置与 flag 对不对。
 4. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>/`；

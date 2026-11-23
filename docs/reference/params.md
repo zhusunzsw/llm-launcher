@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/Param.cs`
-> 校对：4be94ab（T6：裸位置模型路径剔除的后缀集合 = 配置全部「模型格式」，由主窗传入，不再写死 .gguf/.ninfer）
+> 校对：0406ff5（AR-05：参数档来自 CatalogSnapshot；ParamReadResult 返回结构化诊断）
 
 ## 0. 一句话
 
@@ -36,6 +36,7 @@
 参数卡、确认框、真正执行的命令三者仍同源（都走 `ReloadParam()`）—— 「看到的 = 执行的」不变。
 档名不是 `X.gguf.低显存.txt`：模型文件是换扩展名配对，档文件也按同一个 basename 展开。
 所有档一律**只读**，与默认档同一套规范化流水线。
+参数档与模型元信息由后台 `CatalogSnapshot` 一次发现；新建/删除档文件后点「重新扫描」刷新列表。
 
 **行首注释只认行首**：`trimmed.StartsWith("#")` —— 行中间的 `#` 不切，因为真实参数里有带 `#` 的值。
 真实 `.txt` 里就有 `#--no-mmproj-offload` 这样的行。
@@ -99,7 +100,7 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 |---|---|
 | 尾匹配命中 | 换成真实绝对路径；若与原值不同，记 `Param.Rewritten`（UI 展示「旧 → 新」） |
 | 尾匹配失败，但路径**确实存在** | 原样保留（可能在配置根之外，合法），**不警告** |
-| 尾匹配失败且不存在 | 原样保留 + 记 `Param.Warnings`（启动可能失败） |
+| 尾匹配失败且不存在 | 原样保留 + 返回 `CatalogDiagnosticKind.Parameter`（启动可能失败） |
 | URL（`http://` / `https://` / `file://`） | 不重写、不警告 |
 
 「看起来像路径」的判据（`LooksLikePath`）：含 `\` 或 `/`，或形如 `C:` 的盘符开头。
@@ -107,7 +108,7 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 > 拆段时**必须丢掉盘符**：否则 `Path.Combine(root, "C:\\x")` 会丢弃 `root`，等于没重写。
 
 ### 2.5 读失败兜底
-`File.ReadAllLines` 抛异常 → 记一条 `Warnings`、清空 `Args`、并把 `SourceFile` **清空**
+`File.ReadAllLines` 抛异常 → 返回一条结构化参数诊断、清空 `Args`、并把 `SourceFile` **清空**
 —— 让 `HasFile` 变回 `false`，从而**改用引擎默认参数**，而不是拿半截参数去启动。
 （`Param.SourceFile` 因此是**可写**的 `set`，不是 `init`。）
 
@@ -122,11 +123,11 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 |---|---|
 | `Args` | 规范化后的参数 token。**真正用于拼命令的就是它** |
 | `Rewritten` | 被重写的路径，`"旧 → 新"` 字符串，UI 提示用 |
-| `Warnings` | 无法解析的绝对路径等警告，UI 提示用 |
 | `SourceFile` | 来源 `.txt` 绝对路径；无同名 `.txt` 时为**空**。`set` 可写 |
 | `HasFile` | `!string.IsNullOrEmpty(SourceFile)`。**不代表 `Args` 非空** —— 见 §2.6 |
 
-`Read` 在 `paramPath` 为空或文件不存在时**直接返回空 `Param`**（`HasFile == false`）→ 调用方改用默认参数。
+`Read` 返回 `ParamReadResult(Param, Diagnostics)`。在 `paramPath` 为空或文件不存在时
+`Param.HasFile == false`，调用方改用默认参数；读取/路径诊断随结果返回，不再存进 `Param` 字段。
 
 ## 4. 拼命令（消费方）
 

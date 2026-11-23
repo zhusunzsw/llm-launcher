@@ -56,6 +56,8 @@ public sealed class BenchScenarioResult
     public string Source { get; set; } = "";
     public string Notes { get; set; } = "";          // 警告与专项读数汇总
     public bool Failed { get; set; }
+    /// <summary>服务级失败（连接被拒 / 401 / 404）：换场景重试也一样，编排层终止剩余场景。</summary>
+    public bool Fatal { get; set; }
     public bool Cancelled { get; set; }
     public string Error { get; set; } = "";
     public IReadOnlyList<(double AtTok, double TokS)> Curve { get; set; }
@@ -148,6 +150,11 @@ public sealed class BenchmarkRunner
                 results.Add(r);
                 ScenarioDoneCount = results.Count;
                 ScenarioDone?.Invoke(r);
+                if (r.Fatal)
+                {
+                    Log("[终止] 服务连接/鉴权失败，剩余场景不再执行（避免再写一排同样的失败行）");
+                    break;
+                }
             }
             FlushHistory();   // 正常结束与中途停止都落一次（取消不再吞掉已完成场景）
         }
@@ -215,12 +222,19 @@ public sealed class BenchmarkRunner
         {
             var warm = Request(sc, sc.OutTokens);
             if (warm.Cancelled) return Cancelled(sc);
-            if (!warm.Ok) return Failed(sc.Name, "预热轮失败：" + warm.Error);
+            if (!warm.Ok)
+            {
+                var failed = Failed(sc.Name, "预热轮失败：" + warm.Error);
+                failed.Notes = warm.Error;             // 备注列 / 历史 CSV 里必须看得到真实原因
+                failed.Fatal = warm.Fatal;
+                return failed;
+            }
             Log($"  预热轮（丢弃）: decode {warm.DecodeTokS:N1} tok/s（{warm.Source}）");
         }
 
         var rounds = new List<SingleBenchResult>();
         var errors = new List<string>();
+        var fatal = false;
         for (var r = 1; r <= _opt.Rounds; r++)
         {
             if (_cts.IsCancellationRequested) break;
@@ -228,7 +242,13 @@ public sealed class BenchmarkRunner
             {
                 var res = Request(sc, sc.OutTokens);
                 if (res.Cancelled) break;
-                if (!res.Ok) { errors.Add(res.Error); Log($"  第{r}轮失败：{res.Error}"); continue; }
+                if (!res.Ok)
+                {
+                    errors.Add(res.Error);
+                    Log($"  第{r}轮失败：{res.Error}");
+                    if (res.Fatal) { fatal = true; break; }
+                    continue;
+                }
                 rounds.Add(res);
                 Log($"  第{r}轮: TTFT {res.TtftMs:N0}ms · prefill {res.PrefillTokS:N0} · decode {res.DecodeTokS:N1} tok/s（{res.Source}）");
             }
@@ -236,14 +256,25 @@ public sealed class BenchmarkRunner
             {
                 var agg = RunConcurrentRound(sc, r);
                 if (agg == null) break;                       // 取消
-                if (agg.Error.Length > 0) { errors.Add(agg.Error); continue; }
+                if (agg.Error.Length > 0)
+                {
+                    errors.Add(agg.Error);
+                    if (agg.Fatal) { fatal = true; break; }
+                    continue;
+                }
                 rounds.Add(agg);
                 Log($"  第{r}轮: {sc.Concurrency} 路合计 decode {agg.DecodeTokS:N1} tok/s · 单路中位 {agg.PrefillTokS:N1}（墙钟 {agg.TotalMs / 1000:N1}s）");
             }
         }
 
         if (rounds.Count == 0)
-            return errors.Count > 0 ? Failed(sc.Name, string.Join("；", errors.Take(3))) : Cancelled(sc);
+        {
+            var failed = errors.Count > 0
+                ? Failed(sc.Name, string.Join("；", errors.Take(3)))
+                : Cancelled(sc);
+            failed.Fatal = fatal;
+            return failed;
+        }
 
         // decode 只对「跑满」的轮有意义：提前停止的轮 decode 未进入稳态，几个 token 的
         // 瞬时速度是噪声。TTFT/prefill 不受早停影响，仍用全部轮。
@@ -341,7 +372,10 @@ public sealed class BenchmarkRunner
 
         var ok = tasks.Select(t => t.Result).Where(r => r.Ok).ToList();
         if (ok.Count == 0)
-            return new SingleBenchResult { Ok = false, Error = tasks[0].Result.Error };
+        {
+            var first = tasks[0].Result;
+            return new SingleBenchResult { Ok = false, Error = first.Error, Fatal = first.Fatal };
+        }
 
         var singleMed = Median(ok.Select(x => x.DecodeTokS).ToList());     // 借 PrefillTokS 位传单路中位
         var totalTok = ok.Sum(x => x.CompletionTokens);
@@ -373,7 +407,12 @@ public sealed class BenchmarkRunner
         var msg1 = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt + "\n" + q1 });
         var r1 = Request(new Scenario { Corpus = BenchCorpus.RandomDigits }, 64, msg1);
         if (r1.Cancelled) return Cancelled(new Scenario { Name = "复用测试" });
-        if (!r1.Ok) return Failed("复用测试", "第一轮失败：" + r1.Error);
+        if (!r1.Ok)
+        {
+            var failed = Failed("复用测试", "第一轮失败：" + r1.Error);
+            failed.Fatal = r1.Fatal;
+            return failed;
+        }
         var a1 = r1.OutputText.Trim();
         var hit1 = a1.Contains(nums[6].ToString(), StringComparison.Ordinal);
         Log($"  第一轮（冷）: TTFT {r1.TtftMs:N0}ms · prefill {r1.PrefillTokS:N0} tok/s · 针答 {(hit1 ? "对" : "错")}（{BenchmarkService.Truncate(a1, 20)}）");
@@ -384,7 +423,12 @@ public sealed class BenchmarkRunner
             new JsonObject { ["role"] = "user", ["content"] = q2 });
         var r2 = Request(new Scenario { Corpus = BenchCorpus.RandomDigits }, 64, msg2);
         if (r2.Cancelled) return Cancelled(new Scenario { Name = "复用测试" });
-        if (!r2.Ok) return Failed("复用测试", "第二轮失败：" + r2.Error);
+        if (!r2.Ok)
+        {
+            var failed = Failed("复用测试", "第二轮失败：" + r2.Error);
+            failed.Fatal = r2.Fatal;
+            return failed;
+        }
         var hit2 = r2.OutputText.Trim().Contains(nums[11].ToString(), StringComparison.Ordinal);
 
         var reuseOk = r2.CachePct >= 90 && r2.TtftMs > 0 && r1.TtftMs > 0 && r2.TtftMs < r1.TtftMs * 0.5;
@@ -549,7 +593,8 @@ public sealed class BenchmarkRunner
                         Num(r.PromptTokens),
                         Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
                         F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
-                        Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed), Csv(r.Notes)));
+                        Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed),
+                        Csv(r.Failed ? "失败：" + r.Error : r.Notes)));
 
                 static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
                 static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);

@@ -7,6 +7,7 @@ using System.IO;
 using System.Globalization;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using LlmLauncher.Core;
@@ -36,6 +37,7 @@ public sealed partial class BenchForm : Form
     // 只画同一引擎+模型+场景 —— 换模型/换档的数据混在一条线里没有可比性。
     private List<(DateTime At, double TokS)>? _trend;
     private BenchmarkRunner? _runner;
+    private CancellationTokenSource? _readyCts;   // 等待服务就绪期间点「停止」用；此时 runner 还没创建
     private bool _running;
     private bool _forceClose;                    // 主窗重建路径关窗：跳过「还在跑」确认
     private readonly int _kvPool;                     // capacity 行解析结果（找不到 = 默认 16384）
@@ -53,6 +55,8 @@ public sealed partial class BenchForm : Form
     // RichTextBox 越堆越卡（AppendText + ScrollToCaret 随文本量变慢）
     private const int MaxLogLines = 2000;
     private const int LogTrimChunk = 200;        // 一次多裁几行，摊还前部删除的搬移成本
+    private const int ReadyWaitSeconds = 120;    // 测速前等待服务就绪的上限
+    private const int ReadyPollMs = 1000;        // 每秒探测一次 /v1/models
     private int _logLineCount;                   // RichTextBox 没有内建行数上限，自己记账
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
@@ -87,7 +91,12 @@ public sealed partial class BenchForm : Form
         FormClosed += (_, _) => _launch.LogLine -= OnEngineLine;
 
         _runBtn.Click += OnRunClick;
-        _stopBtn.Click += (_, _) => { _runner?.Stop(); SetStatus("正在停止（当前请求收尾后结束）…", CWarn); };
+        _stopBtn.Click += (_, _) =>
+        {
+            _readyCts?.Cancel();     // 还在等服务就绪（runner 未创建）时也要能停
+            _runner?.Stop();
+            SetStatus("正在停止（当前请求收尾后结束）…", CWarn);
+        };
         _histBtn.Click += OnHistClick;
         _trendBtn.Click += (_, _) => ToggleTrend();
         _rbFast.CheckedChanged += (_, _) => UpdateLevelEnable();
@@ -216,7 +225,7 @@ public sealed partial class BenchForm : Form
 
     // ================= 运行 =================
 
-    private void OnRunClick(object? s, EventArgs e)
+    private async void OnRunClick(object? s, EventArgs e)
     {
         if (_running) return;
 
@@ -272,26 +281,95 @@ public sealed partial class BenchForm : Form
         _runBtn.BackColor = Surface;
         _runBtn.ForeColor = DimC;
         _stopBtn.ForeColor = RedC;
-        SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
+        SetStatus("等待服务就绪…", CWarn);
         AppendLog($"[开始] {_engineDisplay} · {_modelDisplay} · 级别 {o.Level} · max_tokens {o.MaxTokens} · "
                 + $"reasoning_effort {(o.ReasoningEffort.Length == 0 ? "不发" : o.ReasoningEffort)} · 超时 {o.TimeoutSeconds}s");
+        AppendLog($"[就绪探测] GET http://{_host}:{_port}/v1/models · 每秒一次 · 最多等 {ReadyWaitSeconds} 秒");
+
+        // 加载中的引擎常常「端口还没监听 / 还没挂上模型」。不先探活就开跑，场景会在几秒内
+        // 全部失败，历史 CSV 只剩一排 0（Basalt 三批全 0 就是这么来的，且看不出原因）。
+        using var readyCts = new CancellationTokenSource();
+        _readyCts = readyCts;
+        var probe = await WaitForServiceReadyAsync(readyCts.Token);
+        _readyCts = null;
+        if (IsDisposed) return;                     // 等待期间用户把窗关了
+
+        if (probe == null)
+        {
+            AppendLog("[取消] 未等服务就绪就停止了，本轮不测速");
+            EndRunUi("已取消：未等服务就绪", DimC);
+            return;
+        }
+        if (!probe.Ready)
+        {
+            AppendLog("[就绪探测] 失败：" + probe.Reason);
+            EndRunUi("服务未就绪：" + probe.Reason, RedC);
+            MessageBox.Show(this, probe.Reason, "服务未就绪，未开始测速",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        AppendLog("[就绪探测] 服务已就绪，开始跑场景");
+        SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
 
         _runner = new BenchmarkRunner(_svc, _host, _port, _cfg.Model ?? "", _apiKey);
         _runner.LogLine += l => Ui(() => AppendLog(l));
         _runner.ScenarioDone += r => Ui(() => AddRow(r));
         _runner.AllDone += rows => Ui(() => FinishRun(rows));
-        Task.Run(() => _runner.Run(o));
+        _ = Task.Run(() => _runner.Run(o));   // 不 await：后台跑完整轮，结束走 AllDone 回调
     }
 
-    private void FinishRun(IReadOnlyList<BenchScenarioResult> rows)
+    /// <summary>测速前等待服务就绪：每秒 GET /v1/models 一次，最多 <see cref="ReadyWaitSeconds"/> 秒。
+    /// 连接被拒 / 超时 / 5xx 都可能只是引擎还在加载 → 继续等；401/404 等下去也不会自愈 → 立即返回。
+    /// 用户点「停止」时返回 null。</summary>
+    private async Task<BenchProbeResult?> WaitForServiceReadyAsync(CancellationToken cancel)
+    {
+        using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        waitCts.CancelAfter(TimeSpan.FromSeconds(ReadyWaitSeconds));
+        var sw = Stopwatch.StartNew();
+        BenchProbeResult? last = null;
+        var lastReason = "";
+        try
+        {
+            while (true)
+            {
+                var probe = await _svc.ProbeReadyAsync(_host, _port, _apiKey, waitCts.Token);
+                if (IsDisposed) return null;
+                if (probe.Ready || probe.Permanent) return probe;
+                last = probe;
+                if (probe.Reason != lastReason)
+                {
+                    lastReason = probe.Reason;
+                    AppendLog("[就绪探测] " + probe.Reason);
+                }
+                var waited = (int)Math.Min(ReadyWaitSeconds, sw.Elapsed.TotalSeconds);
+                SetStatus($"等待服务就绪…（已等 {waited}/{ReadyWaitSeconds} 秒）", CWarn);
+                await Task.Delay(ReadyPollMs, waitCts.Token);
+                if (IsDisposed) return null;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (cancel.IsCancellationRequested) return null;                  // 用户点了停止
+            AppendLog($"[就绪探测] 已等满 {ReadyWaitSeconds} 秒，仍未就绪");
+            return last ?? new BenchProbeResult { Reason = $"等待服务就绪超时（>{ReadyWaitSeconds} 秒）" };
+        }
+    }
+
+    /// <summary>结束「开始」按钮的测速态，恢复可点样式。正常收尾与未就绪/取消共用。</summary>
+    private void EndRunUi(string status, Color color)
     {
         _running = false;
         _runBtn.BackColor = StartBg;      // 与 OnRunClick 的降级成对
         _runBtn.ForeColor = Color.White;
         _stopBtn.ForeColor = DimC;
+        SetStatus(status, color);
+    }
+
+    private void FinishRun(IReadOnlyList<BenchScenarioResult> rows)
+    {
         var ok = rows.Count(r => !r.Failed && !r.Cancelled);
         var fail = rows.Count(r => r.Failed);
-        SetStatus($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
+        EndRunUi($"结束：{ok} 个场景有效{(fail > 0 ? $" · {fail} 个失败" : "")}", fail > 0 ? RedC : GreenC);
 
         // L3 是 30 分钟以上的长跑，用户十有八九已经切走或最小化 —— 结束时给一个不必盯着看也知道的通知。
         // 主窗已有托盘图标（MainForm.SetupTray），这里只借它弹气泡，不新建 NotifyIcon、不引 P/Invoke。
@@ -645,6 +723,7 @@ public sealed partial class BenchForm : Form
     public void CloseForRecreate()
     {
         _forceClose = true;
+        _readyCts?.Cancel();     // 还在等服务就绪时也要停
         _runner?.Stop();
         Close();
     }
@@ -656,6 +735,7 @@ public sealed partial class BenchForm : Form
         var r = MessageBox.Show(this, "测速还在跑，关闭窗口将停止它。继续？", "测速运行中",
             MessageBoxButtons.YesNo, MessageBoxIcon.Question);
         if (r != DialogResult.Yes) { e.Cancel = true; return; }
+        _readyCts?.Cancel();     // 等待服务就绪期间关窗：取消探活，async 续体见 IsDisposed 会直接退出
         _runner?.Stop();
     }
 }

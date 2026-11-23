@@ -6,11 +6,13 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace LlmLauncher.Core;
 
@@ -20,6 +22,8 @@ public sealed class SingleBenchResult
     public bool Ok { get; init; }
     public bool Cancelled { get; init; }
     public string Error { get; init; } = "";
+    /// <summary>服务级失败（连接被拒 / 401 / 404）：换场景重试也一样，编排层应终止剩余场景。</summary>
+    public bool Fatal { get; init; }
     public double TtftMs { get; init; } = -1;
     public double TotalMs { get; init; }              // 客户端墙钟（含网络与收流开销）
     public int PromptTokens { get; init; }
@@ -67,6 +71,19 @@ public sealed class BenchRequest
     public CancellationToken Cancel { get; init; }
 }
 
+/// <summary>一次就绪探测（<c>GET /v1/models</c>）的结构化结果。只回答「服务在不在、认不认我们、
+/// 端点对不对」，不跑生成请求、不占模型算力。</summary>
+public sealed class BenchProbeResult
+{
+    public bool Ready { get; init; }
+    /// <summary>HTTP 状态码；-1 = 没拿到响应（连接被拒 / 超时）。</summary>
+    public int StatusCode { get; init; } = -1;
+    /// <summary>可直接显示给用户的中文原因。</summary>
+    public string Reason { get; init; } = "";
+    /// <summary>失败已确定、等待不会自愈（401/403/404）：测速前不必空等满 120 秒。</summary>
+    public bool Permanent { get; init; }
+}
+
 /// <summary>发一条流式 chat 请求并收齐读数。读数三级优先：
 /// ① 引擎控制台 req#N done 行（NInfer 权威口径，TTFT/prefill/decode/cache/投机接受一次全齐，
 ///    由调用方把 LauncherService 的日志行转发进 OfferEngineLine）；
@@ -84,6 +101,96 @@ public sealed class BenchmarkService
         PooledConnectionLifetime = TimeSpan.FromMinutes(10),
     })
     { Timeout = Timeout.InfiniteTimeSpan };
+
+    private const int ProbeTimeoutSeconds = 3;
+
+    /// <summary>轻量就绪探测：GET /v1/models（有 key 就带 Bearer）。不跑生成请求，不占模型算力。
+    /// 调用方每秒调一次、最多等 120 秒 —— 引擎加载模型期间端口可能还没开始监听。</summary>
+    public async Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel)
+    {
+        var url = $"http://{host}:{port}/v1/models";
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        cts.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
+        try
+        {
+            using var reqMsg = new HttpRequestMessage(HttpMethod.Get, url);
+            if (!string.IsNullOrEmpty(apiKey))
+                reqMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            using var resp = await Http.SendAsync(reqMsg, HttpCompletionOption.ResponseHeadersRead, cts.Token)
+                                      .ConfigureAwait(false);
+            var code = (int)resp.StatusCode;
+            if (resp.IsSuccessStatusCode)
+                return new BenchProbeResult { Ready = true, StatusCode = code, Reason = "服务已就绪" };
+
+            var body = Truncate((await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false)).Trim(), 200);
+            if (code is 401 or 403)
+                return new BenchProbeResult
+                {
+                    StatusCode = code,
+                    Permanent = true,
+                    Reason = $"服务要求鉴权（HTTP {code}）：引擎启动参数 --api-key 与测速窗不一致"
+                           + (string.IsNullOrEmpty(apiKey) ? "（测速请求没有带 key）" : "（带了 key，但引擎不认）") + "。",
+                };
+            if (code == 404)
+                return new BenchProbeResult
+                {
+                    StatusCode = code,
+                    Permanent = true,
+                    Reason = $"探测端点 {url} 返回 404：这个端口不是 OpenAI 兼容服务，或引擎不提供 /v1/models。",
+                };
+            if (code >= 500)
+                return new BenchProbeResult
+                {
+                    StatusCode = code,
+                    Reason = $"服务端错误（HTTP {code}）：{body}",
+                };
+            return new BenchProbeResult
+            {
+                StatusCode = code,
+                Permanent = true,
+                Reason = $"探测请求被拒（HTTP {code}）：{body}",
+            };
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+        {
+            throw;                                    // 用户取消：原样抛给调用方
+        }
+        catch (OperationCanceledException)
+        {
+            return new BenchProbeResult { Reason = $"探测超时（>{ProbeTimeoutSeconds}s 无响应）：{url}" };
+        }
+        catch (HttpRequestException ex) when (IsConnectionRefused(ex))
+        {
+            return new BenchProbeResult
+            {
+                Reason = $"连接被拒（{url} 没有服务监听）：服务没启动，或引擎还在加载模型。",
+            };
+        }
+        catch (HttpRequestException ex)
+        {
+            return new BenchProbeResult { Reason = $"无法连接 {url}：{ex.Message}" };
+        }
+        catch (Exception ex)
+        {
+            return new BenchProbeResult { Permanent = true, Reason = $"就绪探测失败：{ex.Message}" };
+        }
+    }
+
+    /// <summary>连接被拒判定：SocketException 最准；文案兜底（不同 .NET / 语言环境的 message 不同）。</summary>
+    private static bool IsConnectionRefused(Exception ex)
+    {
+        for (Exception? e = ex; e != null; e = e.InnerException)
+            if (e is SocketException { SocketErrorCode: SocketError.ConnectionRefused }) return true;
+        return ex.Message.Contains("refused", StringComparison.OrdinalIgnoreCase)
+            || ex.Message.Contains("拒绝", StringComparison.Ordinal);
+    }
+
+    /// <summary>非 2xx 响应：带状态码，便于把 401/404 这类「换场景也不会好」的失败单独标出来。</summary>
+    private sealed class BenchHttpException : Exception
+    {
+        public int StatusCode { get; }
+        public BenchHttpException(int statusCode, string message) : base(message) => StatusCode = statusCode;
+    }
 
     // ================= 单请求 =================
 
@@ -123,8 +230,9 @@ public sealed class BenchmarkService
             using var resp = Http.Send(reqMsg, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!resp.IsSuccessStatusCode)
             {
+                var code = (int)resp.StatusCode;
                 var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
-                throw new Exception($"HTTP {(int)resp.StatusCode}：{Truncate(body, 300)}");
+                throw new BenchHttpException(code, $"HTTP {code}：{Truncate(body, 300)}");
             }
 
             var respStream = resp.Content.ReadAsStream();
@@ -247,6 +355,26 @@ public sealed class BenchmarkService
         catch (Exception) when (cts.IsCancellationRequested)   // 用户没取消但 token 触发 = 超时
         {
             return new SingleBenchResult { Ok = false, Error = $"请求超时（>{rq.TimeoutSeconds}s）", MaxTokens = rq.MaxTokens };
+        }
+        catch (BenchHttpException ex)
+        {
+            return new SingleBenchResult
+            {
+                Ok = false,
+                Error = ex.Message,
+                Fatal = ex.StatusCode is 401 or 403 or 404,
+                MaxTokens = rq.MaxTokens,
+            };
+        }
+        catch (HttpRequestException ex) when (IsConnectionRefused(ex))
+        {
+            return new SingleBenchResult
+            {
+                Ok = false,
+                Error = "连接被拒（服务未启动或仍在加载）",
+                Fatal = true,
+                MaxTokens = rq.MaxTokens,
+            };
         }
         catch (Exception ex)
         {

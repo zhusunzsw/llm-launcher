@@ -82,6 +82,9 @@ public sealed class BenchProbeResult
     public string Reason { get; init; } = "";
     /// <summary>失败已确定、等待不会自愈（401/403/404）：测速前不必空等满 120 秒。</summary>
     public bool Permanent { get; init; }
+    /// <summary>`/v1/models` 返回的第一个模型 id；config「测速.model」为空时改用它。
+    /// Basalt 等 OpenAI 服务要求 chat 请求带 model（缺了直接 404 model is required）。</summary>
+    public string? ModelId { get; init; }
 }
 
 /// <summary>发一条流式 chat 请求并收齐读数。读数三级优先：
@@ -120,7 +123,26 @@ public sealed class BenchmarkService
                                       .ConfigureAwait(false);
             var code = (int)resp.StatusCode;
             if (resp.IsSuccessStatusCode)
-                return new BenchProbeResult { Ready = true, StatusCode = code, Reason = "服务已就绪" };
+            {
+                var modelsJson = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                string? modelId = null;
+                try
+                {
+                    using var doc = JsonDocument.Parse(modelsJson);
+                    if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
+                        foreach (var item in data.EnumerateArray())
+                            if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
+                            {
+                                modelId = id.GetString();
+                                break;
+                            }
+                }
+                catch (JsonException)
+                {
+                    // 不是标准 /v1/models JSON 也算服务就绪；model 留空，由调用方按原配置处理。
+                }
+                return new BenchProbeResult { Ready = true, StatusCode = code, Reason = "服务已就绪", ModelId = modelId };
+            }
 
             var body = Truncate((await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false)).Trim(), 200);
             if (code is 401 or 403)

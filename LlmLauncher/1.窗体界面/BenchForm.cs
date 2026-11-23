@@ -308,10 +308,15 @@ public sealed partial class BenchForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        AppendLog("[就绪探测] 服务已就绪，开始跑场景");
+        // Basalt 等 OpenAI 服务要求 chat 请求带 model；config「测速.model」为空时，用 /v1/models 的第一个 id。
+        // 否则就绪探测虽然 200，正式请求会直接 404：{"message":"model is required","code":"model_not_found"}。
+        var model = string.IsNullOrWhiteSpace(_cfg.Model) ? probe.ModelId ?? "" : _cfg.Model;
+        AppendLog(model.Length == 0
+            ? "[就绪探测] 服务已就绪，开始跑场景（未配置 model，请求不带 model）"
+            : $"[就绪探测] 服务已就绪，开始跑场景（model={model}）");
         SetStatus("测速中…（可随时停止，当前请求收尾后结束）", CWarn);
 
-        _runner = new BenchmarkRunner(_svc, _host, _port, _cfg.Model ?? "", _apiKey);
+        _runner = new BenchmarkRunner(_svc, _host, _port, model, _apiKey);
         _runner.LogLine += l => Ui(() => AppendLog(l));
         _runner.ScenarioDone += r => Ui(() => AddRow(r));
         _runner.AllDone += rows => Ui(() => FinishRun(rows));

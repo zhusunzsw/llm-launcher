@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`、`LlmLauncher/1.窗体界面/EnvDialog.cs`、`LlmLauncher/1.窗体界面/EnvDialog.Designer.cs`
-> 校对：f559022（对照 T4 增量复校：测速窗 `Ui()` 合并为委托 `1.窗体界面/UiThread.cs:Post`，语义逐字相同（已释放/未建句柄→静默丢弃），本页「`Ui()` 回 UI 线程 / IsDisposed 后 no-op」的描述仍准确，文字无需改）
+> 校对：55b9534（P0/P1 后复校：测速/监控窗布局与控件职责未变；开跑前就绪探测见 bench.md，Basalt 监控文案见 monitor.md）
 
 ## 0. 一句话
 

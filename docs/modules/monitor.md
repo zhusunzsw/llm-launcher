@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs`、`LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
-> 校对：ff8f848（ProbeVram 改为进程内单例 _probe 不 Close；PrefillMs 与空态归因此前已同步）（PCIe 大字取单向速率、实时 tok/s 的小字行峰值、右键菜单第三项「峰值清零」）
+> 校对：55b9534（Basalt /metrics 与 [server] 日志适配；测速前置探测见 4ee5ccc）
 
 ## 0. 一句话
 
@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
 | 实时 | `LiveGenParser`（喂引擎控制台行） | 事件驱动 | tok/s / prefill / draft 命中 |
-| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**仅 strata 家族** |
+| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**Strata 家族与 Basalt** |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
 第三路不可用时对应瓷砖显「—」，**原因写在那一格自己的小字行上**（「该引擎无 /metrics」／「服务未运行」／
@@ -154,7 +154,7 @@ NInfer 的窗口行只有「速率 + token 数」，用 `tokens / tok/s × 1000`
 > ⚠️ **不 `^` 锚定**：引擎行带时间戳 + 级别前缀（`2026-10-08 09:55:13.353  INFO  …`），
 > 锚定会**静默失配**。数字可能带千分位逗号，剥掉后再 `double.Parse(InvariantCulture)`。
 
-## 3. `EngineMetrics` —— 引擎自报（仅 strata 家族）
+## 3. `EngineMetrics` —— 引擎自报（Strata 家族与 Basalt）
 
 照 `SystemSampler` 的骨架：后台线程 + 锁 + 快照 + `ManualResetEventSlim`，UI 只 `Read()`。
 
@@ -164,10 +164,11 @@ public readonly record struct Snapshot(
     string? State, string? Phase,
     long? PromptRead, long? PromptTotal, long? PromptTokens, long? Generated,
     double? TokSPerSec, double? PrefillTokSPerSec, long? MaxTokens,
-    long? MaxContext, long? ExpertSlots, double? ExpertCacheMib, double? ExpertCacheFullMib,
-    double? GpuPowerLimitW, int? PcieGen, int? PcieWidth,
+    long? MaxContext, double? LoadPercent, double? LoadGib,
+    long? ExpertSlots, long? ExpertTotal, double? ExpertCacheMib, double? ExpertCacheFullMib, double? SpillMib,
+    double? GpuPowerW, double? GpuPowerLimitW, int? PcieGen, int? PcieWidth,
     double? PcieRxMbs, double? PcieTxMbs, double? DiskReadMbs, double? DiskWriteMbs,
-    bool Available);
+    bool Available, string? Error = null);
 ```
 
 **为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
@@ -179,9 +180,14 @@ public readonly record struct Snapshot(
 > 或 `openmetrics`、或 query 含 `format=prometheus` 时走 Prometheus 文本分支（`serve/prometheus.py`
 > 的 `wants_prometheus`），不带这个头就拿到一坨非 JSON。
 > 鉴权只在引擎设了 `--api-key` 时才要：`Authorization: Bearer <key>` 或 `x-api-key`，空 key 直接放行。
+> 401 说明启动器的 key 与引擎不一致，`EngineMetrics` 会把它记进 `Snapshot.Error`，面板底栏照抄原因。
+
+> Basalt 与 Strata 的 JSON 不是同一 schema：功耗/PCIe 在 `hardware.gpus[0]`；加载进度在 `live.load`
+> （仅 `kind == weights` 带 percent/gib）；专家总槽位在 `engine.expert_total`，落盘专家在 `engine.spill.bytes`。
+> 取法按「先每卡、再顶层」两级，缺失保持 null。
 
 **失败即整帧置空，绝不沿用上一帧**：连不上 / 404 / 解析失败 / 顶层没有 `live` 块 —— 一律 `Snapshot.None`。
-死进程的读数一分钟都不该留在屏幕上。失败后退避到 **5s** 一次（非 strata 引擎根本没有这个端点，
+死进程的读数一分钟都不该留在屏幕上。失败后退避到 **5s** 一次（不提供该端点的引擎，
 不该每秒撞一次）。
 
 **`live` 块与 counter 的区别**（容易踩）：`LiveGenParser.cs` 的类注释写过「`/metrics` 的 counter
@@ -215,12 +221,12 @@ public readonly record struct Snapshot(
 
 | 瓷砖 | 口径 |
 |---|---|
-| 模型状态 | `live.state` → reading/generating/idle/unloaded 中文；进度条 reading 用 `prompt_read/prompt_total`，否则 `generated/max_tokens`；note 放 `live.phase` |
-| 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；非 strata 回退余量 |
+| 模型状态 | `live.state` → loading/reading/generating/idle/unloaded/asleep 中文；进度条：reading 用 `prompt_read/prompt_total`，loading 用 `live.load.percent`（note 写 GiB），generating 有 `max_tokens` 才画 `generated/max_tokens`，否则只写「已生成 N tokens」；note 放 `live.phase` / `live.load.kind` |
+| 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；无专家缓存字段回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
 | 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
-| PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 非 strata 只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
+| PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 无自报时只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
 | 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存 / **实时 tok/s** 的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`、`峰 72.2 tok/s`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM，tok/s 峰值同时是那条自适应曲线的刻度上限（曲线不标刻度，「看形状」看不出是 30 还是 70） |

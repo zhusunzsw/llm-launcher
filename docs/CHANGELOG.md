@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-23 — 测速就绪探测 + Basalt 监控适配
+
+- **P0**（`4ee5ccc`）：测速窗开跑前用 `BenchmarkService:ProbeReadyAsync` 轮询 `GET /v1/models`（120s）；连接拒绝/5xx 可重试，401/403/404 直接判永久失败。失败只弹一次原因，不再跑六场景、不再追加全 0 行。预热/场景失败标 Fatal 即止，CSV 备注写 `失败：<原因>`。
+- **P1**（`55b9534`）：`EngineMetrics` 兼容 Basalt schema（`hardware.gpus[0]`、`live.load`、`engine.expert_total`/`spill`），401 显式提示 API key；`LiveGenParser` 解析 Basalt `[server] read/live/done/loading` 行；监控窗补 loading/asleep、加载百分比、生成 token 数、专家 slots/落盘/命中率。
+- **验证**：`dotnet build` 0 警告 0 错误；`--selftest` 通过；临时 HTTP harness 验证就绪探测 200/401/refused 与 `/metrics` 映射。
+- **文档同步**：`AGENTS.md`、`docs/modules/monitor.md`、`docs/modules/bench.md`；monitor/bench 校对头升 `55b9534`/`4ee5ccc`。
+
 ## 2026-10-30 — T6（模型格式接入配置化，B 方案）
 
 - **T6**：评审票 T6 落地——接入新模型格式不再需要改代码。引擎节点新增两个**可选**键（缺省 = 旧行为，老配置逐字不改）：

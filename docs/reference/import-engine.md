@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`
-> 校对：4be94ab（T6：§3 字段数改 6+2 可选；§5 范例表标注 gguf 行的 `辅助模型前缀` 与 strata 系的 `日志族`）
+> 校对：55b9534（P0/P1 后复校：§3 字段与 §5 导入流程未变；测速前置探测见 bench.md §2）
 
 ## 0. 一句话
 

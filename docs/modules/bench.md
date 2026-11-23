@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`、`LlmLauncher/3.功能实现/4.测速基准/CorpusGen.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
-> 校对：f559022（对照 T4 增量复校：测速窗 `Ui()` 改为委托 `UiThread.Post`（语义不变：已释放→静默丢弃），本页无 Ui() 实现描述，文字无需改）
+> 校对：4ee5ccc（P0：开跑前探测 `/v1/models`，连接类失败只留一行原因）
 
 ## 0. 一句话
 
@@ -34,6 +34,7 @@
 public sealed class BenchmarkService
 {
     public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数（阻塞，约定后台线程调用）
+    public Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel);
     public void OfferEngineLine(string line);              // 引擎控制台行喂入口（含启动期历史行）
     public long CurrentSeq();                              // 行序号（做水位）
     public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
@@ -43,6 +44,10 @@ public sealed class BenchmarkService
 
 > `ParseKvCapacity` 的调用方是**主窗**（`MainForm.OnLogLine` 边收边解析一次并常驻），不是测速窗 ——
 > 测速窗后开，它手上的日志快照可能已被 2000 行裁切或「清空」冲掉。
+
+**开跑前先探测就绪**：`BenchForm` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
+200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
+只弹一次原因；`BenchmarkRunner` 把这条失败标 Fatal 后立即收尾，CSV 备注写 `失败：<原因>`。
 
 全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
 （每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，

@@ -26,6 +26,8 @@ public sealed partial class BenchForm : Form
     private readonly string _engineDisplay;
     private readonly bool _supportsStreamUsage;       // explicit engine capability, not log-family inference
     private readonly string _modelDisplay;
+    private readonly string _parameterTier;
+    private readonly string _launchFingerprint;
     private readonly string? _apiKey;               // 启动参数里的 --api-key；null = 引擎未开鉴权
     private readonly BenchmarkConfig _cfg;           // config「测速」节点
     private readonly string _appRoot;                // bench-history.csv 落点
@@ -84,6 +86,8 @@ public sealed partial class BenchForm : Form
         _supportsStreamUsage = plan.Capabilities.SupportsStreamUsage;
         _engineDisplay = plan.EngineDisplay;
         _modelDisplay = plan.ModelDisplay;
+        _parameterTier = plan.ParameterTier;
+        _launchFingerprint = plan.LaunchFingerprint;
         _apiKey = plan.ApiKey;
         _cfg = cfg; _appRoot = appRoot;
 
@@ -268,6 +272,8 @@ public sealed partial class BenchForm : Form
             KvPoolTokens = _kvPool,
             EngineDisplay = _engineDisplay,
             ModelDisplay = _modelDisplay,
+            ParameterTier = _parameterTier,
+            LaunchFingerprint = _launchFingerprint,
             AppRoot = _appRoot,
             HistoryRuns = _cfg.HistoryRuns,   // 0 = 不裁（config 显式关掉）
         };
@@ -567,23 +573,24 @@ public sealed partial class BenchForm : Form
         var name = _results[row].Name;
 
         List<(DateTime At, double TokS)> pts;
-        try { pts = LoadTrend(name); }
+        try { pts = LoadTrend(name, _launchFingerprint); }
         catch (Exception ex) { SetStatus("读历史 CSV 失败：" + ex.Message, RedC); return; }
         if (pts.Count < 2)
         {
-            SetStatus($"「{name}」历史里只有 {pts.Count} 次运行，至少 2 次才画得出趋势", CWarn);
+            SetStatus($"「{name}」同启动指纹历史里只有 {pts.Count} 次运行，至少 2 次才画得出趋势" +
+                      "（旧 17 列行没有指纹，不混入）", CWarn);
             return;
         }
 
         _trend = pts;
-        _curveTitle.Text = $"历史趋势 — {name}（{pts.Count} 次运行 · decode 中位 tok/s）";
+        _curveTitle.Text = $"历史趋势 — {name}（{pts.Count} 次 · 指纹 {_launchFingerprint} · decode 中位 tok/s）";
         _curvePanel.Invalidate();
         SetStatus($"历史趋势：{pts.Count} 次运行，最早 {pts[0].At:MM-dd HH:mm}", DimC);
     }
 
     /// <summary>取本引擎 + 本模型 + 该场景的历次 decode 中位，按时间正序。同一时间戳只留一行。
     /// 表头与坏行靠「第 0 列能解析成时间」自然跳过，不另做列名匹配。</summary>
-    private List<(DateTime At, double TokS)> LoadTrend(string scenario)
+    private List<(DateTime At, double TokS)> LoadTrend(string scenario, string fingerprint)
     {
         var byStamp = new Dictionary<string, (DateTime At, double TokS)>();
         if (!File.Exists(HistoryPath)) return new();
@@ -592,10 +599,11 @@ public sealed partial class BenchForm : Form
         {
             if (line.Length == 0) continue;
             var c = SplitCsv(line);
-            if (c.Count < 11) continue;
+            if (c.Count < 19) continue;
             if (!DateTime.TryParseExact(c[0], "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var at)) continue;
             if (c[1] != _engineDisplay || c[2] != _modelDisplay || c[3] != scenario) continue;
+            if (c[18] != fingerprint) continue;
             if (!double.TryParse(c[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v <= 0) continue;
             byStamp[c[0]] = (at, v);
         }

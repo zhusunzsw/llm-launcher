@@ -624,6 +624,16 @@ public partial class MainForm : Form
         return _selModel.ParamPath;
     }
 
+    private string CurrentParamTier()
+    {
+        if (_selModel == null) return string.Empty;
+        if (_selEngine is { ModelIsConfigFile: true }) return "配置内参数";
+        if (PresetCb.Visible && PresetCb.SelectedIndex > 0 &&
+            PresetCb.SelectedItem is string tag)
+            return tag;
+        return _selModel.HasParamFile ? "默认" : "引擎默认";
+    }
+
     /// <summary>重读当前选中模型的同名 .txt 并刷新参数卡。**唯一的读取入口**：
     /// 选中模型、启动前各调一次。参数文件在记事本里改完就点「启动」是最常见的用法，
     /// 若只在选中模型时读一次，改完不重选模型就会用**旧参数**启动 ——
@@ -654,7 +664,7 @@ public partial class MainForm : Form
         _selEngine == null || _selModel == null
             ? null
             : LaunchPlanBuilder.Build(_selEngine, _selModel, _selParam,
-                                      _selectedEnv, portOverride);
+                                      _selectedEnv, portOverride, CurrentParamTier());
 
     /// <summary>配置里全部「模型格式」值（已归一化，去重）。ParamService 剔除裸位置模型路径用；
     /// 配置新增格式后无需改代码（T6：原先 ParamService 写死 .gguf/.ninfer）。</summary>

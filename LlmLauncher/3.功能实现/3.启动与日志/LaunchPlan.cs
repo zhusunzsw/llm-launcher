@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
@@ -43,6 +45,8 @@ public sealed class LaunchPlan
     public required IReadOnlyDictionary<string, string> Environment { get; init; }
     public required string DisplayCommand { get; init; }
     public string ParamSourceFile { get; init; } = string.Empty;
+    public string ParameterTier { get; init; } = string.Empty;
+    public required string LaunchFingerprint { get; init; }
     public (string Host, int Port)? Endpoint { get; init; }
     public string? ApiKey { get; init; }
     public required EngineCapabilities Capabilities { get; init; }
@@ -57,10 +61,15 @@ public static class LaunchPlanBuilder
 
     public static LaunchPlan Build(Engine engine, Model model, Param? param,
                                    IReadOnlyDictionary<string, string>? env,
-                                   int? portOverride = null)
+                                   int? portOverride = null,
+                                   string parameterTier = "")
     {
         var args = BuildArgs(engine, model, param, portOverride);
         var frozenArgs = Array.AsReadOnly(args.ToArray());
+        var frozenEnv = FreezeEnv(env);
+        var capabilities = engine.Capabilities;
+        var paramSource = capabilities.ModelParameterMode == ModelParameterMode.ConfigFile
+            ? string.Empty : param?.SourceFile ?? string.Empty;
         return new LaunchPlan
         {
             EngineName = engine.Name,
@@ -71,13 +80,15 @@ public static class LaunchPlanBuilder
             BinaryPath = engine.BinaryPath,
             WorkingDirectory = Path.GetDirectoryName(engine.BinaryPath) ?? Environment.CurrentDirectory,
             Arguments = frozenArgs,
-            Environment = FreezeEnv(env),
+            Environment = frozenEnv,
             DisplayCommand = engine.BinaryPath + " " + string.Join(" ", frozenArgs.Select(Quote)),
-            ParamSourceFile = engine.Capabilities.ModelParameterMode == ModelParameterMode.ConfigFile
-                ? string.Empty : param?.SourceFile ?? string.Empty,
+            ParamSourceFile = paramSource,
+            ParameterTier = parameterTier,
+            LaunchFingerprint = Fingerprint(engine, model, capabilities, frozenArgs, frozenEnv,
+                                            paramSource, parameterTier),
             Endpoint = LaunchProbe.FindHostPort(frozenArgs),
             ApiKey = LaunchProbe.FindApiKey(frozenArgs),
-            Capabilities = engine.Capabilities,
+            Capabilities = capabilities,
             PortOverride = portOverride,
         };
     }
@@ -138,6 +149,53 @@ public static class LaunchPlanBuilder
         return args;
     }
 
+    private static string Fingerprint(
+        Engine engine, Model model, EngineCapabilities capabilities,
+        IReadOnlyList<string> args, IReadOnlyDictionary<string, string> env,
+        string paramSource, string parameterTier)
+    {
+        var sb = new StringBuilder();
+        void Add(string key, string? value) =>
+            sb.Append(key).Append(':').Append(value?.Length ?? -1).Append(':')
+              .Append(value).Append('\n');
+
+        Add("engine", engine.Name);
+        Add("binary", engine.BinaryPath);
+        try
+        {
+            var binary = new FileInfo(engine.BinaryPath);
+            if (binary.Exists)
+            {
+                Add("binary-size", binary.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                Add("binary-ticks", binary.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+        }
+        catch { }
+        Add("model", model.Path);
+        Add("model-size", model.SizeBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add("model-ticks", model.Modified.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Add("tier", parameterTier);
+        Add("param-source", paramSource);
+        Add("model-mode", capabilities.ModelParameterMode.ToString());
+        Add("model-flag", capabilities.ModelArgFlag);
+        Add("log-parser", capabilities.LogParser.ToString());
+        Add("stream-usage", capabilities.SupportsStreamUsage.ToString());
+        Add("metrics", capabilities.Metrics.ToString());
+        Add("web-ui", capabilities.WebUiEnabled + ":" + capabilities.WebUiPath);
+        Add("aux-prefix", capabilities.AuxModelPrefix);
+        foreach (var arg in args) Add("arg", arg);
+        foreach (var flag in capabilities.ModelFlags) Add("model-flag-set", flag);
+        foreach (var flag in capabilities.PathValueFlags) Add("path-flag-set", flag);
+        foreach (var kv in env.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            Add("env-key", kv.Key);
+            Add("env-value", kv.Value);
+        }
+
+        return Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))[..6]);
+    }
+
     private static IReadOnlyDictionary<string, string> FreezeEnv(IReadOnlyDictionary<string, string>? env)
     {
         if (env is not { Count: > 0 }) return EmptyEnv;
@@ -186,6 +244,11 @@ public static class LaunchPlanBuilder
         Check(plan.Arguments.Take(2).SequenceEqual(new[] { "-m", model.Path }), "launch plan model flag");
         Check(plan.Endpoint is ("127.0.0.1", 8080), "launch plan endpoint");
         Check(plan.Environment["TEST_ENV"] == "1", "launch plan env copy");
+        Check(plan.LaunchFingerprint.Length == 12, "launch fingerprint length");
+        Check(Build(engine, model, param, sourceEnv).LaunchFingerprint == plan.LaunchFingerprint,
+              "launch fingerprint stable");
+        Check(Build(engine, model, param, sourceEnv, parameterTier: "fast").LaunchFingerprint !=
+              plan.LaunchFingerprint, "parameter tier changes fingerprint");
         sourceEnv["TEST_ENV"] = "2";
         Check(plan.Environment["TEST_ENV"] == "1", "launch plan env freeze");
 

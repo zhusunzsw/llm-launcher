@@ -32,6 +32,8 @@ public sealed class BenchOptions
     public int KvPoolTokens { get; set; } = 16384;            // capacity 行解析结果，找不到用默认
     public string EngineDisplay { get; set; } = "";
     public string ModelDisplay { get; set; } = "";
+    public string ParameterTier { get; set; } = "";
+    public string LaunchFingerprint { get; set; } = "";
     public string AppRoot { get; set; } = "";                 // bench-history.csv 落点
     /// <summary>历史 CSV 只保留最近多少次运行（0 = 不裁）。来自 config.json「测速.HistoryRuns」。</summary>
     public int HistoryRuns { get; set; }
@@ -490,7 +492,7 @@ public sealed class BenchmarkRunner
     // ================= 历史 CSV（BOM，Excel 友好）=================
 
     private const string HistoryHeader =
-        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
+        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,启动指纹";
 
     /// <summary>历史只保留最近 <paramref name="keepRuns"/> 次**测速运行**（同一时间戳 = 同一次运行，
     /// 一次运行会写多行场景），顺手丢掉空行/脏行。每次落盘后都重写一遍（文件很小），
@@ -573,6 +575,11 @@ public sealed class BenchmarkRunner
         {
             var path = Path.Combine(_opt.AppRoot, "bench-history.csv");
             var newFile = !File.Exists(path);
+            if (!newFile && !EnsureCurrentHistoryHeader(path))
+            {
+                Log("[历史] 表头无法识别，未追加本次结果：" + path);
+                return;
+            }
             // 写入器必须收进显式作用域：TrimHistoryFile 要重写同一个文件，句柄没释放就会被
             // IOException（文件正由另一进程使用）挡下，再被它自己的 catch 吞掉——裁剪会静默失效。
             using (var w = new StreamWriter(path, append: true, new UTF8Encoding(true)))
@@ -594,7 +601,8 @@ public sealed class BenchmarkRunner
                         Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
                         F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
                         Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed),
-                        Csv(r.Failed ? "失败：" + r.Error : r.Notes)));
+                        Csv(r.Failed ? "失败：" + r.Error : r.Notes),
+                        Csv(_opt.ParameterTier), Csv(_opt.LaunchFingerprint)));
 
                 static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
                 static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);
@@ -617,4 +625,60 @@ public sealed class BenchmarkRunner
     }
 
     private void Log(string line) => LogLine?.Invoke(line);
+
+    internal static bool EnsureCurrentHistoryHeader(string path)
+    {
+        try
+        {
+            var lines = File.ReadAllLines(path);
+            if (lines.Length == 0) return true;
+            if (lines[0] == HistoryHeader) return true;
+            if (!lines[0].StartsWith("时间,引擎,", StringComparison.Ordinal)) return false;
+            lines[0] = HistoryHeader;
+            File.WriteAllLines(path, lines, new UTF8Encoding(true));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static void RunSelfTest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "llm-history-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(root);
+        }
+        catch
+        {
+            root = Path.Combine(AppContext.BaseDirectory,
+                                "llm-history-selftest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+        }
+        try
+        {
+            var path = Path.Combine(root, "bench-history.csv");
+            const string oldHeader =
+                "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
+            const string row = "\"2026-01-01 00:00:00\",\"engine\",\"model\",\"scene\",1,2,1,1,3,4,5,6,7,\"\",0,8,\"ok\"";
+            File.WriteAllLines(path, new[] { oldHeader, row }, new UTF8Encoding(true));
+            Check(EnsureCurrentHistoryHeader(path), "legacy header migrated");
+            var lines = File.ReadAllLines(path);
+            Check(lines.Length == 2 && lines[0].EndsWith(",参数档,启动指纹", StringComparison.Ordinal) &&
+                  lines[1] == row, "legacy data preserved");
+            Check(TrimHistoryFile(path, 10).Length == 0, "trim accepts mixed-width legacy rows");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition)
+            throw new InvalidOperationException("BenchmarkRunner selftest failed: " + name);
+    }
 }

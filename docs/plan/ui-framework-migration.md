@@ -68,7 +68,7 @@ API 一律以**本地** `C:\Users\Zhang\.nuget\packages\<pkg>\1.3.0\lib\net10.0\
 
 | 工程 | 职责 | 生命周期 |
 |---|---|---|
-| `LlmLauncher.Core/` | 23 个 UI 无关文件原样搬入，约 4998 行 | 类库，不引用任何 UI 框架 |
+| `LlmLauncher.Core/` | 24 个文件（23 个原样搬入 + `LogClassify.cs` 改造），约 5969 行 | 类库，不引用任何 UI 框架 |
 | `LlmLauncher.App/` | Avalonia + Arc 的新 UI（exe） | 最终交付 |
 | `LlmLauncher.WinForms/` | 旧 UI 原样保留 | AV-09 A/B 对照后删除 |
 
@@ -293,7 +293,7 @@ AppBuilder.Configure<App>()
 |---|---|---|---|
 | 方案 | 已落文档 | 5d468cf | 只新增方案与索引，不改运行代码 |
 | AV-00 | 待开始 | | |
-| AV-01 | 待开始 | | |
+| AV-01 | 完成 | 908cb44 | Core 类库 + 24 文件物理迁移 + LogClassify 去 System.Drawing.Color（返回 LogRgb）；Core 零 UI 框架引用；build 0 警告 0 错误、`--selftest` 退出码 0 |
 | AV-02 | 待开始 | | |
 | AV-03 | 待开始 | | |
 | AV-04 | 待开始 | | |

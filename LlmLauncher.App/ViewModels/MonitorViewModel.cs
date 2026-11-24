@@ -116,10 +116,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             new MetricTile(T_VRAM, "显存"),
             new MetricTile(T_GPUP, "GPU 功耗"),
             new MetricTile(T_DISK, "磁盘 I/O"),
-            new MetricTile(T_TPS, "实时生成速度"),
-            new MetricTile(T_PREFILL, "prefill 速度"),
-            new MetricTile(T_DRAFT, "draft 命中"),
-            new MetricTile(T_CTX, "上下文填充"),
+            new MetricTile(T_TPS, "解码速度"),
+            new MetricTile(T_PREFILL, "Prefill 速度"),
+            new MetricTile(T_DRAFT, "Draft 命中"),
+            new MetricTile(T_CTX, "上下文"),
             new MetricTile(T_PCIE, "PCIe"),
             new MetricTile(T_UP, "模型存活时间"),
         });
@@ -127,6 +127,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         _activeRun = _launch.CurrentRun;
         WindowTitle = _activeRun?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
+        SessionContextText = _activeRun?.Plan is { } initialPlan
+            ? $"{initialPlan.ModelDisplay} · {initialPlan.EngineDisplay}"
+            : "无运行会话 · 硬件指标仍可用";
+        SessionStatusText = _activeRun is null ? "服务未运行 · 硬件监控可用" : "正在读取运行状态…";
         IsTopMost = _ui.MonitorTopMost;
 
         ToggleTopMostCommand = new RelayCommand(_ => IsTopMost = !IsTopMost);
@@ -147,6 +151,15 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     private string _windowTitle = "性能监控";
     public string WindowTitle { get => _windowTitle; set => SetProperty(ref _windowTitle, value); }
+
+    private string _sessionContextText = "无运行会话 · 硬件指标仍可用";
+    public string SessionContextText { get => _sessionContextText; set => SetProperty(ref _sessionContextText, value); }
+
+    private string _sessionStatusText = "服务未运行 · 硬件监控可用";
+    public string SessionStatusText { get => _sessionStatusText; set => SetProperty(ref _sessionStatusText, value); }
+
+    private IBrush _sessionStatusBrush = DimBrush;
+    public IBrush SessionStatusBrush { get => _sessionStatusBrush; set => SetProperty(ref _sessionStatusBrush, value); }
 
     private bool _isTopMost;
     public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
@@ -202,6 +215,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             foreach (var history in _hist) history.Clear();
         }
         WindowTitle = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
+        SessionContextText = run?.Plan is { } currentPlan
+            ? $"{currentPlan.ModelDisplay} · {currentPlan.EngineDisplay}"
+            : "无运行会话 · 硬件指标仍可用";
         Refresh();
     }
 
@@ -345,6 +361,26 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             _ => null,
         };
         var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
+        SessionStatusText = run is null
+            ? "服务未运行 · 硬件监控可用"
+            : stopFailed
+                ? $"运行中 · 停止失败 · 会话 #{run.RunId}"
+                : run.State switch
+                {
+                    RunState.Starting => $"服务启动中 · 会话 #{run.RunId}",
+                    RunState.Running => $"服务运行中 · 会话 #{run.RunId}",
+                    RunState.Stopping => $"服务停止中 · 会话 #{run.RunId}",
+                    RunState.Stopped => $"服务已停止 · 会话 #{run.RunId}",
+                    RunState.Failed => $"运行失败 · 会话 #{run.RunId}",
+                    _ => $"会话 #{run.RunId}",
+                };
+        SessionStatusBrush = stopFailed || run?.State == RunState.Failed
+            ? RedBrush
+            : run?.State is RunState.Starting or RunState.Running
+                ? GreenBrush
+                : run?.State == RunState.Stopping
+                    ? WarnBrush
+                    : DimBrush;
         var shownState = stopFailed ? "运行中 · 停止失败"
                        : stateText ?? runStateText ?? (e.Available ? "—" : "无引擎读数");
         SetValue(T_STATE, shownState,
@@ -554,13 +590,16 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetNote(T_PCIE, Append(dir, link ?? string.Empty));
 
         // ── 空态归因：没有 /metrics 时，只靠引擎那一路的四格把原因写在读数同一行 ──
-        if (!e.Available && e.Error is null)
+        if (isLive && !e.Available && e.Error is null)
             foreach (var ti in new[] { T_CTX, T_PREFILL, T_DRAFT, T_PCIE })
                 if (Tiles[ti].Value == "—") SetNote(ti, "该引擎无 /metrics");
+        else if (!isLive)
+            foreach (var idleTile in new[] { T_CTX, T_PREFILL, T_DRAFT })
+                if (Tiles[idleTile].Value == "—") SetNote(idleTile, "服务未运行");
 
         // ── 底栏 ──
-        StatusText = s.Error is { } err ? "⚠ " + err
-            : s.Available ? string.Empty
+        StatusText = s.Error is { } err ? "硬件采样异常：" + err
+            : s.Available ? "硬件监控正常"
             : "硬件监控未就绪…";
         StatusBrush = s.Error != null ? WarnBrush : DimBrush;
         var hint = s.CpuTempC == null || s.CpuPowerW == null
@@ -570,6 +609,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             + hint
             + (e.Available ? string.Empty
                 : e.Error is { } ee ? " · " + ee
+                : run is null ? " · 服务未运行时仅显示硬件读数"
+                : !isLive ? " · 引擎未运行"
                 : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
     }
 

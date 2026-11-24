@@ -87,6 +87,14 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 
 ## 3. `MonitorView` —— 性能监控窗
 
+UR-04 已实施为 Arc 操作台：
+
+- 外层使用 `MonitorView.axaml:ArcWindow` + Arc `TitleBar`，置顶、清峰值、复位位置仍在窗口工具栏。
+- 首行优先显示模型状态、decode、prefill、draft 四个主读数；硬件占用随后进入自适应 `TilePanel`。
+- 温度、功耗、磁盘、PCIe 和存活时间保留紧凑次级区；传感器读不到仍显示 `—`，不写 0。
+- 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
+- 窄窗自然减少列数并允许纵向滚动；16 个稳定 `tile-00`..`tile-15` AutomationId 保留。
+
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot)`
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
 新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；实时读数始终读
@@ -96,8 +104,7 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 用 `NativeMenu` 实现。位置/大小/置顶由 `WindowGeometry` 在 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
-布局是 `Grid` **4 列 × 5 行、16 块瓷砖**（磁盘、PCIe 等跨 2 列宽格）；每格 =
-`Border.tile` + 标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline。
+布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
 **瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorView.axaml` 的 `Grid.Column/Row`。
 没有 `SizeChanged` / `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
 

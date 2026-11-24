@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-24 — UI 重构 UR-04：性能监控操作台
+
+- **窗口**：监控窗改为 `ArcWindow` + `TitleBar`，保留非模态、单实例、置顶、清峰值、复位位置和几何记忆。
+- **信息层级**：模型状态、decode、prefill、draft 四个主读数置顶；硬件占用进入 `TilePanel Columns=0 MinCellSize=220` 自适应瓷砖；温度/功耗/磁盘/PCIe/存活时间放进紧凑次级区。
+- **语义保持**：传感器缺失继续显示 `—`，`MetricBar` 继续使用 `double?[]` 缺值断线；LHM `Computer` 生命周期未改。
+- **验证**：`02caed3`；build 0 错误 0 警告，`--selftest` 通过；Medium 副本无引擎可打开，UIA 读到 `tile-00`..`tile-15` 全部稳定标识与真实文本，默认宽度四列显示。
+
 ## 2026-11-24 — UI 重构 UR-05：测速操作台
 
 - **窗口**：`BenchView` 改为 `ArcWindow` + `TitleBar`；三级档位改用 Arc `SegmentedControl`，开始/停止/历史 CSV/趋势保持原命令与失效语义。

@@ -876,7 +876,9 @@ public sealed partial class BenchForm : Form
     private void AppendLog(string line)
     {
         _log.SelectionStart = _log.TextLength;
-        _log.SelectionColor = LogClassify.Classify(line);
+        // AV-01：Core 不再返回 System.Drawing.Color，旧 UI 在这里做最小映射（RGB 数值未变）。
+        var rgb = LogClassify.Classify(line);
+        _log.SelectionColor = Color.FromArgb(rgb.R, rgb.G, rgb.B);
         _log.AppendText(line + Environment.NewLine);
         _logLineCount++;
 

@@ -1624,7 +1624,9 @@ public partial class MainForm : Form
     private void AppendRendered(EngineLogEntry entry)
     {
         LogBox.SelectionStart  = LogBox.TextLength;
-        LogBox.SelectionColor  = LogClassify.ColorFor(entry.Level);
+        // AV-01：Core 不再返回 System.Drawing.Color，旧 UI 在这里做最小映射（RGB 数值未变）。
+        var rgb = LogClassify.ColorFor(entry.Level);
+        LogBox.SelectionColor  = Color.FromArgb(rgb.R, rgb.G, rgb.B);
         LogBox.SelectionIndent = LogBox.LogicalToDeviceUnits(16);
         LogBox.AppendText(entry.Text + Environment.NewLine);
     }

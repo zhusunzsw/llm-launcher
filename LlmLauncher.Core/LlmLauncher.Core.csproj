@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AV-01 抽 Core：UI 框架无关的类库。23 个核心文件原样搬入 + LogClassify.cs（去 System.Drawing.Color）。
+       不得引用 Avalonia / WinForms / System.Windows.Forms / UseWindowsForms。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>LlmLauncher</RootNamespace>
+    <AssemblyName>LlmLauncher.Core</AssemblyName>
+    <!-- Core 目录在 LlmLauncher/Directory.Build.props 作用范围之外，这里显式对齐同一门槛。 -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 与旧 exe 同一版本钉死：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0。 -->
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
+</Project>

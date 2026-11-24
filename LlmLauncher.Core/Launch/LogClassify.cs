@@ -1,19 +1,26 @@
 using System;
-using System.Drawing;
 
 namespace LlmLauncher.Core;
 
 public enum EngineLogLevel { Info, Warn, Error, Ok }
+
+/// <summary>UI 框架无关的 RGB 颜色值（R/G/B 各 0..255）。各 UI 层自行映射到自己的 Color 类型。</summary>
+public readonly record struct LogRgb(byte R, byte G, byte B)
+{
+    /// <summary>#RRGGBB，供按字符串解析颜色的 UI 框架直接用。</summary>
+    public string ToHtml() => $"#{R:X2}{G:X2}{B:X2}";
+}
 
 /// <summary>日志行分级着色（**唯一一份**）。主窗（引擎控制台）与测速窗（自己的进度行）共用。
 /// 原先两份实现已分叉：测速窗只有关键词表，看不到 llama.cpp 的 `E srv` / `W common` 单字母级别，
 /// 也没有 `" ready"` 前导空格判据（缺了它，每 5 秒一次的 `decode-ready` 心跳被着成绿色）。</summary>
 public static class LogClassify
 {
-    public static readonly Color Info = Color.FromArgb(154, 164, 178);
-    public static readonly Color Warn = Color.FromArgb(210, 153, 34);
-    public static readonly Color Err  = Color.FromArgb(248, 81, 73);
-    public static readonly Color Ok   = Color.FromArgb(63, 185, 80);
+    // AV-01：原 System.Drawing.Color 常量改成 UI 无关的 LogRgb，数值保持不变（#9AA4B2 / #D29922 / #F85149 / #3FB950）。
+    public static readonly LogRgb Info = new(154, 164, 178);
+    public static readonly LogRgb Warn = new(210, 153, 34);
+    public static readonly LogRgb Err  = new(248, 81, 73);
+    public static readonly LogRgb Ok   = new(63, 185, 80);
 
     public static EngineLogLevel ClassifyLevel(string line)
     {
@@ -46,7 +53,7 @@ public static class LogClassify
         return EngineLogLevel.Info;
     }
 
-    public static Color ColorFor(EngineLogLevel level) => level switch
+    public static LogRgb ColorFor(EngineLogLevel level) => level switch
     {
         EngineLogLevel.Warn => Warn,
         EngineLogLevel.Error => Err,
@@ -54,5 +61,5 @@ public static class LogClassify
         _ => Info,
     };
 
-    public static Color Classify(string line) => ColorFor(ClassifyLevel(line));
+    public static LogRgb Classify(string line) => ColorFor(ClassifyLevel(line));
 }

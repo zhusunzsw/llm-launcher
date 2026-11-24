@@ -24,4 +24,10 @@
          （管理员也一样）；0.9.6 改用 `\\?\GLOBALROOT\Device\PawnIO` 修掉。 -->
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- AV-01：24 个 UI 无关的核心文件已落到独立类库，旧 exe 只留 UI 外壳。
+         命名空间保持 LlmLauncher.Core / LlmLauncher.Data 不变，UI 侧 using 不动。 -->
+    <ProjectReference Include="..\LlmLauncher.Core\LlmLauncher.Core.csproj" />
+  </ItemGroup>
 </Project>

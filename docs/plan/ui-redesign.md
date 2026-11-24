@@ -10,7 +10,7 @@
 
 本页是 **UR-00 设计基线**。UR-00 只提交方案、视觉基准图和文档索引，不改 XAML / ViewModel / Core。后续每个 UR 工作包单独提交，完成一个再进入下一个。
 
-当前实施状态：**UR-01 已完成**；UR-02 起按本页顺序继续。
+当前实施状态：**UR-02 已完成**；UR-03 起按本页顺序继续。
 
 固定视觉基准：
 
@@ -266,7 +266,7 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 |---|---|---|---|---|
 | **UR-00** | 方案、截图、索引、状态 | `docs/plan/ui-redesign.md`、`docs/assets/`、`docs/README.md`、`AGENTS.md` | — | 已完成 |
 | **UR-01** | Arc 窗口壳、token、共享样式、响应式骨架 | `LlmLauncher.App/MainWindow.axaml(.cs)`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/Styles/` | UR-00 | 已完成 |
-| **UR-02** | 准备页：引擎、模型卡、参数档、摘要、风险、命令 | `LlmLauncher.App/Views/MainView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MainViewModel.cs` | UR-01 | 待实施 |
+| **UR-02** | 准备页：引擎、模型卡、参数档、摘要、风险、命令 | `LlmLauncher.App/Views/MainView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MainViewModel.cs` | UR-01 | 已完成 |
 | **UR-03** | 运行页：模式切换、运行态、指标、日志、会话工具 | 同 UR-02；日志相关符号保持 | UR-02 | 待实施 |
 | **UR-04** | 监控窗重排与自适应瓷砖 | `LlmLauncher.App/Views/MonitorView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs` | UR-01 | 待实施 |
 | **UR-05** | 测速窗重排、高级项、结果与曲线 | `LlmLauncher.App/Views/BenchView.axaml(.cs)`、`LlmLauncher.App/ViewModels/BenchViewModel.cs` | UR-01 | 待实施 |
@@ -286,6 +286,8 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 ### UR-02 准备页
 
 完成判据：引擎↔模型过滤正确；三张模型卡内容与截图一致；`RadioCards` 支持方向键；扫描中保留旧列表；显存警告与摘要显示真实值；命令复制与 `LaunchPlan.DisplayCommand` 一致。
+
+已实施：无保存状态时自动选择首个可用引擎和模型；模型选择使用稳定模型键；摘要中的上下文仅从当前生效参数解析，不伪造卡片的上下文元信息。
 
 ### UR-03 运行页
 

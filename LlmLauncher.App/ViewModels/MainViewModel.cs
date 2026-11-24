@@ -64,17 +64,19 @@ internal sealed class RelayCommand : ICommand
 
 public sealed class EngineChoice
 {
-    public EngineChoice(string name, string display, string format, ICommand command)
+    public EngineChoice(string name, string display, string format, string detail, ICommand command)
     {
         Name = name;
         Display = display;
         Format = format;
+        Detail = detail;
         Command = command;
     }
 
     public string Name { get; }
     public string Display { get; }
     public string Format { get; }
+    public string Detail { get; }
     public ICommand Command { get; }
 }
 
@@ -106,9 +108,10 @@ public sealed class RecentChoice
 
 public sealed class ModelCard
 {
-    public ModelCard(string title, string sub, string format, string size, string tier,
+    public ModelCard(string key, string title, string sub, string format, string size, string tier,
         string quant, string recommended, string tip)
     {
+        Key = key;
         Title = title;
         Sub = sub;
         Format = format;
@@ -119,6 +122,7 @@ public sealed class ModelCard
         Tip = tip;
     }
 
+    public string Key { get; }
     public string Title { get; }
     public string Sub { get; }
     public string Format { get; }
@@ -202,6 +206,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private int _warnCount;
     private string _warnText = string.Empty;
     private RunSnapshot? _runSnapshot;
+    private bool _syncingModelKey;
+    private bool _applyingRecent;
 
     public MainViewModel(
         ConfigService cfg,
@@ -290,7 +296,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public string SelectedEngineName
     {
         get => _selectedEngineName;
-        set { if (SetProperty(ref _selectedEngineName, value)) OnEngineChanged(value); }
+        set
+        {
+            if (!SetProperty(ref _selectedEngineName, value)) return;
+            Raise(nameof(SelectedEngineIndex));
+            OnEngineChanged(value);
+        }
+    }
+
+    public int SelectedEngineIndex
+    {
+        get
+        {
+            for (var i = 0; i < EngineChoices.Count; i++)
+                if (string.Equals(EngineChoices[i].Name, SelectedEngineName, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            return -1;
+        }
+        set
+        {
+            if (value >= 0 && value < EngineChoices.Count)
+                SelectedEngineName = EngineChoices[value].Name;
+        }
     }
 
     private string _currentEngineDisplay = "未选择";
@@ -333,6 +360,42 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         get => _selectedModelIndex;
         set { if (SetProperty(ref _selectedModelIndex, value)) OnModelChanged(value); }
+    }
+
+    private string _selectedModelKey = string.Empty;
+    public string SelectedModelKey
+    {
+        get => _selectedModelKey;
+        set
+        {
+            if (!SetProperty(ref _selectedModelKey, value) || _syncingModelKey) return;
+            for (var i = 0; i < Cards.Count; i++)
+            {
+                if (!string.Equals(Cards[i].Key, value, StringComparison.OrdinalIgnoreCase)) continue;
+                SelectedModelIndex = i;
+                break;
+            }
+        }
+    }
+
+    private RecentChoice? _selectedRecentChoice;
+    public RecentChoice? SelectedRecentChoice
+    {
+        get => _selectedRecentChoice;
+        set
+        {
+            if (!SetProperty(ref _selectedRecentChoice, value) || value is null || _applyingRecent) return;
+            _applyingRecent = true;
+            try
+            {
+                if (value.Command.CanExecute(null)) value.Command.Execute(null);
+            }
+            finally
+            {
+                _applyingRecent = false;
+                SetProperty(ref _selectedRecentChoice, null);
+            }
+        }
     }
 
     private int _selectedPresetIndex;
@@ -411,11 +474,145 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool IsRunning
     {
         get => _isRunning;
-        private set { if (SetProperty(ref _isRunning, value)) RefreshCanExecute(); }
+        private set
+        {
+            if (!SetProperty(ref _isRunning, value)) return;
+            Raise(nameof(IsSessionActive));
+            Raise(nameof(CanSelectConfiguration));
+            RefreshCanExecute();
+        }
     }
 
-    public bool CanStart => !IsRunning && !_stopping && _selEngine is not null && _selModel is not null;
-    public bool CanStop => IsRunning && !_stopping;
+    private bool _isStarting;
+    public bool IsStarting
+    {
+        get => _isStarting;
+        private set
+        {
+            if (!SetProperty(ref _isStarting, value)) return;
+            Raise(nameof(IsSessionActive));
+            Raise(nameof(CanSelectConfiguration));
+            RefreshCanExecute();
+        }
+    }
+
+    private bool _isStopping;
+    public bool IsStopping
+    {
+        get => _isStopping;
+        private set
+        {
+            if (!SetProperty(ref _isStopping, value)) return;
+            Raise(nameof(CanSelectConfiguration));
+            RefreshCanExecute();
+        }
+    }
+
+    public bool IsSessionActive => IsRunning || IsStarting;
+    public bool CanStart => !IsRunning && !IsStarting && !_stopping &&
+                            _selEngine is not null && _selModel is not null;
+    public bool CanStop => (IsRunning || IsStarting) && !_stopping;
+    public bool CanSelectConfiguration => !IsRunning && !IsStarting && !IsStopping && !_stopping;
+    public bool CanOpenBench => IsRunning && _launch.CurrentRun?.Plan?.Endpoint is not null;
+
+    private string _mainViewMode = "prepare";
+    public string MainViewMode
+    {
+        get => _mainViewMode;
+        set
+        {
+            if (value == "run" && !HasRunSession) return;
+            if (!SetProperty(ref _mainViewMode, value)) return;
+            Raise(nameof(IsPrepareView));
+            Raise(nameof(IsRunView));
+        }
+    }
+
+    public bool IsPrepareView => MainViewMode == "prepare";
+    public bool IsRunView => MainViewMode == "run";
+
+    private bool _hasRunSession;
+    public bool HasRunSession
+    {
+        get => _hasRunSession;
+        private set
+        {
+            if (!SetProperty(ref _hasRunSession, value)) return;
+            Raise(nameof(CanSwitchToRun));
+        }
+    }
+
+    public bool CanSwitchToRun => HasRunSession;
+
+    private string _runStatusLabel = "未运行";
+    public string RunStatusLabel
+    {
+        get => _runStatusLabel;
+        private set => SetProperty(ref _runStatusLabel, value);
+    }
+
+    private string _commandTitle = "准备新的本地会话";
+    public string CommandTitle
+    {
+        get => _commandTitle;
+        private set => SetProperty(ref _commandTitle, value);
+    }
+
+    private string _commandMeta = "选择引擎与模型";
+    public string CommandMeta
+    {
+        get => _commandMeta;
+        private set => SetProperty(ref _commandMeta, value);
+    }
+
+    private string _runSessionTitle = "尚未启动";
+    public string RunSessionTitle
+    {
+        get => _runSessionTitle;
+        private set => SetProperty(ref _runSessionTitle, value);
+    }
+
+    private string _runSessionState = "等待启动";
+    public string RunSessionState
+    {
+        get => _runSessionState;
+        private set => SetProperty(ref _runSessionState, value);
+    }
+
+    private string _activeEndpointValue = "—";
+    public string ActiveEndpointValue
+    {
+        get => _activeEndpointValue;
+        private set => SetProperty(ref _activeEndpointValue, value);
+    }
+
+    private string _activePresetValue = "—";
+    public string ActivePresetValue
+    {
+        get => _activePresetValue;
+        private set => SetProperty(ref _activePresetValue, value);
+    }
+
+    private string _activeVramValue = "—";
+    public string ActiveVramValue
+    {
+        get => _activeVramValue;
+        private set => SetProperty(ref _activeVramValue, value);
+    }
+
+    private string _activeUptimeValue = "—";
+    public string ActiveUptimeValue
+    {
+        get => _activeUptimeValue;
+        private set => SetProperty(ref _activeUptimeValue, value);
+    }
+
+    private string _sessionRunIdText = string.Empty;
+    public string SessionRunIdText
+    {
+        get => _sessionRunIdText;
+        private set => SetProperty(ref _sessionRunIdText, value);
+    }
 
     private bool _autoScroll = true;
     public bool AutoScroll
@@ -479,6 +676,132 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public int WarningCount => _warnCount;
     public string AppRoot => _cfg.AppRoot;
 
+    private string _selectedModelTitle = "未选择模型";
+    public string SelectedModelTitle
+    {
+        get => _selectedModelTitle;
+        private set => SetProperty(ref _selectedModelTitle, value);
+    }
+
+    private string _selectedModelSubtitle = "选择引擎后再选择模型";
+    public string SelectedModelSubtitle
+    {
+        get => _selectedModelSubtitle;
+        private set => SetProperty(ref _selectedModelSubtitle, value);
+    }
+
+    private string _selectedModelMeta = "—";
+    public string SelectedModelMeta
+    {
+        get => _selectedModelMeta;
+        private set => SetProperty(ref _selectedModelMeta, value);
+    }
+
+    private string _selectedModelContext = "上下文未声明";
+    public string SelectedModelContext
+    {
+        get => _selectedModelContext;
+        private set => SetProperty(ref _selectedModelContext, value);
+    }
+
+    private string _selectedModelFile = "—";
+    public string SelectedModelFile
+    {
+        get => _selectedModelFile;
+        private set => SetProperty(ref _selectedModelFile, value);
+    }
+
+    private bool _hasSelectedModel;
+    public bool HasSelectedModel
+    {
+        get => _hasSelectedModel;
+        private set => SetProperty(ref _hasSelectedModel, value);
+    }
+
+    private bool _hasModels;
+    public bool HasModels
+    {
+        get => _hasModels;
+        private set => SetProperty(ref _hasModels, value);
+    }
+
+    private string _modelCountText = "0 个匹配项";
+    public string ModelCountText
+    {
+        get => _modelCountText;
+        private set => SetProperty(ref _modelCountText, value);
+    }
+
+    private string _endpointValue = "—";
+    public string EndpointValue
+    {
+        get => _endpointValue;
+        private set => SetProperty(ref _endpointValue, value);
+    }
+
+    private string _paramSourceText = "—";
+    public string ParamSourceText
+    {
+        get => _paramSourceText;
+        private set => SetProperty(ref _paramSourceText, value);
+    }
+
+    private string _environmentCountText = "0 条";
+    public string EnvironmentCountText
+    {
+        get => _environmentCountText;
+        private set => SetProperty(ref _environmentCountText, value);
+    }
+
+    private string _vramFreeText = "—";
+    public string VramFreeText
+    {
+        get => _vramFreeText;
+        private set => SetProperty(ref _vramFreeText, value);
+    }
+
+    private bool _showVramAlert;
+    public bool ShowVramAlert
+    {
+        get => _showVramAlert;
+        private set => SetProperty(ref _showVramAlert, value);
+    }
+
+    private AlertTone _vramAlertTone = AlertTone.Success;
+    public AlertTone VramAlertTone
+    {
+        get => _vramAlertTone;
+        private set => SetProperty(ref _vramAlertTone, value);
+    }
+
+    private string _vramAlertTitle = "显存预算充足";
+    public string VramAlertTitle
+    {
+        get => _vramAlertTitle;
+        private set => SetProperty(ref _vramAlertTitle, value);
+    }
+
+    private string _vramAlertDescription = string.Empty;
+    public string VramAlertDescription
+    {
+        get => _vramAlertDescription;
+        private set => SetProperty(ref _vramAlertDescription, value);
+    }
+
+    private string _launchCommandText = string.Empty;
+    public string LaunchCommandText
+    {
+        get => _launchCommandText;
+        private set => SetProperty(ref _launchCommandText, value);
+    }
+
+    private string _logPathText = "日志尚未创建";
+    public string LogPathText
+    {
+        get => _logPathText;
+        private set => SetProperty(ref _logPathText, value);
+    }
+
     private void Announce(string title, string message, NotificationType type = NotificationType.Information)
         => Announced?.Invoke(new Announcement(title, message, type));
 
@@ -515,6 +838,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         Raise(nameof(CanStart));
         Raise(nameof(CanStop));
+        Raise(nameof(CanSelectConfiguration));
+        Raise(nameof(CanOpenBench));
     }
 
     internal void MarkClosing() => _closing = true;
@@ -566,7 +891,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
         EngineChoices.Clear();
         foreach (var e in _engines)
-            EngineChoices.Add(new EngineChoice(e.Name, e.Display, e.ModelFormat, SelectEngineCommand));
+        {
+            var detail = string.IsNullOrEmpty(e.BinaryPath)
+                ? e.ModelFormat
+                : $"{e.ModelFormat} · {Path.GetFileName(e.BinaryPath)}";
+            EngineChoices.Add(new EngineChoice(e.Name, e.Display, e.ModelFormat, detail, SelectEngineCommand));
+        }
 
         var prevEngine = _selEngine?.Name ?? _ui.Engine;
         var prevModel = _selModel is not null
@@ -574,11 +904,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : _ui.Model;
 
         // 先恢复选择（级联 OnEngineChanged/OnModelChanged），再写状态。
-        RestoreSelection(prevEngine, prevModel);
+        if (!RestoreSelection(prevEngine, prevModel) && _engines.Count > 0)
+        {
+            SelectedEngineName = _engines[0].Name;
+        }
+        if (_models.Count > 0 && SelectedModelIndex < 0) SelectedModelIndex = 0;
 
         _warnCount = snapshot.Diagnostics.Count(d => d.Kind != CatalogDiagnosticKind.Engine);
         _warnText = string.Join("；", snapshot.Diagnostics.Take(3).Select(d => d.Message));
-        SetStatus(_warnCount > 0 ? $"配置已加载（{_warnCount} 项警告）" : "配置已加载");
+        SetStatus(_engines.Count == 0
+            ? $"未加载到引擎 · 配置根 {_cfg.AppRoot}"
+            : _warnCount > 0 ? $"配置已加载（{_warnCount} 项警告）" : "配置已加载",
+            _engines.Count == 0);
         UpdateRunState();
     }
 
@@ -614,9 +951,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CurrentEngineFormat = _selEngine?.ModelFormat ?? string.Empty;
 
         _selModel = null;
+        _syncingModelKey = true;
+        SelectedModelKey = string.Empty;
+        _syncingModelKey = false;
         _selParam = null;
         _models = new List<Model>();
         Cards.Clear();
+        HasModels = false;
+        ModelCountText = "0 个匹配项";
         Presets.Clear();
         ParamPreview = string.Empty;
         SelectedModelIndex = -1;
@@ -625,6 +967,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             _models = _catalog?.ModelsFor(_selEngine.Name).ToList() ?? new List<Model>();
             for (var i = 0; i < _models.Count; i++) Cards.Add(BuildCard(_models[i], i));
+            HasModels = _models.Count > 0;
+            ModelCountText = $"{_models.Count} 个匹配项";
         }
 
         FillPresets();
@@ -640,6 +984,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void OnModelChanged(int index)
     {
         _selModel = index >= 0 && index < _models.Count ? _models[index] : null;
+        _syncingModelKey = true;
+        SelectedModelKey = _selModel is null ? string.Empty : ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
+        _syncingModelKey = false;
         FillPresets();
         ReloadParam(); // INV 1a：选模型即重读参数，保证「预览 = 执行」
         UpdateRunState();
@@ -750,6 +1097,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     {
         var sb = new StringBuilder();
         var plan = BuildCurrentPlan();
+        LaunchCommandText = plan?.DisplayCommand ?? string.Empty;
         if (plan is not null)
         {
             sb.AppendLine("将执行: " + plan.DisplayCommand);
@@ -783,6 +1131,48 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             sb.AppendLine("环境变量: " + string.Join(" ", _selectedEnv.Select(kv => kv.Key + "=" + kv.Value)));
         EmitDiagnostics(sb, _paramDiagnostics);
         ParamPreview = sb.ToString();
+        UpdateSelectionSummary(plan);
+    }
+
+    private void UpdateSelectionSummary(LaunchPlan? plan)
+    {
+        HasSelectedModel = _selModel is not null;
+        SelectedModelTitle = _selModel is null
+            ? "未选择模型"
+            : Path.GetFileNameWithoutExtension(_selModel.Path);
+        SelectedModelFile = _selModel?.Path ?? "—";
+        SelectedModelMeta = _selModel is null
+            ? "—"
+            : $".{_selEngine?.ModelFormat ?? "model"} · " +
+              $"{(_selModel.SizeBytes < 0 ? Dash : FormatSize(_selModel.SizeBytes))} · {CurrentParamTier()}";
+        var selectedCard = Cards.FirstOrDefault(c => c.Key == SelectedModelKey);
+        SelectedModelSubtitle = _selModel is null
+            ? "选择引擎后再选择模型"
+            : string.IsNullOrEmpty(selectedCard?.Sub)
+                ? "模型位于配置的模型目录根"
+                : selectedCard.Sub;
+        SelectedModelContext = CurrentContextText();
+        EndpointValue = plan?.Endpoint is { } ep ? $"{ep.Host}:{ep.Port}" : "—";
+        ParamSourceText = _selEngine?.ModelIsConfigFile == true
+            ? "模型配置"
+            : _selParam?.HasFile == true ? Path.GetFileName(_selParam.SourceFile) : "引擎默认参数";
+        EnvironmentCountText = $"{_selectedEnv.Count} 条";
+    }
+
+    private string CurrentContextText()
+    {
+        if (_selParam is null) return "上下文未声明";
+        var args = _selParam.Args;
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] is not ("--max-context" or "--ctx-size" or "--ctx" or "-c")) continue;
+            if (long.TryParse(args[i + 1], out var tokens) && tokens > 0)
+                return tokens >= 1024
+                    ? $"{tokens / 1024d:0.#}K 上下文"
+                    : $"{tokens} 上下文";
+            return args[i + 1];
+        }
+        return "上下文未声明";
     }
 
     private static void EmitDiagnostics(StringBuilder sb, IReadOnlyList<CatalogDiagnostic> diagnostics)
@@ -830,7 +1220,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             }
         }
         var recommended = index == 0 ? "★ 推荐" : string.Empty;
-        return new ModelCard(title, sub, format, size, tier, quant, recommended,
+        return new ModelCard(ConfigService.ModelKey(CatalogModelDir, m.Path),
+            title, sub, format, size, tier, quant, recommended,
             $"{title}\n{sub}\n{format} · {size} · {tier}");
     }
 
@@ -864,10 +1255,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var description = "将执行:\n" + command + (string.IsNullOrEmpty(vram) ? string.Empty : "\n\n" + vram);
         if (!await _dialogs.ConfirmAsync("确认启动", description, "启动", "取消")) return;
 
+        HasRunSession = true;
+        MainViewMode = "run";
         ClearLog();
         var previousRunId = _launch.Output.Snapshot().RunId;
         try { _logFile.Begin(_cfg.AppRoot, _selEngine.Display); }
         catch (ObjectDisposedException) { }
+        if (!string.IsNullOrEmpty(_logFile.Path))
+            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
 
         long runId;
         string error;
@@ -997,13 +1392,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private string VramBudgetNote()
     {
-        var probe = SystemSampler.ProbeVram();
-        if (probe is null || _selModel is null || _selModel.SizeBytes < 0) return string.Empty;
-        var needMib = _selModel.SizeBytes / (1024d * 1024);
-        var freeMib = probe.Value.FreeMib;
+        if (VramBudget() is not { } budget) return string.Empty;
+        var (freeMib, needMib) = budget;
         return freeMib >= needMib
             ? $"显存余量 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB"
             : $"⚠ 显存余量仅 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB，可能不足";
+    }
+
+    private (double FreeMib, double NeedMib)? VramBudget()
+    {
+        var probe = SystemSampler.ProbeVram();
+        if (probe is null || _selModel is null || _selModel.SizeBytes < 0) return null;
+        return (probe.Value.FreeMib, _selModel.SizeBytes / (1024d * 1024));
     }
 
     private void CopyCommandLine()
@@ -1028,8 +1428,33 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void UpdateRunState()
     {
+        var active = _launch.CurrentRun;
+        var state = _stopping ? RunState.Stopping : active?.State ?? RunState.Idle;
         IsRunning = _launch.IsRunning;
-        var plan = IsRunning ? _launch.CurrentRun?.Plan : BuildCurrentPlan();
+        IsStarting = state == RunState.Starting;
+        IsStopping = state == RunState.Stopping;
+        if (active is { RunId: > 0 }) HasRunSession = true;
+
+        RunStatusLabel = state switch
+        {
+            RunState.Starting => "正在启动",
+            RunState.Running when !string.IsNullOrEmpty(active?.Error) => "停止失败",
+            RunState.Running => "运行中",
+            RunState.Stopping => "正在停止",
+            RunState.Stopped => "已停止",
+            RunState.Failed => "运行失败",
+            _ => HasRunSession ? "已停止" : "未运行",
+        };
+
+        var plan = active?.Plan ?? BuildCurrentPlan();
+        CommandTitle = IsRunning || IsStarting
+            ? active?.Plan?.ModelDisplay ?? SelectedModelTitle
+            : HasRunSession && _runSnapshot is not null
+                ? _runSnapshot.Model
+                : "准备新的本地会话";
+        CommandMeta = IsRunning || IsStarting
+            ? $"{EndpointValue} · {FormatUptime(_launch.Uptime)}"
+            : $"{CurrentEngineDisplay} · {(_selModel is null ? "未选择模型" : SelectedModelTitle)}";
 
         // 运行中显示启动那刻的快照；未运行显示当前选择（INV 3）。
         BottomEngine = "引擎: " + (_runSnapshot is not null && IsRunning ? _runSnapshot.Engine : CurrentEngineDisplay);
@@ -1043,11 +1468,54 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         PortText = plan?.Endpoint is { } ep
             ? $"端口: {ep.Host}:{ep.Port}"
             : "端口: —";
+        EndpointValue = plan?.Endpoint is { } endpoint ? $"{endpoint.Host}:{endpoint.Port}" : "—";
 
         var vram = VramBudgetNote();
         VramText = string.IsNullOrEmpty(vram) ? "显存: —" : vram;
+        UpdateVramSummary();
+
+        RunSessionTitle = active?.Plan?.ModelDisplay ?? _runSnapshot?.Model ?? "尚未启动";
+        RunSessionState = RunStatusLabel;
+        ActiveEndpointValue = EndpointValue;
+        ActivePresetValue = active?.Plan?.ParameterTier ?? _runSnapshot?.Preset ?? CurrentParamTier();
+        ActiveVramValue = VramFreeText;
+        ActiveUptimeValue = FormatUptime(_launch.Uptime);
+        SessionRunIdText = active is { RunId: > 0 } ? $"#{active.RunId}" : string.Empty;
+        if (!string.IsNullOrEmpty(_logFile.Path))
+            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
         RefreshCanExecute();
     }
+
+    private void UpdateVramSummary()
+    {
+        if (VramBudget() is not { } budget)
+        {
+            VramFreeText = "—";
+            ShowVramAlert = false;
+            return;
+        }
+
+        var (freeMib, needMib) = budget;
+        var freeGb = freeMib / 1024;
+        var needGb = needMib / 1024;
+        VramFreeText = $"{freeGb:0.0} GB 可用";
+        ShowVramAlert = true;
+        if (freeMib >= needMib)
+        {
+            VramAlertTone = AlertTone.Success;
+            VramAlertTitle = "显存预算充足";
+            VramAlertDescription = $"模型权重约 {needGb:0.00} GB，当前余量可覆盖。";
+        }
+        else
+        {
+            VramAlertTone = AlertTone.Warning;
+            VramAlertTitle = "显存可能不足";
+            VramAlertDescription = $"模型权重约 {needGb:0.00} GB，可用显存少 {needGb - freeGb:0.0} GB。";
+        }
+    }
+
+    private static string FormatUptime(TimeSpan? uptime)
+        => uptime is { } u ? $"{(int)u.TotalHours:00}:{u.Minutes:00}:{u.Seconds:00}" : "—";
 
     private void UpdateMetrics()
     {
@@ -1075,6 +1543,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         var uptime = running ? _launch.Uptime : null;
         SetMetric(nameof(MetricUptime),
             uptime is { } u ? $"{(int)u.TotalMinutes:00}:{u.Seconds:00}" : Dash);
+        ActiveUptimeValue = FormatUptime(uptime);
+        if (running) CommandMeta = $"{ActiveEndpointValue} · {ActiveUptimeValue}";
     }
 
     private void SetMetric(string name, string value)

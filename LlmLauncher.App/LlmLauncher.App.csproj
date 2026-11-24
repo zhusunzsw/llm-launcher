@@ -25,7 +25,7 @@
   <!-- Lucide 图标源生成器：绑定 Kind 的图标必须在此声明，否则 ARCL002 在
        TreatWarningsAsErrors 下直接构建失败。Lucide 无 Stop / Alert 枚举，用 SquareStop / TriangleAlert。 -->
   <ItemGroup>
-    <LucideIcon Include="Play;Pause;SquareStop;Activity;Gauge;Cog;Info;Cpu;Layers;Search;Pin;ChevronDown;Check;X;Minimize;Maximize;Sliders;Route;Target;MemoryStick;Zap;TriangleAlert;RefreshCw;Trash2;ArrowDownToLine" />
+    <LucideIcon Include="Play;Pause;SquareStop;Activity;Gauge;Cog;Info;Cpu;Layers;Search;Pin;ChevronDown;Check;X;Minimize;Maximize;Sliders;SlidersHorizontal;Route;Target;MemoryStick;Zap;TriangleAlert;RefreshCw;Trash2;ArrowDownToLine;MoreHorizontal;Copy;Settings;FileText;FolderOpen;Download;Globe2;ShieldAlert;Terminal;Clock3" />
   </ItemGroup>
 
   <ItemGroup>

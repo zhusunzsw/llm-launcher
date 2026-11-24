@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：9b11864（AR-09：实际参数档、引擎版本与现读模型元信息进入运行指纹）
+> 校对：e4524b1（UR-01 后、UR-02 进行中）
 
 ## 0. 一句话
 
@@ -29,7 +29,18 @@
 > **下拉框**：用**普通 Avalonia `ComboBox`** 即可，主题自动套用；`OwnerDrawFixed` / `PaintComboItem`
 > / `MakeDarkCombo()` 等自绘代码全部删除。
 
-## 2. 四区结构
+## 2. 主窗结构（UR 重构进行中）
+
+当前已实施到 **UR-02**：
+
+- 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
+- 内容区五段：Arc 标题栏、命令头、准备/运行模式条、内容、状态栏。
+- 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量与参数文件。
+- 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
+- 小于 980 DIP 时摘要下移；小于 1180 DIP 时监控/测速入口收成带 Tooltip 的图标按钮。
+- 运行页的完整日志工作区仍由 UR-03 替换；本阶段保留日志过滤、查找、跟随和清空契约，避免中间提交破坏功能。
+
+以下旧四区说明保留为后续排查历史：
 
 `MainView.axaml` 用**一个 6 行 `Grid`** 按行为分区（不再用 `DockPanel` / `Controls.Add` 逆 z 序）：
 

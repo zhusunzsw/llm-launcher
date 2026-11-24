@@ -213,7 +213,7 @@
                     </arc:Button>
                 </Grid>
 
-                <TextBox x:Name="ParamBox" Grid.Row="1" Margin="0,8,0,0" Height="88"
+                <TextBox x:Name="ParamBox" Grid.Row="1" Margin="0,8,0,0" Height="120"
                          Text="{Binding ParamPreview}" IsReadOnly="True" AcceptsReturn="True"
                          FontFamily="Consolas,monospace" FontSize="11"
                          Background="#0d1015" Foreground="#a3adbb"

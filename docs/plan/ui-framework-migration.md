@@ -286,7 +286,8 @@ AppBuilder.Configure<App>()
 | `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart` |
 | `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
 | `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定 |
-| `TrayIcon` 无气泡 API | `WindowNotificationManager` |
+| `TrayIcon` 无气泡 API；且 `WindowNotificationManager` 是窗口浮层，主窗隐藏/最小化时恰好看不到，与旧 `ShowBalloon` 的唯一用途相反 | 双通道 `NotificationService`：窗口可见直接 `Show`；不可见时入队并同时写状态栏/日志文本，待 `ShowFromTrayCore` 时 flush（使"读控件真实文本"可验收） |
+| `UiState` 被 App 层、主窗、监控窗各建实例，`Save` 整文件覆写会互相覆盖 | 收敛为单一共享实例，或每次 `Save` 前重新 `Load` |
 | `TryGetLocalPath` 不在 `IStorageFile` 上 | 用 `StorageProviderExtensions.TryGetLocalPath(IStorageItem)` |
 | `SystemDecorations` 过时 | 用 `WindowDecorations` |
 | 图标绑定 `Kind` 静默空白 | csproj 写 `<LucideIcon Include>`，ARCL002 升级为错误 |

@@ -22,6 +22,7 @@ using TKCode.Arc;
 using LlmLauncher.Core;
 using LlmLauncher.Data;
 using LlmLauncher.Services;
+using LlmLauncher.Views;
 
 namespace LlmLauncher.ViewModels;
 
@@ -158,6 +159,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly UiState _ui;
     private readonly LogFile _logFile;
     private readonly IDialogService _dialogs;
+    private readonly INotificationService _notifications;
+
+    // AV-07：独立测速窗生命周期（同会话复用 / 换会话 CloseForRecreate）。
+    private BenchView? _benchView;
+    private BenchViewModel? _benchVm;
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
@@ -200,7 +206,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LauncherService launch,
         UiState ui,
         LogFile logFile,
-        IDialogService dialogs)
+        IDialogService dialogs,
+        INotificationService notifications)
     {
         _cfg = cfg;
         _catalogService = catalogService;
@@ -209,6 +216,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _ui = ui;
         _logFile = logFile;
         _dialogs = dialogs;
+        _notifications = notifications;
 
         // INV 6：三个 DispatcherTimer —— 80ms 日志批量、1s 指标刷新、1.2s 复制提示复位。
         _logTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Normal, OnLogTimerTick);
@@ -236,6 +244,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         FocusLogFindCommand = new RelayCommand(_ => FocusLogFindRequested?.Invoke());
         FindNextLogCommand = new RelayCommand(_ => FindNextRequested?.Invoke());
+        OpenBenchCommand = new RelayCommand(_ => OpenBench());
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -443,6 +452,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand FocusLogFindCommand { get; }
     public ICommand FindNextLogCommand { get; }
+    public ICommand OpenBenchCommand { get; }
     public IDialogService Dialogs => _dialogs;
 
     /// <summary>日志追加信号：MainView 收到后把 ListBox 滚到最后一行。</summary>
@@ -1329,6 +1339,44 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             SetStatus($"已打开网页对话（{url}）");
         }
         catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", true); }
+    }
+
+    /// <summary>AV-07：从主窗打开独立测速窗；owner 取本窗 TopLevel，关引擎由测速窗订阅 RunChanged 自失效。</summary>
+    private void OpenBench()
+    {
+        var run = _launch.CurrentRun;
+        if (run is null || run.Plan is not { } plan || plan.Endpoint is null)
+        {
+            SetStatus("尚无带网络端点的引擎会话，无法开始测速", true);
+            return;
+        }
+        try
+        {
+            // 同会话复用旧窗（旧 WinForms MainForm.OnBenchClick 语义）；会话已换则 CloseForRecreate 兜底。
+            if (_benchView is not null && _benchVm?.RunId == run.RunId)
+            {
+                _benchView.Activate();
+                return;
+            }
+            if (_benchView is not null)
+            {
+                _benchVm?.CloseForRecreate();
+                _benchView = null;
+                _benchVm = null;
+            }
+            var vm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
+                _launch.CurrentRunId, plan);
+            var view = new BenchView(vm);
+            view.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_benchView, view)) { _benchView = null; _benchVm = null; }
+            };
+            var owner = TopLevel.GetTopLevel(Owner) as Window;
+            if (owner is not null) view.Show(owner); else view.Show();
+            _benchView = view;
+            _benchVm = vm;
+        }
+        catch (Exception ex) { SetStatus($"打不开测速窗：{ex.Message}", true); }
     }
 
     private async Task ExportLogAsync()

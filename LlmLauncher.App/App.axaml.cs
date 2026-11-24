@@ -49,7 +49,8 @@ public partial class App : Application
                 new Core.LauncherService(),
                 ui,
                 new Core.LogFile(),
-                dialogs);
+                dialogs,
+                notifications);
             _vm = vm;
             vm.Announced += a => notifications.Show(a.Title, a.Message, a.Type);
             vm.TrayStateChanged += (state, model) => tray.SetTrayState(state, model);

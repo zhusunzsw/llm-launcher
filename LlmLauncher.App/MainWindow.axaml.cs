@@ -37,7 +37,8 @@ public partial class MainWindow : Window
         new LauncherService(),
         UiState.Load(new ConfigService().AppRoot),
         new LogFile(),
-        new DialogService()), UiState.Load(new ConfigService().AppRoot))
+        new DialogService(),
+        new NotificationService()), UiState.Load(new ConfigService().AppRoot))
     {
     }
 

@@ -1,7 +1,7 @@
 # 架构重构方案：运行会话、启动契约与统一发现
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
-> 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher/2.全局变量/`、`LlmLauncher/3.功能实现/` 的相关实现）。
+> 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher.Core/Data/`、`LlmLauncher/3.功能实现/` 的相关实现）。
 > 校对：9b11864（AR-09 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 
 ## 0. 结论
@@ -66,15 +66,15 @@
 
 | 票 | 内容 | 依赖 | 主要触点 |
 |---|---|---|---|
-| **AR-01** | 引入 `LaunchPlan`，统一预览、参数、环境变量、端口和端点 | 无 | `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:FindHostPort` |
-| **AR-02** | 引入 `RunId`、`ActiveRun`、`StopAsync` 和可靠退出语义 | AR-01 | `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Stop`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:OnExited`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick` |
+| **AR-01** | 引入 `LaunchPlan`，统一预览、参数、环境变量、端口和端点 | 无 | `LlmLauncher.Core/Launch/LauncherService.cs:Start`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick`、`LlmLauncher.Core/Launch/LaunchProbe.cs:FindHostPort` |
+| **AR-02** | 引入 `RunId`、`ActiveRun`、`StopAsync` 和可靠退出语义 | AR-01 | `LlmLauncher.Core/Launch/LauncherService.cs:Stop`、`LlmLauncher.Core/Launch/LauncherService.cs:OnExited`、`LlmLauncher/1.窗体界面/MainForm.cs:OnStartClick` |
 | **AR-03** | 测速、监控、WebUI、托盘统一消费 `ActiveRun`，旧会话立即失效 | AR-02 | `LlmLauncher/1.窗体界面/MainForm.cs:OnBenchClick`、`LlmLauncher/1.窗体界面/MainForm.cs:OnMonitorClick`、`LlmLauncher/1.窗体界面/BenchForm.cs:OnRunClick` |
-| **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs:Append`、`LlmLauncher/1.窗体界面/MainForm.cs:FlushOutput`、`LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` |
-| **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs:Scan`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
-| **AR-06** | `config.json` 保持只读，环境变量迁到独立可写状态文件 | 无 | `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv`、`LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` |
-| **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher/2.全局变量/EngineCapabilities.cs:Create`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read`、`LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs:Feed`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Engine` |
-| **AR-08** | 可选：目录/多文件模型与参数模板 | AR-07 | `LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs:Scan`、`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start` |
-| **AR-09** | 可选：测速历史增加参数档与启动指纹 | AR-01、AR-06 | `LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs:Run`、bench CSV |
+| **AR-04** | 建立 `EngineOutputHub`，统一日志回灌、分级、订阅和 UI 批量刷新 | AR-02 | `LlmLauncher.Core/Launch/EngineOutputHub.cs:Append`、`LlmLauncher/1.窗体界面/MainForm.cs:FlushOutput`、`LlmLauncher.Core/Bench/BenchmarkService.cs:RunOnce`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` |
+| **AR-05** | 建立后台发现与不可变 `CatalogSnapshot`，返回结构化诊断 | 无 | `LlmLauncher.Core/Catalog/CatalogService.cs:Scan`、`LlmLauncher.Core/Catalog/EngineService.cs:Scan`、`LlmLauncher.Core/Catalog/ModelService.cs:Scan`、`LlmLauncher/1.窗体界面/MainForm.cs:RefreshAll` |
+| **AR-06** | `config.json` 保持只读，环境变量迁到独立可写状态文件 | 无 | `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`、`LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` |
+| **AR-07** | 拆分 `EngineCapabilities`，去掉混合日志与 API 语义的布尔判断 | AR-01、AR-04 | `LlmLauncher.Core/Data/EngineCapabilities.cs:Create`、`LlmLauncher.Core/Catalog/ParamService.cs:Read`、`LlmLauncher.Core/Monitor/LiveGenParser.cs:Feed`、`LlmLauncher/1.窗体界面/MonitorForm.cs:Engine` |
+| **AR-08** | 可选：目录/多文件模型与参数模板 | AR-07 | `LlmLauncher.Core/Catalog/ModelService.cs:Scan`、`LlmLauncher.Core/Launch/LauncherService.cs:Start` |
+| **AR-09** | 可选：测速历史增加参数档与启动指纹 | AR-01、AR-06 | `LlmLauncher.Core/Bench/BenchmarkRunner.cs:Run`、bench CSV |
 
 ### AR-01：LaunchPlan
 
@@ -174,7 +174,7 @@
   再开测速仍能从会话摘要拿到 capacity。
 - 清空主窗视图不破坏会话缓冲；过滤切换遵守主窗游标，后开窗口仍能使用当前环形缓冲内存活的历史。
 - 高速日志下内存有上限，关闭窗口后不再收到投递。
-- `LlmLauncher/3.功能实现/4.测速基准/BenchmarkService.cs:RunOnce`、
+- `LlmLauncher.Core/Bench/BenchmarkService.cs:RunOnce`、
   `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` 和主窗指标不再各自维护第二份原文历史。
 
 ### AR-05：CatalogSnapshot
@@ -216,7 +216,7 @@
 
 1. 新文件按键值与 `config.json` 的「模型」节点兼容，便于一次性迁移。
 2. 读取时优先 `runtime-overrides.json`；旧 `config.json` 的「模型」节点作为只读兼容入口。
-3. 保存环境变量只写 `runtime-overrides.json`，不再调用 `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv`。
+3. 保存环境变量只写 `runtime-overrides.json`，不再调用 `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`。
 4. 首次成功保存后提示用户旧配置仍保留但不再自动更新；不自动删除用户内容。
 5. 路径解析、JSON 解析和写回异常全部进入诊断，不越过异常边界让程序崩溃。
 
@@ -244,7 +244,7 @@
 **实施**
 
 1. 配置新增字段全部可选，缺省映射到现有 7 个引擎的当前行为。
-2. `LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs:Read` 只剔除能力明确声明的模型参数和路径值 flags。
+2. `LlmLauncher.Core/Catalog/ParamService.cs:Read` 只剔除能力明确声明的模型参数和路径值 flags。
 3. `BenchmarkService` 不再根据日志族决定是否发送 `stream_options`。
 4. `LiveGenParser` 按日志解析族选择；未知族退回一个明确的“无实时解析”实现，不误用 llama 规则。
 5. `EngineMetrics` 按 schema 选择，不识别时整路不可用并显示原因。

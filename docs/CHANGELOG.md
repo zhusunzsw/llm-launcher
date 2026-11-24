@@ -491,7 +491,7 @@
 - **调研结论**：Strata 面板三层 —— `serve/telemetry.py`（daemon 线程 1s 采样，ctypes 直连 `nvml.dll`
   + psutil）→ `serve/server.py` 的 `metrics()` 聚合成 `GET /metrics` JSON → `serve/web/app.js` 自己
   画 sparkline。**不抄 telemetry.py**：启动器已有 LHM，直接读 `/metrics` JSON 即可。
-- **新增 `LlmLauncher/3.功能实现/5.性能监控/EngineMetrics.cs`**：后台线程每秒 `GET /metrics`
+- **新增 `LlmLauncher.Core/Monitor/EngineMetrics.cs`**：后台线程每秒 `GET /metrics`
   （**必须带 `Accept: application/json`**，否则引擎回 Prometheus 文本），失败整帧置空并退避 5s。
   只补 LHM 拿不到的部分：模型状态/阶段、上下文占用、专家缓存、PCIe 代数宽度与吞吐、磁盘吞吐、功耗上限。
 - **`MonitorForm` 由 12 块瓷砖（2 列 × 6 行，640×740）改为 16 块（3 列 × 8 行，900×760）**：
@@ -609,7 +609,7 @@
   原逻辑见 `_selModel.HasParamFile == false` 就弹「是否打开所在文件夹 / 请新建 X.txt」—— 对 strata 是误导，
   那个 `.txt` 它根本不读。
 - **改动**：
-  - `LlmLauncher/2.全局变量/Engine.cs` 新增 `ModelIsConfigFile => ModelArgFlag == "--config"`。
+  - `LlmLauncher.Core/Data/Engine.cs` 新增 `ModelIsConfigFile => ModelArgFlag == "--config"`。
     **判据取自 flag，不按引擎名/格式名判** —— 与既有 `IsLlamaFamily` 同一原则。
   - `MainForm.OnOpenParamClick` 先分支：`_selEngine is { ModelIsConfigFile: true }` → 直接开 `_selModel.Path`。
   - 参数卡的无参数分支也照实说（「参数在该文件内：顶层采样键 + args 数组；改完需重启引擎」），
@@ -628,7 +628,7 @@
 - **来源**：用户原话「改 LiveGenParser.cs（加 strata 规则）吧」。
 - **根因**：上一轮我已更正「`STRATA_REQUEST_LINES=1` 能救实时读数」是错的 —— 行本来就到得了启动器，
   缺的是解析规则。`LiveGenParser` 只认 llama.cpp 的 `n_gen=..., tg_3s=...` 与 NInfer 的 `| decode X tok/s`。
-- **改动（仅 `LlmLauncher/3.功能实现/5.性能监控/LiveGenParser.cs`）**：在 `FeedLlama` 里并列加两条 Strata 正则
+- **改动（仅 `LlmLauncher.Core/Monitor/LiveGenParser.cs`）**：在 `FeedLlama` 里并列加两条 Strata 正则
   （Strata 属 llama 族，格式串与 llama.cpp 无交集，故并列不冲突）：
   - 进度行 → 实时 tok/s（标 `Live`）：`[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s`。
     phase 段用 `.*?` 吸收（`writing a tool call: <名>` 含冒号）。
@@ -689,7 +689,7 @@
 - **实现**：底栏最左新增 `WebBtn`（96×28 幽灵按钮，`MainForm.Designer.cs`），托盘新增动态项
   `_trayWeb`，两者都走 `MainForm.cs:OnWebClick` → `Process.Start(new ProcessStartInfo(url){UseShellExecute=true})`
   （与「打开参数文件」同一套写法）。
-- **地址来源**：新增纯函数 `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:WebUiUrl(host, port)`
+- **地址来源**：新增纯函数 `LlmLauncher.Core/Launch/LaunchProbe.cs:WebUiUrl(host, port)`
   → `http://{host}:{port}/`。host/port 取**启动快照** `_benchSnapshot`，与测速同源，不现读下拉。
 - **为什么就是 `GET /`**：实探 5 个引擎的 `--help` —— llama.cpp 的 `--webui` 默认 enabled；
   NInfer 的 `--no-webui` 不传即内嵌提供。实测 `llama-server --api-key 1111` 启动后
@@ -956,7 +956,7 @@
   原因（空串 = 成功），调用点把非空原因写进日志 —— 同类静默失效不再无声。
 - **验证**：对真实文件副本调用修复后产物 —— 数据行 75 → 51、唯一运行 13 → 10、脏行清除、
   老格式 56 → 0；旧顺序对照仍返回「文件正由另一进程使用」。
-- **影响面**：仅 `LlmLauncher/3.功能实现/4.测速基准/BenchmarkRunner.cs`；存量 `bench-history.csv`
+- **影响面**：仅 `LlmLauncher.Core/Bench/BenchmarkRunner.cs`；存量 `bench-history.csv`
   在下次测速落盘时自动被这次重写修正。
 
 ---

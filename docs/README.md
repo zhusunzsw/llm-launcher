@@ -43,9 +43,9 @@
 ### R1 文档不复制源码
 引用一律写成 `路径/文件.cs:符号名`。
 
-- ✅ `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Start`
+- ✅ `LlmLauncher.Core/Launch/LauncherService.cs:Start`
 - ❌ 贴一整段 `Start` 的实现
-- ❌ `LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
+- ❌ `LlmLauncher.Core/Launch/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
 
 检查（`grep -v ❌` 是为了放过本页上面那条反例）：
 ```bash

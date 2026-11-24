@@ -1,8 +1,8 @@
 # `config.json` 规格
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs`、
-> `LlmLauncher/3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/config.json.example`
+> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、
+> `LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/config.json.example`
 > 校对：9b11864（AR-09：引擎版本进入启动指纹）
 
 ## 0. 一句话

@@ -16,7 +16,7 @@
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
 | **M1** | 架构基线与层规约 | [`../architecture.md`](../architecture.md)、AGENTS.md | `3.功能实现/` 内 `using System.Windows.Forms` = 0；UI→服务单向；无跨模块引用具体服务类（经接口/事件） | `grep -rn "System.Windows.Forms" LlmLauncher/3.功能实现/` 须空 |
-| **M2** | 配置与状态层 | `LlmLauncher/3.功能实现/1.配置与状态/`、`config.json.example` | `config.json` 唯一一份（输出目录无副本）；键表与 [`../reference/config.md`](../reference/config.md) 一一对应；缺失路径全部走「降级不崩」（[`../decisions.md`](../decisions.md) §1 逐行有对应代码分支） | 手动：删 `config.json` 启动一次，看警告区 |
+| **M2** | 配置与状态层 | `LlmLauncher.Core/Config/`、`config.json.example` | `config.json` 唯一一份（输出目录无副本）；键表与 [`../reference/config.md`](../reference/config.md) 一一对应；缺失路径全部走「降级不崩」（[`../decisions.md`](../decisions.md) §1 逐行有对应代码分支） | 手动：删 `config.json` 启动一次，看警告区 |
 | **M3** | UI 层与线程约定 | `LlmLauncher/1.窗体界面/` | 所有引擎事件回 UI 经统一 `Ui()`→`BeginInvoke`（裸 `Invoke` / 直接改控件 = 0）；布局遵守 [`../ui/main-form.md`](../ui/main-form.md) 布局铁律；自绘控件取证只用 `PrintWindow`，禁 `DrawToBitmap`（已知坑 5） | grep：`1.窗体界面/` 中 `.Invoke(` 的调用点逐个核对 |
 
 ## B 组 · 功能（4 个）

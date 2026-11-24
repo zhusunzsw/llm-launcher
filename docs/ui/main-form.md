@@ -1,7 +1,7 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/Program.cs`
+> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/Program.cs`
 > 校对：9b11864（AR-09：实际参数档、引擎版本与现读模型元信息进入运行指纹）
 
 ## 0. 一句话
@@ -199,7 +199,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
 > 这三个（含 `IsPortFree` / `FindFreePort` / `OccupierOf`）都是**静态纯函数**，住在
-> `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:FindHostPort` 等，不占 `MainForm` 行数。
+> `LlmLauncher.Core/Launch/LaunchProbe.cs:FindHostPort` 等，不占 `MainForm` 行数。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
 不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
@@ -250,7 +250,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 ### 5.5 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
-与「打开参数文件」同一套做法）。地址 = `LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs:WebUiUrl`
+与「打开参数文件」同一套做法）。地址 = `LlmLauncher.Core/Launch/LaunchProbe.cs:WebUiUrl`
 给出 `http://{host}:{port}{WebUiPath}`：
 
 - 旧引擎能力缺省 `网页对话=true`、路径 `/`，行为不变；新引擎可显式关闭或改路径。
@@ -295,7 +295,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 > `capacity`、`tok/s` 等派生数据由 Hub 的会话摘要/解析器维护；主窗不再从 `LogBox.Lines` 回头找，
 > 因而过滤、清空和 2000 行裁切都不会破坏测速窗或监控窗的数据。
 
-着色等级**只有一份**，在 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ClassifyLevel`，
+着色等级**只有一份**，在 `LlmLauncher.Core/Launch/LogClassify.cs:ClassifyLevel`，
 主窗与测速窗共用。分两级：
 
 1. **引擎级别标记优先**：行首 40 字符内扫「空格 + 单字母 + 空格 + 小写子系统名」，

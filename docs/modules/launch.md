@@ -1,7 +1,7 @@
 # 模块：启动链
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs`、`LlmLauncher/3.功能实现/3.启动与日志/EngineOutputHub.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LogFile.cs`、`LlmLauncher/3.功能实现/3.启动与日志/LaunchProbe.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ParamService.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`
+> 覆盖源码：`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LogClassify.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
 > 校对：9b11864（AR-09：LaunchPlan 携带参数档、引擎版本与现读启动指纹）
 
 ## 0. 一句话
@@ -27,7 +27,7 @@
 `run-strata.bat` 转发的是分发包自带源码检出里的 `serve\server.py`（见 `docs/reference/config.md` §2），
 默认端口 8091 与 `strata` 分开。C# 侧无分支：两者都只是 `ModelArgFlag = "--config"` 的引擎。
 
-拼装顺序（`LlmLauncher/3.功能实现/3.启动与日志/LaunchPlan.cs:BuildArgs`）：
+拼装顺序（`LlmLauncher.Core/Launch/LaunchPlan.cs:BuildArgs`）：
 1. `ModelArgFlag` 非空 → 先加 flag；**空串则不加** → 模型路径成为位置参数。
 2. 加 `model.Path`（模型**永远由 UI 选中项决定**，只加这一次）。
 3. **二选一**：`param.HasFile && param.Args.Count > 0` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。

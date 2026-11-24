@@ -1,7 +1,7 @@
 # 模块：引擎与模型枚举
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
-> 覆盖源码：`LlmLauncher/3.功能实现/2.引擎与模型/CatalogService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/EngineService.cs`、`LlmLauncher/3.功能实现/2.引擎与模型/ModelService.cs`、`LlmLauncher/2.全局变量/Engine.cs`、`LlmLauncher/2.全局变量/EngineCapabilities.cs`、`LlmLauncher/2.全局变量/Model.cs`
+> 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/Engine.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Data/Model.cs`
 > 校对：9b11864（AR-09 后复校：能力对象增加引擎版本并进入运行指纹）
 
 ## 0. 一句话

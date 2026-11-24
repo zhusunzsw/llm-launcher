@@ -135,14 +135,16 @@ public sealed class ModelCard
 
 public sealed class LogLineVm
 {
-    public LogLineVm(string text, IBrush brush)
+    public LogLineVm(string text, IBrush brush, EngineLogLevel level)
     {
         Text = text;
         Brush = brush;
+        Level = level;
     }
 
     public string Text { get; }
     public IBrush Brush { get; }
+    public EngineLogLevel Level { get; }
 }
 
 /// <summary>
@@ -254,6 +256,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         FocusLogFindCommand = new RelayCommand(_ => FocusLogFindRequested?.Invoke());
         FindNextLogCommand = new RelayCommand(_ => FindNextRequested?.Invoke());
+        NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
         OpenBenchCommand = new RelayCommand(_ => OpenBench());
         OpenMonitorCommand = new RelayCommand(_ => OpenMonitor());
 
@@ -514,6 +517,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool CanStop => (IsRunning || IsStarting) && !_stopping;
     public bool CanSelectConfiguration => !IsRunning && !IsStarting && !IsStopping && !_stopping;
     public bool CanOpenBench => IsRunning && _launch.CurrentRun?.Plan?.Endpoint is not null;
+    public bool CanOpenWeb => IsRunning &&
+                              _launch.CurrentRun?.Plan is { Endpoint: not null, Capabilities.WebUiEnabled: true };
 
     private string _mainViewMode = "prepare";
     public string MainViewMode
@@ -543,6 +548,34 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
 
     public bool CanSwitchToRun => HasRunSession;
+
+    private bool _hasLogLines;
+    public bool HasLogLines
+    {
+        get => _hasLogLines;
+        private set => SetProperty(ref _hasLogLines, value);
+    }
+
+    private string _sessionLogSummary = "0 警告 · 0 错误";
+    public string SessionLogSummary
+    {
+        get => _sessionLogSummary;
+        private set => SetProperty(ref _sessionLogSummary, value);
+    }
+
+    private int _sessionWarningCount;
+    public int SessionWarningCount
+    {
+        get => _sessionWarningCount;
+        private set => SetProperty(ref _sessionWarningCount, value);
+    }
+
+    private int _sessionErrorCount;
+    public int SessionErrorCount
+    {
+        get => _sessionErrorCount;
+        private set => SetProperty(ref _sessionErrorCount, value);
+    }
 
     private string _runStatusLabel = "未运行";
     public string RunStatusLabel
@@ -654,6 +687,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand FocusLogFindCommand { get; }
     public ICommand FindNextLogCommand { get; }
+    public ICommand NextErrorCommand { get; }
     public ICommand OpenBenchCommand { get; }
     public ICommand OpenMonitorCommand { get; }
     public IDialogService Dialogs => _dialogs;
@@ -664,6 +698,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>窗口级 Ctrl+F / F3：逻辑在 MainView，避免 VM 触碰控件选区。</summary>
     public event Action? FocusLogFindRequested;
     public event Action? FindNextRequested;
+    public event Action? NextErrorRequested;
 
     /// <summary>通知播报（App 层统一交给 INotificationService）——只在状态确实变化时发。</summary>
     public readonly record struct Announcement(string Title, string Message, NotificationType Type);
@@ -840,6 +875,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Raise(nameof(CanStop));
         Raise(nameof(CanSelectConfiguration));
         Raise(nameof(CanOpenBench));
+        Raise(nameof(CanOpenWeb));
     }
 
     internal void MarkClosing() => _closing = true;
@@ -1600,6 +1636,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (_launch.CurrentRunId != runId) return;
             AppendVisible(new EngineLogEntry(runId, -1, DateTimeOffset.Now, "[日志] " + text, EngineLogLevel.Info));
+            RefreshLogProjection();
             ScrollRequested?.Invoke();
         });
 
@@ -1664,6 +1701,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var n = Math.Min(LogTrimChunk, LogLines.Count - MaxUiLogLines);
             for (var i = 0; i < n; i++) LogLines.RemoveAt(0);
         }
+        RefreshLogProjection();
         if (appended) ScrollRequested?.Invoke();
     }
 
@@ -1677,12 +1715,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void AppendVisible(EngineLogEntry entry)
     {
         var rgb = LogClassify.ColorFor(entry.Level);
-        LogLines.Add(new LogLineVm(entry.Text, new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B))));
+        LogLines.Add(new LogLineVm(entry.Text,
+            new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B)), entry.Level));
     }
 
     private void RebuildLogFromHistory()
     {
         LogLines.Clear();
+        RefreshLogProjection();
         var snap = _launch.Output.Snapshot();
         if (snap.RunId <= 0) return;
         _displayCursor = Math.Max(0, _displayStartSeq - 1);
@@ -1692,6 +1732,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private void ResetLogView()
     {
         LogLines.Clear();
+        RefreshLogProjection();
         var snap = _launch.Output.Snapshot();
         _displayStartSeq = snap.FirstSeq;
         _displayCursor = Math.Max(0, _displayStartSeq - 1);
@@ -1704,6 +1745,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _displayStartSeq = snap.LastSeq;
         _displayCursor = snap.LastSeq;
         LogLines.Clear();
+        RefreshLogProjection();
+    }
+
+    private void RefreshLogProjection()
+    {
+        SessionWarningCount = LogLines.Count(line => line.Level == EngineLogLevel.Warn);
+        SessionErrorCount = LogLines.Count(line => line.Level == EngineLogLevel.Error);
+        SessionLogSummary = $"{SessionWarningCount} 警告 · {SessionErrorCount} 错误";
+        HasLogLines = LogLines.Count > 0;
     }
 
     // ---------- 最近使用 ----------

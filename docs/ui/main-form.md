@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：e4524b1（UR-01 后、UR-02 进行中）
+> 校对：87fda91（UR-02 后、UR-03 实施）
 
 ## 0. 一句话
 
@@ -31,14 +31,17 @@
 
 ## 2. 主窗结构（UR 重构进行中）
 
-当前已实施到 **UR-02**：
+当前已实施到 **UR-03**：
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 内容区五段：Arc 标题栏、命令头、准备/运行模式条、内容、状态栏。
 - 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量与参数文件。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时监控/测速入口收成带 Tooltip 的图标按钮。
-- 运行页的完整日志工作区仍由 UR-03 替换；本阶段保留日志过滤、查找、跟随和清空契约，避免中间提交破坏功能。
+- 运行页包含会话快照、六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。
+- “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
+- 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
+- 运行中准备页选择控件只读；停止后保持运行页并显示“已停止”，可切回准备页修改下一轮。
 
 以下旧四区说明保留为后续排查历史：
 

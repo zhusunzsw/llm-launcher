@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using LlmLauncher.Core;
 using LlmLauncher.ViewModels;
 
 namespace LlmLauncher.Views;
@@ -30,6 +31,7 @@ public partial class MainView : UserControl
         vm.ScrollRequested += OnScrollRequested;
         vm.FocusLogFindRequested += OnFocusLogFind;
         vm.FindNextRequested += OnFindNextRequested;
+        vm.NextErrorRequested += OnNextErrorRequested;
         vm.Dialogs.Attach(this);
         vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
         ToolTip.SetTip(ConfigWarningsButton,
@@ -56,6 +58,7 @@ public partial class MainView : UserControl
             _vm.ScrollRequested -= OnScrollRequested;
             _vm.FocusLogFindRequested -= OnFocusLogFind;
             _vm.FindNextRequested -= OnFindNextRequested;
+            _vm.NextErrorRequested -= OnNextErrorRequested;
         }
         Loaded -= OnLoaded;
         Unloaded -= OnUnloaded;
@@ -93,6 +96,16 @@ public partial class MainView : UserControl
             Grid.SetColumn(SummaryPane, 0);
             Grid.SetRow(SummaryPane, 1);
             SummaryPane.BorderThickness = new Thickness(0, 1, 0, 0);
+
+            RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*");
+            RunWorkspace.RowDefinitions = new RowDefinitions("Auto,*");
+            Grid.SetRow(CompactSessionBar, 0);
+            Grid.SetColumn(CompactSessionBar, 0);
+            Grid.SetRow(LogPanel, 1);
+            Grid.SetColumn(LogPanel, 0);
+            CompactSessionBar.IsVisible = true;
+            SessionPanel.IsVisible = false;
+            CompactSessionBar.Margin = new Thickness(0, 0, 0, 8);
         }
         else
         {
@@ -101,6 +114,14 @@ public partial class MainView : UserControl
             Grid.SetColumn(SummaryPane, 1);
             Grid.SetRow(SummaryPane, 0);
             SummaryPane.BorderThickness = new Thickness(1, 0, 0, 0);
+
+            RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*,264");
+            RunWorkspace.RowDefinitions = new RowDefinitions("*");
+            Grid.SetRow(LogPanel, 0);
+            Grid.SetColumn(LogPanel, 0);
+            CompactSessionBar.IsVisible = false;
+            SessionPanel.IsVisible = true;
+            CompactSessionBar.Margin = default;
         }
     }
 
@@ -123,6 +144,7 @@ public partial class MainView : UserControl
     }
 
     private void OnFindNextRequested() => FindNextLog();
+    private void OnNextErrorRequested() => FindNextError();
 
     /// <summary>从当前选中行的末尾（SelectedIndex + 1）开始找，不区分大小写、到末尾回绕。</summary>
     private void FindNextLog()
@@ -154,6 +176,28 @@ public partial class MainView : UserControl
         if (e.Key != Key.Enter) return;
         FindNextLog();
         e.Handled = true;
+    }
+
+    private void FindNextError()
+    {
+        if (_vm is null || _vm.LogLines.Count == 0)
+        {
+            _vm?.SetStatus("当前日志中没有错误");
+            return;
+        }
+
+        var lines = _vm.LogLines;
+        var start = Math.Max(0, LogBox.SelectedIndex + 1);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var index = (start + i) % lines.Count;
+            if (lines[index].Level != EngineLogLevel.Error) continue;
+            LogBox.SelectedIndex = index;
+            LogBox.ScrollIntoView(lines[index]);
+            _vm.SetStatus("已定位下一条错误");
+            return;
+        }
+        _vm.SetStatus("当前日志中没有错误");
     }
 
     /// <summary>日志向上滚动 → 自动暂停自动滚动；用户再次打开开关才恢复。</summary>

@@ -165,6 +165,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private BenchView? _benchView;
     private BenchViewModel? _benchVm;
 
+    // AV-08：独立监控窗生命周期（同会话复用 / 换会话 CloseForRecreate）。
+    private MonitorView? _monitorView;
+    private MonitorViewModel? _monitorVm;
+
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
     private readonly DispatcherTimer _copyTimer;
@@ -245,6 +249,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         FocusLogFindCommand = new RelayCommand(_ => FocusLogFindRequested?.Invoke());
         FindNextLogCommand = new RelayCommand(_ => FindNextRequested?.Invoke());
         OpenBenchCommand = new RelayCommand(_ => OpenBench());
+        OpenMonitorCommand = new RelayCommand(_ => OpenMonitor());
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -453,6 +458,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand FocusLogFindCommand { get; }
     public ICommand FindNextLogCommand { get; }
     public ICommand OpenBenchCommand { get; }
+    public ICommand OpenMonitorCommand { get; }
     public IDialogService Dialogs => _dialogs;
 
     /// <summary>日志追加信号：MainView 收到后把 ListBox 滚到最后一行。</summary>
@@ -1379,6 +1385,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { SetStatus($"打不开测速窗：{ex.Message}", true); }
     }
 
+    /// <summary>AV-08：从主窗打开独立监控窗。无引擎会话也能开（硬件读数有自己的采样线程）；
+    /// 同会话复用旧窗，换会话 CloseForRecreate，几何由 App 注入的共享 UiState 的「监控窗」键保存。</summary>
+    private void OpenMonitor()
+    {
+        var runId = _launch.CurrentRun?.RunId ?? 0;
+        try
+        {
+            if (_monitorView is not null && _monitorVm?.RunId == runId)
+            {
+                _monitorView.Activate();
+                return;
+            }
+            if (_monitorView is not null)
+            {
+                _monitorVm?.CloseForRecreate();
+                _monitorView = null;
+                _monitorVm = null;
+            }
+            var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
+            var view = new MonitorView(vm, _ui);
+            view.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_monitorView, view)) { _monitorView = null; _monitorVm = null; }
+            };
+            var owner = TopLevel.GetTopLevel(Owner) as Window;
+            if (owner is not null) view.Show(owner); else view.Show();
+            _monitorView = view;
+            _monitorVm = vm;
+        }
+        catch (Exception ex) { SetStatus($"打不开监控窗：{ex.Message}", true); }
+    }
+
     private async Task ExportLogAsync()
     {
         var lines = LogLines.Select(l => l.Text).ToList();
@@ -1454,6 +1492,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _logTimer.Stop();
         _metricsTimer.Stop();
         _copyTimer.Stop();
+        // AV-08：附属窗先关，让各自的 Closed 处理器保存几何并 Dispose 采样器；不把 LHM 的 Computer 留给进程退出。
+        _monitorVm?.CloseForRecreate();
+        _benchVm?.CloseForRecreate();
         _launch.Output.LineAdded -= OnOutputLineAdded;
         _launch.Output.SessionChanged -= OnOutputSessionChanged;
         _launch.Exited -= OnEngineExited;

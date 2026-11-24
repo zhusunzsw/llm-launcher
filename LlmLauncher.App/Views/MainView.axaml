@@ -188,6 +188,8 @@
                                 HorizontalAlignment="Right" Margin="0,0,8,0">
                         <arc:Button x:Name="OpenBenchButton" Variant="Text" Padding="5,3" FontSize="12"
                                     Command="{Binding OpenBenchCommand}" ToolTip.Tip="打开独立测速窗（三级基准矩阵）">测速</arc:Button>
+                        <arc:Button x:Name="OpenMonitorButton" Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding OpenMonitorCommand}" ToolTip.Tip="打开独立性能监控窗（16 瓦片 / 自绘曲线）">监控</arc:Button>
                         <arc:Button Variant="Text" Padding="5,3" FontSize="12"
                                     Command="{Binding OpenEnvironmentCommand}" ToolTip.Tip="编辑当前模型的环境变量">环境变量</arc:Button>
                         <arc:Button Variant="Text" Padding="5,3" FontSize="12"

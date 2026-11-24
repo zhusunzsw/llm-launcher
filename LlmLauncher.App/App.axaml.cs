@@ -19,6 +19,9 @@ public partial class App : Application
     private volatile bool _closing;
     private MainViewModel? _vm;
     private INotificationService? _notifications;
+    // AV-08：主窗与监控窗共用同一份 UiState（「主窗」/「监控窗」两个键互不覆盖）。
+    private Core.UiState? _ui;
+    private string? _appRoot;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -28,6 +31,8 @@ public partial class App : Application
         // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
         var cfg = new Core.ConfigService();
         var ui = Core.UiState.Load(cfg.AppRoot);
+        _ui = ui;                 // AV-08：监控窗几何最终落盘也用这一份
+        _appRoot = cfg.AppRoot;
         var level = Enum.TryParse<ArcMotionLevel>(ui.MotionLevel, out var parsed) ? parsed : ArcMotionLevel.Full;
         ArcTheme.Apply(t => t.MotionLevel(level));
 
@@ -112,7 +117,8 @@ public partial class App : Application
         _closing = true;
         _vm?.MarkClosing();
         if (_desk?.MainWindow is MainWindow mw) mw.OnExit();
-        _vm?.Dispose();
+        _vm?.Dispose();           // 内部先关附属窗：监控窗 Closed 时存「监控窗」几何并停采样器
+        try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
         _desk?.Shutdown();
     }
 }

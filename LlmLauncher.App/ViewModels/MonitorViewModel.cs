@@ -1,0 +1,692 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using Avalonia.Media;
+using Avalonia.Threading;
+using LlmLauncher.Core;
+using LlmLauncher.Data;
+using LlmLauncher.Services;
+
+namespace LlmLauncher.ViewModels;
+
+/// <summary>一块监控瓦片的绑定面。标题固定，数值/小字/条/曲线由 MonitorViewModel 每秒刷新。</summary>
+public sealed class MetricTile : ObservableObject
+{
+    private static readonly IBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x8b, 0x94, 0xa3));
+
+    public MetricTile(int index, string title)
+    {
+        Index = index;
+        Title = title;
+        AutomationId = "tile-" + index.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public int Index { get; }
+    public string Title { get; }
+    /// <summary>UIA 验收用稳定标识（PrintWindow + UIAutomation 读真实文本）。</summary>
+    public string AutomationId { get; }
+
+    private string _value = "—";
+    public string Value { get => _value; set => SetProperty(ref _value, value); }
+
+    private IBrush _valueBrush = DimBrush;
+    public IBrush ValueBrush { get => _valueBrush; set => SetProperty(ref _valueBrush, value); }
+
+    private string _note = string.Empty;
+    public string Note { get => _note; set => SetProperty(ref _note, value); }
+
+    private double? _fraction;
+    public double? Fraction { get => _fraction; set => SetProperty(ref _fraction, value); }
+
+    private double?[]? _series;
+    public double?[]? Series { get => _series; set => SetProperty(ref _series, value); }
+
+    private Color _fill = Color.FromRgb(0x3f, 0xb9, 0x50);
+    public Color Fill { get => _fill; set => SetProperty(ref _fill, value); }
+}
+
+/// <summary>
+/// AV-08 独立性能监控窗 ViewModel。三路数据 + 存活时间，全部读 Core 快照，绝不在 UI 线程采样：
+///   ① <see cref="SystemSampler"/>（LHM 后台线程，Computer 归它管，VM 绝不 new/Close）；
+///   ② <see cref="EngineOutputHub.Snapshot"/>().Live（会话级 LiveGenParser 的解析结果）；
+///   ③ <see cref="EngineMetrics"/>（每秒 GET /metrics，端点变了才重建轮询线程）；
+///   ④ 运行会话的 StartedAt（LauncherService 记，面板不自己数秒）。
+/// 传感器读不到一律 null → 文本「—」，绝不用 0 顶替；CPU 温度/功耗的 &gt;0 守卫在 Core 里。
+/// </summary>
+public sealed class MonitorViewModel : ObservableObject, IDisposable
+{
+    private const int T_STATE = 0, T_CPU = 1, T_MEM = 2, T_GPUL = 3, T_CPUT = 4, T_CPUP = 5;
+    private const int T_GPUT = 6, T_VRAM = 7, T_GPUP = 8, T_DISK = 9, T_TPS = 10;
+    private const int T_PREFILL = 11, T_DRAFT = 12, T_CTX = 13, T_PCIE = 14, T_UP = 15;
+    private const int TileCount = 16;
+
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
+
+    private static readonly Color Green = Color.FromRgb(0x3f, 0xb9, 0x50);
+    private static readonly Color Red = Color.FromRgb(0xf8, 0x51, 0x49);
+    private static readonly Color Warn = Color.FromRgb(0xd2, 0x99, 0x22);
+    private static readonly Color TextColor = Color.FromRgb(0xd6, 0xdb, 0xe3);
+    private static readonly Color DimColor = Color.FromRgb(0x8b, 0x94, 0xa3);
+    private static readonly Color InfoColor = Color.FromRgb(0x9a, 0xa4, 0xb2);
+
+    private static readonly IBrush GreenBrush = new SolidColorBrush(Green);
+    private static readonly IBrush RedBrush = new SolidColorBrush(Red);
+    private static readonly IBrush WarnBrush = new SolidColorBrush(Warn);
+    private static readonly IBrush TextBrush = new SolidColorBrush(TextColor);
+    private static readonly IBrush DimBrush = new SolidColorBrush(DimColor);
+    private static readonly IBrush InfoBrush = new SolidColorBrush(InfoColor);
+
+    private readonly LauncherService _launch;
+    private readonly SystemSampler _sampler;
+    private readonly UiState _ui;
+    private readonly string _appRoot;
+    private readonly INotificationService _notifications;
+    private readonly DispatcherTimer _timer;
+    private readonly History[] _hist;
+    private readonly double?[] _peak = new double?[TileCount];
+
+    private EngineMetrics? _engine;
+    private EngineTarget? _engineTarget;
+    private ActiveRun? _activeRun;
+    /// <summary>Hub 里开窗前已有的历史读数不算「本窗实时」；只有开窗后收到新行才置真。</summary>
+    private volatile bool _liveSinceOpen;
+    private bool _closing;
+    private bool _disposed;
+
+    private sealed record EngineTarget(long RunId, string Host, int Port, string? ApiKey, MetricsSchema Schema);
+
+    internal MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notifications)
+    {
+        _launch = launch;
+        _ui = ui;
+        _appRoot = appRoot;
+        _notifications = notifications;
+        _sampler = new SystemSampler();   // 只调用 Core；Computer 由 SystemSampler 独占，VM 不碰
+
+        Tiles = new ObservableCollection<MetricTile>(new[]
+        {
+            new MetricTile(T_STATE, "模型状态"),
+            new MetricTile(T_CPU, "CPU 占用"),
+            new MetricTile(T_MEM, "内存"),
+            new MetricTile(T_GPUL, "GPU 利用率"),
+            new MetricTile(T_CPUT, "CPU 温度"),
+            new MetricTile(T_CPUP, "CPU 功耗"),
+            new MetricTile(T_GPUT, "GPU 温度"),
+            new MetricTile(T_VRAM, "显存"),
+            new MetricTile(T_GPUP, "GPU 功耗"),
+            new MetricTile(T_DISK, "磁盘 I/O"),
+            new MetricTile(T_TPS, "实时生成速度"),
+            new MetricTile(T_PREFILL, "prefill 速度"),
+            new MetricTile(T_DRAFT, "draft 命中"),
+            new MetricTile(T_CTX, "上下文填充"),
+            new MetricTile(T_PCIE, "PCIe"),
+            new MetricTile(T_UP, "模型存活时间"),
+        });
+        _hist = History.Make(TileCount);
+
+        _activeRun = _launch.CurrentRun;
+        WindowTitle = _activeRun?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
+        IsTopMost = _ui.MonitorTopMost;
+
+        ToggleTopMostCommand = new RelayCommand(_ => IsTopMost = !IsTopMost);
+        ClearPeaksCommand = new RelayCommand(_ => ClearPeaks());
+        ResetBoundsCommand = new RelayCommand(_ => ResetBoundsRequested?.Invoke());
+
+        _launch.Output.LineAdded += OnOutputLine;
+        _launch.RunChanged += OnRunChanged;
+        _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnTick);
+        Refresh();                       // 首帧先画上（否则头一秒是空白）
+        _timer.Start();
+    }
+
+    /// <summary>16 块瓦片，索引与旧 MonitorForm 的 T_* 常量一一对应。</summary>
+    public ObservableCollection<MetricTile> Tiles { get; }
+
+    public long RunId => _activeRun?.RunId ?? 0;
+
+    private string _windowTitle = "性能监控";
+    public string WindowTitle { get => _windowTitle; set => SetProperty(ref _windowTitle, value); }
+
+    private bool _isTopMost;
+    public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
+
+    private string _statusText = string.Empty;
+    public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
+
+    private IBrush _statusBrush = DimBrush;
+    public IBrush StatusBrush { get => _statusBrush; set => SetProperty(ref _statusBrush, value); }
+
+    private string _statusSubText = string.Empty;
+    public string StatusSubText { get => _statusSubText; set => SetProperty(ref _statusSubText, value); }
+
+    public ICommand ToggleTopMostCommand { get; }
+    public ICommand ClearPeaksCommand { get; }
+    public ICommand ResetBoundsCommand { get; }
+
+    /// <summary>VM 主动请求关窗（换会话重建 / App 退出）——视图订阅后先 MarkClosing 再 Close。</summary>
+    internal event Action? CloseRequested;
+    /// <summary>右键菜单「重置窗口位置」——几何归视图管，VM 只发信号。</summary>
+    internal event Action? ResetBoundsRequested;
+
+    // ---------- 生命周期 / 线程桥 ----------
+
+    private void OnTick(object? sender, EventArgs e) => Refresh();
+
+    /// <summary>Hub 在后台线程发新行；只翻一个 volatile 标志，不碰控件也不另喂解析器。</summary>
+    private void OnOutputLine(EngineLogEntry entry)
+    {
+        if (_activeRun?.RunId == entry.RunId) _liveSinceOpen = true;
+    }
+
+    private void OnRunChanged(ActiveRun _) => UiPost(() => ApplyLatestRun());
+
+    private void ApplyLatestRun()
+    {
+        if (_closing || _disposed) return;
+        ApplyRun(_launch.CurrentRun);
+    }
+
+    private void ApplyRun(ActiveRun? run)
+    {
+        if (_closing || _disposed) return;
+        var switched = _activeRun?.RunId != run?.RunId;
+        if (switched) _liveSinceOpen = false;
+        _activeRun = run;
+        if (switched)
+        {
+            DisposeMetricsAsync(_engine);
+            _engine = null;
+            _engineTarget = null;
+            Array.Clear(_peak, 0, _peak.Length);
+            foreach (var history in _hist) history.Clear();
+        }
+        WindowTitle = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
+        Refresh();
+    }
+
+    private void UiPost(Action action)
+    {
+        if (_closing || _disposed) return;
+        try
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_closing || _disposed) return;
+                try { action(); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    internal void MarkClosing() => _closing = true;
+
+    internal void CloseForRecreate()
+    {
+        MarkClosing();
+        CloseRequested?.Invoke();
+    }
+
+    /// <summary>视图在 Closed 里调用；写入的是 App 注入的那一份 UiState，键与主窗互不覆盖。</summary>
+    internal void SaveGeometry(UiState.Rect rect)
+    {
+        if (_disposed) return;
+        _ui.MonitorWindow = rect;
+        _ui.MonitorTopMost = IsTopMost;
+        _ui.Save(_appRoot);
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _closing = true;
+        _timer.Stop();
+        _launch.Output.LineAdded -= OnOutputLine;
+        _launch.RunChanged -= OnRunChanged;
+        DisposeMetricsAsync(_engine);
+        _engine = null;
+        _sampler.Dispose();
+    }
+
+    private void ClearPeaks()
+    {
+        Array.Clear(_peak, 0, _peak.Length);
+        Refresh();
+        _notifications.Show("性能监控", "本轮峰值已清零");
+    }
+
+    // ---------- 三路数据 → 16 瓦片 ----------
+
+    /// <summary>端点没变就复用轮询线程，别每秒 Dispose+new。</summary>
+    private EngineMetrics? Engine(ActiveRun? run)
+    {
+        var live = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        var schema = run?.Plan?.Capabilities.Metrics ?? MetricsSchema.None;
+        var metrics = live && schema != MetricsSchema.None;
+        var target = metrics && run?.Plan?.Endpoint is { } endpoint
+            ? new EngineTarget(run.RunId, endpoint.Host, endpoint.Port, run.Plan.ApiKey, schema)
+            : null;
+        if (target != _engineTarget)
+        {
+            DisposeMetricsAsync(_engine);
+            _engine = target is { } t ? new EngineMetrics(t.Host, t.Port, t.ApiKey, t.Schema) : null;
+            _engineTarget = target;
+        }
+        return _engine;
+    }
+
+    private void Refresh()
+    {
+        if (_closing || _disposed) return;
+
+        var s = _sampler.Read();
+        var run = _activeRun;
+        var isLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        var e = Engine(run)?.Read() ?? EngineMetrics.Snapshot.None;
+        var output = _launch.Output.Snapshot();
+        var logLive = output.RunId == (run?.RunId ?? 0) ? output.Live : EngineLiveSnapshot.Empty;
+        var now = DateTime.Now;
+
+        // ── 0 模型状态：状态 + 阶段 + 进度 ──
+        double? liveLoadPct = logLive.LoadPercent, liveLoadGib = logLive.LoadGib;
+        long? liveRead = logLive.PromptRead, liveReadTotal = logLive.PromptTotal;
+        var liveGen = logLive.Generated;
+        var liveHit = logLive.ExpertCacheHitPct;
+
+        var loadPct = e.LoadPercent ?? (e.State == "loading" ? liveLoadPct : null);
+        var loadGib = e.LoadGib ?? (e.State == "loading" ? liveLoadGib : null);
+        var read = e.PromptRead ?? liveRead;
+        var readTotal = e.PromptTotal ?? liveReadTotal;
+        var gen = e.Generated ?? liveGen;
+
+        double? progress = null;
+        var phase = string.Empty;
+        if (e.State == "loading" && (loadPct is not null || loadGib is not null))
+        {
+            if (loadPct is { } lp) progress = lp / 100.0;
+            phase = loadGib is { } lg ? $"{lg:F1} GiB" : string.Empty;
+        }
+        else if (e.State == "reading" && read is { } pr && readTotal is { } pt && pt > 0)
+        {
+            progress = pr / (double)pt;
+            phase = $"{pr:N0} / {pt:N0} tokens";
+        }
+        else if (gen is { } g)
+        {
+            if (e.MaxTokens is { } mx && mx > 0)
+            {
+                progress = g / (double)mx;
+                phase = $"{g:N0} / {mx:N0} tokens";
+            }
+            else if (e.State is "generating" or "reading")
+                phase = $"已生成 {g:N0} tokens";
+        }
+
+        var stateText = e.State switch
+        {
+            "loading" => "加载中",
+            "reading" => "读取提示词",
+            "generating" => "生成中",
+            "idle" => "空闲",
+            "unloaded" => "未载入",
+            "asleep" => "休眠",
+            _ => null,
+        };
+        var runStateText = run?.State switch
+        {
+            RunState.Starting => "正在启动",
+            RunState.Stopping => "正在停止",
+            RunState.Stopped => "已停止",
+            RunState.Failed => "运行失败",
+            _ => null,
+        };
+        var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
+        var shownState = stopFailed ? "运行中 · 停止失败"
+                       : stateText ?? runStateText ?? (e.Available ? "—" : "无引擎读数");
+        SetValue(T_STATE, shownState,
+            stateText is "generating" or "reading" or "loading" ? GreenBrush
+            : run?.State == RunState.Failed || stopFailed ? RedBrush
+            : stateText != null || runStateText != null ? TextBrush : DimBrush);
+        SetNote(T_STATE, progress is { } pg
+            ? Append(phase, $"{pg * 100:F0} %") + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
+            : run?.Error is { } error ? error
+            : Append(phase, e.Phase ?? string.Empty));
+        SetBar(T_STATE, progress, Green, T_STATE, progress * 100, 100);
+
+        // ── 1/2 CPU 占用、内存 ──
+        SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
+        SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadFill(s.CpuLoadPct ?? 0),
+            T_CPU, s.CpuLoadPct, 100);
+        SetNote(T_CPU, "—");
+
+        var memUsed = s.MemUsedGb;
+        var memTotal = s.MemTotalGb;
+        var memFrac = memUsed is { } mu && memTotal is { } mt && mt > 0 ? mu / mt : (double?)null;
+        SetValue(T_MEM, memUsed is { } u && memTotal is { } tot ? $"{u:F1} / {tot:F1} GB" : "—",
+            memFrac is { } mfc ? LoadColor(mfc * 100) : DimBrush);
+        SetBar(T_MEM, memFrac, LoadFill(memFrac is { } mf ? mf * 100 : 0), T_MEM, memFrac * 100, 100);
+        var memFree = s.MemAvailGb
+                   ?? (memTotal is { } mt2 && memUsed is { } mu2 ? mt2 - mu2 : (double?)null);
+        SetNote(T_MEM, memFree is { } mf2 ? $"余 {mf2:F1} GB" : string.Empty);
+
+        // ── 4 CPU 温度 / 5 CPU 功耗（传感器 null 不写 0，读不到显示「—」+ 归因）──
+        SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimBrush);
+        SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempFill(s.CpuTempC ?? 0), T_CPUT, s.CpuTempC, 100);
+        SetNote(T_CPUT, Peak(T_CPUT, s.CpuTempC) is { } ctp ? $"峰值 {ctp:F0} °C" : "需管理员");
+
+        SetValue(T_CPUP, s.CpuPowerW is { } cp ? $"{cp:F1} W" : "—", s.CpuPowerW is null ? DimBrush : TextBrush);
+        SetBar(T_CPUP, null, Green, T_CPUP, s.CpuPowerW, null);
+        SetNote(T_CPUP, s.CpuPowerW is null ? "需管理员" : string.Empty);
+
+        // ── 3 GPU 利用率 / 6 GPU 温度 / 7 显存 / 8 GPU 功耗 ──
+        SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextBrush);
+        SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadFill(s.GpuLoadPct ?? 0),
+            T_GPUL, s.GpuLoadPct, 100);
+        SetNote(T_GPUL, "—");
+
+        var vramUsed = s.GpuMemUsedMib;
+        var vramTotal = s.GpuMemTotalMib;
+        var vramFrac = vramUsed is { } vu && vramTotal is { } vt && vt > 0 ? vu / vt : (double?)null;
+        SetValue(T_VRAM, vramUsed is { } v1 && vramTotal is { } v2
+            ? $"{v1 / 1024.0:F1} / {v2 / 1024.0:F1} GB" : "—",
+            vramFrac is { } vfc ? LoadColor(vfc * 100) : DimBrush);
+        SetBar(T_VRAM, vramFrac, LoadFill(vramFrac is { } vf ? vf * 100 : 0), T_VRAM, vramFrac * 100, 100);
+        string vramNote;
+        if (e.ExpertCacheMib is { } ecm)
+            vramNote = e.ExpertSlots is { } es ? $"{es:N0} slots · {ecm / 1024.0:F1} GB" : $"专家缓存 {ecm / 1024.0:F1} GB";
+        else if (e.ExpertSlots is { } es2)
+            vramNote = e.ExpertTotal is { } et ? $"{es2:N0}/{et:N0} slots" : $"{es2:N0} slots";
+        else
+            vramNote = vramFrac is { } ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+        if (e.SpillMib is { } spill) vramNote = Append(vramNote, $"落盘 {spill / 1024.0:F1} GB");
+        if (liveHit is { } hit) vramNote = Append(vramNote, $"命中 {hit:F0} %");
+        SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk
+            ? Append(vramNote, $"峰 {vpk / 1024.0:F1} GB") : vramNote);
+
+        SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
+        SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempFill(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
+        SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
+
+        var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
+        var gpLimit = e.GpuPowerLimitW;
+        SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
+        SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
+            gpLimit is { } lim3 ? LoadFill((gpuPower ?? 0) / lim3 * 100) : Green, T_GPUP, gpuPower, gpLimit);
+        SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
+            Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
+            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
+
+        // ── 9 磁盘 I/O（宽格，读写平级）──
+        double? dr = s.DiskReadMbs ?? e.DiskReadMbs, dw = s.DiskWriteMbs ?? e.DiskWriteMbs;
+        SetValue(T_DISK,
+            dr is { } r && dw is { } w ? $"{r:F1} / {w:F1} MB/s"
+            : dr is { } r2 ? $"{r2:F1} MB/s"
+            : dw is { } w2 ? $"{w2:F1} MB/s" : "—",
+            dr is null && dw is null ? DimBrush : TextBrush);
+        SetBar(T_DISK, null, Green, T_DISK, dr, null);
+        SetNote(T_DISK, dr is not null && dw is not null ? "读 / 写"
+            : dr is not null ? "读" : dw is not null ? "写" : "需管理员");
+
+        // ── 15 模型存活时间 ──
+        var uptime = run is { StartedAt: { } started } && run.State is RunState.Running or RunState.Stopping
+            ? now - started
+            : (TimeSpan?)null;
+        if (uptime is { } up)
+        {
+            SetValue(T_UP, Fmt(up), GreenBrush);
+            SetNote(T_UP, run?.StartedAt is { } st ? $"启动于 {st:HH:mm:ss}" : string.Empty);
+        }
+        else
+        {
+            SetValue(T_UP, "—", DimBrush);
+            SetNote(T_UP, run?.State switch
+            {
+                RunState.Starting => "启动中",
+                RunState.Stopped => "服务已停止",
+                RunState.Failed => "服务启动/运行失败",
+                _ => "服务未运行",
+            });
+        }
+        SetBar(T_UP, null, Green);
+
+        // ── 10/11/12 三路实时读数 ──
+        var tps = logLive.TokSPerSec;
+        var tpsFresh = logLive.TokSFreshness;
+        var tpsAt = logLive.TokSAt;
+        var prefill = logLive.PrefillTokSPerSec;
+        var pfFresh = logLive.PrefillFreshness;
+        var pfAt = logLive.PrefillAt;
+        var pfTok = logLive.PrefillTokens;
+        var ttft = logLive.PrefillMs;
+        var draft = logLive.DraftPct;
+        var draftFresh = logLive.DraftFreshness;
+        var dAcc = logLive.DraftAccepted;
+        var dGen = logLive.DraftGenerated;
+
+        var stale = !_liveSinceOpen || !isLive || tpsFresh != LiveGenParser.Freshness.Live
+                    || now - tpsAt > StaleAfter;
+        var engineTps = isLive && e.State == "generating" ? e.TokSPerSec : null;
+        if (tps is { } t && !stale)
+        {
+            SetValue(T_TPS, $"{t:F1} tok/s", GreenBrush);
+            SetNote(T_TPS, Peak(T_TPS, t) is { } pk ? $"峰 {pk:F1} tok/s" : string.Empty);
+        }
+        else if (engineTps is { } et)
+        {
+            SetValue(T_TPS, $"{et:F1} tok/s", GreenBrush);
+            SetNote(T_TPS, "引擎自报");
+        }
+        else if (tps is { } last)
+        {
+            SetValue(T_TPS, $"{last:F1} tok/s", DimBrush);
+            SetNote(T_TPS, "上次");
+        }
+        else
+        {
+            SetValue(T_TPS, "—", DimBrush);
+            SetNote(T_TPS, isLive ? "还没生成过" : "服务未运行");
+        }
+        // stale 喂 0（时间轴继续走、线落基线），只有「从没读到过」才 null（断线）
+        SetBar(T_TPS, null, Green, T_TPS, tps is { } tv ? (stale ? 0 : tv) : engineTps, null);
+
+        var enginePf = isLive ? e.PrefillTokSPerSec : null;
+        var pfStale = !_liveSinceOpen || !isLive || now - pfAt > StaleAfter;
+        switch (pfFresh)
+        {
+            case LiveGenParser.Freshness.Live:
+                SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : GreenBrush);
+                SetNote(T_PREFILL, pfStale ? (prefill is null ? string.Empty : "上次") : TtftNote(ttft, pfTok, null));
+                break;
+            case LiveGenParser.Freshness.LastRequest:
+                SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", InfoBrush);
+                SetNote(T_PREFILL, TtftNote(ttft, pfTok, "上一请求"));
+                break;
+            default:
+                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : GreenBrush);
+                SetNote(T_PREFILL, enginePf != null ? "引擎自报" : string.Empty);
+                break;
+        }
+        SetBar(T_PREFILL, null, Green, T_PREFILL,
+            prefill is { } pv ? (pfFresh == LiveGenParser.Freshness.Live && !pfStale ? pv : 0) : enginePf, null);
+
+        var dLive = _liveSinceOpen && isLive && draft is > 0;
+        switch (draftFresh)
+        {
+            case LiveGenParser.Freshness.Live:
+                SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—", dLive ? GreenBrush : DimBrush);
+                SetNote(T_DRAFT, !dLive && draft is not null ? "上次" : string.Empty);
+                break;
+            case LiveGenParser.Freshness.LastRequest:
+                SetValue(T_DRAFT, draft is { } d3 ? $"{d3:F1} %" : "—", InfoBrush);
+                SetNote(T_DRAFT, dAcc is { } a && dGen is { } gg ? $"上一请求 · {a}/{gg}" : "上一请求");
+                break;
+            default:
+                SetValue(T_DRAFT, "—", DimBrush);
+                SetNote(T_DRAFT, string.Empty);
+                break;
+        }
+        SetBar(T_DRAFT, isLive && draft is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
+            draft is { } dd2 ? LoadFill(100 - dd2) : Green, T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
+
+        // ── 13 上下文填充 ──
+        var ctxTokens = e.PromptTokens is { } ept && e.Generated is { } eg ? ept + eg : (long?)null;
+        var ctxFrac = ctxTokens is { } ctok && e.MaxContext is > 0 ? ctok / (double)e.MaxContext.Value : (double?)null;
+        SetValue(T_CTX, e.MaxContext is { } mc
+            ? ctxTokens is { } used ? $"{used / 1024.0:F0}K / {mc / 1024.0:F0}K" : $"— / {mc / 1024.0:F0}K"
+            : "—",
+            ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
+        SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
+        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : string.Empty);
+
+        // ── 14 PCIe（宽格）──
+        var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
+        double? prx = s.PcieRxMbs ?? e.PcieRxMbs, ptx = s.PcieTxMbs ?? e.PcieTxMbs;
+        var rate = prx is { } rx ? $"{rx:F1} MB/s" : ptx is { } tx ? $"{tx:F1} MB/s" : null;
+        SetValue(T_PCIE, rate ?? link ?? "—", rate is null && link is null ? DimBrush : TextBrush);
+        SetBar(T_PCIE, null, Green, T_PCIE, prx, null);
+        var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F1} · ↓{rx2:F1} MB/s"
+                : prx is { } rx3 ? $"↓{rx3:F1} MB/s"
+                : ptx is { } tx3 ? $"↑{tx3:F1} MB/s" : string.Empty;
+        SetNote(T_PCIE, Append(dir, link ?? string.Empty));
+
+        // ── 空态归因：没有 /metrics 时，只靠引擎那一路的四格把原因写在读数同一行 ──
+        if (!e.Available && e.Error is null)
+            foreach (var ti in new[] { T_CTX, T_PREFILL, T_DRAFT, T_PCIE })
+                if (Tiles[ti].Value == "—") SetNote(ti, "该引擎无 /metrics");
+
+        // ── 底栏 ──
+        StatusText = s.Error is { } err ? "⚠ " + err
+            : s.Available ? string.Empty
+            : "硬件监控未就绪…";
+        StatusBrush = s.Error != null ? WarnBrush : DimBrush;
+        var hint = s.CpuTempC == null || s.CpuPowerW == null
+            ? " · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"
+            : string.Empty;
+        StatusSubText = (s.GpuName is { } gn ? gn : "未检测到 GPU")
+            + hint
+            + (e.Available ? string.Empty
+                : e.Error is { } ee ? " · " + ee
+                : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
+    }
+
+    // ---------- 瓦片写入助手 ----------
+
+    private void SetValue(int index, string text, IBrush? brush = null)
+    {
+        var tile = Tiles[index];
+        tile.Value = text;
+        tile.ValueBrush = brush ?? TextBrush;
+    }
+
+    private void SetNote(int index, string text) => Tiles[index].Note = text;
+
+    private void SetBar(int index, double? fraction, Color fill,
+        int seriesIndex = -1, double? value = null, double? max = null)
+    {
+        var series = seriesIndex >= 0 ? Feed(seriesIndex, value, max) : null;
+        var tile = Tiles[index];
+        tile.Fraction = fraction;
+        tile.Fill = fill;
+        tile.Series = series;
+    }
+
+    private double? Peak(int index, double? value)
+    {
+        if (value is not { } v) return _peak[index];
+        if (_peak[index] is not { } old || v > old) _peak[index] = v;
+        return _peak[index];
+    }
+
+    private double?[]? Feed(int index, double? value, double? max)
+    {
+        var h = _hist[index];
+        h.Push(value);
+        return h.Series(max);
+    }
+
+    private static IBrush LoadColor(double pct) => pct >= 90 ? RedBrush : pct >= 70 ? WarnBrush : GreenBrush;
+    private static IBrush TempColor(double c) => c >= 85 ? RedBrush : c >= 70 ? WarnBrush : GreenBrush;
+    private static IBrush CtxColor(double pct) => pct >= 95 ? RedBrush : pct >= 85 ? WarnBrush : GreenBrush;
+
+    private static Color LoadFill(double pct) => pct >= 90 ? Red : pct >= 70 ? Warn : Green;
+    private static Color TempFill(double c) => c >= 85 ? Red : c >= 70 ? Warn : Green;
+    private static Color CtxFill(double pct) => pct >= 95 ? Red : pct >= 85 ? Warn : Green;
+
+    private static string Pct(double? v) => v is { } x ? $"{x:F1} %" : "—";
+    private static string Fmt(TimeSpan t) => t.TotalDays >= 1
+        ? $"{(int)t.TotalDays}天 {t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}"
+        : $"{t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}";
+    private static string FmtTtft(double ms) => ms >= 1000 ? $"{ms / 1000:F1} s" : $"{ms:F0} ms";
+    private static string TtftNote(double? ms, long? tokens, string? prefix) =>
+        Append(Append(prefix ?? string.Empty, ms is { } m ? $"首 token {FmtTtft(m)}" : string.Empty),
+               tokens is { } tk ? $"{tk:N0} tok" : string.Empty);
+    private static string Append(string head, string tail) =>
+        head.Length == 0 ? tail : tail.Length == 0 ? head : head + " · " + tail;
+
+    private static void DisposeMetricsAsync(EngineMetrics? engine)
+    {
+        if (engine != null) _ = Task.Run(engine.Dispose);
+    }
+
+    /// <summary>60 点环形历史：归一化到 0..1，null 项原样保留（断线），有效点不足 2 返回 null。</summary>
+    private sealed class History
+    {
+        private readonly double?[] _buf;
+        private int _next;
+        private int _count;
+
+        private History(int capacity) => _buf = new double?[capacity];
+
+        public static History[] Make(int n)
+        {
+            var arr = new History[n];
+            for (var i = 0; i < n; i++) arr[i] = new History(60);
+            return arr;
+        }
+
+        public void Push(double? value)
+        {
+            _buf[_next] = value;
+            _next = (_next + 1) % _buf.Length;
+            if (_count < _buf.Length) _count++;
+        }
+
+        public void Clear()
+        {
+            Array.Clear(_buf, 0, _buf.Length);
+            _next = 0;
+            _count = 0;
+        }
+
+        public double?[]? Series(double? max)
+        {
+            if (_count < 2) return null;
+
+            var raw = new double?[_count];
+            var start = (_next - _count + _buf.Length) % _buf.Length;
+            var valid = 0;
+            var peak = 0.0;
+            for (var i = 0; i < _count; i++)
+            {
+                var v = _buf[(start + i) % _buf.Length];
+                raw[i] = v;
+                if (v is { } d)
+                {
+                    valid++;
+                    if (d > peak) peak = d;
+                }
+            }
+            if (valid < 2) return null;
+
+            var scale = max is { } m && m > 0 ? m : peak > 0 ? peak : 1.0;
+            var result = new double?[_count];
+            for (var i = 0; i < _count; i++)
+                result[i] = raw[i] is { } d2 ? d2 / scale : null;
+            return result;
+        }
+    }
+}

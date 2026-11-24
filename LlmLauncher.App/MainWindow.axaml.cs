@@ -71,6 +71,7 @@ public partial class MainWindow : Window
     {
         var rect = WindowState == WindowState.Normal ? WindowGeometry.Capture(this) : _lastNormalRect;
         if (rect is null) return;
+        // AV-08：只写「主窗」键，且必须用 App 注入的共享 UiState —— 监控窗的「监控窗」键由它自己的 View 写。
         _ui.MainWindow = rect;
         _ui.Save(_vm.AppRoot);
     }

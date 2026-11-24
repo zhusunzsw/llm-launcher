@@ -1,5 +1,0 @@
-<Solution>
-  <Project Path="LlmLauncher.csproj" />
-  <Project Path="../LlmLauncher.Core/LlmLauncher.Core.csproj" />
-  <Project Path="../LlmLauncher.App/LlmLauncher.App.csproj" />
-</Solution>

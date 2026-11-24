@@ -344,7 +344,7 @@
 
 每个工作包完成时必须全部满足：
 
-- `dotnet build LlmLauncher/LlmLauncher.csproj` 为 0 警告 0 错误。
+- `dotnet build LlmLauncher.slnx` 为 0 警告 0 错误。
 - `LlmLauncher.exe --selftest` 退出码 0。
 - 受影响的验收矩阵行通过。
 - `docs/README.md` 的 R1、R3、R5、检查一、检查二通过。

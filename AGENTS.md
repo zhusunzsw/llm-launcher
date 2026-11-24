@@ -4,7 +4,7 @@
 - 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，唯一 NuGet 包 = LibreHardwareMonitorLib）
 - 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
 - **引擎与模型不在仓库内** —— 本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的 `引擎目录` / `模型目录` / `模板目录` 三个绝对路径键指向。仓库只留启动器本身
-- 工程目录：`LlmLauncher/LlmLauncher.csproj`
+- 工程目录：`LlmLauncher.App/LlmLauncher.App.csproj`（exe，AssemblyName=LlmLauncher）、`LlmLauncher.Core/LlmLauncher.Core.csproj`（类库）；solution：`LlmLauncher.slnx`（仓库根）。旧 `LlmLauncher/` WinForms 工程暂留至 AV-09c 删除
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型（**模型卡片条**：格式 / 大小 / 参数档数在点选之前就看得见）→ 读取参数文件（同模型可有多套「参数档」，并可一键切回最近 5 组「引擎 + 模型 + 档」）→ 确认（含端口占用与显存预检）
   → 启动 → 流式日志（可按等级过滤、一键跳下一条错误；日志区顶上常驻**运行指标条**：解码 / prefill / draft 命中，每秒刷新，无实时读数写「—」）→ 停止；
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + 历史趋势折线 + bench-history.csv 历史回归）；
@@ -24,7 +24,7 @@
    - 改代码/文档后执行 `git add` + `git commit`，提交信息说明本次改动内容。
    - 不空提交、不攒多个改动混一个提交；改动可被独立回滚。
 2. **每次改动后必须通过构建与功能验证，交付前确保验证通过**
-   - 交付前 `dotnet build LlmLauncher/LlmLauncher.csproj` 必须 **0 错误 0 警告**（警告已由 `LlmLauncher/Directory.Build.props` 的 `TreatWarningsAsErrors` 升级为错误，构建会直接失败），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
+   - 交付前 `dotnet build LlmLauncher.slnx` 必须 **0 错误 0 警告**（Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`；旧 `LlmLauncher/Directory.Build.props` 随 AV-09c 删除），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
    - 单测工程 `Tests/` **不恢复**（用户要求）。
 3. **文档不复制源码** — 见「文档规则」。
 
@@ -51,7 +51,7 @@
 
 ## 当前状态
 - 既有功能已实现并交付；架构重构已启动，当前进度见 `docs/plan/architecture-refactor.md`。
-- 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
+- 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 架构重构仍有待办工作包，状态以 `docs/plan/architecture-refactor.md` 为准。
 - UI 框架迁移已落方案（`docs/plan/ui-framework-migration.md`）：WinForms → Avalonia 12.1.6 + Arc 1.3.0；尚未实施，方案本身不改运行代码。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。

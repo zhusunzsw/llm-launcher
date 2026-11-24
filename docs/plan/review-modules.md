@@ -32,7 +32,7 @@
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、`Directory.Build.props` | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；`TreatWarningsAsErrors` 在位；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher/LlmLauncher.csproj` |
+| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、`Directory.Build.props` | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；`TreatWarningsAsErrors` 在位；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher.slnx` |
 
 ## 性能与资源怎么评（M7 展开）
 

@@ -127,6 +127,6 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 - 仓库根与引擎 / 模型路径**全 ASCII**（中文路径会让部分引擎读不到模型文件，见 [`AGENTS.md`](../../AGENTS.md)）。
 - 只改了 `config.json`：它不进 git，**没有代码 / 文档改动就不需要 commit**；
   同步了 `config.json.example` 或动了代码，才按 [`AGENTS.md`](../../AGENTS.md) 硬性规定 1 提交。
-- 交付前跑 `dotnet build LlmLauncher/LlmLauncher.csproj`（纯配置改动也跑一次，确认没顺手改坏代码）。
+- 交付前跑 `dotnet build LlmLauncher.slnx`（纯配置改动也跑一次，确认没顺手改坏代码）。
 
 > AI生成

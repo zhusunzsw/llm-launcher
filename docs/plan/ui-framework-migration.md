@@ -263,7 +263,7 @@ AppBuilder.Configure<App>()
 
 | 场景 | 操作 | 预期 |
 |---|---|---|
-| 构建 | `dotnet build` 新 App 与 Core | 0 错误 0 警告（ARCL002 归零） |
+| 构建 | `dotnet build LlmLauncher.slnx`（仓库根，含旧 WinForms 暂留至 AV-09c） | 0 错误 0 警告（ARCL002 归零） |
 | 引擎↔模型 | 逐个切换 7 个引擎并选对应模型 | 格式过滤正确；卡片条格式/大小/档数可见 |
 | 参数预览 | 选模型后改参数档并确认 | 预览命令与执行参数同源 |
 | 启动停止 | 启动 → 停止 → 再启动 | 旧 `RunId` 事件不影响新会话 |

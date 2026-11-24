@@ -5,6 +5,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using TKCode.Arc;
+using TKCode.Arc.Motion;
 
 namespace LlmLauncher;
 
@@ -18,6 +20,12 @@ public partial class App : Application
 
     public override void OnFrameworkInitializationCompleted()
     {
+        // ArcTheme.Manager 在 UseArc 配置完成前访问会抛异常；BuildAvaloniaApp 已注册 Arc，
+        // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
+        var ui = Core.UiState.Load(new Core.ConfigService().AppRoot);
+        var level = Enum.TryParse<ArcMotionLevel>(ui.MotionLevel, out var parsed) ? parsed : ArcMotionLevel.Full;
+        ArcTheme.Apply(t => t.MotionLevel(level));
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desk)
         {
             _desk = desk;

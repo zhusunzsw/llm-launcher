@@ -5,6 +5,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using Avalonia;
+using TKCode.Arc;
+using TKCode.Arc.DesignTokens;
+using TKCode.Arc.Fonts;
 
 namespace LlmLauncher;
 
@@ -43,10 +46,41 @@ static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
+    /// <summary>
+    /// 旧色板 16 色（14 语义名）到 Arc Design token 的映射。多个旧语义塌缩进同一个 token
+    /// 时取基础色（如 Surface/Raise/RaiseLo 共用 Surface，取 Surface 的 #171b22）；
+    /// 未入表的旧色里只有 AccentStrong / Warning 是独立 token，一并落下，
+    /// 其余（CInfo→TextMuted、StopBd→Danger）与表内语义同键，沿用表内值。
+    /// </summary>
+    private static readonly (string Name, string Hex)[] Palette =
+    {
+        (nameof(ArcDesignTokenKind.Background),     "#101318"), // FormBg
+        (nameof(ArcDesignTokenKind.Surface),        "#171b22"), // Surface / Raise / RaiseLo
+        (nameof(ArcDesignTokenKind.SurfaceMuted),   "#12151c"), // Well / RaiseHi
+        (nameof(ArcDesignTokenKind.Border),         "#2a303b"), // BorderC
+        (nameof(ArcDesignTokenKind.BorderStrong),   "#3a4453"), // BorderStrong
+        (nameof(ArcDesignTokenKind.Foreground),     "#d6dbe3"), // TextC
+        (nameof(ArcDesignTokenKind.TextSecondary),  "#8b94a3"), // DimC
+        (nameof(ArcDesignTokenKind.TextMuted),      "#a3adbb"), // BodyC（调研建议：不与 DimC 共用 TextSecondary）
+        (nameof(ArcDesignTokenKind.Success),        "#3fb950"), // GreenC
+        (nameof(ArcDesignTokenKind.Danger),         "#f85149"), // RedC / StopBd
+        (nameof(ArcDesignTokenKind.Accent),         "#238636"), // StartBg
+        (nameof(ArcDesignTokenKind.AccentStrong),   "#2ea043"), // StartBd（未入表旧色建议）
+        (nameof(ArcDesignTokenKind.Warning),        "#d29922"), // CWarn（未入表旧色建议）
+        (nameof(ArcDesignTokenKind.ControlTrack),   "#232a35"), // TrackC
+    };
+
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
                      .UsePlatformDetect()
-                     .WithInterFont();
+                     .WithInterFont()
+                     .WithArcFonts()
+                     .UseArc(a => a.UseArcControls()
+                                   .WithTheme(t =>
+                                   {
+                                       t.Appearance(ArcAppearance.Dark).Accent(ArcAccentPreset.Green);
+                                       foreach (var (name, hex) in Palette) t.Token(name, hex);
+                                   }));
 
     /// <summary>
     /// 显式触发 <see cref="Core.LiveGenParser"/> 的静态构造（自检断言就在那里面），

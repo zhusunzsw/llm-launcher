@@ -4,7 +4,7 @@
         Title="LlmLauncher"
         Width="1000" Height="700"
         WindowDecorations="Full">
-    <TextBlock Text="AV-02 壳就绪"
+    <TextBlock Text="AV-03 Arc 就绪"
                HorizontalAlignment="Center"
                VerticalAlignment="Center" />
 </Window>

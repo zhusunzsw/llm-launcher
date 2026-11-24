@@ -23,6 +23,10 @@ public sealed class UiState
     /// <summary>监控窗是否置顶（常驻看的时候开）。</summary>
     [JsonPropertyName("监控窗置顶")] public bool MonitorTopMost { get; set; }
 
+    /// <summary>Arc 动效级别（Off / Reduced / Full）；读取时无法解析一律回落 Full。
+    /// Arc 不读系统偏好，必须自己持久化。字符串而非枚举：解析失败不阻断启动。</summary>
+    [JsonPropertyName("动效级别")] public string MotionLevel { get; set; } = "Full";
+
     /// <summary>最近用过的「引擎 + 模型 + 参数档」组合，最近一次在最前，最多 5 条。
     /// 只是快捷入口：某条用不了（引擎从 config 拿掉、模型文件删了）就在菜单里置灰，不清理不报错。</summary>
     [JsonPropertyName("最近使用")] public List<Recent> Recents { get; set; } = new();

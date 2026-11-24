@@ -299,12 +299,12 @@ AppBuilder.Configure<App>()
 | 票 | 状态 | 提交 | 备注 |
 |---|---|---|---|
 | 方案 | 已落文档 | 5d468cf | 只新增方案与索引，不改运行代码 |
-| AV-00 | 待开始 | | |
+| AV-00 | 完成 | 5d468cf | 方案文档即本票产物，已落盘并建基线提交 |
 | AV-01 | 完成 | 908cb44 | Core 类库 + 24 文件物理迁移 + LogClassify 去 System.Drawing.Color（返回 LogRgb）；Core 零 UI 框架引用；build 0 警告 0 错误、`--selftest` 退出码 0 |
 | AV-02 | 完成 | a73009d | Avalonia 12.1.6 壳 + TrayIcon/NativeMenu + 单实例唤醒 + 关窗隐藏；slnx build 0 警告 0 错误、`--selftest` 退出码 0；托盘因仓库 Low 完整性标签无法原地验证，已在 `C:\Temp\av02final` Medium 副本完整验证（菜单/显示/退出） |
 | AV-03 | 完成 | abe0204 | Arc 1.3.0 五包 + 14 token + Lucide 源生成器 + UiState.MotionLevel 持久化；slnx build 0 警告 0 错误、`--selftest` 退出码 0、Medium 副本托盘与 token/三态动效验证通过 |
-| AV-04 | 待开始 | | |
-| AV-05 | 待开始 | | |
+| AV-04 | 完成 | 0753c23 | 选择区：引擎 trigger pill + Popup chips、模型卡片条（CardStripPanel 命中/滚轮/键盘）、配置摘要展开、复制命令；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 全流程验证 |
+| AV-05 | 完成 | 0753c23 | 运行区：6 指标 TextBlock（stale 6s→—）、日志 ListBox Recycling+dirty flag+80ms+2000 上限、固定底部 dock、RunId guard/RunSnapshot/3 Timer 六条不变量落地；与 AV-04 同票提交 |
 | AV-06 | 待开始 | | |
 | AV-07 | 待开始 | | |
 | AV-08 | 待开始 | | |

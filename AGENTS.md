@@ -45,6 +45,7 @@
 - [`docs/plan/review-modules.md`](docs/plan/review-modules.md) — 评审模块清单、判据与基线快照
 - [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）
 - [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md) — 架构重构方案（运行会话、启动契约、统一发现、验收矩阵）
+- [`docs/plan/ui-framework-migration.md`](docs/plan/ui-framework-migration.md) — UI 框架迁移方案（WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵 / 控件映射 / AV 工作包）
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
@@ -52,6 +53,7 @@
 - 既有功能已实现并交付；架构重构已启动，当前进度见 `docs/plan/architecture-refactor.md`。
 - 交付判据：`dotnet build LlmLauncher/LlmLauncher.csproj` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 架构重构仍有待办工作包，状态以 `docs/plan/architecture-refactor.md` 为准。
+- UI 框架迁移已落方案（`docs/plan/ui-framework-migration.md`）：WinForms → Avalonia 12.1.6 + Arc 1.3.0；尚未实施，方案本身不改运行代码。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
 

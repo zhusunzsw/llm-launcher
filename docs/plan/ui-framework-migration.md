@@ -1,0 +1,317 @@
+# UI 框架迁移方案：WinForms → Avalonia 12.1.6 + Arc 1.3.0
+
+> 读者：准备把 LlmLauncher 的 UI 从 WinForms 迁到 Avalonia 的人。
+> 覆盖源码：（无对应源码；本页是迁移方案，引用现有实现一律以 `路径/文件.cs:符号名` 指路）
+> 校对：90577c6
+
+## 0. 结论
+
+现有 WinForms UI 共 5 个界面文件、约 4734 行，其中大量是 GDI+ 自绘（`ModelCardStrip`、测速曲线、监控 Bar）。核心层 24 个文件中有 23 个与 UI 完全无关，可原样搬入新工程。因此本次迁移的性质是**换 UI 外壳，不是重写业务逻辑**：Core 基本不动，UI 按控件映射表重做。
+
+用户最初要求 WPF；经调研，本地已缓存的控件库 Arc 是 Avalonia 专用（1.0.0 的 nuspec 精确钉 Avalonia `[12.1.4]`），WPF 无法引用。改用 Avalonia + Arc 后，已于本轮把 Arc 1.0.0 → 1.3.0、Avalonia 12.1.4 → 12.1.6 下载到 NuGet 缓存（仅缓存与仓库外临时工程，未改仓库）。本页是据实的最终方案。
+
+## 1. 决策与边界
+
+### 1.1 已拍板
+
+| 项 | 决定 | 理由 |
+|---|---|---|
+| 框架 | Avalonia 12.1.6 + TKCode.Arc 1.3.0 | Arc 是 Avalonia 控件库；WPF 无法引用 |
+| TFM | `net10.0-windows` | 启动器是 Windows 独占（LHM、托盘、单实例、Win32 验证）；Arc/Avalonia 均有 net10.0 资产，NuGet 自动兼容 |
+| Arc 版本 | 1.3.0，不追 1.3.1 | 1.3.1 发布仅 1 天、强制 Avalonia 12.2.0、文档未跟上；1.3.0 是当前文档基准 |
+| 过渡 WinForms 工程 | AV-09 前保留做 A/B 对照，验收后删除 | 现有视觉验证规则基于 WinForms，逐功能对照降低风险 |
+| Arc.Markdown / Highlighting | 不引用、不注册（包已下载备用） | 日志逐行着色用 `ItemsControl` + `Run`，Markdown 无逐行颜色能力 |
+| NuGet 约束 | 放宽"不新增 NuGet" | 包已在本地缓存；LHM 仍必须钉 0.9.6 |
+
+### 1.2 沿用约束
+
+- 单实例、单引擎进程、参数文件只读、传感器缺失显示 `—`。
+- 用户体验不变：选引擎 → 选模型 → 选参数档 → 确认 → 启动 → 停止；测速窗、监控窗功能不变。
+- 每一步独立 commit；交付前构建 0 错误 0 警告；不恢复 `Tests/`。
+- 文档按 `docs/README.md` 规则维护，不复制源码。
+- `config.json` 只读；环境变量写 `runtime-overrides.json`。
+
+### 1.3 不做
+
+- 不引入 Web 后端、数据库、DI 容器、插件宿主。
+- 不引入 AdvancedCharts / DataGrid / MsBox.Avalonia / Avalonia.Diagnostics。
+- 不改 Core 的运行、发现、测速、监控语义；不借迁移之机重构业务。
+- 不迁移 `docs/history/` 等冻结文档。
+
+## 2. 版本矩阵
+
+### 2.1 依赖
+
+| 包 | 版本 | 说明 |
+|---|---|---|
+| `TKCode.Arc` | `1.3.0` | 主控件包：Dialog / Toast / LineChart / Sparkline / Table / MetricCard / ChartSeries |
+| `TKCode.Arc.Icons.Lucide` | `1.3.0` | 源生成器，编译期注册图标 |
+| `TKCode.Arc.Fonts` | `1.3.0` | 可选，Geist / Geist Mono |
+| `TKCode.Arc.Core` / `.Foundation` | `1.3.0` | 传递依赖；全部 Arc 子包必须同版本 |
+| `Avalonia` / `.Desktop` / `.Fonts.Inter` / `.HarfBuzz` / `.Themes.Fluent` | `12.1.6` | Arc 1.3.0 依赖范围 `[12.1.6, 13.0.0)`，不得混入 12.2.0 |
+| `TKCode.Arc.StreamMark` / `.TextMate` | `1.3.0`（传递） | 旧的 `TKCode.StreamMark.*` 0.1.1 不能共存，不显式引用 |
+| `LibreHardwareMonitorLib` | `0.9.6` | 0.9.5 打不开 PawnIO 2.x；0.9.7 仅有预览版 |
+
+### 2.2 不引用与不共存
+
+- `TKCode.Arc.AdvancedCharts`：本地仅 1.0.0，`RealtimeStream` / `RaceBarChart` / `DataGrid` 都在其中；本方案不用。
+- `Avalonia.Controls.DataGrid`：落后于核心（12.1.2），且 `Table` 已满足只读 13 列表。
+- `MsBox.Avalonia`：无稳定版（仅 `3.0.0-rc2`）；对话框用 Arc `Dialog`。
+- `Avalonia.Diagnostics`：无 12.x。
+- `TKCode.StreamMark.*` 0.1.1：1.3.0 起更名为 `TKCode.Arc.StreamMark*`，两套类型相同不能共存。
+
+### 2.3 版本核实方法
+
+API 一律以**本地** `C:\Users\Zhang\.nuget\packages\<pkg>\1.3.0\lib\net10.0\*.xml` 与程序集反射为准。官网 `docs.tkcode.si` 的 `.api.md` 页面漏列了 `DialogAction` 等成员，不能作为否定依据；本地 XML + 反射确认 1.0.0 → 1.3.0 对方案涉及的全部控件**零破坏性变更**，只有新增成员。
+
+## 3. 目标结构
+
+| 工程 | 职责 | 生命周期 |
+|---|---|---|
+| `LlmLauncher.Core/` | 23 个 UI 无关文件原样搬入，约 4998 行 | 类库，不引用任何 UI 框架 |
+| `LlmLauncher.App/` | Avalonia + Arc 的新 UI（exe） | 最终交付 |
+| `LlmLauncher.WinForms/` | 旧 UI 原样保留 | AV-09 A/B 对照后删除 |
+
+`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:Classify` 与 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ColorFor` 是唯一 UI 耦合点（用 `System.Drawing.Color`）；迁移时改为返回自有颜色枚举或 RGB 字符串，`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ClassifyLevel` 与 `EngineLogLevel` 枚举保持纯逻辑。
+
+### 3.1 入口与生命周期
+
+- `LlmLauncher/Program.cs:Main` 保留 `[STAThread]` 且**非 async**；async 会丢 STA，导致剪贴板抛 `0x800401F0`。
+- 单实例 `Mutex` + `EventWaitHandle` 的检查留在 `Program.Main`，在 `StartWithClassicDesktopLifetime` 之前。
+- 托盘唤醒的 watcher 线程必须在 `App.OnFrameworkInitializationCompleted` 之后启动，否则 Dispatcher 未起会抛 `PlatformNotSupportedException`。
+- UI 线程调度用 `Dispatcher.UIThread.Post/Invoke/InvokeAsync`；`Post` 不校验窗口关闭，需保留关闭 guard 并吞 `ObjectDisposedException`。
+- Avalonia 默认 per-monitor DPI aware，删除现有 `Px()` 手算，不放冲突的 app.manifest。
+
+## 4. 全局注册
+
+以下为**接口草图，非源码副本**，仅说明调用形态；实际签名以本地 1.3.0 XML 为准。
+
+```
+AppBuilder.Configure<App>()
+    .UsePlatformDetect()
+    .WithInterFont()
+    .WithArcFonts()
+    .UseArc(arc => arc
+        .UseArcControls()
+        .WithTheme(t => t.Appearance(ArcAppearance.Dark)
+                         .Accent(ArcAccentPreset.Green)))
+```
+
+- `UseArcControls()` 依赖 `UseArcCore()`；`UseArc()` 不要求 partial Application hook。
+- `ArcDesignTokenKind` 在命名空间 `TKCode.Arc.DesignTokens`，1.3.0 有 177 个成员。16 色调色板沿用 `docs/ui/main-form.md`，映射关系：
+
+| 现有语义 | Arc token | 现有语义 | Arc token |
+|---|---|---|---|
+| FormBg | `Background` | GreenC | `Success` |
+| Surface | `Surface` | RedC | `Danger` |
+| Well | `SurfaceMuted` | StartBg | `Accent` |
+| BorderC | `Border` | BodyC | `TextSecondary` |
+| BorderStrong | `BorderStrong` | Raise / RaiseHi | `Surface` / `SurfaceMuted` |
+| TextC | `Foreground` | TrackC | `ControlTrack` |
+| DimC | `TextSecondary` | — | — |
+
+- `ArcAppearance`：`Light` / `Dark` / `System`；`ArcAccentPreset`：八值（Neutral…Rose）。
+- 图标：`LucideIcon Kind="Play" Size="20"`。绑定 `Kind` 必须在 csproj 写 `<LucideIcon Include="Play;Pause;..." />`，否则 ARCL002 警告在 `TreatWarningsAsErrors` 下直接构建失败。不存在 `UseArcIcons` 方法。
+- 运动：Arc 不读系统偏好，需自行持久化 `ArcMotionLevel`（`Off` / `Reduced` / `Full`）到 `ui-state.json`。
+
+## 5. UI 契约映射
+
+### 5.1 必须保住的不变量
+
+- "预览=执行"：`LlmLauncher/1.窗体界面/MainForm.cs:ReloadParam` 在选模型与启动前各调一次，确认框显示的命令必须与 `ProcessStartInfo.ArgumentList` 同源。
+- `RunId` 跨代隔离：旧会话的日志、退出、测速、监控回调必须丢弃。
+- 运行态定格：测速口径在启动那一刻快照；运行中改选不得把另一个模型名写进仍在跑的进程那几行。
+- 日志缓冲 2000 行上限、每次裁 200；指标 stale 6 秒显示 `—`。
+- 传感器读不到一律 `null`，绝不用 0 顶替；CPU 温度/功耗额外 `>0` 守卫。
+- LHM `Ring0` 是进程级共享：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs:Update` 所在探针 `Computer` 只开一次、进程内复用、**绝不 `Close()`**。
+
+### 5.2 主窗
+
+现有布局见 `docs/ui/main-form.md`。映射：
+
+| 现有 | 目标 | 要点 |
+|---|---|---|
+| 四区 Panel + Dock | `Grid` 四行 + `Border` | 130 / 212 / Fill / 56 DIP；删 `Px()` |
+| `LlmLauncher/1.窗体界面/MainForm.cs:ModelCardStrip` | `ItemsControl` + `DataTemplate` + 轻量自绘 `Panel` | Arc 无卡片条；格式/大小/参数档由模板显示，命中测试与滚轮保留自绘 |
+| `ThemedButton` | `arc:Button Variant="Primary/Secondary/Danger"` | `ButtonVariant` 五值 |
+| 日志区 | `ItemsControl` + `TextBlock/Run` | 逐行着色；dirty flag + 游标批量刷新沿用 |
+| 指标条 | `TextBlock` + `MetricCard` | `MetricCard.Label/Value/Change/Sparkline` |
+| 参数档 | `ComboBox` | 绑定 `CatalogSnapshot` 的 presets |
+| Ctrl+F / F3 | `KeyBindings` + 搜索框 | 沿用 `docs/ui/main-form.md` 的查找约定 |
+| `LlmLauncher/1.窗体界面/MainForm.cs:SetupTray` | App.axaml `TrayIcon` + `NativeMenu` | `TrayIcon.Icons` 是 `Application` 附加属性（`TrayIcon.SetIcons`） |
+| `LlmLauncher/1.窗体界面/MainForm.cs:ShowBalloon` | `WindowNotificationManager` | Avalonia 无托盘气泡 API |
+
+### 5.3 测速窗
+
+现有布局见 `docs/ui/aux-forms.md`。映射：
+
+| 现有 | 目标 | 要点 |
+|---|---|---|
+| 13 列 DataGridView | `arc:Table` + `DataTableColumn` | 无 `SelectedItem`，只有 `SelectedItems`（双向）；`EmptyMessage` 内建 |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:OnCurvePaint` | `arc:LineChart` + `ChartSeries` | X 只接受 string/DateTime/DateTimeOffset/DateOnly → `AtTok` 转 `"50 tok"` 分类标签；均值用第二条 `ChartSeries IsDashed="True"` |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:PaintTrend` | `arc:LineChart` | 历史趋势；`EmptyLabel` 内建 |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:UpdateLevelEnable` | 命令 + 三级按钮 | 快测/标准测/全面测 |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:InvalidateRun` | RunId 失效处理 | 新会话到来立即取消 readiness 与 runner |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:CloseForRecreate` | 窗口重建 | 沿用 |
+
+### 5.4 监控窗
+
+| 现有 | 目标 | 要点 |
+|---|---|---|
+| 16 瓦片 | `Grid` + `Border` + `TextBlock` | 沿用 `docs/ui/aux-forms.md` 的瓦片清单 |
+| 自绘 Bar（fraction 背景 + 60 点折线） | **保留自绘** | `Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，与 `double?[]` 的 null=断线语义冲突 → VM 预分段或保留自绘 |
+| `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` | `DispatcherTimer` 1 秒 | 三路数据：SystemSampler + LiveGenParser + EngineMetrics + uptime |
+| 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 沿用 `ui-state.json` 持久化 |
+
+### 5.5 通用能力
+
+| 现有 | 目标 | 要点 |
+|---|---|---|
+| TaskDialog 三按钮 | `Dialog.ShowAsync(owner, title, content, description, DialogAction[])` | `DialogAction` 是 sealed record `(Label, Result, Variant)`，本地 1.3.0 确认存在 |
+| MessageBox | `Dialog.ConfirmAsync` / `Toast.Show` | — |
+| SaveFileDialog | `TopLevel.StorageProvider.SaveFilePickerAsync` | `TryGetLocalPath` 是 `IStorageItem` 扩展，在 `StorageProviderExtensions` |
+| 剪贴板 | `TopLevel.Clipboard.SetTextAsync` | 命名空间 `Avalonia.Input.Platform` |
+| 窗口边框 | `WindowDecorations` | `SystemDecorations` 仍存在但 `[Obsolete]`，不用 |
+| 屏幕 | `Screens.All` | 元素类型是 `Avalonia.Platform.Screen`（非 `Avalonia.Controls.Screen`）；`WorkingArea` 是物理像素 |
+| 环境变量编辑 | `arc:Dialog` + `TextBox` | 解析沿用 `LlmLauncher/1.窗体界面/EnvDialog.cs:Parse`；写盘仍在 `LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` → `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv` |
+
+## 6. 工作包
+
+每票独立 commit，完成判据必须全部满足才进入下一票。
+
+### AV-00 基线与文档
+
+目标：本方案文档与 `docs/README.md` 索引落地，不改运行代码。
+完成判据：文档防漂检查一、检查二通过；工作树干净。
+
+### AV-01 抽 Core
+
+目标：`LlmLauncher.Core/` 纳入 23 个 UI 无关文件；`LogClassify.cs` 去 `System.Drawing.Color`。
+要点：Core 不引用 Avalonia / WinForms / `System.Windows.Forms`；`--selftest` 入口暂时仍由旧 exe 承载。
+完成判据：Core 构建 0 警告 0 错误；`LlmLauncher/Program.cs:RunSelfTest` 全部通过；旧 exe 行为不变。
+
+### AV-02 壳与托盘
+
+目标：`LlmLauncher.App/` 的 `App.axaml` / `Program.cs` 骨架、`TrayIcon` + `NativeMenu`、单实例与唤醒。
+要点：`Program.Main` 的 STA/非 async/单实例顺序；watcher 在 `OnFrameworkInitializationCompleted` 后；用 `WindowDecorations`。
+完成判据：双击启动、托盘图标与菜单可用；第二实例静默退出并唤醒第一实例；无 `PlatformNotSupportedException`。
+
+### AV-03 基础设施
+
+目标：`UseArc` 注册、16 token、字体、`LucideIcon Include`、主题持久化。
+要点：按 §4 接口草图；`ArcMotionLevel` 写 `ui-state.json`；ARCL002 归零。
+完成判据：`dotnet build` 0 错误 0 警告；16 色视觉对照通过。
+
+### AV-04 选择区
+
+目标：引擎/模型/参数档选择 + 模型卡片条 + 参数档预览。
+要点：`LlmLauncher/1.窗体界面/MainForm.cs:ReloadParam` 语义原样迁移；`CatalogSnapshot` 后台发现与诊断沿用。
+完成判据：§5.1 "预览=执行"不变量通过；格式/大小/参数档在点选前可见；旧列表在刷新期间可用。
+
+### AV-05 运行区
+
+目标：确认、启动、停止、日志、指标、Ctrl+F/F3、托盘状态。
+要点：80ms / 1s / 1.2s Timer → `DispatcherTimer`；日志 dirty flag + 2000 行上限；`RunId` 隔离；`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Stop` 失败语义不变。
+完成判据：启动/停止/快速重启/旧事件迟到/高速日志/停止失败六行验收矩阵通过。
+
+### AV-06 收尾
+
+目标：对话框、Toast、剪贴板、StorageProvider、托盘通知、窗口几何持久化。
+要点：`DialogAction` 三按钮；无 MessageBox；`WindowNotificationManager` 替气泡。
+完成判据：确认/错误/提示三类交互逐项通过；环境变量编辑后 `config.json` 字节不变。
+
+### AV-07 测速窗
+
+目标：三级矩阵、13 列 `Table`、速度曲线、趋势、bench-history.csv。
+要点：`LlmLauncher/1.窗体界面/BenchForm.cs:InvalidateRun` 的 RunId 失效；`ChartSeries.Values` 缺值按 0 的语义必须在 VM 里处理。
+完成判据：跑完快测/标准测/全面测各一次；CSV 20 列与运行指纹不变；运行中重启引擎后旧窗失效。
+
+### AV-08 监控窗
+
+目标：16 瓦片、自绘 Bar、三路数据、1 秒刷新、几何持久化。
+要点：传感器 `null` 不写 0；LHM 探针 `Computer` 绝不 `Close()`；`double?[]` 断线语义。
+完成判据：监控窗开着点启动后面板不整排变 `—`；断线瓦片显示 `—` 而非 0。
+
+### AV-09 切换
+
+目标：新 App 成为默认入口，旧 WinForms exe 做 A/B 对照后删除。
+要点：逐功能对照 `docs/ui/main-form.md`、`docs/ui/aux-forms.md`；`PrintWindow(hwnd, hdc, 2)` 截图 + 读控件真实文本，不用 `Control.DrawToBitmap`。
+完成判据：全部验收矩阵行通过；旧工程删除；`AGENTS.md`、`docs/architecture.md`、`docs/ui/*` 同步更新。
+
+### AV-10 视觉与文档收尾
+
+目标：16 色、间距、DPI 缩放、暗色模式最终校准；文档同步。
+完成判据：文档防漂检查全通过；构建 0 错误 0 警告；无遗留临时工程引用。
+
+## 7. 实施顺序与提交节奏
+
+固定顺序：AV-00 → AV-01 → AV-02 → AV-03 → AV-04 → AV-05 → AV-06 → AV-07 → AV-08 → AV-09 → AV-10。
+
+- 每票一个 commit，不空提交、不混多个改动。
+- 每票交付前：`dotnet build` 0 错误 0 警告 + 功能验证 + 文档防漂检查。
+- Core 抽取（AV-01）不得与 UI 实现混在同一提交；新 UI 与旧 UI 长期并行的窗口仅限 AV-02 到 AV-09。
+- 任一票失败时回滚该票，不得带着半成品进入下一票。
+
+## 8. 验收矩阵
+
+沿用 `docs/plan/architecture-refactor.md:§5` 的 22 行判据，并新增迁移专项：
+
+| 场景 | 操作 | 预期 |
+|---|---|---|
+| 构建 | `dotnet build` 新 App 与 Core | 0 错误 0 警告（ARCL002 归零） |
+| 引擎↔模型 | 逐个切换 7 个引擎并选对应模型 | 格式过滤正确；卡片条格式/大小/档数可见 |
+| 参数预览 | 选模型后改参数档并确认 | 预览命令与执行参数同源 |
+| 启动停止 | 启动 → 停止 → 再启动 | 旧 `RunId` 事件不影响新会话 |
+| 托盘 | 点关闭后从托盘唤醒 | 单实例、菜单可用、无异常 |
+| 剪贴板 | 复制日志行 | 无 `0x800401F0` |
+| 文件保存 | 导出测速历史 | StorageProvider 返回本地路径正确 |
+| 视觉对照 | `PrintWindow` 截图对比旧 UI | 16 色、布局、DIP 缩放一致 |
+| 监控共存 | 监控窗开着点启动 | LHM 面板不整排变 `—` |
+| 断线语义 | 引擎无实时读数 | 监控显示 `—`，不是 0 |
+| 测速跨代 | 跑测速后重启引擎 | 旧窗立即失效，不写旧端点 |
+| 环境变量 | 修改并重启 | `config.json` 不变，`runtime-overrides.json` 生效 |
+
+## 9. 风险与对策
+
+| 风险 | 对策 |
+|---|---|
+| LHM `Ring0` 进程级共享，`Computer.Close()` 是毒药 | 探针 `Computer` 只开一次、进程内复用、绝不 `Close()` |
+| 核心事件在后台线程 | `Dispatcher.UIThread.Post` + 关闭 guard + 吞 `ObjectDisposedException` |
+| `DialogAction` 官网未列 | 以本地 1.3.0 XML / 反射为准，已确认存在 |
+| `ChartSeries.Values` 缺值按 0 | VM 预分段或保留自绘，不直接绑 `double?[]` |
+| `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
+| `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定 |
+| `TrayIcon` 无气泡 API | `WindowNotificationManager` |
+| `TryGetLocalPath` 不在 `IStorageFile` 上 | 用 `StorageProviderExtensions.TryGetLocalPath(IStorageItem)` |
+| `SystemDecorations` 过时 | 用 `WindowDecorations` |
+| 图标绑定 `Kind` 静默空白 | csproj 写 `<LucideIcon Include>`，ARCL002 升级为错误 |
+| Arc/Avalonia 范围钉允许未来 12.2.0 | 全局统一版本，升级时整体更新并重跑验收矩阵 |
+
+## 10. 状态
+
+| 票 | 状态 | 提交 | 备注 |
+|---|---|---|---|
+| 方案 | 已落文档 | 本提交 | 只新增方案与索引，不改运行代码 |
+| AV-00 | 待开始 | | |
+| AV-01 | 待开始 | | |
+| AV-02 | 待开始 | | |
+| AV-03 | 待开始 | | |
+| AV-04 | 待开始 | | |
+| AV-05 | 待开始 | | |
+| AV-06 | 待开始 | | |
+| AV-07 | 待开始 | | |
+| AV-08 | 待开始 | | |
+| AV-09 | 待开始 | | |
+| AV-10 | 待开始 | | |
+
+## 相关
+
+- 架构现状与边界 → [`../architecture.md`](../architecture.md)
+- 已完成的架构重构方案（本迁移的前置基线）→ [`architecture-refactor.md`](architecture-refactor.md)
+- 主窗 UI 契约 → [`../ui/main-form.md`](../ui/main-form.md)
+- 附属窗 UI 契约 → [`../ui/aux-forms.md`](../ui/aux-forms.md)
+- 硬件采样与已知坑 → [`../modules/monitor.md`](../modules/monitor.md)
+- 测速基准 → [`../modules/bench.md`](../modules/bench.md)
+- 文档规则 → [`../README.md`](../README.md)
+
+> AI生成

@@ -114,9 +114,16 @@ UR-04 已实施为 Arc 操作台：
 ## 4. `EnvDialog` —— 环境变量编辑器
 
 **模态对话框**：`LlmLauncher.App/Dialogs/EnvDialog.axaml` 用 **`arc:Dialog`**（不是独立 `Window`，
-常驻主窗视觉树、未打开时不占空间），`Width=620` `Height=460`，`Dialog.Actions` 两个
+常驻主窗视觉树、未打开时不占空间），`Width=620` `Height=500`，`Dialog.Actions` 两个
 `arc:Button`：`取消`（`Variant=Ghost`、`arc:Dialog.Result="cancel"`）与
-`保存`（`Variant=Primary`、`arc:Dialog.Result="save"`）。编辑框是多行 `TextBox`（`AcceptsReturn=True`、等宽字体）。
+`保存`（`Variant=Primary`、`arc:Dialog.Result="save"`）。编辑框是 Arc `Textarea`，保留多行、等宽、自动滚动与标签说明。
+
+UR-06 已实施：
+
+- 顶部说明、`Textarea`、内联 `Alert` 同一层级；解析失败不关闭对话框，并把输入框标为 invalid。
+- 取消 / Esc / 遮罩仍返回 `null`；保存返回完整字典；`config.json` 仍只读。
+- 启动确认框用可滚动 Arc `Textarea` 显示完整命令，并保留显存预检 `Alert`；端口占用仍以 Warning `Alert` 呈现。
+- 确认框取消动作是 Secondary，普通确认是 Primary，危险确认是 Danger。
 
 | 项 | 规格 |
 |---|---|

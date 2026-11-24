@@ -309,7 +309,7 @@ AppBuilder.Configure<App>()
 | AV-06 | 完成 | e85dc48 | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
 | AV-07 | 完成 | 0511284 | Arc Table 13 列 + LineChart 双序列 + 三级档位真实文案；CSV/指纹/RunId 失效转发 Core；Medium 副本 PrintWindow+UIA 验证（真实基准因无可用引擎未跑，UI 由注入数据驱动） |
 | AV-08 | 完成 | 3dfd927 | 16 瓦片 4 列几何 + 磁盘/PCIe 宽格、自绘 `MetricBar` 保留 null 断线、三路数据 + 1s Timer、`WindowGeometry` 几何持久化（监控窗键）、LHM 毒药防护；slnx build 0 错误 0 警告、`--selftest` 退出码 0，Medium 副本 GUI 验收通过 |
-| AV-09 | 待开始 | | |
+| AV-09 | 完成 | 8078752 / 88a720d | A/B 取证（C:\Temp\av09ab，两版 PrintWindow+UIA 全项、16 色板一致）→ slnx 迁根 → 删旧 WinForms 工程 + 配置迁 AppRoot；build 0/0、selftest 0、Medium 副本配置存在/缺失/ui-state 恢复验证 |
 | AV-10 | 待开始 | | |
 
 ## 相关

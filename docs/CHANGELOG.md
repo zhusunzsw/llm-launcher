@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-24 — AV-09 A/B 切换：Avalonia 成为唯一 UI（8078752 / 88a720d）
+
+- **A/B 取证**：物理删旧 exe 前，在 `C:\Temp\av09ab` 用 `PrintWindow(hwnd,hdc,2)` + UIAutomation 对照两版启动页/测速/监控/托盘/EnvDialog/关窗/缺配置诊断/复制命令/通知回显/颜色采样；16 色板一致，差异只在信息架构与控件形态。证据含 `old-start.png`、`app-start.png`、`app-bench.png`、`app-monitor.png`、`app-colors.txt`、`app-tray-states.png` 等（均在仓库外）。测速曲线因无真实引擎仅取到空态与序列声明，未伪造数据点。
+- **工程切换**：slnx 迁仓库根 `LlmLauncher.slnx`；删旧 `LlmLauncher/` WinForms 工程（含 `Directory.Build.props`）；`config.json.example` 移至 `LlmLauncher.App/`；真配置 / `ui-state.json` / `bench-history.csv` / `logs/` 迁新 AppRoot；`.gitignore` 同步。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 错误 0 警告；`--selftest` 退出码 0；Medium 副本启动 UIA 读回 `EngineTrigger=Basalt 0.5.5`（配置存在 + ui-state 恢复），缺配置诊断与 `runtime-overrides.json` 兼容沿用既有证据。
+
 ## 2026-11-23 — AR-07 参数模式防线（67fb364）
 
 - **命令构建**：`LaunchPlanBuilder` 直接按 `Positional/Flag/ConfigFile` 生成模型参数；显式 positional 即使配置了 flag 也不会误加，config 模式忽略任何外部 `.txt` 参数。

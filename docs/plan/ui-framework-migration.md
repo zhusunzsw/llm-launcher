@@ -305,7 +305,7 @@ AppBuilder.Configure<App>()
 | AV-03 | 完成 | abe0204 | Arc 1.3.0 五包 + 14 token + Lucide 源生成器 + UiState.MotionLevel 持久化；slnx build 0 警告 0 错误、`--selftest` 退出码 0、Medium 副本托盘与 token/三态动效验证通过 |
 | AV-04 | 完成 | 0753c23 | 选择区：引擎 trigger pill + Popup chips、模型卡片条（CardStripPanel 命中/滚轮/键盘）、配置摘要展开、复制命令；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 全流程验证 |
 | AV-05 | 完成 | 0753c23 | 运行区：6 指标 TextBlock（stale 6s→—）、日志 ListBox Recycling+dirty flag+80ms+2000 上限、固定底部 dock、RunId guard/RunSnapshot/3 Timer 六条不变量落地；与 AV-04 同票提交 |
-| AV-06 | 完成 | （待主代理提交） | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
+| AV-06 | 完成 | e85dc48 | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
 | AV-07 | 待开始 | | |
 | AV-08 | 待开始 | | |
 | AV-09 | 待开始 | | |

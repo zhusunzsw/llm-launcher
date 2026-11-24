@@ -72,14 +72,16 @@ API 一律以**本地** `C:\Users\Zhang\.nuget\packages\<pkg>\1.3.0\lib\net10.0\
 | `LlmLauncher.App/` | Avalonia + Arc 的新 UI（exe） | 最终交付 |
 | `LlmLauncher.WinForms/` | 旧 UI 原样保留 | AV-09 A/B 对照后删除 |
 
-`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:Classify` 与 `LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ColorFor` 是唯一 UI 耦合点（用 `System.Drawing.Color`）；迁移时改为返回自有颜色枚举或 RGB 字符串，`LlmLauncher/3.功能实现/3.启动与日志/LogClassify.cs:ClassifyLevel` 与 `EngineLogLevel` 枚举保持纯逻辑。
+`LlmLauncher.Core/Launch/LogClassify.cs:Classify` 与 `LlmLauncher.Core/Launch/LogClassify.cs:ColorFor` 是唯一 UI 耦合点（用 `System.Drawing.Color`）；迁移时改为返回自有颜色枚举或 RGB 字符串，`LlmLauncher.Core/Launch/LogClassify.cs:ClassifyLevel` 与 `EngineLogLevel` 枚举保持纯逻辑。（AV-01 已完成：改为 `LogRgb(R,G,B)` + `ToHtml()`，RGB 值不变。）
+
+新建的 `LlmLauncher.App` 与 `LlmLauncher.Core` 都在 `LlmLauncher/` 目录之外，**不继承** `LlmLauncher\Directory.Build.props`；必须在自身 csproj 显式写 `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` 以及 `Nullable` / `ImplicitUsings` / `PlatformTarget`，否则图标生成器的 ARCL002 等警告不会升级为错误。
 
 ### 3.1 入口与生命周期
 
 - `LlmLauncher/Program.cs:Main` 保留 `[STAThread]` 且**非 async**；async 会丢 STA，导致剪贴板抛 `0x800401F0`。
 - 单实例 `Mutex` + `EventWaitHandle` 的检查留在 `Program.Main`，在 `StartWithClassicDesktopLifetime` 之前。
 - 托盘唤醒的 watcher 线程必须在 `App.OnFrameworkInitializationCompleted` 之后启动，否则 Dispatcher 未起会抛 `PlatformNotSupportedException`。
-- UI 线程调度用 `Dispatcher.UIThread.Post/Invoke/InvokeAsync`；`Post` 不校验窗口关闭，需保留关闭 guard 并吞 `ObjectDisposedException`。
+- UI 线程调度用 `Dispatcher.UIThread.Post/Invoke/InvokeAsync`；`Post` 不校验窗口关闭，需保留关闭 guard（窗口 `Closing` 时置 `_closing`）并吞 `ObjectDisposedException` / `InvalidOperationException`。watcher 虽在 `OnFrameworkInitializationCompleted` 之后启动，这两个 guard 仍不可省。
 - Avalonia 默认 per-monitor DPI aware，删除现有 `Px()` 手算，不放冲突的 app.manifest。
 
 ## 4. 全局注册
@@ -97,8 +99,9 @@ AppBuilder.Configure<App>()
                          .Accent(ArcAccentPreset.Green)))
 ```
 
-- `UseArcControls()` 依赖 `UseArcCore()`；`UseArc()` 不要求 partial Application hook。
-- `ArcDesignTokenKind` 在命名空间 `TKCode.Arc.DesignTokens`，1.3.0 有 177 个成员。16 色调色板沿用 `docs/ui/main-form.md`，映射关系：
+- `UseArcControls()` 依赖 `UseArcCore()`；`UseArc()` 不要求 partial Application hook。`WithInterFont()` 必须在 `WithArcFonts()` 之前。
+- `Accent(ArcAccentPreset.Green)` 是扩展方法，本地 1.3.0 反射确认存在；`ArcAccentPreset` 八值（Neutral/Violet/Blue/Green/Amber/Orange/Coral/Rose）。`ArcTheme.Apply` 只能在 `UseArc` 配置完成之后调用（`ArcTheme.Manager` 在 `UseArc` 前抛异常），故动效级别应用放在 `OnFrameworkInitializationCompleted`。
+- `ArcDesignTokenKind` 在命名空间 `TKCode.Arc.DesignTokens`，1.3.0 有 177 个成员。所谓「16 色」实为 14 个语义名、11 个 distinct token；调色板沿用 `docs/ui/main-form.md`，映射关系：
 
 | 现有语义 | Arc token | 现有语义 | Arc token |
 |---|---|---|---|
@@ -110,8 +113,10 @@ AppBuilder.Configure<App>()
 | TextC | `Foreground` | TrackC | `ControlTrack` |
 | DimC | `TextSecondary` | — | — |
 
+未入表的旧色建议：`StartBd #2ea043 → AccentStrong`、`CWarn #d29922 → Warning`、`CInfo #9aa4b2 → TextMuted`、`RaiseLo #171b22 → Surface`、`StopBd #96423a → Danger`。`DimC` 与 `BodyC` 共用 `TextSecondary` 会压平文字层次，建议 `BodyC → TextMuted` 或保留本地 brush。
+
 - `ArcAppearance`：`Light` / `Dark` / `System`；`ArcAccentPreset`：八值（Neutral…Rose）。
-- 图标：`LucideIcon Kind="Play" Size="20"`。绑定 `Kind` 必须在 csproj 写 `<LucideIcon Include="Play;Pause;..." />`，否则 ARCL002 警告在 `TreatWarningsAsErrors` 下直接构建失败。不存在 `UseArcIcons` 方法。
+- 图标：`LucideIcon Kind="Play" Size="20"`（XAML 命名空间 `using:TKCode.Arc.Icons.Lucide`）。绑定 `Kind` 必须在 csproj 写 `<LucideIcon Include="Play;Pause;..." />`，否则 ARCL002 警告在 `TreatWarningsAsErrors` 下直接构建失败。不存在 `UseArcIcons` 方法。反射确认的枚举名：停止用 `SquareStop`（无 `Stop`），警告用 `TriangleAlert`（无 `Alert`）。
 - 运动：Arc 不读系统偏好，需自行持久化 `ArcMotionLevel`（`Off` / `Reduced` / `Full`）到 `ui-state.json`。
 
 ## 5. UI 契约映射
@@ -123,7 +128,7 @@ AppBuilder.Configure<App>()
 - 运行态定格：测速口径在启动那一刻快照；运行中改选不得把另一个模型名写进仍在跑的进程那几行。
 - 日志缓冲 2000 行上限、每次裁 200；指标 stale 6 秒显示 `—`。
 - 传感器读不到一律 `null`，绝不用 0 顶替；CPU 温度/功耗额外 `>0` 守卫。
-- LHM `Ring0` 是进程级共享：`LlmLauncher/3.功能实现/5.性能监控/SystemSampler.cs:Update` 所在探针 `Computer` 只开一次、进程内复用、**绝不 `Close()`**。
+- LHM `Ring0` 是进程级共享：`LlmLauncher.Core/Monitor/SystemSampler.cs:Update` 所在探针 `Computer` 只开一次、进程内复用、**绝不 `Close()`**。
 
 ### 5.2 主窗
 
@@ -131,11 +136,11 @@ AppBuilder.Configure<App>()
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| 四区 Panel + Dock | `Grid` 四行 + `Border` | 130 / 212 / Fill / 56 DIP；删 `Px()` |
+| 四区 Panel + Dock | `Grid` 行为分区 + `Border` | 引擎/配置摘要/指标/日志/固定 dock/状态栏用 `Auto`+`*`，不硬编码 130/212/56（HTML 原型已减密）；删 `Px()` |
 | `LlmLauncher/1.窗体界面/MainForm.cs:ModelCardStrip` | `ItemsControl` + `DataTemplate` + 轻量自绘 `Panel` | Arc 无卡片条；格式/大小/参数档由模板显示，命中测试与滚轮保留自绘 |
 | `ThemedButton` | `arc:Button Variant="Primary/Secondary/Danger"` | `ButtonVariant` 五值 |
 | 日志区 | `ItemsControl` + `TextBlock/Run` | 逐行着色；dirty flag + 游标批量刷新沿用 |
-| 指标条 | `TextBlock` + `MetricCard` | `MetricCard.Label/Value/Change/Sparkline` |
+| 指标条 | `TextBlock` + `Run` | `MetricCard.Value` 是 `System.Double`，无法表达 stale `"—"`；6 项指标一律用 `TextBlock` 承载字符串值 |
 | 参数档 | `ComboBox` | 绑定 `CatalogSnapshot` 的 presets |
 | Ctrl+F / F3 | `KeyBindings` + 搜索框 | 沿用 `docs/ui/main-form.md` 的查找约定 |
 | `LlmLauncher/1.窗体界面/MainForm.cs:SetupTray` | App.axaml `TrayIcon` + `NativeMenu` | `TrayIcon.Icons` 是 `Application` 附加属性（`TrayIcon.SetIcons`） |
@@ -147,19 +152,19 @@ AppBuilder.Configure<App>()
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| 13 列 DataGridView | `arc:Table` + `DataTableColumn` | 无 `SelectedItem`，只有 `SelectedItems`（双向）；`EmptyMessage` 内建 |
-| `LlmLauncher/1.窗体界面/BenchForm.cs:OnCurvePaint` | `arc:LineChart` + `ChartSeries` | X 只接受 string/DateTime/DateTimeOffset/DateOnly → `AtTok` 转 `"50 tok"` 分类标签；均值用第二条 `ChartSeries IsDashed="True"` |
+| 13 列 DataGridView | `arc:Table` + `DataTableColumn` | 无 `SelectedItem`，只有 `SelectedItems`（双向）；VM 订阅集合变化取首项模拟旧单行选择；`EmptyMessage` 内建 |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:OnCurvePaint` | `arc:LineChart` + `ChartSeries` | X 只接受 string/DateTime/DateTimeOffset/DateOnly → `AtTok` 转 `"50 tok"` 分类标签；均值用第二条 `ChartSeries IsDashed="True"`；本次/历史两条曲线点均有效、无 null 断点，可安全用 `LineChart`，须对齐同一 X 分类集 |
 | `LlmLauncher/1.窗体界面/BenchForm.cs:PaintTrend` | `arc:LineChart` | 历史趋势；`EmptyLabel` 内建 |
-| `LlmLauncher/1.窗体界面/BenchForm.cs:UpdateLevelEnable` | 命令 + 三级按钮 | 快测/标准测/全面测 |
-| `LlmLauncher/1.窗体界面/BenchForm.cs:InvalidateRun` | RunId 失效处理 | 新会话到来立即取消 readiness 与 runner |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:UpdateLevelEnable` | 命令 + 三级按钮 | 快测/标准测/全面测；耗时标签以 Core 真实档位为准，HTML 原型的 15s/2min/6min 仅视觉占位、不写进 UI |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:InvalidateRun` | RunId 失效处理 | 订阅 `LauncherService.RunChanged`，新会话到来立即取消 readiness 与 runner |
 | `LlmLauncher/1.窗体界面/BenchForm.cs:CloseForRecreate` | 窗口重建 | 沿用 |
 
 ### 5.4 监控窗
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| 16 瓦片 | `Grid` + `Border` + `TextBlock` | 沿用 `docs/ui/aux-forms.md` 的瓦片清单 |
-| 自绘 Bar（fraction 背景 + 60 点折线） | **保留自绘** | `Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，与 `double?[]` 的 null=断线语义冲突 → VM 预分段或保留自绘 |
+| 16 瓦片 | `Grid` + `Border` + `TextBlock` | 以旧 16 数据契约为准（状态横幅 + 15 读数），余量不拆独立瓦片、保留 note；采纳 HTML 原型的 4 列几何与磁盘/PCIe 宽格 |
+| 自绘 Bar（fraction 背景 + 60 点折线） | **必须自绘** | `Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，无法表达 `double?[]` 的 null=断线 → 禁止 VM 预分段后强塞进 `LineChart`（会把 0 当真实读数） |
 | `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` | `DispatcherTimer` 1 秒 | 三路数据：SystemSampler + LiveGenParser + EngineMetrics + uptime |
 | 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 沿用 `ui-state.json` 持久化 |
 
@@ -168,12 +173,12 @@ AppBuilder.Configure<App>()
 | 现有 | 目标 | 要点 |
 |---|---|---|
 | TaskDialog 三按钮 | `Dialog.ShowAsync(owner, title, content, description, DialogAction[])` | `DialogAction` 是 sealed record `(Label, Result, Variant)`，本地 1.3.0 确认存在 |
-| MessageBox | `Dialog.ConfirmAsync` / `Toast.Show` | — |
+| MessageBox | `Dialog.ConfirmAsync` / `Toast.Show` | `ConfirmAsync(owner, title, description, confirmText, cancelText, isDanger)`；`DialogAction` 构造为 `(Label, Result, ButtonVariant)` |
 | SaveFileDialog | `TopLevel.StorageProvider.SaveFilePickerAsync` | `TryGetLocalPath` 是 `IStorageItem` 扩展，在 `StorageProviderExtensions` |
 | 剪贴板 | `TopLevel.Clipboard.SetTextAsync` | 命名空间 `Avalonia.Input.Platform` |
 | 窗口边框 | `WindowDecorations` | `SystemDecorations` 仍存在但 `[Obsolete]`，不用 |
 | 屏幕 | `Screens.All` | 元素类型是 `Avalonia.Platform.Screen`（非 `Avalonia.Controls.Screen`）；`WorkingArea` 是物理像素 |
-| 环境变量编辑 | `arc:Dialog` + `TextBox` | 解析沿用 `LlmLauncher/1.窗体界面/EnvDialog.cs:Parse`；写盘仍在 `LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` → `LlmLauncher/3.功能实现/1.配置与状态/ConfigService.cs:SaveModelEnv` |
+| 环境变量编辑 | `arc:Dialog` + `TextBox` | 解析沿用 `LlmLauncher/1.窗体界面/EnvDialog.cs:Parse`；写盘仍在 `LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` → `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv` |
 
 ## 6. 工作包
 
@@ -193,7 +198,7 @@ AppBuilder.Configure<App>()
 ### AV-02 壳与托盘
 
 目标：`LlmLauncher.App/` 的 `App.axaml` / `Program.cs` 骨架、`TrayIcon` + `NativeMenu`、单实例与唤醒。
-要点：`Program.Main` 的 STA/非 async/单实例顺序；watcher 在 `OnFrameworkInitializationCompleted` 后；用 `WindowDecorations`。
+要点：`Program.Main` 的 STA/非 async/单实例顺序；watcher 在 `OnFrameworkInitializationCompleted` 后；用 `WindowDecorations`；托盘图标走 `<AvaloniaResource Include="Assets\Icons\*.ico" />` 打包，`TrayIcon.Icon` 用 `/Assets/Icons/app.ico` URI；`ShutdownMode=OnExplicitShutdown`，关窗=隐藏到托盘。
 完成判据：双击启动、托盘图标与菜单可用；第二实例静默退出并唤醒第一实例；无 `PlatformNotSupportedException`。
 
 ### AV-03 基础设施
@@ -211,7 +216,7 @@ AppBuilder.Configure<App>()
 ### AV-05 运行区
 
 目标：确认、启动、停止、日志、指标、Ctrl+F/F3、托盘状态。
-要点：80ms / 1s / 1.2s Timer → `DispatcherTimer`；日志 dirty flag + 2000 行上限；`RunId` 隔离；`LlmLauncher/3.功能实现/3.启动与日志/LauncherService.cs:Stop` 失败语义不变。
+要点：80ms / 1s / 1.2s Timer → `DispatcherTimer`；日志 dirty flag + 2000 行上限；`RunId` 隔离；`LlmLauncher.Core/Launch/LauncherService.cs:Stop` 失败语义不变。
 完成判据：启动/停止/快速重启/旧事件迟到/高速日志/停止失败六行验收矩阵通过。
 
 ### AV-06 收尾
@@ -278,7 +283,7 @@ AppBuilder.Configure<App>()
 | LHM `Ring0` 进程级共享，`Computer.Close()` 是毒药 | 探针 `Computer` 只开一次、进程内复用、绝不 `Close()` |
 | 核心事件在后台线程 | `Dispatcher.UIThread.Post` + 关闭 guard + 吞 `ObjectDisposedException` |
 | `DialogAction` 官网未列 | 以本地 1.3.0 XML / 反射为准，已确认存在 |
-| `ChartSeries.Values` 缺值按 0 | VM 预分段或保留自绘，不直接绑 `double?[]` |
+| `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart` |
 | `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
 | `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定 |
 | `TrayIcon` 无气泡 API | `WindowNotificationManager` |

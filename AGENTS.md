@@ -50,10 +50,10 @@
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
 ## 当前状态
-- AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..09 完成、AV-10 收尾中。
+- AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..10 全部完成。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；当前待办以 `docs/plan/ui-framework-migration.md` §10 为准。
-- UI 框架迁移：AV-00..09 完成（5d468cf / 908cb44 / a73009d / abe0204 / 0753c23 / e85dc48 / 0511284 / 3dfd927 / 8078752 / 88a720d），AV-10 收尾中。
+- 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；当前无待办，验收矩阵与历史状态见 `docs/plan/ui-framework-migration.md` §8/§10。
+- UI 框架迁移：AV-00..10 全部完成（5d468cf / 908cb44 / a73009d / abe0204 / 0753c23 / e85dc48 / 0511284 / 3dfd927 / 8078752 / 88a720d / 0ff68eb / 86a255e）。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。AppRoot 现为 config.json 所在目录：开发态 `LlmLauncher.App/`，发布态 exe 同目录。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher.App/config.json.example`。
 

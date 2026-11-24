@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-24 — AV-10 收尾：文档全量同步，UI 迁移完成（0ff68eb / 86a255e）
+
+- **文档**：索引 / 架构 / 模块 / UI / 参考 / 决策 / 计划全部同步到 Avalonia 12.1.6 + Arc 1.3.0 现状；冻结历史页（`review-2026-10-30.md`、`history/tests-and-order.md`）保留原样，架构重构历史页仅加免责声明。
+- **视觉**：修配置摘要「参数来源」行截断（`ParamBox` 高度 88 → 120），Medium 副本 UIA 实读确认 `参数文件:` 与 `档位:` 两行完整。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 错误 0 警告、`--selftest` 退出码 0；收窄 CHECK2 bad=0、R3/R5 bad=0、AGENTS.md 71 行；A/B 视觉与 16 色对照证据在 `C:\Temp\av09ab`（仓库外）。
+- **结论**：AV-00..10 全部完成，旧 WinForms UI 已物理删除，Avalonia 成为唯一 UI。
+
 ## 2026-11-24 — AV-09 A/B 切换：Avalonia 成为唯一 UI（8078752 / 88a720d）
 
 - **A/B 取证**：物理删旧 exe 前，在 `C:\Temp\av09ab` 用 `PrintWindow(hwnd,hdc,2)` + UIAutomation 对照两版启动页/测速/监控/托盘/EnvDialog/关窗/缺配置诊断/复制命令/通知回显/颜色采样；16 色板一致，差异只在信息架构与控件形态。证据含 `old-start.png`、`app-start.png`、`app-bench.png`、`app-monitor.png`、`app-colors.txt`、`app-tray-states.png` 等（均在仓库外）。测速曲线因无真实引擎仅取到空态与序列声明，未伪造数据点。

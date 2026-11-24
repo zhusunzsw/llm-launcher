@@ -291,6 +291,7 @@ AppBuilder.Configure<App>()
 | `SystemDecorations` 过时 | 用 `WindowDecorations` |
 | 图标绑定 `Kind` 静默空白 | csproj 写 `<LucideIcon Include>`，ARCL002 升级为错误 |
 | Arc/Avalonia 范围钉允许未来 12.2.0 | 全局统一版本，升级时整体更新并重跑验收矩阵 |
+| `C:\llm-launcher` 带 Low 完整性标签，从仓库路径启动的进程被降到 Low，UIPI 拦住 `Shell_NotifyIcon` 的消息，`NIM_ADD` 返回 `FALSE`/`ERROR_ACCESS_DENIED(5)`，托盘与菜单无法原地验证 | GUI 验证统一用 `C:\Temp` 的 Medium 副本（或 `dotnet publish -o C:\Temp\...`，并带 `config.json`）；如须原地验证，用管理员执行 `icacls "C:\llm-launcher" /setintegritylevel "(OI)(CI)M" /T` 后复查；不要改 Explorer 缓存或全局策略 |
 
 ## 10. 状态
 
@@ -299,7 +300,7 @@ AppBuilder.Configure<App>()
 | 方案 | 已落文档 | 5d468cf | 只新增方案与索引，不改运行代码 |
 | AV-00 | 待开始 | | |
 | AV-01 | 完成 | 908cb44 | Core 类库 + 24 文件物理迁移 + LogClassify 去 System.Drawing.Color（返回 LogRgb）；Core 零 UI 框架引用；build 0 警告 0 错误、`--selftest` 退出码 0 |
-| AV-02 | 待开始 | | |
+| AV-02 | 完成 | a73009d | Avalonia 12.1.6 壳 + TrayIcon/NativeMenu + 单实例唤醒 + 关窗隐藏；slnx build 0 警告 0 错误、`--selftest` 退出码 0；托盘因仓库 Low 完整性标签无法原地验证，已在 `C:\Temp\av02final` Medium 副本完整验证（菜单/显示/退出） |
 | AV-03 | 待开始 | | |
 | AV-04 | 待开始 | | |
 | AV-05 | 待开始 | | |

@@ -47,27 +47,33 @@ static class Program
     }
 
     /// <summary>
-    /// 旧色板 16 色（14 语义名）到 Arc Design token 的映射。多个旧语义塌缩进同一个 token
-    /// 时取基础色（如 Surface/Raise/RaiseLo 共用 Surface，取 Surface 的 #171b22）；
-    /// 未入表的旧色里只有 AccentStrong / Warning 是独立 token，一并落下，
-    /// 其余（CInfo→TextMuted、StopBd→Danger）与表内语义同键，沿用表内值。
+    /// Arc 操作台的唯一色值入口。XAML 只引用语义 token，不复制这些值。
     /// </summary>
     private static readonly (string Name, string Hex)[] Palette =
     {
-        (nameof(ArcDesignTokenKind.Background),     "#101318"), // FormBg
-        (nameof(ArcDesignTokenKind.Surface),        "#171b22"), // Surface / Raise / RaiseLo
-        (nameof(ArcDesignTokenKind.SurfaceMuted),   "#12151c"), // Well / RaiseHi
-        (nameof(ArcDesignTokenKind.Border),         "#2a303b"), // BorderC
-        (nameof(ArcDesignTokenKind.BorderStrong),   "#3a4453"), // BorderStrong
-        (nameof(ArcDesignTokenKind.Foreground),     "#d6dbe3"), // TextC
-        (nameof(ArcDesignTokenKind.TextSecondary),  "#8b94a3"), // DimC
-        (nameof(ArcDesignTokenKind.TextMuted),      "#a3adbb"), // BodyC（调研建议：不与 DimC 共用 TextSecondary）
-        (nameof(ArcDesignTokenKind.Success),        "#3fb950"), // GreenC
-        (nameof(ArcDesignTokenKind.Danger),         "#f85149"), // RedC / StopBd
-        (nameof(ArcDesignTokenKind.Accent),         "#238636"), // StartBg
-        (nameof(ArcDesignTokenKind.AccentStrong),   "#2ea043"), // StartBd（未入表旧色建议）
-        (nameof(ArcDesignTokenKind.Warning),        "#d29922"), // CWarn（未入表旧色建议）
-        (nameof(ArcDesignTokenKind.ControlTrack),   "#232a35"), // TrackC
+        (nameof(ArcDesignTokenKind.Background),     "#0b0e12"),
+        (nameof(ArcDesignTokenKind.Surface),        "#151a20"),
+        (nameof(ArcDesignTokenKind.SurfaceRaised),  "#1a2028"),
+        (nameof(ArcDesignTokenKind.SurfaceMuted),   "#11161c"),
+        (nameof(ArcDesignTokenKind.BorderSubtle),   "#202730"),
+        (nameof(ArcDesignTokenKind.Border),         "#29313b"),
+        (nameof(ArcDesignTokenKind.BorderStrong),   "#3a4654"),
+        (nameof(ArcDesignTokenKind.Foreground),     "#e7ebf0"),
+        (nameof(ArcDesignTokenKind.TextSecondary),  "#a3adba"),
+        (nameof(ArcDesignTokenKind.TextMuted),      "#768191"),
+        (nameof(ArcDesignTokenKind.Accent),         "#4ed18a"),
+        (nameof(ArcDesignTokenKind.AccentStrong),   "#72e6a4"),
+        (nameof(ArcDesignTokenKind.AccentSubtle),   "#193427"),
+        (nameof(ArcDesignTokenKind.AccentForeground), "#07120c"),
+        (nameof(ArcDesignTokenKind.Success),        "#4ed18a"),
+        (nameof(ArcDesignTokenKind.SuccessSubtle),  "#183125"),
+        (nameof(ArcDesignTokenKind.Warning),        "#e8b04a"),
+        (nameof(ArcDesignTokenKind.WarningSubtle),  "#322a1b"),
+        (nameof(ArcDesignTokenKind.Danger),         "#ef7c74"),
+        (nameof(ArcDesignTokenKind.DangerSubtle),   "#352423"),
+        (nameof(ArcDesignTokenKind.Series1),        "#4ed18a"),
+        (nameof(ArcDesignTokenKind.Series2),        "#74a9ff"),
+        (nameof(ArcDesignTokenKind.ControlTrack),   "#232a35"),
     };
 
     public static AppBuilder BuildAvaloniaApp()

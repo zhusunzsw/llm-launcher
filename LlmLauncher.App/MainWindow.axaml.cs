@@ -4,10 +4,11 @@ using Avalonia.Controls;
 using LlmLauncher.Core;
 using LlmLauncher.Services;
 using LlmLauncher.ViewModels;
+using TKCode.Arc;
 
 namespace LlmLauncher;
 
-public partial class MainWindow : Window
+public partial class MainWindow : ArcWindow
 {
     private bool _exitRequested;   // 仅托盘「退出」置 true；点 X 只隐藏到托盘
     private readonly MainViewModel _vm;

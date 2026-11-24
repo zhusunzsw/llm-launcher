@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-11-24 — UI 重构 UR-01：Arc 窗口壳与视觉底座
+
+- **壳层**：主窗改 `ArcWindow` + `TitleBar`，接入 Arc 系统 caption buttons、拖拽、最大化/还原与 Snap Layouts；保留关闭到托盘和几何记忆。
+- **视觉 token**：`Program.cs:Palette` 校准为已确认截图的操作台深色、绿色主色、蓝色图表辅助色与语义状态浅底；XAML 新样式只引用 Arc 语义 token。
+- **共享样式**：新增 `Styles/Foundation.axaml`，统一页面标题、区块标题、正文、元信息、数值、面板与分区分隔线。
+- **尺寸**：主窗默认 `1360×860`、最小 `860×700`；已有用户几何优先恢复。
+- **验证**：标题栏 UIA 读到本地大模型启动器、引擎/模型上下文以及 Minimize/Maximize/Close；最大化与还原可用；`dotnet build LlmLauncher.slnx --no-restore` 0 错误 0 警告（关闭 Avalonia 遥测写入）。
+
 ## 2026-11-24 — UI 重构方案定稿（UR-00）
 
 - **视觉基线**：确认深色 Arc 操作台、准备/运行双视图、自适应模型卡、启动摘要、运行日志、独立监控与测速窗；四张基准图入库 `docs/assets/ui-redesign-*.png`。

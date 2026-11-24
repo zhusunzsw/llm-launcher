@@ -1,15 +1,36 @@
-<Window xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:views="clr-namespace:LlmLauncher.Views"
-        x:Class="LlmLauncher.MainWindow"
-        Title="本地大模型启动器"
-        Width="1120" Height="760"
-        MinWidth="860" MinHeight="600"
-        WindowDecorations="Full">
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+               xmlns:views="clr-namespace:LlmLauncher.Views"
+               x:Class="LlmLauncher.MainWindow"
+               Title="本地大模型启动器"
+               Width="1360" Height="860"
+               MinWidth="860" MinHeight="700"
+               WindowStartupLocation="CenterScreen"
+               WindowDecorations="Full">
     <!-- 窗口级快捷键：任何控件有焦点都生效；Esc 不绑定日志查找（沿用旧程序）。 -->
-    <Window.KeyBindings>
+    <arc:ArcWindow.KeyBindings>
         <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusLogFindCommand}" />
         <KeyBinding Gesture="F3" Command="{Binding FindNextLogCommand}" />
-    </Window.KeyBindings>
+    </arc:ArcWindow.KeyBindings>
+    <arc:ArcWindow.TitleBar>
+        <arc:TitleBar CaptionButtons="Drawn">
+            <arc:TitleBar.Icon>
+                <lucide:LucideIcon Kind="Layers" Size="16" />
+            </arc:TitleBar.Icon>
+            <arc:TitleBar.LeftContent>
+                <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                    <Border Width="1" Height="12"
+                            Background="{arc:ArcDesignTokenResource Border}" />
+                    <TextBlock Text="{Binding CurrentEngineDisplay}" Classes="meta"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding BottomModel}" Classes="meta"
+                               VerticalAlignment="Center" MaxWidth="320"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </arc:TitleBar.LeftContent>
+        </arc:TitleBar>
+    </arc:ArcWindow.TitleBar>
     <views:MainView x:Name="MainViewHost" />
-</Window>
+</arc:ArcWindow>

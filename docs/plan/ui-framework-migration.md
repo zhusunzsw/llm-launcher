@@ -152,9 +152,9 @@ AppBuilder.Configure<App>()
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| 13 列 DataGridView | `arc:Table` + `DataTableColumn` | 无 `SelectedItem`，只有 `SelectedItems`（双向）；VM 订阅集合变化取首项模拟旧单行选择；`EmptyMessage` 内建 |
-| `LlmLauncher/1.窗体界面/BenchForm.cs:OnCurvePaint` | `arc:LineChart` + `ChartSeries` | X 只接受 string/DateTime/DateTimeOffset/DateOnly → `AtTok` 转 `"50 tok"` 分类标签；均值用第二条 `ChartSeries IsDashed="True"`；本次/历史两条曲线点均有效、无 null 断点，可安全用 `LineChart`，须对齐同一 X 分类集 |
-| `LlmLauncher/1.窗体界面/BenchForm.cs:PaintTrend` | `arc:LineChart` | 历史趋势；`EmptyLabel` 内建 |
+| 13 列 DataGridView | `arc:Table` + `DataTableColumn` | 无 `SelectedItem`，只有 `SelectedItems`（双向）；视图订阅 `SelectionChanged` 取首项并转发给 VM，模拟旧单行选择；`EmptyMessage` 内建 |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:OnCurvePaint` | `arc:LineChart` + `ChartSeries` | X 只接受 string/DateTime/DateTimeOffset/DateOnly → `AtTok` 转 `"50 tok"` 分类标签；两条 `ChartSeries` = 读数 + 均值虚线（`IsDashed="True"`），共用同一 `ItemsSource` 天然对齐 X 分类；本次/历史两条曲线点均有效、无 null 断点，可安全用 `LineChart` |
+| `LlmLauncher/1.窗体界面/BenchForm.cs:PaintTrend` | 同一 `arc:LineChart` | 历史趋势；VM 把 `ItemsSource` 在逐段点与趋势点间切换，`EmptyLabel` 内建 |
 | `LlmLauncher/1.窗体界面/BenchForm.cs:UpdateLevelEnable` | 命令 + 三级按钮 | 快测/标准测/全面测；耗时标签以 Core 真实档位为准，HTML 原型的 15s/2min/6min 仅视觉占位、不写进 UI |
 | `LlmLauncher/1.窗体界面/BenchForm.cs:InvalidateRun` | RunId 失效处理 | 订阅 `LauncherService.RunChanged`，新会话到来立即取消 readiness 与 runner |
 | `LlmLauncher/1.窗体界面/BenchForm.cs:CloseForRecreate` | 窗口重建 | 沿用 |
@@ -285,7 +285,7 @@ AppBuilder.Configure<App>()
 | `DialogAction` 官网未列 | 以本地 1.3.0 XML / 反射为准，已确认存在 |
 | `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart` |
 | `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
-| `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定 |
+| `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定，并订阅 `SelectionChanged` 取首项转发给 VM（仅绑定不会驱动曲线联动） |
 | `TrayIcon` 无气泡 API；且 `WindowNotificationManager` 是窗口浮层，主窗隐藏/最小化时恰好看不到，与旧 `ShowBalloon` 的唯一用途相反 | 已定案：`LlmLauncher.App/Services/NotificationService.cs` 双通道——可见直接 `Show`，不可见入队 + 状态栏回显，`ShowFromTrayCore` 时 flush（恢复后回显保留，使"读控件真实文本"可验收） |
 | `UiState` 被 App 层、主窗、监控窗各建实例，`Save` 整文件覆写会互相覆盖 | 已定案：`App.axaml.cs` 只 `Load` 一次并注入 VM 与 `MainWindow`，两处共用同一实例；主窗几何写 `[JsonPropertyName("主窗")] MainWindow`，与「监控窗」键互不覆盖；AV-08 须复用该共享实例 |
 | `TryGetLocalPath` 不在 `IStorageFile` 上 | 用 `StorageProviderExtensions.TryGetLocalPath(IStorageItem)` |
@@ -306,7 +306,7 @@ AppBuilder.Configure<App>()
 | AV-04 | 完成 | 0753c23 | 选择区：引擎 trigger pill + Popup chips、模型卡片条（CardStripPanel 命中/滚轮/键盘）、配置摘要展开、复制命令；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 全流程验证 |
 | AV-05 | 完成 | 0753c23 | 运行区：6 指标 TextBlock（stale 6s→—）、日志 ListBox Recycling+dirty flag+80ms+2000 上限、固定底部 dock、RunId guard/RunSnapshot/3 Timer 六条不变量落地；与 AV-04 同票提交 |
 | AV-06 | 完成 | e85dc48 | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
-| AV-07 | 待开始 | | |
+| AV-07 | 完成 | 0511284 | Arc Table 13 列 + LineChart 双序列 + 三级档位真实文案；CSV/指纹/RunId 失效转发 Core；Medium 副本 PrintWindow+UIA 验证（真实基准因无可用引擎未跑，UI 由注入数据驱动） |
 | AV-08 | 待开始 | | |
 | AV-09 | 待开始 | | |
 | AV-10 | 待开始 | | |

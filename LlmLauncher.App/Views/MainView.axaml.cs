@@ -25,6 +25,12 @@ public partial class MainView : UserControl
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
         vm.ScrollRequested += OnScrollRequested;
+        vm.FocusLogFindRequested += OnFocusLogFind;
+        vm.FindNextRequested += OnFindNextRequested;
+        vm.Dialogs.Attach(this);
+        vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
+        ToolTip.SetTip(ConfigWarningsButton,
+            vm.WarningCount == 0 ? "没有配置警告" : vm.ConfigWarningsText);
         LogBox.AddHandler(PointerWheelChangedEvent, OnLogWheel, RoutingStrategies.Bubble);
         _wired = true;
     }
@@ -41,7 +47,12 @@ public partial class MainView : UserControl
     {
         if (!_wired) return;
         _wired = false;
-        if (_vm is not null) _vm.ScrollRequested -= OnScrollRequested;
+        if (_vm is not null)
+        {
+            _vm.ScrollRequested -= OnScrollRequested;
+            _vm.FocusLogFindRequested -= OnFocusLogFind;
+            _vm.FindNextRequested -= OnFindNextRequested;
+        }
         Loaded -= OnLoaded;
         Unloaded -= OnUnloaded;
         LogBox.RemoveHandler(PointerWheelChangedEvent, OnLogWheel);
@@ -57,6 +68,46 @@ public partial class MainView : UserControl
         }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
+    }
+
+    private void OnFocusLogFind()
+    {
+        LogFindBox.Focus();
+        LogFindBox.SelectAll();
+    }
+
+    private void OnFindNextRequested() => FindNextLog();
+
+    /// <summary>从当前选中行的末尾（SelectedIndex + 1）开始找，不区分大小写、到末尾回绕。</summary>
+    private void FindNextLog()
+    {
+        if (_vm is null) return;
+        var needle = LogFindBox.Text ?? string.Empty;
+        if (needle.Length == 0) return;
+        var lines = _vm.LogLines;
+
+        var start = Math.Max(0, LogBox.SelectedIndex + 1);
+        var at = -1;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var index = (start + i) % lines.Count;
+            if (lines[index].Text.Contains(needle, StringComparison.OrdinalIgnoreCase)) { at = index; break; }
+        }
+        if (at < 0)
+        {
+            _vm.SetStatus($"日志中未找到「{needle}」", true);
+            return;
+        }
+        LogBox.SelectedIndex = at;
+        LogBox.ScrollIntoView(lines[at]);
+        _vm.SetStatus($"已定位「{needle}」");
+    }
+
+    private void OnLogFindKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        FindNextLog();
+        e.Handled = true;
     }
 
     /// <summary>日志向上滚动 → 自动暂停自动滚动；用户再次打开开关才恢复。</summary>

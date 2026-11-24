@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using TKCode.Arc;
 using TKCode.Arc.Motion;
+using LlmLauncher.Services;
 using LlmLauncher.ViewModels;
 
 namespace LlmLauncher;
@@ -17,6 +18,7 @@ public partial class App : Application
     private Thread? _watcher;
     private volatile bool _closing;
     private MainViewModel? _vm;
+    private INotificationService? _notifications;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -35,16 +37,28 @@ public partial class App : Application
             desk.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desk.ShutdownRequested += (_, _) => _closing = true;
 
-            // AV-04/05：构造 Core 服务并注入 VM（与旧 MainForm.cs:23-33 的依赖一一对应）。
+            // AV-04/05 + AV-06：构造 Core 服务并注入 VM；UiState 只有这一份，App 与窗口共享。
+            var dialogs = new DialogService();
+            var notifications = new NotificationService();
+            var tray = new TrayIconService();
+            _notifications = notifications;
             var vm = new MainViewModel(
                 cfg,
                 new Core.CatalogService(),
                 new Core.ParamService(),
                 new Core.LauncherService(),
                 ui,
-                new Core.LogFile());
+                new Core.LogFile(),
+                dialogs);
             _vm = vm;
-            desk.MainWindow = new MainWindow(vm);
+            vm.Announced += a => notifications.Show(a.Title, a.Message, a.Type);
+            vm.TrayStateChanged += (state, model) => tray.SetTrayState(state, model);
+
+            var mainWindow = new MainWindow(vm, ui);
+            mainWindow.ExitRequested += () => OnExit(null!, EventArgs.Empty);
+            desk.MainWindow = mainWindow;
+            notifications.Attach(mainWindow, mainWindow.NotificationEcho);
+            tray.Attach(this, ShowFromTrayCore);
 
             // watcher 必须在 OnFrameworkInitializationCompleted 之后启动 ——
             // 否则 Dispatcher 尚未起来，Post 会抛 PlatformNotSupportedException。
@@ -89,6 +103,7 @@ public partial class App : Application
         try { mw.ShowFromTray(); }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
+        _notifications?.Flush();   // 隐藏期间排队的通知此时才弹（回显仍留在状态栏）
     }
 
     private void OnExit(object? sender, EventArgs e)

@@ -1,4 +1,8 @@
+using System;
+using Avalonia;
 using Avalonia.Controls;
+using LlmLauncher.Core;
+using LlmLauncher.Services;
 using LlmLauncher.ViewModels;
 
 namespace LlmLauncher;
@@ -6,32 +10,68 @@ namespace LlmLauncher;
 public partial class MainWindow : Window
 {
     private bool _exitRequested;   // 仅托盘「退出」置 true；点 X 只隐藏到托盘
-    private MainViewModel? _vm;
+    private readonly MainViewModel _vm;
+    private readonly UiState _ui;
+    private UiState.Rect? _lastNormalRect;
 
-    public MainWindow(MainViewModel vm)
+    internal event Action? ExitRequested;
+
+    public MainWindow(MainViewModel vm, UiState ui)
     {
         InitializeComponent();
         _vm = vm;
+        _ui = ui;
+        DataContext = vm;
         MainViewHost.Initialize(vm);
+
+        if (WindowGeometry.Restore(this, ui.MainWindow)) _lastNormalRect = WindowGeometry.Capture(this);
+        PropertyChanged += OnWindowPropertyChanged;
         Closing += OnClosing;
     }
 
-    // 设计器 / XAML 预览用；运行时由 App 注入带 VM 的构造。
+    // 设计器 / XAML 预览用；运行时由 App 注入共享的 VM 与 UiState。
     public MainWindow() : this(new MainViewModel(
-        new LlmLauncher.Core.ConfigService(),
-        new LlmLauncher.Core.CatalogService(),
-        new LlmLauncher.Core.ParamService(),
-        new LlmLauncher.Core.LauncherService(),
-        LlmLauncher.Core.UiState.Load(new LlmLauncher.Core.ConfigService().AppRoot),
-        new LlmLauncher.Core.LogFile()))
+        new ConfigService(),
+        new CatalogService(),
+        new ParamService(),
+        new LauncherService(),
+        UiState.Load(new ConfigService().AppRoot),
+        new LogFile(),
+        new DialogService()), UiState.Load(new ConfigService().AppRoot))
     {
     }
 
-    private void OnClosing(object? sender, WindowClosingEventArgs e)
+    private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (_exitRequested) return;   // 真退出，放行
+        if (e.Property == WindowStateProperty && WindowState == WindowState.Normal)
+            _lastNormalRect = WindowGeometry.Capture(this);
+    }
+
+    private async void OnClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_exitRequested) { SaveGeometry(); return; }  // 真退出，放行
         e.Cancel = true;
-        Hide();                       // 关窗 = 缩进托盘，进程继续活
+
+        var choice = await _vm.Dialogs.ShowCloseAsync();
+        if (choice == CloseChoice.Minimize) { SaveGeometry(); Hide(); return; }
+        if (choice != CloseChoice.Exit) return;          // Esc / 遮罩 / 取消
+
+        if (_vm.IsRunning &&
+            !await _vm.Dialogs.ConfirmAsync("确认退出", "引擎仍在运行，退出将强制停止它。继续？",
+                "退出", "取消"))
+            return;
+
+        SaveGeometry();
+        _exitRequested = true;
+        ExitRequested?.Invoke();
+    }
+
+    private void SaveGeometry()
+    {
+        var rect = WindowState == WindowState.Normal ? WindowGeometry.Capture(this) : _lastNormalRect;
+        if (rect is null) return;
+        _ui.MainWindow = rect;
+        _ui.Save(_vm.AppRoot);
     }
 
     /// <summary>从托盘 / 单实例唤醒拿回主窗；可重复调用。</summary>
@@ -49,4 +89,7 @@ public partial class MainWindow : Window
         _exitRequested = true;
         Close();
     }
+
+    /// <summary>隐藏时的通知回显文本（验收读真实控件文本）。</summary>
+    internal TextBlock NotificationEcho => MainViewHost.FindControl<TextBlock>("NotificationEcho")!;
 }

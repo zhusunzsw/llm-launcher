@@ -3,6 +3,7 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:controls="clr-namespace:LlmLauncher.Controls"
+              xmlns:dialogs="using:LlmLauncher.Dialogs"
              x:Class="LlmLauncher.Views.MainView">
     <UserControl.Styles>
         <Style Selector="TextBlock.sec">
@@ -183,6 +184,22 @@
                         </Border>
                     </Popup>
 
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="2"
+                                HorizontalAlignment="Right" Margin="0,0,8,0">
+                        <arc:Button Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding OpenEnvironmentCommand}" ToolTip.Tip="编辑当前模型的环境变量">环境变量</arc:Button>
+                        <arc:Button Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding OpenParamFileCommand}" ToolTip.Tip="打开当前档的参数文件">参数文件</arc:Button>
+                        <arc:Button Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding ExportLogCommand}" ToolTip.Tip="导出运行日志（UTF-8 无 BOM）">导出日志</arc:Button>
+                        <arc:Button Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding OpenWebCommand}" ToolTip.Tip="打开网页对话">网页对话</arc:Button>
+                        <arc:Button Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding OpenLogsCommand}" ToolTip.Tip="打开日志目录">日志目录</arc:Button>
+                        <arc:Button x:Name="ConfigWarningsButton" Variant="Text" Padding="5,3" FontSize="12"
+                                    Command="{Binding ShowConfigWarningsCommand}">配置警告</arc:Button>
+                    </StackPanel>
+
                     <arc:Button Grid.Column="5" Variant="Text" Padding="6,3"
                                 Command="{Binding CopyCommand}" ToolTip.Tip="复制最终启动命令（与启动同源）">
                         <StackPanel Orientation="Horizontal" Spacing="5">
@@ -220,7 +237,7 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" Margin="0,0,0,6" VerticalAlignment="Center">
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*" Margin="0,0,0,6" VerticalAlignment="Center">
                 <TextBlock Grid.Column="0" Text="运行日志" FontWeight="SemiBold" Margin="0,0,10,0" />
                 <ComboBox Grid.Column="1" Width="130" SelectedIndex="{Binding LogFilter}"
                           ToolTip.Tip="日志等级过滤">
@@ -242,7 +259,12 @@
                         <TextBlock Text="清空" FontSize="12" />
                     </StackPanel>
                 </arc:Button>
-                <TextBlock Grid.Column="4" Margin="10,0,0,0" Classes="sec" Text="上滚自动暂停自动滚动" />
+                <TextBox x:Name="LogFindBox" Grid.Column="4" Width="180" Height="26"
+                         Margin="10,0,0,0" PlaceholderText="查找日志 (Ctrl+F)" FontSize="12"
+                         KeyDown="OnLogFindKeyDown" />
+                <arc:Button Grid.Column="5" Variant="Text" Padding="6,3" Margin="4,0,0,0"
+                            Command="{Binding FindNextLogCommand}" ToolTip.Tip="查找下一个 (F3)">下一个</arc:Button>
+                <TextBlock Grid.Column="6" Margin="10,0,0,0" Classes="sec" Text="上滚自动暂停自动滚动" />
             </Grid>
 
             <ListBox x:Name="LogBox" Grid.Row="1"
@@ -301,7 +323,12 @@
                 <Ellipse Width="8" Height="8" Fill="#f85149" IsVisible="{Binding StatusIsWarning}" />
                 <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#a3adbb"
                            TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="NotificationEcho" FontSize="11" Foreground="#f85149"
+                           TextTrimming="CharacterEllipsis" MaxWidth="520" />
             </StackPanel>
         </Border>
+
+        <!-- 环境变量编辑弹层：常驻视觉树，IsOpen=false 时不显示。 -->
+        <dialogs:EnvDialog x:Name="EnvDialogHost" Grid.Row="0" Grid.RowSpan="6" />
     </Grid>
 </UserControl>

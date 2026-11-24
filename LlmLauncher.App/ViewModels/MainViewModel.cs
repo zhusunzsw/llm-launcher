@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -11,13 +12,16 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Core;
 using LlmLauncher.Data;
+using LlmLauncher.Services;
 
 namespace LlmLauncher.ViewModels;
 
@@ -153,6 +157,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly LauncherService _launch;
     private readonly UiState _ui;
     private readonly LogFile _logFile;
+    private readonly IDialogService _dialogs;
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
@@ -194,7 +199,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ParamService ps,
         LauncherService launch,
         UiState ui,
-        LogFile logFile)
+        LogFile logFile,
+        IDialogService dialogs)
     {
         _cfg = cfg;
         _catalogService = catalogService;
@@ -202,6 +208,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         _launch = launch;
         _ui = ui;
         _logFile = logFile;
+        _dialogs = dialogs;
 
         // INV 6：三个 DispatcherTimer —— 80ms 日志批量、1s 指标刷新、1.2s 复制提示复位。
         _logTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Normal, OnLogTimerTick);
@@ -221,6 +228,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         CopyCommand = new RelayCommand(_ => CopyCommandLine());
         ClearLogCommand = new RelayCommand(_ => ClearLog());
         ToggleAutoScrollCommand = new RelayCommand(_ => AutoScroll = !AutoScroll);
+        OpenEnvironmentCommand = new RelayCommand(_ => _ = OpenEnvironmentAsync());
+        OpenParamFileCommand = new RelayCommand(_ => _ = OpenParamFileAsync());
+        OpenWebCommand = new RelayCommand(_ => OpenWeb());
+        OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
+        ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
+        ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
+        FocusLogFindCommand = new RelayCommand(_ => FocusLogFindRequested?.Invoke());
+        FindNextLogCommand = new RelayCommand(_ => FindNextRequested?.Invoke());
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -420,9 +435,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand CopyCommand { get; }
     public ICommand ClearLogCommand { get; }
     public ICommand ToggleAutoScrollCommand { get; }
+    public ICommand OpenEnvironmentCommand { get; }
+    public ICommand OpenParamFileCommand { get; }
+    public ICommand OpenWebCommand { get; }
+    public ICommand OpenLogsCommand { get; }
+    public ICommand ExportLogCommand { get; }
+    public ICommand ShowConfigWarningsCommand { get; }
+    public ICommand FocusLogFindCommand { get; }
+    public ICommand FindNextLogCommand { get; }
+    public IDialogService Dialogs => _dialogs;
 
     /// <summary>日志追加信号：MainView 收到后把 ListBox 滚到最后一行。</summary>
     public event Action? ScrollRequested;
+
+    /// <summary>窗口级 Ctrl+F / F3：逻辑在 MainView，避免 VM 触碰控件选区。</summary>
+    public event Action? FocusLogFindRequested;
+    public event Action? FindNextRequested;
+
+    /// <summary>通知播报（App 层统一交给 INotificationService）——只在状态确实变化时发。</summary>
+    public readonly record struct Announcement(string Title, string Message, NotificationType Type);
+    public event Action<Announcement>? Announced;
+
+    /// <summary>托盘状态请求（App 层交给 ITrayIconService，不反写 VM 业务状态）。</summary>
+    public event Action<TrayState, string?>? TrayStateChanged;
+
+    public string ConfigWarningsText => _warnText;
+    public int WarningCount => _warnCount;
+    public string AppRoot => _cfg.AppRoot;
+
+    private void Announce(string title, string message, NotificationType type = NotificationType.Information)
+        => Announced?.Invoke(new Announcement(title, message, type));
+
+    private void RequestTray(TrayState state) => TrayStateChanged?.Invoke(state, _runSnapshot?.Model);
 
     // ---------- 线程桥 ----------
 
@@ -444,7 +488,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (InvalidOperationException) { }
     }
 
-    private void SetStatus(string text, bool warn = false)
+    internal void SetStatus(string text, bool warn = false)
     {
         var prefix = _warnCount > 0 ? $"⚠ {_warnCount} 项配置警告 · " : string.Empty;
         StatusText = prefix + text;
@@ -792,7 +836,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var who = string.IsNullOrEmpty(occupier) ? "未知进程" : occupier;
             var msg = $"端口 {endpoint.Port} 已被 {who} 占用。" +
                       (alt is null ? string.Empty : $"\n建议使用替代端口 {alt}。");
-            var useAlt = await Dialog.ConfirmAsync(owner, "端口被占用", msg, "使用替代端口", "仍用原端口", false);
+            _ = owner;
+            var useAlt = await _dialogs.ConfirmAsync("端口被占用", msg, "使用替代端口", "仍用原端口");
             if (useAlt && alt is int port) plan = BuildCurrentPlan(port) ?? plan;
         }
 
@@ -801,7 +846,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             : plan.DisplayCommand;
         var vram = VramBudgetNote();
         var description = "将执行:\n" + command + (string.IsNullOrEmpty(vram) ? string.Empty : "\n\n" + vram);
-        if (!await Dialog.ConfirmAsync(owner, "确认启动", description, "启动", "取消", false)) return;
+        if (!await _dialogs.ConfirmAsync("确认启动", description, "启动", "取消")) return;
 
         ClearLog();
         var previousRunId = _launch.Output.Snapshot().RunId;
@@ -814,7 +859,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             SetStatus("启动异常: " + ex.Message, true);
-            await Dialog.ShowAsync(owner, "启动失败", ex.Message, "启动引擎时发生异常。",
+            RequestTray(TrayState.Error);
+            await _dialogs.ShowAsync("启动失败", ex.Message, "启动引擎时发生异常。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
             return;
         }
@@ -833,12 +879,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             RememberRecent();
             UpdateRunState();
             SetStatus("运行中");
+            RequestTray(TrayState.Running);
+            Announce("已启动", $"「{_selModel.Display}」正在加载…");
             _ = ProbeReadyAsync(runId);
         }
         else
         {
             SetStatus("启动失败: " + error, true);
-            await Dialog.ShowAsync(owner, "启动失败", error, "请检查引擎路径与参数。",
+            RequestTray(TrayState.Error);
+            await _dialogs.ShowAsync("启动失败", error, "请检查引擎路径与参数。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
         }
     }
@@ -861,8 +910,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         try
         {
             var result = await _launch.StopAsync();
-            if (!result.Success) SetStatus("停止失败: " + (result.Error ?? "进程仍在运行"), true);
-            else SetStatus("已停止");
+            if (!result.Success)
+            {
+                SetStatus("停止失败: " + (result.Error ?? "进程仍在运行"), true);
+                RequestTray(TrayState.Warning);
+            }
+            else
+            {
+                SetStatus("已停止");
+                RequestTray(TrayState.Idle);
+                Announce("已停止", "引擎已停止，显存已释放");
+            }
         }
         finally
         {
@@ -892,16 +950,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 if (_launch.CurrentRunId != runId || !_launch.IsRunning) return;
                 var endpoint = _launch.CurrentRun?.Plan?.Endpoint;
                 if (endpoint is null) return;
+                var readyHost = endpoint.Value.Host;
+                var readyPort = endpoint.Value.Port;
                 try
                 {
                     using var client = new System.Net.Sockets.TcpClient();
-                    var connect = client.ConnectAsync(endpoint.Value.Host, endpoint.Value.Port);
+                    var connect = client.ConnectAsync(readyHost, readyPort);
                     if (await Task.WhenAny(connect, Task.Delay(400)) == connect && connect.IsCompletedSuccessfully)
                     {
                         UiPost(() =>
                         {
                             if (_launch.CurrentRunId != runId) return;
                             SetStatus("服务已就绪");
+                            RequestTray(TrayState.Running);
+                            Announce("服务已就绪", $"{readyHost}:{readyPort} 已可连接");
                         });
                         return;
                     }
@@ -912,6 +974,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             {
                 if (_launch.CurrentRunId != runId) return;
                 SetStatus("30 秒未响应", true);
+                RequestTray(TrayState.Warning);
             });
         });
     }
@@ -1034,6 +1097,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             var failed = !userRequested && code != 0;  // 主动 taskkill 也会得到 code 1
             SetStatus(failed ? $"引擎异常退出 (code {code})" : "已停止", failed);
             UpdateRunState();
+            if (failed)
+            {
+                RequestTray(TrayState.Error);
+                Announce("引擎异常退出", $"退出代码 {code}，详见日志目录", NotificationType.Error);
+            }
+            else
+            {
+                RequestTray(TrayState.Idle);
+                Announce("引擎已退出", $"退出代码 {code}");
+            }
         });
 
     private void OnLaunchLogLine(long runId, string text)
@@ -1190,6 +1263,138 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
         SelectedPresetIndex = index;
         CurrentPresetLabel = index < Presets.Count ? Presets[index].Label : "默认";
+    }
+
+    // ---------- 收尾能力（AV-06）----------
+
+    private async Task OpenEnvironmentAsync()
+    {
+        if (_selModel is null) { SetStatus("请先选择模型"); return; }
+        var read = _cfg.ReadModelEnv(_selModel.Path);
+        if (read.Diagnostics.Count > 0) SetStatus(read.Diagnostics[0].Message, true);
+
+        var edited = await _dialogs.EditEnvironmentAsync(_selModel.Display, read.Environment);
+        if (edited is null) return;
+
+        var saved = _cfg.SaveModelEnv(_selModel.Path, edited);
+        if (!saved.Success)
+        {
+            var why = saved.Diagnostics.FirstOrDefault()?.Message ?? "未知错误";
+            SetStatus("保存失败：" + why, true);
+            await _dialogs.ShowAsync("保存失败", why, "保存环境变量时发生错误。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+        UpdateParamCard();
+        SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
+        if (saved.MigrationNotice is { } notice)
+            await _dialogs.ShowAsync("环境变量已迁移", notice.Message,
+                "旧位置的环境变量已迁移到 runtime-overrides.json，config.json 保持不变。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
+    }
+
+    private async Task OpenParamFileAsync()
+    {
+        if (_selModel is null) { SetStatus("请先选择模型"); return; }
+        if (_selEngine?.ModelIsConfigFile == true) { OpenFile(_selModel.Path, "参数文件"); return; }
+
+        var want = _selModel.ParamPath;
+        if (!File.Exists(want))
+        {
+            SetStatus("该模型没有同名参数文件", true);
+            var message = $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n" +
+                          $"如需自定义参数，请在该目录下新建：\n{Path.GetFileName(want)}\n\n是否打开所在文件夹？";
+            if (await _dialogs.ConfirmAsync("无参数文件", message, "打开文件夹", "取消"))
+                OpenFolder(Path.GetDirectoryName(want) ?? CatalogModelDir);
+            return;
+        }
+        OpenFile(CurrentParamPath(), "参数文件");
+    }
+
+    private void OpenWeb()
+    {
+        if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
+        var endpoint = _launch.CurrentRun?.Plan?.Endpoint;
+        if (endpoint is null) { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", true); return; }
+        if (_selEngine?.Capabilities.WebUiEnabled != true)
+        {
+            SetStatus("该引擎未声明网页对话能力", true);
+            return;
+        }
+        var url = LaunchProbe.WebUiUrl(endpoint.Value.Host, endpoint.Value.Port,
+            _selEngine.Capabilities.WebUiPath);
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            SetStatus($"已打开网页对话（{url}）");
+        }
+        catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", true); }
+    }
+
+    private async Task ExportLogAsync()
+    {
+        var lines = LogLines.Select(l => l.Text).ToList();
+        if (lines.Count == 0) { SetStatus("日志为空，无可导出"); return; }
+
+        var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
+        var provider = top?.StorageProvider;
+        if (provider is null) { SetStatus("导出失败：无法打开文件选择器", true); return; }
+
+        var logsDir = Path.Combine(_cfg.AppRoot, "logs");
+        var folder = Directory.Exists(logsDir)
+            ? await provider.TryGetFolderFromPathAsync(logsDir)
+            : null;
+        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "导出运行日志",
+            SuggestedFileName = $"llm-launcher-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
+            DefaultExtension = ".txt",
+            SuggestedStartLocation = folder,
+        });
+        if (file is null) return;
+        var path = file.TryGetLocalPath();
+        if (path is null) { SetStatus("导出失败：无法写入该位置", true); return; }
+        try
+        {
+            File.WriteAllText(path, string.Join(Environment.NewLine, lines), new UTF8Encoding(false));
+            SetStatus("已导出日志：" + path);
+        }
+        catch (Exception ex) { SetStatus("导出失败：" + ex.Message, true); }
+    }
+
+    private async Task ShowConfigWarningsAsync()
+    {
+        if (_warnCount == 0) return;
+        await _dialogs.ShowAsync($"{_warnCount} 项配置警告", _warnText, "请检查 config.json 的路径与引擎声明。",
+            new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
+    }
+
+    private void OpenFile(string path, string kind)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetStatus("打开失败：" + ex.Message, true);
+            _ = _dialogs.ShowAsync("打开失败", $"无法打开{kind}：{path}\n{ex.Message}",
+                string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+        }
+    }
+
+    private void OpenFolder(string dir)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetStatus("打开失败：" + ex.Message, true);
+            _ = _dialogs.ShowAsync("打开失败", $"无法打开文件夹：{dir}\n{ex.Message}",
+                string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+        }
     }
 
     public void Dispose()

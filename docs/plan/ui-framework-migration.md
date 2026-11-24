@@ -144,7 +144,7 @@ AppBuilder.Configure<App>()
 | 参数档 | `ComboBox` | 绑定 `CatalogSnapshot` 的 presets |
 | Ctrl+F / F3 | `KeyBindings` + 搜索框 | 沿用 `docs/ui/main-form.md` 的查找约定 |
 | `LlmLauncher/1.窗体界面/MainForm.cs:SetupTray` | App.axaml `TrayIcon` + `NativeMenu` | `TrayIcon.Icons` 是 `Application` 附加属性（`TrayIcon.SetIcons`） |
-| `LlmLauncher/1.窗体界面/MainForm.cs:ShowBalloon` | `WindowNotificationManager` | Avalonia 无托盘气泡 API |
+| `LlmLauncher/1.窗体界面/MainForm.cs:ShowBalloon` | `LlmLauncher.App/Services/NotificationService.cs:Show` | Avalonia 无托盘气泡 API；用 `WindowNotificationManager` 双通道：窗口可见直接 Show，不可见入队 + 状态栏回显，`ShowFromTrayCore` 时 flush |
 
 ### 5.3 测速窗
 
@@ -172,13 +172,13 @@ AppBuilder.Configure<App>()
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| TaskDialog 三按钮 | `Dialog.ShowAsync(owner, title, content, description, DialogAction[])` | `DialogAction` 是 sealed record `(Label, Result, Variant)`，本地 1.3.0 确认存在 |
-| MessageBox | `Dialog.ConfirmAsync` / `Toast.Show` | `ConfirmAsync(owner, title, description, confirmText, cancelText, isDanger)`；`DialogAction` 构造为 `(Label, Result, ButtonVariant)` |
-| SaveFileDialog | `TopLevel.StorageProvider.SaveFilePickerAsync` | `TryGetLocalPath` 是 `IStorageItem` 扩展，在 `StorageProviderExtensions` |
-| 剪贴板 | `TopLevel.Clipboard.SetTextAsync` | 命名空间 `Avalonia.Input.Platform` |
+| TaskDialog 三按钮 | `LlmLauncher.App/Services/DialogService.cs:ShowCloseAsync` | 统一收口 Arc `Dialog.ShowAsync`；`DialogAction` 是 sealed record `(Label, Result, Variant)`；Esc/遮罩返回 null 与「取消」同分支 |
+| MessageBox | `LlmLauncher.App/Services/DialogService.cs:ConfirmAsync` / `:Toast` | 收口 `Dialog.ConfirmAsync` 与 `Toast.Show`，无 MessageBox/TaskDialog；VM 通过 `IDialogService` 注入 |
+| SaveFileDialog | `LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` | `TopLevel.StorageProvider.SaveFilePickerAsync` + `StorageProviderExtensions.TryGetLocalPath`，UTF-8 无 BOM |
+| 剪贴板 | `LlmLauncher.App/ViewModels/MainViewModel.cs:CopyCommandLine` | `TopLevel.Clipboard.SetTextAsync`；复制内容是命令行本体，参数框的「将执行: 」前缀不进剪贴板 |
 | 窗口边框 | `WindowDecorations` | `SystemDecorations` 仍存在但 `[Obsolete]`，不用 |
 | 屏幕 | `Screens.All` | 元素类型是 `Avalonia.Platform.Screen`（非 `Avalonia.Controls.Screen`）；`WorkingArea` 是物理像素 |
-| 环境变量编辑 | `arc:Dialog` + `TextBox` | 解析沿用 `LlmLauncher/1.窗体界面/EnvDialog.cs:Parse`；写盘仍在 `LlmLauncher/1.窗体界面/MainForm.cs:OnEnvClick` → `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv` |
+| 环境变量编辑 | `LlmLauncher.App/Dialogs/EnvDialog.axaml` + `LlmLauncher.App/Dialogs/EnvDialog.axaml.cs` | `arc:Dialog` + 多行 TextBox + `DialogAction[]`；解析逐字移植 `LlmLauncher/1.窗体界面/EnvDialog.cs:Parse`，格式错误内联报错且保持打开；写盘由 `LlmLauncher.App/ViewModels/MainViewModel.cs:OpenEnvironmentAsync` → `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv` → `RuntimeOverrideStore`，`config.json` 字节不变 |
 
 ## 6. 工作包
 
@@ -222,8 +222,8 @@ AppBuilder.Configure<App>()
 ### AV-06 收尾
 
 目标：对话框、Toast、剪贴板、StorageProvider、托盘通知、窗口几何持久化。
-要点：`DialogAction` 三按钮；无 MessageBox；`WindowNotificationManager` 替气泡。
-完成判据：确认/错误/提示三类交互逐项通过；环境变量编辑后 `config.json` 字节不变。
+要点：`LlmLauncher.App/Services/DialogService.cs` 收口全部 Arc Dialog/Toast（三按钮关窗、Esc/遮罩同取消）；`LlmLauncher.App/Dialogs/EnvDialog.axaml` 用 `arc:Dialog` 内联报错；`LlmLauncher.App/Services/NotificationService.cs` 双通道替气泡；`LlmLauncher.App/Services/TrayIconService.cs` 四态图标；`LlmLauncher.App/Services/WindowGeometry.cs` 做屏幕相交校验并给 AV-08 复用；Ctrl+F/F3 是窗口级 `KeyBindings`，不发明 Esc 绑定。
+完成判据：确认/错误/提示三类交互逐项通过；环境变量保存后 `config.json` SHA256 不变且 `runtime-overrides.json` 正确；关窗三按钮/Esc、复制命令与剪贴板一致、查找状态栏文本、几何存盘与屏外回退、隐藏主窗通知入队并在恢复后读出均通过；slnx build 0 错误 0 警告、`--selftest` 退出码 0。
 
 ### AV-07 测速窗
 
@@ -286,8 +286,8 @@ AppBuilder.Configure<App>()
 | `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart` |
 | `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
 | `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定 |
-| `TrayIcon` 无气泡 API；且 `WindowNotificationManager` 是窗口浮层，主窗隐藏/最小化时恰好看不到，与旧 `ShowBalloon` 的唯一用途相反 | 双通道 `NotificationService`：窗口可见直接 `Show`；不可见时入队并同时写状态栏/日志文本，待 `ShowFromTrayCore` 时 flush（使"读控件真实文本"可验收） |
-| `UiState` 被 App 层、主窗、监控窗各建实例，`Save` 整文件覆写会互相覆盖 | 收敛为单一共享实例，或每次 `Save` 前重新 `Load` |
+| `TrayIcon` 无气泡 API；且 `WindowNotificationManager` 是窗口浮层，主窗隐藏/最小化时恰好看不到，与旧 `ShowBalloon` 的唯一用途相反 | 已定案：`LlmLauncher.App/Services/NotificationService.cs` 双通道——可见直接 `Show`，不可见入队 + 状态栏回显，`ShowFromTrayCore` 时 flush（恢复后回显保留，使"读控件真实文本"可验收） |
+| `UiState` 被 App 层、主窗、监控窗各建实例，`Save` 整文件覆写会互相覆盖 | 已定案：`App.axaml.cs` 只 `Load` 一次并注入 VM 与 `MainWindow`，两处共用同一实例；主窗几何写 `[JsonPropertyName("主窗")] MainWindow`，与「监控窗」键互不覆盖；AV-08 须复用该共享实例 |
 | `TryGetLocalPath` 不在 `IStorageFile` 上 | 用 `StorageProviderExtensions.TryGetLocalPath(IStorageItem)` |
 | `SystemDecorations` 过时 | 用 `WindowDecorations` |
 | 图标绑定 `Kind` 静默空白 | csproj 写 `<LucideIcon Include>`，ARCL002 升级为错误 |
@@ -305,7 +305,7 @@ AppBuilder.Configure<App>()
 | AV-03 | 完成 | abe0204 | Arc 1.3.0 五包 + 14 token + Lucide 源生成器 + UiState.MotionLevel 持久化；slnx build 0 警告 0 错误、`--selftest` 退出码 0、Medium 副本托盘与 token/三态动效验证通过 |
 | AV-04 | 完成 | 0753c23 | 选择区：引擎 trigger pill + Popup chips、模型卡片条（CardStripPanel 命中/滚轮/键盘）、配置摘要展开、复制命令；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 全流程验证 |
 | AV-05 | 完成 | 0753c23 | 运行区：6 指标 TextBlock（stale 6s→—）、日志 ListBox Recycling+dirty flag+80ms+2000 上限、固定底部 dock、RunId guard/RunSnapshot/3 Timer 六条不变量落地；与 AV-04 同票提交 |
-| AV-06 | 待开始 | | |
+| AV-06 | 完成 | （待主代理提交） | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
 | AV-07 | 待开始 | | |
 | AV-08 | 待开始 | | |
 | AV-09 | 待开始 | | |

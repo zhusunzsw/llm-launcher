@@ -17,6 +17,10 @@ public sealed class UiState
     /// <summary>相对 模型目录 的键（<see cref="ConfigService.ModelKey"/>），换模型根目录也不失效。</summary>
     [JsonPropertyName("模型")] public string Model { get; set; } = string.Empty;
 
+    /// <summary>主窗上次的位置与大小（物理像素）；null = 没存过（按 XAML 默认尺寸居中显示）。
+    /// 还原前由窗口自己做屏幕相交校验，屏外一律忽略——见 LlmLauncher.App/Services/WindowGeometry.cs。</summary>
+    [JsonPropertyName("主窗")] public Rect? MainWindow { get; set; }
+
     /// <summary>监控窗上次的位置与大小；null = 没开过（按居中显示）。</summary>
     [JsonPropertyName("监控窗")] public Rect? MonitorWindow { get; set; }
 

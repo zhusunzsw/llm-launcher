@@ -6,5 +6,10 @@
         Width="1120" Height="760"
         MinWidth="860" MinHeight="600"
         WindowDecorations="Full">
+    <!-- 窗口级快捷键：任何控件有焦点都生效；Esc 不绑定日志查找（沿用旧程序）。 -->
+    <Window.KeyBindings>
+        <KeyBinding Gesture="Ctrl+F" Command="{Binding FocusLogFindCommand}" />
+        <KeyBinding Gesture="F3" Command="{Binding FindNextLogCommand}" />
+    </Window.KeyBindings>
     <views:MainView x:Name="MainViewHost" />
 </Window>

@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Media;
 using TKCode.Arc;
 using LlmLauncher.Dialogs;
 
@@ -28,6 +31,7 @@ public interface IDialogService
 /// owner 由主窗在 Initialize 时注入 —— VM 只依赖 <see cref="IDialogService"/>，不再直接引用 Arc 弹窗 API。</summary>
 public sealed class DialogService : IDialogService
 {
+    private const string ConfirmResult = "confirm";
     private Visual? _owner;
     private EnvDialog? _envDialog;
 
@@ -39,8 +43,13 @@ public sealed class DialogService : IDialogService
         bool isDanger = false)
     {
         if (_owner is null) return false;
-        return await Dialog.ConfirmAsync(_owner, title, description, confirmText, cancelText, isDanger)
+        var result = await Dialog.ShowAsync(_owner, title, BuildConfirmationBody(title, description),
+                string.Empty,
+                new DialogAction(cancelText, "cancel", ButtonVariant.Secondary),
+                new DialogAction(confirmText, ConfirmResult,
+                    isDanger ? ButtonVariant.Danger : ButtonVariant.Primary))
             .ConfigureAwait(true);
+        return string.Equals(result as string, ConfirmResult, StringComparison.Ordinal);
     }
 
     public async Task<object?> ShowAsync(string title, object content, string description,
@@ -78,5 +87,88 @@ public sealed class DialogService : IDialogService
     {
         if (_envDialog is null || _owner is null) return null;
         return await _envDialog.EditAsync(_owner, modelDisplay, current).ConfigureAwait(true);
+    }
+
+    private static Control BuildConfirmationBody(string title, string description)
+    {
+        if (TrySplitLaunchDescription(description, out var command, out var vram))
+            return BuildLaunchConfirmation(command, vram);
+
+        // 端口冲突是启动前的风险提示，用 Alert 把结论和正文放在同一层级。
+        if (string.Equals(title, "端口被占用", StringComparison.Ordinal))
+        {
+            return new Alert
+            {
+                Tone = AlertTone.Warning,
+                Title = "端口冲突",
+                Content = description,
+                IsOpen = true,
+            };
+        }
+
+        var text = new TextBlock
+        {
+            Text = description,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        text.Classes.Add("body");
+        return text;
+    }
+
+    private static Control BuildLaunchConfirmation(string command, string vram)
+    {
+        var body = new StackPanel { Spacing = 10 };
+        var commandBox = new Textarea
+        {
+            Label = "启动命令",
+            Text = command,
+            AcceptsReturn = true,
+            IsReadOnly = true,
+            IsResizable = false,
+            FrameHeight = 96,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        ScrollViewer.SetHorizontalScrollBarVisibility(commandBox, ScrollBarVisibility.Auto);
+        ScrollViewer.SetVerticalScrollBarVisibility(commandBox, ScrollBarVisibility.Auto);
+        body.Children.Add(commandBox);
+
+        if (!string.IsNullOrWhiteSpace(vram))
+        {
+            body.Children.Add(new Alert
+            {
+                Tone = vram.Contains("可能不足", StringComparison.Ordinal)
+                    ? AlertTone.Warning
+                    : AlertTone.Success,
+                Title = "显存预检",
+                Content = vram,
+                IsOpen = true,
+            });
+        }
+        return body;
+    }
+
+    private static bool TrySplitLaunchDescription(string description, out string command,
+        out string vram)
+    {
+        const string prefix = "将执行:\n";
+        if (!description.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            command = string.Empty;
+            vram = string.Empty;
+            return false;
+        }
+
+        var rest = description[prefix.Length..];
+        var separator = rest.IndexOf("\n\n", StringComparison.Ordinal);
+        if (separator < 0)
+        {
+            command = rest;
+            vram = string.Empty;
+            return true;
+        }
+
+        command = rest[..separator];
+        vram = rest[(separator + 2)..];
+        return true;
     }
 }

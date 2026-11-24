@@ -37,16 +37,23 @@ public sealed partial class EnvDialog : UserControl
     public async Task<Dictionary<string, string>?> EditAsync(Visual owner, string modelDisplay,
         IEnumerable<KeyValuePair<string, string>> current)
     {
-        _ = owner;   // Dialog 已常驻主窗视觉树；owner 只用于接口语义对齐
+        _ = owner;   // Dialog 常驻 owner 的视觉树；owner 只用于保留模态入口语义
         Dlg.Title = "环境变量 — " + modelDisplay;
         EnvBox.Text = string.Join(Environment.NewLine,
             current.Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
                    .Select(kv => kv.Key + "=" + kv.Value));
-        ErrorText.IsVisible = false;
+        ClearValidation();
         _saveRequested = false;
         _pending = new TaskCompletionSource<Dictionary<string, string>?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dlg.IsOpen = true;
         return await _pending.Task.ConfigureAwait(true);
+    }
+
+    private void OnEnvTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        // 用户修正后收起内联错误；未修正时保留，避免错误提示一闪而过。
+        if (ValidationAlert.IsOpen && Parse(EnvBox.Text ?? string.Empty) is not null)
+            ClearValidation();
     }
 
     private void OnDialogClosing(object? sender, OverlayClosingEventArgs e)
@@ -55,7 +62,8 @@ public sealed partial class EnvDialog : UserControl
         if (e.Result is string result && result == "save" && Parse(EnvBox.Text ?? string.Empty) is null)
         {
             e.Cancel = true;
-            ErrorText.IsVisible = true;
+            ValidationAlert.IsOpen = true;
+            EnvBox.IsInvalid = true;
             return;
         }
         _saveRequested = e.Result is string r && r == "save";
@@ -69,5 +77,11 @@ public sealed partial class EnvDialog : UserControl
         if (pending is null) return;
         if (!_saveRequested) { pending.TrySetResult(null); return; }
         pending.TrySetResult(Parse(EnvBox.Text ?? string.Empty));
+    }
+
+    private void ClearValidation()
+    {
+        ValidationAlert.IsOpen = false;
+        EnvBox.IsInvalid = false;
     }
 }

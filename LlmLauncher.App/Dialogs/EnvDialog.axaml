@@ -3,20 +3,27 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="LlmLauncher.Dialogs.EnvDialog">
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
-    <arc:Dialog x:Name="Dlg" Width="620" Height="460"
+    <arc:Dialog x:Name="Dlg" Width="620" Height="500"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
         <Grid RowDefinitions="Auto,Auto,*">
-            <TextBlock Grid.Row="0" Margin="0,0,0,8" FontSize="12" Foreground="#8b94a3"
+            <TextBlock Grid.Row="0" Margin="0,0,0,10" FontSize="12"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       TextWrapping="Wrap"
                        Text="每行一条：变量名=值（等效于调起前 set）。空行与 # 开头行忽略。" />
-            <TextBlock x:Name="ErrorText" Grid.Row="1" Margin="0,0,0,8" IsVisible="False"
-                       FontSize="12" Foreground="#f85149"
-                       Text="存在缺少「=」或变量名为空的行，请修正后再保存。" />
-            <TextBox x:Name="EnvBox" Grid.Row="2" AcceptsReturn="True"
-                     FontFamily="Consolas,monospace" FontSize="12"
-                     Background="#0d1015" Foreground="#d6dbe3"
-                     BorderBrush="#2a303b" BorderThickness="1"
-                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+            <arc:Alert x:Name="ValidationAlert" Grid.Row="1" Margin="0,0,0,10"
+                       Tone="Danger" Title="格式有误"
+                       Content="存在缺少「=」或变量名为空的行，请修正后再保存。"
+                       IsOpen="False" />
+            <arc:Textarea x:Name="EnvBox" Grid.Row="2"
+                          Label="变量列表"
+                          Description="后出现的同名变量会覆盖前面的值。"
+                          Placeholder="CUDA_VISIBLE_DEVICES=0"
+                          AcceptsReturn="True" IsResizable="False"
+                          FrameMinHeight="230"
+                          FontFamily="Consolas,monospace" FontSize="12"
+                          TextChanged="OnEnvTextChanged"
+                          ScrollViewer.VerticalScrollBarVisibility="Auto"
+                          ScrollViewer.HorizontalScrollBarVisibility="Auto" />
         </Grid>
         <arc:Dialog.Actions>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AV-02 壳与托盘：Avalonia 新 UI 外壳。本工程在 LlmLauncher/Directory.Build.props 作用范围之外，
+       必须显式声明 TreatWarningsAsErrors / Nullable / ImplicitUsings / PlatformTarget。
+       AV-02 阶段不引 Arc（AV-03 才加），也不用 UseWindowsForms。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <RootNamespace>LlmLauncher</RootNamespace>
+    <AssemblyName>LlmLauncher</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <ApplicationIcon>Assets\Icons\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 托盘图标走 AvaloniaResource，URI：/Assets/Icons/app.ico -->
+    <AvaloniaResource Include="Assets\Icons\*.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="Avalonia.HarfBuzz" Version="12.1.6" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
+    <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LlmLauncher.Core\LlmLauncher.Core.csproj" />
+  </ItemGroup>
+</Project>

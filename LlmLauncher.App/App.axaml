@@ -1,0 +1,21 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="LlmLauncher.App">
+    <Application.Styles>
+        <FluentTheme />
+    </Application.Styles>
+
+    <!-- TrayIcon.Icons 是 Application 附加属性（TrayIcon.SetIcons），必须直接挂在 Application 上。 -->
+    <TrayIcon.Icons>
+        <TrayIcons>
+            <TrayIcon Icon="/Assets/Icons/app.ico" ToolTipText="本地大模型启动器">
+                <TrayIcon.Menu>
+                    <NativeMenu>
+                        <NativeMenuItem Header="显示主窗口" Click="OnShowMain" />
+                        <NativeMenuItem Header="退出" Click="OnExit" />
+                    </NativeMenu>
+                </TrayIcon.Menu>
+            </TrayIcon>
+        </TrayIcons>
+    </TrayIcon.Icons>
+</Application>

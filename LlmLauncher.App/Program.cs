@@ -1,0 +1,100 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
+using Avalonia;
+
+namespace LlmLauncher;
+
+static class Program
+{
+    /// <summary>单实例唤醒事件；由 Main 创建并持有到进程退出，App 的 watcher 线程在后台等它。</summary>
+    internal static EventWaitHandle? ActivateEvent { get; private set; }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        // 解析器自检入口：`LlmLauncher.exe --selftest` 无界面跑一遍全部内部断言，
+        // 在 Avalonia 初始化之前带退出码结束（不建窗口、不起 Dispatcher）。
+        if (args.Length > 0 && args[0] == "--selftest")
+        {
+            Environment.Exit(RunSelfTest());
+            return;
+        }
+
+        // 单实例：按 exe 路径算 id —— 同一个 exe 只许跑一个，另建副本互不影响。
+        // Mutex / EventWaitHandle 必须活到 lifetime 结束，所以用 using var 包住 Main 整体。
+        var id = InstanceId();
+
+        // 事件必须先建：第二个实例要拿到它，才能叫醒第一个实例。
+        using var activate = new EventWaitHandle(false, EventResetMode.AutoReset, id + ".Activate");
+        using var mutex = new Mutex(true, id + ".SingleInstance", out var isFirst);
+        ActivateEvent = activate;
+
+        if (!isFirst)
+        {
+            // 已在运行：叫它把主窗显示出来，自己静默退出（不弹提示）。
+            activate.Set();
+            return;
+        }
+
+        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    public static AppBuilder BuildAvaloniaApp()
+        => AppBuilder.Configure<App>()
+                     .UsePlatformDetect()
+                     .WithInterFont();
+
+    /// <summary>
+    /// 显式触发 <see cref="Core.LiveGenParser"/> 的静态构造（自检断言就在那里面），
+    /// 并依次跑 Core 各模块的自检。断言不过时包成 TypeInitializationException，剥内层消息打印。
+    /// </summary>
+    private static int RunSelfTest()
+    {
+        // WinExe 默认不挂控制台；挂回调用方的控制台，输出才能被脚本/终端看到。
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        try
+        {
+            RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
+            Core.LaunchPlanBuilder.RunSelfTest();
+            Core.ConfigService.RunSelfTest();
+            Core.CatalogService.RunSelfTest();
+            Core.ParamService.RunSelfTest();
+            Data.EngineCapabilities.RunSelfTest();
+            Core.BenchmarkService.RunSelfTest();
+            Core.BenchmarkRunner.RunSelfTest();
+            Core.EngineOutputHub.RunSelfTest();
+            Core.LauncherService.RunSelfTest();
+            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、输出 Hub 与运行会话断言全部通过");
+            return 0;
+        }
+        catch (TypeInitializationException e)
+        {
+            Console.WriteLine(e.InnerException?.Message ?? e.Message);
+            return 1;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e.Message);
+            return 1;
+        }
+    }
+
+    private const int ATTACH_PARENT_PROCESS = -1;
+
+    [DllImport("kernel32.dll")]
+    private static extern bool AttachConsole(int dwProcessId);
+
+    /// <summary>
+    /// 按 exe 路径算一个稳定的短 id —— 「同一个程序」共用一个实例槽位，
+    /// 仓库里另建一份副本（各自的 config.json）则各跑各的。`Local\` 前缀 = 每个登录会话各一份。
+    /// </summary>
+    private static string InstanceId()
+    {
+        var path = (Environment.ProcessPath ?? typeof(Program).Assembly.Location).ToLowerInvariant();
+        return @"Local\LlmLauncher." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..16];
+    }
+}

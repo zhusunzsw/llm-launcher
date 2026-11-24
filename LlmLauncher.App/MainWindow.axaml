@@ -1,10 +1,10 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:LlmLauncher.Views"
         x:Class="LlmLauncher.MainWindow"
-        Title="LlmLauncher"
-        Width="1000" Height="700"
+        Title="本地大模型启动器"
+        Width="1120" Height="760"
+        MinWidth="860" MinHeight="600"
         WindowDecorations="Full">
-    <TextBlock Text="AV-03 Arc 就绪"
-               HorizontalAlignment="Center"
-               VerticalAlignment="Center" />
+    <views:MainView x:Name="MainViewHost" />
 </Window>

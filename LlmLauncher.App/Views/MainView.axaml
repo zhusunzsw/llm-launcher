@@ -1,0 +1,307 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:controls="clr-namespace:LlmLauncher.Controls"
+             x:Class="LlmLauncher.Views.MainView">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.sec">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="#8b94a3" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.metric-key">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="#8b94a3" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.metric-val">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="#d6dbe3" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="#1f242e" />
+            <Setter Property="BorderBrush" Value="#2a303b" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- 6 行：引擎区(含模型卡片条) / 配置摘要 / 指标条 / 日志区(*) / 固定 dock / 状态栏。
+         高度全部内容驱动 —— 不硬编码旧 WinForms 的 130/212/56 DIP。 -->
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Background="#101318">
+
+        <!-- ① 引擎区：trigger pill + 4 列 chips 弹层；下方是模型卡片条 -->
+        <Border Grid.Row="0" Padding="10,8" Background="#171b22" BorderBrush="#2a303b" BorderThickness="0,0,0,1">
+            <StackPanel Spacing="8">
+                <Grid ColumnDefinitions="Auto,Auto,*,Auto" VerticalAlignment="Center">
+                    <TextBlock Grid.Column="0" Classes="sec" Text="推理引擎" Margin="0,0,10,0" />
+                    <ToggleButton x:Name="EngineTrigger" Grid.Column="1"
+                                  IsChecked="{Binding IsEngineListOpen, Mode=TwoWay}"
+                                  Padding="10,5" MinHeight="30" ToolTip.Tip="点击切换引擎">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="{Binding CurrentEngineDisplay}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding CurrentEngineFormat}" Foreground="#8b94a3" FontSize="11" />
+                            <lucide:LucideIcon Kind="ChevronDown" Size="14" />
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <Popup x:Name="EnginePopup" Grid.Column="1"
+                           PlacementTarget="{Binding #EngineTrigger}"
+                           Placement="Bottom" IsOpen="{Binding IsEngineListOpen, Mode=TwoWay}">
+                        <Border Background="#171b22" BorderBrush="#3a4453" BorderThickness="1"
+                                CornerRadius="8" Padding="8" BoxShadow="0 8 24 0 #88000000">
+                            <ItemsControl ItemsSource="{Binding EngineChoices}" MaxWidth="440">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="4" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Margin="2" Padding="8,6"
+                                                Background="#1f242e" Foreground="#d6dbe3" BorderBrush="#3a4453"
+                                                Command="{Binding Command}" Click="OnEngineChipClick" ToolTip.Tip="{Binding Format}">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="{Binding Display}" FontSize="12" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Format}" FontSize="10" Foreground="#8b94a3" />
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </Popup>
+
+                    <arc:Button Grid.Column="3" Variant="Ghost" Padding="8,5"
+                                Command="{Binding RefreshCommand}" ToolTip.Tip="重新扫描引擎与模型">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <lucide:LucideIcon Kind="RefreshCw" Size="14" />
+                            <TextBlock Text="重新扫描" FontSize="12" />
+                        </StackPanel>
+                    </arc:Button>
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*">
+                    <TextBlock Grid.Column="0" Classes="sec" Text="模型" Margin="0,0,10,0" />
+                    <controls:CardStripPanel x:Name="CardStrip" Grid.Column="1"
+                                             ItemsSource="{Binding Cards}"
+                                             SelectedIndex="{Binding SelectedModelIndex, Mode=TwoWay}"
+                                             ItemClickCommand="{Binding SelectModelCommand}"
+                                             CardWidth="232" CardHeight="76" CardGap="8"
+                                             Height="76" ToolTip.Tip="点选模型；滚轮横滑；方向键导航">
+                        <controls:CardStripPanel.ItemTemplate>
+                            <DataTemplate>
+                                <Border Classes="card" ToolTip.Tip="{Binding Tip}">
+                                    <Grid RowDefinitions="Auto,Auto,Auto">
+                                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                                            <TextBlock Grid.Column="0" Text="{Binding Title}" FontSize="12"
+                                                       FontWeight="SemiBold" Foreground="#d6dbe3"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Recommended}" FontSize="10"
+                                                       Foreground="#d29922" />
+                                        </Grid>
+                                        <TextBlock Grid.Row="1" Text="{Binding Sub}" FontSize="10"
+                                                   Foreground="#8b94a3" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="6">
+                                            <Border Background="#238636" CornerRadius="3" Padding="5,1">
+                                                <TextBlock Text="{Binding Format}" FontSize="10" Foreground="#ffffff" />
+                                            </Border>
+                                            <Border Background="#262d38" CornerRadius="3" Padding="5,1"
+                                                    IsVisible="{Binding Quant, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                                <TextBlock Text="{Binding Quant}" FontSize="10" Foreground="#a3adbb" />
+                                            </Border>
+                                            <TextBlock Text="{Binding Size}" FontSize="10" Foreground="#8b94a3"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Tier}" FontSize="10" Foreground="#8b94a3"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </controls:CardStripPanel.ItemTemplate>
+                    </controls:CardStripPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- ② 配置摘要：参数档 / 最近使用 mini-trigger + 参数预览 -->
+        <Border Grid.Row="1" Padding="10,8" Background="#12151c" BorderBrush="#2a303b" BorderThickness="0,0,0,1">
+            <Grid RowDefinitions="Auto,Auto">
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" VerticalAlignment="Center">
+                    <TextBlock Grid.Column="0" Classes="sec" Text="参数档" Margin="0,0,6,0" />
+                    <ToggleButton x:Name="PresetTrigger" Grid.Column="1"
+                                  IsChecked="{Binding IsPresetListOpen, Mode=TwoWay}"
+                                  Padding="8,4" MinHeight="26" Content="{Binding CurrentPresetLabel}" />
+                    <Popup x:Name="PresetPopup" Grid.Column="1"
+                           PlacementTarget="{Binding #PresetTrigger}" Placement="Bottom"
+                           IsOpen="{Binding IsPresetListOpen, Mode=TwoWay}">
+                        <Border Background="#171b22" BorderBrush="#3a4453" BorderThickness="1"
+                                CornerRadius="8" Padding="6" MinWidth="160"
+                                BoxShadow="0 8 24 0 #88000000">
+                            <ItemsControl ItemsSource="{Binding Presets}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button HorizontalAlignment="Stretch" Margin="2,1"
+                                                Background="Transparent" Foreground="#d6dbe3" BorderBrush="#3a4453"
+                                                Content="{Binding Label}" Command="{Binding Command}"
+                                                Click="OnPresetChipClick" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </Popup>
+
+                    <TextBlock Grid.Column="2" Classes="sec" Text="最近使用" Margin="16,0,6,0" />
+                    <ToggleButton x:Name="RecentTrigger" Grid.Column="3"
+                                  IsChecked="{Binding IsRecentListOpen, Mode=TwoWay}"
+                                  Padding="8,4" MinHeight="26" ToolTip.Tip="最近 5 组 引擎 + 模型 + 档">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <lucide:LucideIcon Kind="Pin" Size="13" />
+                            <TextBlock Text="最近" FontSize="12" />
+                        </StackPanel>
+                    </ToggleButton>
+                    <Popup x:Name="RecentPopup" Grid.Column="3"
+                           PlacementTarget="{Binding #RecentTrigger}" Placement="Bottom"
+                           IsOpen="{Binding IsRecentListOpen, Mode=TwoWay}">
+                        <Border Background="#171b22" BorderBrush="#3a4453" BorderThickness="1"
+                                CornerRadius="8" Padding="6" MinWidth="280" MaxWidth="420"
+                                BoxShadow="0 8 24 0 #88000000">
+                            <ItemsControl ItemsSource="{Binding Recents}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button HorizontalAlignment="Stretch" Margin="2,1"
+                                                Background="Transparent" Foreground="#d6dbe3" BorderBrush="#3a4453"
+                                                Content="{Binding Label}" Command="{Binding Command}"
+                                                Click="OnRecentChipClick" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </Popup>
+
+                    <arc:Button Grid.Column="5" Variant="Text" Padding="6,3"
+                                Command="{Binding CopyCommand}" ToolTip.Tip="复制最终启动命令（与启动同源）">
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <lucide:LucideIcon Kind="Check" Size="13" />
+                            <TextBlock Text="{Binding CopyButtonText}" FontSize="12" />
+                        </StackPanel>
+                    </arc:Button>
+                </Grid>
+
+                <TextBox x:Name="ParamBox" Grid.Row="1" Margin="0,8,0,0" Height="88"
+                         Text="{Binding ParamPreview}" IsReadOnly="True" AcceptsReturn="True"
+                         FontFamily="Consolas,monospace" FontSize="11"
+                         Background="#0d1015" Foreground="#a3adbb"
+                         BorderBrush="#2a303b" BorderThickness="1"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            </Grid>
+        </Border>
+
+        <!-- ③ 指标条：6 项实时读数，无读数写「—」（不用 Arc MetricCard，其 Value 为 Double）。 -->
+        <Border Grid.Row="2" Padding="10,5" Background="#171b22" BorderBrush="#2a303b" BorderThickness="0,0,0,1">
+            <UniformGrid Columns="6">
+                <StackPanel><TextBlock Classes="metric-key" Text="解码" /><TextBlock Classes="metric-val" Text="{Binding MetricDecode}" /></StackPanel>
+                <StackPanel><TextBlock Classes="metric-key" Text="Prefill" /><TextBlock Classes="metric-val" Text="{Binding MetricPrefill}" /></StackPanel>
+                <StackPanel><TextBlock Classes="metric-key" Text="Draft 命中" /><TextBlock Classes="metric-val" Text="{Binding MetricDraft}" /></StackPanel>
+                <StackPanel><TextBlock Classes="metric-key" Text="KV 占用" /><TextBlock Classes="metric-val" Text="{Binding MetricKv}" /></StackPanel>
+                <StackPanel><TextBlock Classes="metric-key" Text="负载" /><TextBlock Classes="metric-val" Text="{Binding MetricLoad}" /></StackPanel>
+                <StackPanel><TextBlock Classes="metric-key" Text="运行时长" /><TextBlock Classes="metric-val" Text="{Binding MetricUptime}" /></StackPanel>
+            </UniformGrid>
+        </Border>
+
+        <!-- ④ 日志区 -->
+        <Grid Grid.Row="3" Margin="10,6,10,6">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" Margin="0,0,0,6" VerticalAlignment="Center">
+                <TextBlock Grid.Column="0" Text="运行日志" FontWeight="SemiBold" Margin="0,0,10,0" />
+                <ComboBox Grid.Column="1" Width="130" SelectedIndex="{Binding LogFilter}"
+                          ToolTip.Tip="日志等级过滤">
+                    <ComboBoxItem Content="全部等级" />
+                    <ComboBoxItem Content="警告 + 错误" />
+                    <ComboBoxItem Content="仅错误" />
+                </ComboBox>
+                <ToggleButton Grid.Column="2" Margin="8,0" IsChecked="{Binding AutoScroll}"
+                              ToolTip.Tip="自动滚到最后一行；上滚会自动暂停">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
+                        <TextBlock Text="自动滚动" FontSize="12" />
+                    </StackPanel>
+                </ToggleButton>
+                <arc:Button Grid.Column="3" Variant="Ghost" Padding="6,3"
+                            Command="{Binding ClearLogCommand}" ToolTip.Tip="清空界面日志（磁盘副本不受影响）">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <lucide:LucideIcon Kind="Trash2" Size="13" />
+                        <TextBlock Text="清空" FontSize="12" />
+                    </StackPanel>
+                </arc:Button>
+                <TextBlock Grid.Column="4" Margin="10,0,0,0" Classes="sec" Text="上滚自动暂停自动滚动" />
+            </Grid>
+
+            <ListBox x:Name="LogBox" Grid.Row="1"
+                     ItemsSource="{Binding LogLines}"
+                     Background="#0d1015" BorderBrush="#2a303b" BorderThickness="1"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     FontFamily="Consolas,monospace" FontSize="12">
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}"
+                                   TextWrapping="NoWrap" FontFamily="Consolas,monospace" FontSize="12" />
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Grid>
+
+        <!-- ⑤ 固定底部 dock -->
+        <Border Grid.Row="4" Padding="10,8" Background="#171b22" BorderBrush="#2a303b" BorderThickness="0,1,0,0">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BottomEngine}" FontSize="12" Foreground="#a3adbb" />
+                    <TextBlock Text="{Binding BottomModel}" FontSize="12" Foreground="#a3adbb" />
+                    <TextBlock Text="{Binding BottomPreset}" FontSize="12" Foreground="#a3adbb" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PortText}" FontSize="11" Foreground="#8b94a3" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding VramText}" FontSize="11" Foreground="#8b94a3" VerticalAlignment="Center"
+                               MaxWidth="240" TextTrimming="CharacterEllipsis" />
+                    <arc:Button Variant="Primary" Width="104" Height="32"
+                                Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <lucide:LucideIcon Kind="Play" Size="14" />
+                            <TextBlock Text="启动服务" />
+                        </StackPanel>
+                    </arc:Button>
+                    <arc:Button Variant="Danger" Width="88" Height="32"
+                                Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <lucide:LucideIcon Kind="SquareStop" Size="14" />
+                            <TextBlock Text="停止" />
+                        </StackPanel>
+                    </arc:Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ⑥ 状态栏 -->
+        <Border Grid.Row="5" Padding="10,5" Background="#101318" BorderBrush="#2a303b" BorderThickness="0,1,0,0">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Ellipse Width="8" Height="8" Fill="#3fb950" IsVisible="{Binding !StatusIsWarning}" />
+                <Ellipse Width="8" Height="8" Fill="#f85149" IsVisible="{Binding StatusIsWarning}" />
+                <TextBlock Text="{Binding StatusText}" FontSize="11" Foreground="#a3adbb"
+                           TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>

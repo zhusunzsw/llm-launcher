@@ -7,6 +7,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using TKCode.Arc;
 using TKCode.Arc.Motion;
+using LlmLauncher.ViewModels;
 
 namespace LlmLauncher;
 
@@ -15,6 +16,7 @@ public partial class App : Application
     private IClassicDesktopStyleApplicationLifetime? _desk;
     private Thread? _watcher;
     private volatile bool _closing;
+    private MainViewModel? _vm;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -22,7 +24,8 @@ public partial class App : Application
     {
         // ArcTheme.Manager 在 UseArc 配置完成前访问会抛异常；BuildAvaloniaApp 已注册 Arc，
         // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
-        var ui = Core.UiState.Load(new Core.ConfigService().AppRoot);
+        var cfg = new Core.ConfigService();
+        var ui = Core.UiState.Load(cfg.AppRoot);
         var level = Enum.TryParse<ArcMotionLevel>(ui.MotionLevel, out var parsed) ? parsed : ArcMotionLevel.Full;
         ArcTheme.Apply(t => t.MotionLevel(level));
 
@@ -31,7 +34,17 @@ public partial class App : Application
             _desk = desk;
             desk.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desk.ShutdownRequested += (_, _) => _closing = true;
-            desk.MainWindow = new MainWindow();
+
+            // AV-04/05：构造 Core 服务并注入 VM（与旧 MainForm.cs:23-33 的依赖一一对应）。
+            var vm = new MainViewModel(
+                cfg,
+                new Core.CatalogService(),
+                new Core.ParamService(),
+                new Core.LauncherService(),
+                ui,
+                new Core.LogFile());
+            _vm = vm;
+            desk.MainWindow = new MainWindow(vm);
 
             // watcher 必须在 OnFrameworkInitializationCompleted 之后启动 ——
             // 否则 Dispatcher 尚未起来，Post 会抛 PlatformNotSupportedException。
@@ -81,7 +94,9 @@ public partial class App : Application
     private void OnExit(object? sender, EventArgs e)
     {
         _closing = true;
+        _vm?.MarkClosing();
         if (_desk?.MainWindow is MainWindow mw) mw.OnExit();
+        _vm?.Dispose();
         _desk?.Shutdown();
     }
 }

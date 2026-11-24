@@ -1,15 +1,30 @@
 using Avalonia.Controls;
+using LlmLauncher.ViewModels;
 
 namespace LlmLauncher;
 
 public partial class MainWindow : Window
 {
     private bool _exitRequested;   // 仅托盘「退出」置 true；点 X 只隐藏到托盘
+    private MainViewModel? _vm;
 
-    public MainWindow()
+    public MainWindow(MainViewModel vm)
     {
         InitializeComponent();
+        _vm = vm;
+        MainViewHost.Initialize(vm);
         Closing += OnClosing;
+    }
+
+    // 设计器 / XAML 预览用；运行时由 App 注入带 VM 的构造。
+    public MainWindow() : this(new MainViewModel(
+        new LlmLauncher.Core.ConfigService(),
+        new LlmLauncher.Core.CatalogService(),
+        new LlmLauncher.Core.ParamService(),
+        new LlmLauncher.Core.LauncherService(),
+        LlmLauncher.Core.UiState.Load(new LlmLauncher.Core.ConfigService().AppRoot),
+        new LlmLauncher.Core.LogFile()))
+    {
     }
 
     private void OnClosing(object? sender, WindowClosingEventArgs e)

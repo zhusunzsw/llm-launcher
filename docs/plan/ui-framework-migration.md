@@ -163,10 +163,10 @@ AppBuilder.Configure<App>()
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
-| 16 瓦片 | `Grid` + `Border` + `TextBlock` | 以旧 16 数据契约为准（状态横幅 + 15 读数），余量不拆独立瓦片、保留 note；采纳 HTML 原型的 4 列几何与磁盘/PCIe 宽格 |
-| 自绘 Bar（fraction 背景 + 60 点折线） | **必须自绘** | `Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，无法表达 `double?[]` 的 null=断线 → 禁止 VM 预分段后强塞进 `LineChart`（会把 0 当真实读数） |
-| `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` | `DispatcherTimer` 1 秒 | 三路数据：SystemSampler + LiveGenParser + EngineMetrics + uptime |
-| 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 沿用 `ui-state.json` 持久化 |
+| 16 瓦片 | `Views/MonitorView.axaml`：`Grid` 4 列 × 5 行 + `Border.tile` + 标题/数值/小字 `TextBlock` | 以旧 `MonitorForm` 的 16 数据契约为准（`T_STATE`…`T_UP`，索引一一对应），余量不拆独立瓦片、保留 note；采纳 HTML 原型 4 列几何，磁盘 I/O（`tile-09`）与 PCIe（`tile-14`）跨 2 列宽格，末行右侧为空态/归因底栏 |
+| 自绘 Bar（fraction 背景 + 60 点折线） | `Controls/MetricBar.cs` : `Control` + `Render(DrawingContext)` | **必须自绘**：`Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，无法表达 `double?[]` 的 null=断线。Avalonia XAML 绑定只认 `AvaloniaProperty`，因此 `Fraction` / `Series` / `Fill` 都是 `StyledProperty`（不是普通 CLR 属性）；null 点断开折线，两者皆 null 时整条 `IsVisible=false` |
+| `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` | `ViewModels/MonitorViewModel.cs:Refresh` + `DispatcherTimer` 1 秒 | 三路数据：`SystemSampler.Read()` + `Output.Snapshot().Live`（会话内 LiveGenParser 结果，开窗后新行才置 live）+ `EngineMetrics.Read()` + `StartedAt` 算 uptime；采样全在 Core 的后台线程，VM 绝不 new/Close 任何 LHM `Computer` |
+| 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 复用 `WindowGeometry.Capture/Restore/IsOnScreen`（屏外回退），写共享 `UiState` 的 `监控窗` / `监控窗置顶` 键；同会话复用窗、`换会话 CloseForRecreate`，清空/复位 900×760 居中拥有者 |
 
 ### 5.5 通用能力
 
@@ -234,8 +234,8 @@ AppBuilder.Configure<App>()
 ### AV-08 监控窗
 
 目标：16 瓦片、自绘 Bar、三路数据、1 秒刷新、几何持久化。
-要点：传感器 `null` 不写 0；LHM 探针 `Computer` 绝不 `Close()`；`double?[]` 断线语义。
-完成判据：监控窗开着点启动后面板不整排变 `—`；断线瓦片显示 `—` 而非 0。
+要点：传感器 `null` 不写 0；LHM 探针 `Computer` 绝不 `Close()`；`double?[]` 断线用自绘 `MetricBar` 表达（stale 实时读数写 0 继续走时间轴，「从未读到」才 null 断线）；`UiState` 用 App 注入的单一实例，几何只写 `监控窗` 键。
+完成判据：监控窗开着点启动后 CPU 温度/功耗不整排变 `—`（LHM Ring0 毒药防护）；断线瓦片显示 `—` 而非 0；`dotnet build` 0 错误 0 警告、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 读真实文本验收。
 
 ### AV-09 切换
 
@@ -271,8 +271,8 @@ AppBuilder.Configure<App>()
 | 剪贴板 | 复制日志行 | 无 `0x800401F0` |
 | 文件保存 | 导出测速历史 | StorageProvider 返回本地路径正确 |
 | 视觉对照 | `PrintWindow` 截图对比旧 UI | 16 色、布局、DIP 缩放一致 |
-| 监控共存 | 监控窗开着点启动 | LHM 面板不整排变 `—` |
-| 断线语义 | 引擎无实时读数 | 监控显示 `—`，不是 0 |
+| 监控共存 | 监控窗开着点启动 | LHM 面板不整排变 `—`；`MetricBar.Series` 中 null 项断开折线、不拉到 0 |
+| 断线语义 | 引擎无实时读数 | 16 瓦片读不到一律 `—`，stale 实时读数灰显「上次」；几何写 `监控窗` 键不与主窗互覆 |
 | 测速跨代 | 跑测速后重启引擎 | 旧窗立即失效，不写旧端点 |
 | 环境变量 | 修改并重启 | `config.json` 不变，`runtime-overrides.json` 生效 |
 
@@ -283,8 +283,9 @@ AppBuilder.Configure<App>()
 | LHM `Ring0` 进程级共享，`Computer.Close()` 是毒药 | 探针 `Computer` 只开一次、进程内复用、绝不 `Close()` |
 | 核心事件在后台线程 | `Dispatcher.UIThread.Post` + 关闭 guard + 吞 `ObjectDisposedException` |
 | `DialogAction` 官网未列 | 以本地 1.3.0 XML / 反射为准，已确认存在 |
-| `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart` |
-| `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘 |
+| `ChartSeries.Values` 缺值按 0 | 定论：监控 Bar 必须自绘（null=断线语义），测速双曲线无 null 可安全用 `LineChart`；AV-08 实测确认 `MetricBar` 只画 ≥2 个有效点，null 项断开 |
+| `Sparkline` 无 fraction 背景 | 监控 Bar 保留自绘（`Controls/MetricBar.cs` 的 `Render` 同时画 fraction 与折线，null 时整条隐藏） |
+| Avalonia XAML 绑定不认普通 CLR 属性（AVLN3000） | `MetricBar.Fraction/Series/Fill` 必须是 `StyledProperty`（`AvaloniaProperty.Register<MetricBar,T>`）；类型必须是 `double?` / `double?[]?` / `Color`，不能换成 brush |
 | `Table` 无 `SelectedItem` | 用 `SelectedItems` 双向绑定，并订阅 `SelectionChanged` 取首项转发给 VM（仅绑定不会驱动曲线联动） |
 | `TrayIcon` 无气泡 API；且 `WindowNotificationManager` 是窗口浮层，主窗隐藏/最小化时恰好看不到，与旧 `ShowBalloon` 的唯一用途相反 | 已定案：`LlmLauncher.App/Services/NotificationService.cs` 双通道——可见直接 `Show`，不可见入队 + 状态栏回显，`ShowFromTrayCore` 时 flush（恢复后回显保留，使"读控件真实文本"可验收） |
 | `UiState` 被 App 层、主窗、监控窗各建实例，`Save` 整文件覆写会互相覆盖 | 已定案：`App.axaml.cs` 只 `Load` 一次并注入 VM 与 `MainWindow`，两处共用同一实例；主窗几何写 `[JsonPropertyName("主窗")] MainWindow`，与「监控窗」键互不覆盖；AV-08 须复用该共享实例 |
@@ -307,7 +308,7 @@ AppBuilder.Configure<App>()
 | AV-05 | 完成 | 0753c23 | 运行区：6 指标 TextBlock（stale 6s→—）、日志 ListBox Recycling+dirty flag+80ms+2000 上限、固定底部 dock、RunId guard/RunSnapshot/3 Timer 六条不变量落地；与 AV-04 同票提交 |
 | AV-06 | 完成 | e85dc48 | 对话框/Toast/剪贴板/导出/配置警告全部收口到 DialogService；Env 用 `arc:Dialog` 内联报错、config.json SHA256 不变；双通道通知 + 四态托盘；Ctrl+F/F3 + 主窗几何持久化（含屏外回退）；slnx build 0 警告 0 错误、`--selftest` 退出码 0，Medium 副本 PrintWindow+UIA 验收通过 |
 | AV-07 | 完成 | 0511284 | Arc Table 13 列 + LineChart 双序列 + 三级档位真实文案；CSV/指纹/RunId 失效转发 Core；Medium 副本 PrintWindow+UIA 验证（真实基准因无可用引擎未跑，UI 由注入数据驱动） |
-| AV-08 | 待开始 | | |
+| AV-08 | 完成 | 3dfd927 | 16 瓦片 4 列几何 + 磁盘/PCIe 宽格、自绘 `MetricBar` 保留 null 断线、三路数据 + 1s Timer、`WindowGeometry` 几何持久化（监控窗键）、LHM 毒药防护；slnx build 0 错误 0 警告、`--selftest` 退出码 0，Medium 副本 GUI 验收通过 |
 | AV-09 | 待开始 | | |
 | AV-10 | 待开始 | | |
 

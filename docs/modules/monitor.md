@@ -1,12 +1,12 @@
 # 模块：性能监控采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/MonitorForm.cs`、`LlmLauncher/1.窗体界面/MonitorForm.Designer.cs`
+> 覆盖源码：`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/Views/MonitorView.axaml`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
 > 校对：9b11864（AR-09 后复校：Hub 启动计划携带运行元信息；监测逻辑不变）
 
 ## 0. 一句话
 
-三条独立数据源，在 `MonitorForm` 的 1 秒定时器里合成显示：
+三条独立数据源，在 `MonitorViewModel` 的 `DispatcherTimer`（1 秒）里合成显示：
 
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
@@ -23,7 +23,7 @@
 
 ## 1. `SystemSampler` —— 硬件采样
 
-**唯一的 NuGet 依赖**：`LibreHardwareMonitorLib` **0.9.6**。
+传感器侧的 NuGet 依赖：`LibreHardwareMonitorLib` **0.9.6**（UI 侧另有 Avalonia / Arc 11 包）。
 
 > ⚠️ **必须 ≥0.9.6**：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0（管理员也一样）。
 > 且它**不 P/Invoke `PawnIOLib.dll`**，直接 `CreateFile` 设备 —— 「预加载 DLL 就能修」是错方向。
@@ -176,7 +176,7 @@ public readonly record struct Snapshot(
     bool Available, string? Error = null);
 ```
 
-`MonitorForm` 只在 `EngineCapabilities.Metrics` 为 `Strata` 或 `Basalt` 时创建轮询线程；
+`MonitorViewModel` 只在 `EngineCapabilities.Metrics` 为 `Strata` 或 `Basalt` 时创建轮询线程；
 `None` 根本不发 `/metrics`，不会每 5 秒撞一次 404。schema 明确选择 `hardware.gpus[0]` 或顶层字段路径。
 
 **为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
@@ -202,10 +202,11 @@ public readonly record struct Snapshot(
 在请求结束前不更新，不能做实时读数」—— 那说的是**计数器类**指标；`live` 块是引擎每帧现填的状态，
 `s.engine == generating` 时 `tok_s` 就是实时值，可以用。
 
-## 4. `MonitorForm` 显示
+## 4. `MonitorView` 显示
 
-`TableLayoutPanel` **3 列 × 8 行**（行 0 是跨三列的「模型状态」Absolute 88px，行 1–5 各 `100F/5F`，
-行 6 状态 26px，行 7 副标题 20px）。`ClientSize = 900×760`、`MinimumSize = 760×798`。
+`Grid` **4 列 × 5 行**（Avalonia 迁移后几何，容纳 16 个数据瓷砖 + 磁盘/PCIe 两个跨 2 列宽格），
+尺寸由 `WindowGeometry` 持久化到 `ui-state.json` 的「监控窗」键；位置取物理像素，
+`Width` / `Height` 取 DIP，屏幕信息用 `Avalonia.Platform.Screen`。16 个瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
 
 | 行 | 左列 | 中列 | 右列 |
 |---|---|---|---|
@@ -220,7 +221,7 @@ public readonly record struct Snapshot(
 
 **按器件分行**（CPU 一行、GPU 一行、显存/内存/磁盘一行），同一行的量放一起才比得出来；
 `Add(root, 标题, 下标, 列, 行)` 是唯一决定位置的地方，瓷砖下标只用于取值、与位置无关 ——
-换顺序只动这一串 `Add`，`MonitorForm.cs` 一行都不用改。
+换顺序只动 .axaml 里的 `Grid` 行列分配，VM 一行都不用改（瓷砖下标只用于取值、与位置无关）。
 
 瓷砖下标是常量 `T_STATE=0, T_CPU=1 … T_UP=15`（`Add()` 与 `SetValue/SetBar/SetNote` 共用，
 **不许裸数字**）。
@@ -240,23 +241,13 @@ public readonly record struct Snapshot(
 | 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存 / **实时 tok/s** 的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`、`峰 72.2 tok/s`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM，tok/s 峰值同时是那条自适应曲线的刻度上限（曲线不标刻度，「看形状」看不出是 30 还是 70） |
 | 内存 note | `余 X GB` 优先取 LHM 的 `Memory Available`（Windows 的可用内存，含 standby），拿不到才 `总量 − 已用` |
 
-**瓷砖结构**（`MakeTile`）：`Panel`（`Surface` 底 + `Paint` 画 `BorderStrong` 边框）内含
-标题 `Label`(BoldFont, 12,8) + 值 `Label`(Consolas 15F Bold, 12,28, 高 26) + `Bar`(12, `值底+8`，**高 = 瓷砖剩余高度**)
-+ 备注 `Label`(SmallFont, **与值同一行**紧贴值右边缘 +8, 高 14, `TextAlign=MiddleLeft`, `AutoEllipsis`)。
-`Panel.SizeChanged` 与「值文字变化」两处都调同一个 `Layout()` ——
-**瓷砖在布局前宽度是 0，只能在 `SizeChanged` 里补**，所以上面的坐标只是初始值。
-
-**值 `Label` 不用 `AutoSize`，宽度由 `TextRenderer.MeasureText` 现量**：
-`AutoSize` 的宽度要等 `TextChanged` 走完才落定，在事件里读到的还是旧宽度 ——
-实测「`—`」→「`99.0 %`」时备注停在 22px 处，跟大字叠成 `99.0 % %`（其余格子因为没撞上这个时序而正常）。
-量完立刻定位备注，`TileBox.Reorder` 由 `SetValue` 在改完文字后调用，不依赖事件先后。
-
-**备注与值同一行，把整条下沿让给曲线**：行高下限因此从 100px 降到 **≈82px**
-（标题 18 + 间距 2 + 值 26 + 间距 8 + 曲线 ≥10 + 底边距 10）。实测 900×760 下曲线高 **44px**，
-窗体的 `ClientSize`/`MinimumSize` 仍按这个下限配，改纵向堆叠时要一起改。
-曾经踩过：曲线顶写死、备注钉在底行时，行高不足会让曲线落进值 Label 的矩形内，
-而值 Label 是不透明底且 z 序在上，重绘会用父面板底色把曲线整个抹掉 ——
-屏幕上**一条都看不到**（这正是「进度条消失了」的真实原因，代码从未被删）。
+**瓷砖结构**（`MonitorView.axaml` 的 `Border.tile` + 标题/数值/小字 `TextBlock`）：数值与备注同排，
+整条下沿让给曲线。曲线由 `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘 —— 同时画
+fraction 填充与 60 点 sparkline，并**保留 `double?[]` 的 `null` = 断点语义**；不能用 Arc
+`ChartSeries`，其 `Values` 缺值按 0 处理会把断点拉到 0（已知坑 8）。
+`MetricBar.Fraction/Series/Fill` 必须是 `StyledProperty`（`AvaloniaProperty.Register<MetricBar,T>`），
+类型分别 `double?` / `double?[]?` / `Color`（AVLN3000：XAML 绑定不认普通 CLR 属性）。
+无天然上限的项（功耗 / 速度 / 存活时间）不画空槽，`null` 时整条隐藏。
 
 **`Bar` 两用**：有 `fraction` 画比例填充（有曲线时压暗到 alpha 70，让折线浮在上面），
 同时叠加 60 点 sparkline。两者都为 null 时 `Visible = false` ——
@@ -272,17 +263,16 @@ public readonly record struct Snapshot(
 `CtxColor(pct)` = **≥95 红 / ≥85 黄**（上下文满了不是「慢」而是直接截断，阈值必须更早）；
 `Fmt(TimeSpan)` = ≥1 天 `"{d}天 hh:mm:ss"`，否则 `hh:mm:ss`。
 
-**缩放时整棵子树全量重绘**（`InitializeComponent` 里的 `root.Resize += (_, _) => root.Invalidate(true);`）：
-Windows 在缩放时只把「新露出来」的窄带标记成待重绘，瓷砖挪走后留下的旧描边没人擦 ——
-屏幕上就是一片梳齿状竖条，**松手静置也不消**。`Invalidate(true)` 连子控件一起失效，
-16 块瓷砖各自重画一遍，梳齿就没了。真实屏幕抓图才看得见，`PrintWindow` 反而抓不到（它逼窗口重画）。
+> 历史坑（WinForms 时代）：旧实现在 `InitializeComponent` 里挂 `root.Resize += Invalidate(true)`，
+> 否则缩放会留梳齿状竖条。Avalonia 由布局系统自动重绘，`MetricBar` 是 `Control` 自绘，不再需要
+> `Resize` / `Invalidate` 手动全量重绘；相关截图取证条目见「排查清单」的历史注记。
 
-### 4.1 线程模型（与 `BenchForm` 同规矩）
+### 4.1 线程模型（与 `BenchViewModel` 同规矩）
 - `EngineOutputHub` 在引擎读线程内更新该会话唯一的 `LiveGenParser`；每条新记录给监控窗一次
   轻量回调，只把 `_liveSinceOpen` 置真，不投递 UI、**不碰控件**；
-- 1s `System.Windows.Forms.Timer` 里 `Refresh_()`：读 `_sampler.Read()`、`Engine()?.Read()` 与
-  `EngineOutputHub.Snapshot()` → `SetValue/SetBar/SetNote`；
-- `FormClosed`：停 timer、退订 Hub 通知与 `RunChanged`、释放 sampler/metrics。
+- `DispatcherTimer`（1 秒）里 `MonitorViewModel.cs:Refresh`：读 `_sampler.Read()`、`Engine()?.Read()` 与
+  `EngineOutputHub.Snapshot()` → 更新数值 / 曲线 / 小字；
+- `Closed`：停 timer、退订 Hub 通知与 `RunChanged`、释放 sampler/metrics。
 
 **`Engine()` 只在端点变化时才重建轮询线程**：每次 `Refresh_()` 都 `new EngineMetrics(...)` 等于每秒
 起一个新线程再扔掉一个。端点由 ctor 注入的 `Func<...>` 现取，取到的值和 `_engineTarget` 不同才动手 ——
@@ -296,7 +286,7 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 用文字写明「上一请求」并在服务停止后继续保留。
 
 **陈旧 = 转灰 + 小字标来路，绝不置空**（`LiveGenParser` 从不清值，只有「从没读到过」才是 `—`）：
-生成停下 / 服务已停 / 过期，都继续显示最后一次读数，只是转 `DimC` 并把 note 写成 `上次`，
+生成停下 / 服务已停 / 过期，都继续显示最后一次读数，只是转 Arc `TextMuted` 画笔并把 note 写成 `上次`，
 `LastRequest` 用 `CInfo` + `上一请求 · …`。照 strata 面板的摆法 ——
 生成一结束就把刚测出来的 tok/s 抹成「空闲」，等于这一趟白测。
 （早期版本是「服务已停立刻撤下」，用户看到测完的数一闪就没，要求改成保留。）
@@ -328,24 +318,23 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ### 4.3 窗口状态（置顶 / 位置记忆）
 
-监控窗是「开着看」的常驻面板，所以三个开关放进**右键菜单**（`ContextMenuStrip`，在
-`MonitorForm.Designer.cs` 里建控件，行为接线在 `MonitorForm.cs` 的 ctor）：`窗口置顶`（`CheckOnClick`，
-直接写 `TopMost`）、`重置窗口位置`（回默认 `ClientSize` 并居中于父窗）与 `峰值清零`
-（`Array.Clear(_peak)` 后立刻 `Refresh_()`，**从此刻重新累积**；峰值原先只能靠关窗重开重置）。
-不再加一排按钮 —— 会挤掉曲线高度，而这几个开关一辈子点不了几次。
+监控窗是「开着看」的常驻面板，所以三个开关放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
+经 `TrayIconService`，或 `MonitorView` 的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、
+`重置窗口位置`（回默认尺寸并居中于父窗）与 `峰值清零`（`Array.Clear(_peak)` 后立刻 `Refresh()`，
+**从此刻重新累积**；峰值原先只能靠关窗重开重置）。不再加一排按钮 —— 会挤掉曲线高度。
 
-位置/大小/置顶存 `ui-state.json`（`UiState.MonitorWindow` 的 `{x,y,w,h}` + `UiState.MonitorTopMost`），
-在 `FormClosed` 里写、ctor 里还原：**只有矩形与某块屏幕的 `WorkingArea` 相交才沿用**，
-否则（改了分辨率、拔了副屏）老老实实回 `CenterParent` —— 否则窗口会跑到看不见的地方，且用户无法自愈。
-最小化时 `Bounds` 是屏外值，取 `RestoreBounds`。
+位置/大小/置顶存 `ui-state.json`（`UiState` 的「监控窗」键 + `MonitorTopMost`），由
+`LlmLauncher.App/Services/WindowGeometry.cs` 在 `Closed` 里写、ctor 里还原：**只有矩形与某块屏幕的
+`WorkingArea` 相交才沿用**，否则（改了分辨率、拔了副屏）老老实实回居中 —— 否则窗口会跑到看不见的地方，
+且用户无法自愈。注意 `Position` 是物理像素、`Width`/`Height` 是 DIP，屏幕信息用 `Avalonia.Platform.Screen`。
 
-`MonitorForm` 接收 `UiState ui` 与 `string appRoot`，由 `MainForm.OnMonitorClick` 传
-`_ui` 与 `_cfg.AppRoot`；引擎会话与解析快照分别从 `LauncherService.CurrentRun` /
-`RunChanged` 和 `EngineOutputHub.Snapshot` 动态读取。
+`MonitorViewModel` 接收**全进程唯一一份共享 `UiState`**（由 `App.axaml.cs` 只 `Load` 一次并注入主窗与监控窗，
+避免整文件覆写互相覆盖）与 `appRoot`，由 `MainViewModel.cs:OpenMonitorCommand` 打开；引擎会话与解析快照分别从
+`LauncherService.CurrentRun` / `RunChanged` 和 `EngineOutputHub.Snapshot` 动态读取。
 
 ## 5. 主窗接线
 
-`MainForm.OnMonitorClick`：非模态单实例（`_monitorForm is { IsDisposed: false }` 则只置前）；
+`MainViewModel.cs:OpenMonitorCommand`：非模态单实例（窗口已打开则只置前，不重复 new）；
 **不加 `IsRunning` 前置判据**（与「测速」不同）。
 主窗不再传日志数组；窗口常驻并订阅 `RunChanged`，解析数据始终查同一个
 `EngineOutputHub.Snapshot()`。新 `RunId` 到达时只更新 UI 一次：清峰值/曲线、
@@ -355,27 +344,27 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 端点、API key、引擎族和存活时间全部来自同一个 `ActiveRun.Plan` 快照；`EngineMetrics` 目标带 `RunId`，
 所以同一端口快速重启也不会误复用旧轮询线程。metrics 线程释放放后台，避免切会话时 UI 等待 `Join`。
 
-底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70，
-`StatusLbl` 占余下宽度。
+底栏按钮顺序（右起）：`启动` / `停止` / `性能监控` / `测速`，宽度由 XAML 网格列宽给定，
+状态文字占余下宽度（无 WinForms 的固定像素值）。
 
-**主窗指标条**（`MetricsBar`，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）与监控窗共用
+**主窗指标条**（日志区上方那行 6 格读数，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）与监控窗共用
 `EngineOutputHub` 的同一份 `EngineLiveSnapshot`；关闭监控窗不会影响 Hub 中的解析。
 主窗每秒只把 解码 / prefill / draft 命中 三格刷新到日志区顶上那条小条上，
 没有实时读数就 `—`，不把上一趟的值冒充实时。
 
 ## 6. 验证方法
 
-`Control.DrawToBitmap` **会漏画后加入 / 自绘的控件**（进度条会拍成空白），
-必须用 `PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`）抓真窗口。
-判定读数是否真的显示要**读控件的 `Label.Text`**，不能靠截图肉眼判断。
+Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓图 —— 必须用
+`PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`）抓真窗口。
+判定读数是否真的显示要**用 UIA 读控件的真实文本**（`Label`/`TextBlock` 等），不能靠截图肉眼判断。
 
 **`EngineMetrics` 可以脱离引擎验**：起一个返回 strata 形状 JSON 的假 HTTP 服务（要认
 `Accept: application/json`，否则回 Prometheus 文本），把 `EngineMetrics` 单文件编进一个临时控制台
 程序跑断言 —— 字段映射、退出后的整帧置空都能这样测，不必真的拉起模型。
 
-**重绘残影只能真实屏幕抓图验**：`PrintWindow` 会强制窗口重画，把「本该重绘却没重绘」的像素当场补上，
-所以缩放类残影用它抓等于没抓。做法是用 `MoveWindow` 连续小幅放大（模拟拖动），
-**拖动途中**和**静置 3 秒后**各 `Graphics.CopyFromScreen` 一张：静置那张若还有残留，就是真没重绘。
+>（历史坑，WinForms 时代）**重绘残影只能真实屏幕抓图验**：`PrintWindow` 会强制窗口重画，
+> 所以缩放类残影用它抓等于没抓；旧做法是用 `MoveWindow` 连续小幅放大，拖动途中与静置 3 秒后各抓一张比对。
+> Avalonia 下由布局系统保证重绘，这套取证法仅作历史参考。
 
 ## 7. 排查清单
 
@@ -387,7 +376,7 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 | 速度类读数从没出现、一直是 `—` | Hub 快照是否从未收到该引擎行；或该族根本没有解析规则 |
 | 刚开监控时数值是灰的「上次」 | 正常：Hub 中已有的历史快照不算本窗实时，收到新记录后才转绿 |
 | 监控与主窗指标条数值不一致 | 两者是否都读 `EngineOutputHub.Snapshot()`；不应再有窗体私有 `LiveGenParser` |
-| 进度条拍出来是空白 | 用的是 `DrawToBitmap` 而不是 `PrintWindow` |
+| 进度条拍出来是空白 | 抓图方式不对：要用 `PrintWindow(hwnd,hdc,2)` 而非只截控件内容 |
 | 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
 | PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
@@ -395,6 +384,6 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 | 首 token 延迟恒不显示 | llama.cpp 只在**请求结束行**打 `prompt eval time`；Strata 的 `request` 末行要 `STRATA_REQUEST_LINES=1` 才打（否则整族都拿不到）；NInfer 要同一行里既有 `prefill X tok/s` 又有 `(N tok)` |
 | 峰值小字行一直空 | 该格本窗口还没读到过值（`_peak` 只在拿到读数时增长），或温度/功耗本身就没读通 |
 | 曲线不出现 | `History` 有效点是否 <2；该格是否每帧都传了 null |
-| 缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 布局容器的 `Resize` 是否漏了 `Invalidate(true)`；必须真实屏幕抓图复现，`PrintWindow` 抓不到 |
+| （历史坑，WinForms 时代）缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 旧实现靠 `Resize += Invalidate(true)` 修；Avalonia 布局系统自动重绘，MetricBar 自绘无需此法 —— 若仍见残影，先查是不是自绘逻辑漏了重画，而不是套旧方案 |
 
 > AI生成

@@ -1,7 +1,7 @@
 # 模块：测速窗与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/1.窗体界面/BenchForm.cs`、`LlmLauncher/1.窗体界面/BenchForm.Designer.cs`
+> 覆盖源码：`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/Views/BenchView.axaml`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
 > 校对：9b11864（AR-09：20 列历史、运行指纹/来源隔离与持久化重试）
 
 ## 0. 一句话
@@ -13,7 +13,7 @@
 - `BenchmarkService` = 单请求引擎（发一条流式 chat + 从 Hub 查询对应控制台行 + 收齐读数）；
 - `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / 历史 CSV）；
 - `CorpusGen` = 三语料生成；
-- `BenchForm` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
+- `BenchView` / `BenchViewModel` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
 
 ## 1. 单轮口径
 
@@ -45,11 +45,11 @@ public sealed class BenchmarkService
 > `ParseKvCapacity` 由 `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
 > 测速窗打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
 
-**开跑前先探测就绪**：`BenchForm` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
+**开跑前先探测就绪**：`BenchViewModel` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
 200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
 只弹一次原因；`BenchmarkRunner` 把这条失败标 Fatal 后立即收尾，CSV 备注写 `失败：<原因>`。
 
-就绪探测的 200 响应同时带回第一个 `data[].id`。config「测速.model」为空时，`BenchForm` 用它作为 chat 请求的 `model`；不配这个兜底，Basalt 等要求 model 的服务会在正式请求时报 404 `model is required`（就绪探测仍 200，六个场景全 0 行）。config 显式填了 model 时以 config 为准。
+就绪探测的 200 响应同时带回第一个 `data[].id`。config「测速.model」为空时，`BenchViewModel` 用它作为 chat 请求的 `model`；不配这个兜底，Basalt 等要求 model 的服务会在正式请求时报 404 `model is required`（就绪探测仍 200，六个场景全 0 行）。config 显式填了 model 时以 config 为准。
 
 全线程安全。HTTP 层是**静态单例 `HttpClient`** + `SocketsHttpHandler` 连接池复用
 （每请求 new 会堆 TIME_WAIT + 重复 TCP 握手）。**超时不设在 `HttpClient.Timeout`**，
@@ -129,12 +129,12 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 > 读数**静默**退回响应 timings（cache% / 投机接受 / 结束原因全丢）。
 > 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
 
-**会话数据源**：`BenchForm` 只把自己的 `RunId` 和 Hub 交给 `BenchmarkService`。
+**会话数据源**：`BenchViewModel` 只把自己的 `RunId` 和 Hub 交给 `BenchmarkService`。
 查询时会剥掉 `[stderr] ` 前缀，并只读该 `RunId` 的原始环形缓冲；不存在测速窗自己的第二份日志列表。
 若 `watermark + 1 < FirstSeq`，说明水位后的第一行已被环形缓冲淘汰；`req#` 等待会放弃而不是猜测错配。
 `CountSelectLines` 只统计当前仍存活的 SELECT 行，不做越界补偿。
 
-**会话失效**：主窗启动新运行、停止或引擎退出时调用 `BenchForm.InvalidateRun`。若 Runner 或 readiness
+**会话失效**：主窗启动新运行、停止或引擎退出时，`BenchViewModel.cs:OnRunChanged` 订阅 `LauncherService.RunChanged` 立即处理。若 Runner 或 readiness
 仍在跑会立即取消；旧的“开始”按钮不再有效，迟到结果不能覆盖失效状态。
 
 ## 6. `BenchmarkRunner` 场景编排
@@ -206,7 +206,7 @@ public static class CorpusGen
 时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源
 ```
 
-> **列号就是接口**：测速窗的「历史趋势」视图（`BenchForm.LoadTrend`）按**固定列号**读这份 CSV
+> **列号就是接口**：测速窗的「历史趋势」视图（`BenchViewModel.LoadTrend`）按**固定列号**读这份 CSV
 > （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位、第 18 列运行指纹、第 19 列读数来源）——
 > 写侧与读侧改列必须同步，表头串与读侧都只认位置不认列名。
 

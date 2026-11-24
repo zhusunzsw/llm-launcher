@@ -19,22 +19,22 @@
 
 | 文件 | 内容 | 覆盖源码 |
 |---|---|---|
-| [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局 |
-| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `3.功能实现/1.配置与状态/ConfigService.cs`、`3.功能实现/1.配置与状态/RuntimeOverrideStore.cs`、`config.json.example` |
-| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `3.功能实现/2.引擎与模型/ParamService.cs`、`2.全局变量/EngineCapabilities.cs` |
-| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs`、`2.全局变量/EngineCapabilities.cs`、`3.功能实现/3.启动与日志/LaunchProbe.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs`、`3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs` |
-| [`modules/discovery.md`](modules/discovery.md) | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `2.全局变量/`、`3.功能实现/2.引擎与模型/CatalogService.cs`、`3.功能实现/2.引擎与模型/CatalogSnapshot.cs`、`3.功能实现/2.引擎与模型/EngineService.cs`、`3.功能实现/2.引擎与模型/ModelService.cs` |
-| [`modules/launch.md`](modules/launch.md) | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与日志落盘 | `3.功能实现/2.引擎与模型/ParamService.cs`、`3.功能实现/3.启动与日志/LaunchPlan.cs`、`3.功能实现/3.启动与日志/LauncherService.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
-| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 20 列/运行指纹与历史裁剪 | `3.功能实现/4.测速基准/BenchmarkService.cs`、`3.功能实现/4.测速基准/BenchmarkRunner.cs`、`3.功能实现/4.测速基准/CorpusGen.cs` |
-| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `3.功能实现/5.性能监控/SystemSampler.cs`、`3.功能实现/5.性能监控/LiveGenParser.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
-| [`ui/main-form.md`](ui/main-form.md) | 四区布局、Hub 日志游标、控件表、事件与线程约定 | `1.窗体界面/MainForm.cs`、`1.窗体界面/MainForm.Designer.cs`、`3.功能实现/3.启动与日志/EngineOutputHub.cs` |
-| [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `1.窗体界面/BenchForm.cs`、`1.窗体界面/BenchForm.Designer.cs`、`1.窗体界面/MonitorForm.cs`、`1.窗体界面/MonitorForm.Designer.cs`、`1.窗体界面/EnvDialog.cs`、`1.窗体界面/EnvDialog.Designer.cs` |
+| [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx） |
+| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`config.json.example` |
+| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs` |
+| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/{LaunchProbe,LauncherService,EngineOutputHub}.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs` |
+| [`modules/discovery.md`](modules/discovery.md) | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `LlmLauncher.Core/Data/`、`LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs` |
+| [`modules/launch.md`](modules/launch.md) | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与日志落盘 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Launch/{LaunchPlan,LauncherService,EngineOutputHub}.cs` |
+| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 20 列/运行指纹与历史裁剪 | `LlmLauncher.Core/Bench/{BenchmarkService,BenchmarkRunner,CorpusGen}.cs` |
+| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `LlmLauncher.Core/Monitor/{SystemSampler,LiveGenParser}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
+| [`ui/main-form.md`](ui/main-form.md) | 四区布局、Hub 日志游标、控件表、事件与线程约定 | `LlmLauncher.App/Views/MainView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/Controls/{CardStripPanel,MetricBar}.cs`、`LlmLauncher.App/Services/{TrayIconService,NotificationService,DialogService}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
+| [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `LlmLauncher.App/Views/{BenchView,MonitorView}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
 | [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
 | [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
 | [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
 | [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
 | [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | 全局 |
-| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵 | （无对应源码；迁移方案） |
+| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（AV-00..09 完成，AV-10 收尾中） | （无对应源码；迁移方案） |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 
@@ -98,29 +98,32 @@ for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
   c=$(sed -n 's/^> 校对：\([0-9a-f]\{7\}\).*/\1/p' "$f" | head -1)
   [ -n "$c" ] || continue
   case "$hdr" in
-    全局*) spec="LlmLauncher/";;                                    # 全局页 = 整个工程
-    *)     spec=$(printf '%s' "$hdr" | grep -oE 'LlmLauncher/[^`]+\.(cs|json|example)' | tr '\n' ' ');;
+    全局*) spec="LlmLauncher/ LlmLauncher.App/ LlmLauncher.Core/ LlmLauncher.slnx";;  # 全局页 = 整个工程
+    *)     spec=$(printf '%s' "$hdr" | grep -oE '(LlmLauncher|LlmLauncher\.Core|LlmLauncher\.App)/[^`]+\.(cs|axaml|json|example)' | tr '\n' ' ');;
   esac
   [ -n "$spec" ] || continue
   hit=$(git diff --name-only "$c"..HEAD -- $spec)
   [ -n "$hit" ] && printf '%s (校对于 %s) 受影响:\n%s\n' "$f" "$c" "$hit"
 done
 ```
-> 比对范围取每页**自己声明的** `覆盖源码`，不是整个 `LlmLauncher/` —— 否则改一份
-> `config.json`（或任何与本页无关的文件）会让全部 9 页一起误报，检查立刻变成噪音。
+> 比对范围取每页**自己声明的** `覆盖源码`，不是整个工程 —— 否则改一份
+> `config.json`（或任何与本页无关的文件）会让全部页一起误报，检查立刻变成噪音。
 > 副作用：不在 git 的文件（如 `config.json`）不会出现在 `git diff` 里，所以覆盖它的页
 > 应把**进 git 的模板**也列进 `覆盖源码`（`config.md` 已如此）。
 
 **检查二：引用有效性**
 ```bash
-grep -rhoE 'LlmLauncher/[^ `））、，]+\.cs:[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
+grep -rhoE '(LlmLauncher\.Core|LlmLauncher\.App)/[^ `））、，]+\.(cs|axaml):[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
 while IFS=: read -r p s; do
   [ -f "$p" ] || { echo "缺文件: $p"; continue; }
   grep -q "\b$s\b" "$p" || echo "缺符号: $p:$s"
 done
 ```
-> 路径字符类必须放行中文与数字 —— 目录名形如 `3.功能实现/1.配置与状态/`，
-> 旧的 `[A-Za-z/]` 会静默漏掉全部这类引用（漏检 = 检查形同不存在）。
+> 路径字符类必须放行中文与数字，并覆盖 Core/App 两套目录（如 `LlmLauncher.Core/Launch/`、
+> `LlmLauncher.App/Views/`）；旧的 `[A-Za-z/]` 会静默漏掉全部这类引用（漏检 = 检查形同不存在）。
+> 检查只绑定**当前**代码目录（Core/App）：冻结的历史页（CHANGELOG、history/、review-2026-10-30、
+> architecture-refactor）与迁移方案「旧→新」映射表里保留的旧窗体工程路径引用属于历史记录，
+> 对应工程已随 AV-09 删除，不参与有效性检查。
 
 > 不引入文档站工具链（Docusaurus / Vale / markdownlint）。上面两段覆盖了可自动化的部分，零新依赖；等文档过 50 个文件再考虑。
 

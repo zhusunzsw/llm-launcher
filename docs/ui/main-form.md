@@ -1,7 +1,7 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher/1.窗体界面/MainForm.cs`、`LlmLauncher/1.窗体界面/MainForm.Designer.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/Program.cs`
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
 > 校对：9b11864（AR-09：实际参数档、引擎版本与现读模型元信息进入运行指纹）
 
 ## 0. 一句话
@@ -12,83 +12,70 @@
 
 | 属性 | 值 |
 |---|---|
-| `Text` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
-| `ClientSize` | `1020×720`（改造后：选择区 130 + 命令卡 212 + 底栏 56 = 398 固定高，余下给日志） |
-| `MinimumSize` | `820×600` |
-| `StartPosition` | `CenterScreen` |
-| DPI 感知 | `PerMonitorV2`（`Program.cs` 的 `Application.SetHighDpiMode`） |
-| 配色模式 | `Application.SetColorMode(SystemColorMode.Dark)`（`Program.cs`，.NET 10 全局深色开关） |
+| `Title` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
+| `Width` / `Height` | `MainWindow.axaml` 给定（约 `1020×720`）；**无 WinForms 的固定分区像素**（选择区/命令卡/底栏的高度由 Grid 行定义决定） |
+| `MinWidth` / `MinHeight` | `820×600` |
+| `WindowStartupLocation` | `CenterScreen` |
+| DPI | Avalonia 默认 **per-monitor DPI aware**；布局用 **DIP**，不要 `Px()`，也不要放相互冲突的 `app.manifest` |
+| 主题 | `ArcTheme.Appearance(Dark).Accent(Green)`（`App.axaml.cs` 启动时设置一次） |
 
-**深色模式**：`Program.cs` 在 `Application.EnableVisualStyles()` 之后调用，一次收干净原生浅色 ——
-ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDialog` 这类未显式设色的对话框整窗自动变深色
-（**故 `1.窗体界面/EnvDialog.cs` 零改动**）。
+**深色主题**：Avalonia + Arc 1.3.0 主题统一配色；14 个颜色 token 只在**一处**维护
+（[`../plan/ui-framework-migration.md`](../plan/ui-framework-migration.md) §6 视觉收尾），本页不复制。
+`EnvDialog` 等对话框继承全局主题，无需逐控件设色。
 
-> **代价与解法**：系统会接管 `FlatStyle.Flat` 按钮的边框绘制 —— `FlatAppearance.BorderColor` 被静默忽略
-> （边框像素恒为系统亮灰 `#9b9b9b`，StartBd / StopBd / BorderStrong 三个 token 一个都上不了屏），
-> `MouseOverBackColor` 同样被接管。解法不是放弃描边：`1.窗体界面/ThemedButton.cs`（主窗/测速窗共用）
-> 构造里 `BorderSize = 0` 让系统一条都不画，`OnPaint` 之后按 `Rim` 自绘 1px 边框（UI 评审 S3，
-> 125% DPI PrintWindow 取像素实测）。`BackColor` / `ForeColor` 不受影响；悬停/按下仍由调用方改底色。
+> **按钮描边**：不再自绘。用 `arc:Button` 的 `Variant` 表达主/次/危险语义（Arc 按主题绘制边框与悬停态），
+> WinForms 那个 `BorderSize=0` + `OnPaint` 自绘 1px Rim 的 `ThemedButton` 已删除。
 
-> **ComboBox 必须自绘**（UI 评审 S1）：深色模式接管原生绘制后，显式 `BackColor=Surface` 被静默忽略，
-> 底色恒为系统 `#333333` —— 全屏唯一一块不属于这套皮肤的方块。主窗所有下拉框由 `MakeDarkCombo()` 创建：
-> `OwnerDrawFixed` + `PaintComboItem` 自绘条目（框内与展开列表同一套色；用 `ComboBoxEdit` 位区分
-> 「这一笔在框里」，只认 `Selected` 会让收起的下拉永远停在 hover 色）。系统只剩右侧 17px 箭头是原生的。
+> **下拉框**：用**普通 Avalonia `ComboBox`** 即可，主题自动套用；`OwnerDrawFixed` / `PaintComboItem`
+> / `MakeDarkCombo()` 等自绘代码全部删除。
 
 ## 2. 四区结构
 
-界面由 4 个停靠面板拼成（`1.窗体界面/MainForm.Designer.cs`）：
+`MainView.axaml` 用**一个 6 行 `Grid`** 按行为分区（不再用 `DockPanel` / `Controls.Add` 逆 z 序）：
 
-| 面板 | Dock | 高度 | 内容 |
-|---|---|---|---|
-| `SelectPanel` | `Top` | 130 | ① 引擎 + ② **模型卡片条**（原来 48 高、只放两个下拉） |
-| `CmdPanel` | `Top` | 212 | ③ 参数卡 |
-| `LogPanel` | `Fill` | 余下 | ④ 日志 |
-| `BottomPanel` | `Bottom` | 56 | ④ 操作按钮 + 状态 |
+| Grid 行 | 高度 | 内容 |
+|---|---|---|
+| 0 | `Auto` | ① 引擎下拉 + ② 模型卡片条（`CardStripPanel`） |
+| 1 | `Auto` | ③ 参数摘要 / 参数档 / 最近使用 mini-trigger + 参数预览 |
+| 2 | `Auto` | ③ 运行指标条（6 格读数）+ 日志标题 / 过滤 / 查找 |
+| 3 | `*` | ④ 日志列表（`ListBox`） |
+| 4 | `Auto` | ④ 操作按钮 + 状态 |
+| 5 | `Auto` | 状态栏 |
 
-**`Controls.Add` 是逆 z 序**：`LogPanel` → `BottomPanel` → `CmdPanel` → `SelectPanel`
-（后加的在上层/更靠边）。`LogPanel` 内 `LogBox`（Fill）先加，`LogHead`（Top）后加，
-最后加浮动 Label `LogHintLbl`（日志空态提示）并显式 `BringToFront()`。
+每区用 `Border` 包一层做底色/描边，行高 `Auto` 或 `*`，**没有硬编码的 130 / 212 / 56**。
+日志空态 overlays 放在 `Grid` 同一格里（叠在 `ListBox` 之上），由 `TextBlock.IsVisible` 控制显隐 —— 不需要
+`BringToFront()`，也不能靠自绘（Avalonia 控件树按声明顺序+z 属性渲染，叠层用 `Panel` 即可）。
 
-> **布局铁律**：`Fill` 先加入 = z 序最前，会把后加的浮动 Label 整个盖住。区块标题必须用独立 `Top` 停靠条。
-> **唯一例外**：`LogHintLbl` 是故意压在 `LogBox` 上的空态提示，靠 `BringToFront()` 抢到最上层；
-> 它的 `BackColor` 必须是 `Well`（与日志井同色）而不是 `Transparent` —— 透明 Label 透出的是
-> **父面板**的 `FormBg`，会在这块 Well 上露出一个异色方块。
->
-> **不要用 `LogBox.Paint` 画空态**：`RichTextBox` 是原生控件，`Paint` 里画的内容会被原生重绘立刻擦掉。
-> 空态提示只能叠独立 Label。
-
-> **Tab 顺序**：`Controls.Add` 的加入顺序同时决定自动 `TabIndex` 编号，而这里**必须**逆 z 序加入，
-> 于是自动编号恰好与视觉相反（Tab 从日志区起步、往上跳到底部按钮再到命令卡，最后才轮到最上面的
-> 引擎/模型下拉）。所以四个面板与 `LogHead`/`LogBox` 都**显式**指定 `TabIndex` 对齐视觉自上而下。
-> 新增面板/控件时别依赖自动编号。
+> **焦点顺序**：用 XAML 声明顺序 + `KeyboardNavigation.TabIndex` 显式对齐视觉自上而下，
+> 别依赖容器默认顺序。
 
 ## 3. 控件清单
 
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
 | ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：后台重读配置并建立新 `CatalogSnapshot`；扫描中保留旧列表，新请求会取消旧请求 |
-| ① | `EngineLbl` `EngineCb` | Label + ComboBox | 引擎下拉；由 `MakeDarkCombo()` 创建（自绘条目，见 §1）；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序 |
-| ② 模型 | `ModelCards` | **`ModelCardStrip`**（`MainForm.cs` 里的嵌套 `Panel`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 显示名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
+| ① | `EngineLbl` `EngineCb` | `TextBlock` + `ComboBox` | 引擎下拉；普通 Avalonia `ComboBox`（主题自动套用，见 §1）；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序 |
+| ② 模型 | `ModelCards` | **`CardStripPanel`**（`LlmLauncher.App/Controls/CardStripPanel.cs`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 文件名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
-| ③ | `ParamBox` | RichTextBox | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。**满宽**（`Location.X = 0`，与 `LogBox` 共用左右基准）；正文左内边距靠 `SelectionIndent` 给，**不要靠右移控件**（见 §4） |
+| ③ | `ParamBox` | `TextBox`（`IsReadOnly=True`、`AcceptsReturn=True`、等宽字体） | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。高度已加到 **120 DIP**，让第 6 行「参数文件: …」及后续诊断完整显示（视觉收尾） |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
 | ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入；`config.json` 只读） |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
-| ④ | `MetricsBar` + `MTpsK` `MTpsV` `MPfK` `MPfV` `MDraftK` `MDraftV` | Panel + Label ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**，高 34）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。见 §3.2 |
+| ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
 | ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
-| ④ | `LogBox` | RichTextBox | 流式日志（`ReadOnly = true`、`WordWrap = false`、`DetectUrls = false`、**`HideSelection = false`**）；只保存当前通过过滤的可见行，封顶 2000 行；新行由 80ms timer 从 Hub 批量取。与 `ParamBox` 同为满宽井，正文左内边距靠 `SelectionIndent` 逐行给，**不要靠右移控件** |
+| ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **ThemedButton**（`Button` 子类，自绘 `Rim` 描边，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
-| 托盘 | `_trayIcon` `_trayToggle` `_trayWeb` `_trayExit` | NotifyIcon + ToolStripMenuItem ×3 | **代码里创建**（不在 Designer）；普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（`_trayToggle` = 动态的「启动模型 / 停止模型」，`_trayWeb` = 动态的「打开网页对话」） |
-| 测速窗 | `_benchForm` | BenchForm | 非模态独立窗（单实例；**引擎重启后重建**） |
-| 监控窗 | `_monitorForm` | MonitorForm | 非模态独立窗（单实例；**不依赖服务**） |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
+| 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（动态「启动模型 / 停止模型」与「打开网页对话」） |
+| 测速窗 | `BenchView` | `LlmLauncher.App/Views/BenchView.axaml` + `BenchViewModel.cs` | 非模态独立窗（单实例；**引擎重启后重建**） |
+| 监控窗 | `MonitorView` | `LlmLauncher.App/Views/MonitorView.axaml` + `MonitorViewModel.cs` | 非模态独立窗（单实例；**不依赖服务**） |
 
-底栏按钮顺序（右起）：`StartBtn` 110 / `StopBtn` 76 / `MonitorBtn` 70 / `BenchBtn` 70 / `WebBtn` 96，
-`StatusLbl` 占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
+底栏按钮顺序（右起）：启动 / 停止 / 性能监控 / 测速 / 网页对话，宽度由 XAML 的列宽给定，
+状态文字占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
 排在启停之后、离状态行最近的一档，不与启动前的选择动作混在一起。
 **启动与停止互斥**（测速、网页对话：服务未运行或能力不足时灰字；**监控不依赖服务**，始终可点）。
 
@@ -99,15 +86,15 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 | 项 | 值 |
 |---|---|
-| 卡片尺寸 | 236×72，间距 8 —— 尺寸**按 96 DPI 写** |
-| 缩放 | 绘制与命中判定一律过 `Px(v) = round(v × DeviceDpi / 96)`。`AutoScaleMode.Dpi` 只缩控件外框，**不会缩自绘内容**；少了 `Px` 就是字变大卡不变大、字被裁 |
+| 卡片尺寸 | `CardWidth=232` / `CardHeight=76`（DIP），间距 8；**全部 DIP，Avalonia 自动按屏幕 DPI 缩放** |
+| 缩放 | 不写 `Px()`（Avalonia 布局本就是 DIP）；不用 `AutoScaleMode.Dpi`；也不受 WinForms 分析器 `WFO1000` 约束 |
 | 卡上内容 | 标题 = **模型文件名**；副标题 = **相对模型目录的子目录**（根目录为空）；底行 = 格式徽章 + 大小 + 参数档摘要 |
 | 数据来源 | `Model.SizeBytes` / `Modified` / `ParamPath` / `Presets` 全部由 `CatalogSnapshot` 后台扫描定格；`BuildCard` 不再 `FileInfo` 或 `Directory.GetFiles` |
 | 档数文案 | 有默认 `.txt` 时计 1 档；两者都无写「引擎默认」；只有预设无默认写「N 个预设档」；`ModelIsConfigFile` 引擎写「配置内参数」 |
 | 为什么标题不用 `Model.Display` | 真实仓库里模型都在子目录（`models\Qwen3.8-27B\kvmem_ninfer\xxx.ninfer`）：用相对路径当标题既跟副标题重复，又会被卡片宽度从**右边**截断 —— 几张同目录模型的前缀一模一样，区分全在被截掉那段（实测三张卡只剩 `Qwen3.8-27B/kvmem_ninfer/…`）。文件名 + 子目录合起来仍然唯一，全路径在 ToolTip 里 |
 | 空态 | `EmptyText`：未选引擎写「还没选择引擎 —— 用上面「引擎」下拉挑一个」，选了引擎但一个模型都没有写「该引擎下没有 *.<格式> 模型 —— 放进模型目录后点右上角「重新扫描」」；此时整条 `Enabled = false` |
-| 空态统一口径 | **「为什么空 —— 怎么办」一句写全**，`DimC` 一档色，与 `LogHintLbl`、参数井 `ParamEmptyHint`、监控瓷砖的小字行同一句读法。只写「为什么」（如旧的「先选择引擎」）或只写「怎么办」都算不合口径 |
-| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条。**焦点可见**（UI 评审 S2，WCAG 2.4.7）：整条是 `TabStop`，Tab 进入时在「当前卡」外侧 2px 画 1px 近白焦点圈（`DrawFocusRing`，圈套在卡片内侧会和已有边框/绿条糊成一团）；无选中时焦点圈落第一张，与 `→` 键从 -1 起跳的口径一致。`AccessibleName=「模型列表」`+`AccessibleRole=List` —— 自绘控件对屏幕阅读器完全不透明，不设就只能报「面板」 |
+| 空态统一口径 | **「为什么空 —— 怎么办」一句写全**，Arc `TextMuted` 一档色，与日志空态 `TextBlock`、参数井空态、监控瓷砖的小字行同一句读法。只写「为什么」（如旧的「先选择引擎」）或只写「怎么办」都算不合口径 |
+| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条。**焦点可见**（UI 评审 S2，WCAG 2.4.7）：整条参与 Tab 导航，焦点圈画在「当前卡」外侧（内侧会和边框/绿条糊在一起）；无选中时焦点落第一张，与 `→` 键从 -1 起跳的口径一致。自绘控件要给 UIA 暴露 `Name=「模型列表」` + `ControlType=List`，否则屏幕阅读器只能报「面板」 |
 
 **索引即模型索引**：卡片按 `_models` 同序生成，`SelectedIndex` 直接当 `_models` 下标用（`OnModelChanged` 只有这一条映射）。
 所以卡片列表一变（换引擎、重新扫描）就整批重给：`SetCards(cards)` 一律**全不选**（旧下标对新列表没有意义）；
@@ -115,18 +102,17 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 **`SelectedIndex` setter 同值短路**：`RefreshAll()` 会用同样的下标重给一遍卡片，不短路就会连带白读一次参数文件。
 
-> **Designer 序列化**：`SelectedIndex` / `EmptyText` 是运行期状态、不是设计期属性，必须标
-> `[DesignerSerializationVisibility(Hidden)]` —— 否则 WinForms 分析器按「公开可写属性」检查时报 `WFO1000`，**编译直接失败**。
-
 ### 3.2 运行指标条（`MetricsBar`）
 
-日志标题行**下面**一条 34 高的条，三组读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）。
+日志标题行**下面**一条指标条，三组读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）。
+用 `UniformGrid` + `TextBlock`/`Run` 摆出「小字标签 + 大字读数」；**6 格全是 `string`**
+（Arc `MetricCard.Value` 是 `double`，无法表达陈旧态的 `—`，所以这里不用 `MetricCard`）。
 数据源是 `EngineOutputHub.Snapshot().Live`：每个 `RunId` 只有一份 `LiveGenParser`，
 主窗指标条与监控窗读同一份字段快照（解析正则与新鲜度定义见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
 
-- **每秒刷一次**（`_metricsTimer`，1s）：取一次 Hub 快照 → 写 label 文本；文本与上次相同就直接返回（`SetMetric` 短路）。
+- **每秒刷一次**（`DispatcherTimer`，1s）：取一次 Hub 快照 → 写 `TextBlock.Text`；文本与上次相同就直接返回（短路）。
 - **没有实时读数一律写 `—`**：`_launch.IsRunning` 为假、新鲜度不是 `Live`、**或者这条读数已经超过 6 秒没更新**
-  （`MetricStaleAfter`），三者占一个就写 `—` 转暗色；全通过才写 `{v:0.0} tok/s` / `{v:0} %` 转绿。
+  （`MetricStaleAfter`），三者占一个就写 `—` 转 `TextMuted`；全通过才写 `{v:0.0} tok/s` / `{v:0} %` 转绿。
   **绝不把上一趟的值留在屏幕上冒充实时** —— 新鲜度只说明「最后是从哪种行读到的」（实时行 / 请求末行），
   **不说明「多久以前」**：生成一停，tok/s 几秒后照样是 `Live` 但早已过期。窗口取 6s，与监控窗的 `StaleAfter` 同口径。
   draft 与 prefill 同一行到达，共用 `PrefillAt`（解析器只有这一个时刻）。
@@ -146,14 +132,12 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > 若只在选中模型时读一次，改完的参数既不会进确认框、也不会进真正执行的命令 ——
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
 
-> **参数井空态**：未选齐「引擎 + 模型」时由 `ShowParamEmpty()` 写一句固定提示
-> （const `ParamEmptyHint`，`DimC` 一档色，口径见 §3.1 末条），替代此前三个分支各自 `ParamBox.Clear()` ——
-> 空框和不合口径的旧文案是两回事。写完 `Select(0, 0)`：只读框的插入点也要收进左上角，
-> 不然空态提示正中间杵着一条系统光标。
+> **参数井空态**：未选齐「引擎 + 模型」时 VM 往 `ParamPreview` 写一句固定提示
+> （Arc `TextMuted` 一档色，口径见 §3.1 末条），替代此前三个分支各自清空 ——
+> 空框和不合口径的旧文案是两回事。
 
-**「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行，
-否则会被下面的参数明细挤出 168px 框的可视区。
-该行加粗提亮（`CmdLineFont` + `TextC`），与下面的元数据拉开层次。
+**「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行。
+`ParamBox` 已调到 120 DIP 高，参数来源（「参数文件: …」）与后续诊断不会被截在框外。
 
 内容顺序：
 1. `将执行: {LaunchPlan.DisplayCommand}` —— 运行中且选中模型 ≠ 运行中模型时，追加
@@ -161,14 +145,14 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 2. 模型 `Display` / 大小（`SizeText` 非空才写；**1 MB 以下按 KB** —— 与卡片条同一口径，见 §3.1）/ 文件绝对路径。
 3. 有同名 `.txt` → `参数文件: {路径}` + 规范化后 token（**空格连接**，不逐 token 换行 ——
    参数文件一行可能含多个 token，拆行会平白多出几十行）+ 已重写路径；
-   否则 → `（无同名 .txt → 启动时使用引擎默认参数）` + 默认参数。
-4. 环境变量（`ReadModelEnv` 返回的 `Environment`，与启动时注入的是**同一份缓存**）。
-5. 诊断（**无条件渲染**）：合并 `ParamReadResult.Diagnostics` 与 `ModelEnvReadResult.Diagnostics`。
+   否则 → `（无 / 引擎默认）` + 默认参数。
+4. `档位: {当前档}`。
+5. 环境变量（`ReadModelEnv` 返回的 `Environment`，与启动时注入的是**同一份缓存**）。
+6. 诊断（**无条件渲染**）：合并 `ParamReadResult.Diagnostics` 与 `ModelEnvReadResult.Diagnostics`。
 
-**参数串三色**（`ColorArgs`）：那行 token 串按类型染色 —— **开关**（`-` 开头且第二个字符是字母或又一个 `-`）蓝、
-**路径**（含 `\` `/` 或 `X:`）绿、其余（数值 / 枚举）正文色。`-1` 这类负数**不是**开关。
-染色起点必须定在 `参数文件:` **之后**：首行「将执行」预览里带着同一串 token，
-按整篇查找会把上面那段元信息行也一起染了（已踩过）。
+> 历史项（WinForms 时代的「参数串三色 ColorArgs」）：旧版用富文本框按 token 类型染色。
+> Avalonia 版参数预览是绑定 `ParamPreview` 的只读 `TextBox` 纯文本，不再做逐 token 富文本染色 ——
+> 内容完整性以纯文本行为准。
 
 ## 5. 事件
 
@@ -199,7 +183,7 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 > `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
 > 这三个（含 `IsPortFree` / `FindFreePort` / `OccupierOf`）都是**静态纯函数**，住在
-> `LlmLauncher.Core/Launch/LaunchProbe.cs:FindHostPort` 等，不占 `MainForm` 行数。
+> `LlmLauncher.Core/Launch/LaunchProbe.cs:FindHostPort` 等，不占 `MainViewModel` 行数。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
 不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
@@ -224,9 +208,9 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 晚到的结论直接丢弃。
 
 ### 5.2 停止（`OnStopClick`）
-**防连点不用 `StopBtn.Enabled = false`**：WinForms 给禁用的 Flat 按钮画的是近黑文字
-（实测 `#070a0c` 压在 `#171b22` 上 ≈1.1:1），底栏会出现一个只有红框、看不见字的空按钮。
-改用 `_stopping` 重入标志，让「停止」始终以 `#f85149` 可读（5.2:1）；未运行时点击是 no-op。
+**防连点不用禁用按钮**：WinForms 给禁用的 Flat 按钮画近黑文字（底栏出现只有红框、看不见字的空按钮）。
+Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保留 `_stopping` 重入标志 ——
+停止始终以危险色可读；未运行时点击是 no-op。
 `StopAsync()` 在后台执行 taskkill/Kill 和有界等待。成功才显示「已停止」；失败保留进程、红点，
 并把错误显示给用户，允许再次停止。
 
@@ -238,8 +222,9 @@ ComboBox 底 `#fdfdfd → #333333`、竖滚动条 `#f0f0f0 → #171717`、`EnvDi
 
 ### 5.3 测速（`OnBenchClick`）
 1. 服务未运行 → 提示；`ActiveRun.Plan.Endpoint == null` → 提示「启动参数里没有 --host/--port」。
-2. 已有窗且 `_benchForm.RunId == ActiveRun.RunId` → 只置前。
-3. 新运行启动时主窗立即调用旧窗 `InvalidateRun(...)`：取消 readiness、停止 Runner、禁止再开跑。
+2. 已有窗且 `_benchVm?.RunId == ActiveRun.RunId` → `_benchView.Activate()` 只置前。
+3. 新运行启动时主窗立即调用旧窗 `_benchVm?.CloseForRecreate()`：取消 readiness、停止 Runner、
+   并重建窗口（Avalonia 里没有 WinForms 的 `InvalidateRun` 原地失效，改为重建 `BenchView`）。
 4. 新建窗只接收 `RunId + LaunchPlan`；`BenchmarkService` 按该 `RunId` 直接查询
    `EngineOutputHub`，不再由主窗传日志数组。
 
@@ -277,15 +262,18 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
 - **清空日志**：`ClearLog()` 把 `_displayStartSeq/_displayCursor` 推到 Hub 当前 `LastSeq`，
   只清本窗可见行；后开窗口仍能回灌完整现存会话。
-- **复制命令**：`Clipboard.SetText(LaunchPlan.DisplayCommand)` + 按钮文案变「已复制 ✓」，
-  `_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
+- **复制命令**：`LlmLauncher.App/ViewModels/MainViewModel.cs:CopyCommandLine` 用
+  `TopLevel.GetTopLevel(Owner)?.Clipboard?.SetTextAsync(plan.DisplayCommand)` **只复制命令本身、不带任何前缀**；
+  按钮文案变「已复制 ✓」，`_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
+  剪贴板是异步 API，且要吞 `ObjectDisposedException` / `InvalidOperationException`（窗口销毁时点击）。
 
 ## 6. 日志流
 
 1. `EngineOutputHub.LineAdded` 在后台线程只做两件事：按 `RunId + Seq` 写本次落盘副本、把
-   `_logPending` 置 1。**不再为每条日志 `BeginInvoke`**。
-2. 80ms 的 `_logTimer` 取一次 `EngineOutputHub.EntriesAfter(runId, _displayCursor)`；
-   处理完本批后游标推到最后一条 `Seq`，因此一次 UI 投递可吸收任意多条引擎输出。
+   `_logPending` 置 1。**不再为每条日志 `Dispatcher.UIThread.Post`**。
+2. `DispatcherTimer`（80ms，`MainViewModel.cs` 的 `_logTimer`）取一次
+   `EngineOutputHub.EntriesAfter(runId, _displayCursor)`；处理完本批后游标推到最后一条 `Seq`，
+   因此一次 UI 投递可吸收任意多条引擎输出。
 3. 等级已经由 Hub 在收行时计算一次；主窗只调用 `LogClassify.ColorFor(level)` 取颜色，
    不重复跑关键词/正则。过滤不通过的行也推进游标，但只把通过的行放进 `_visibleLog` 并绘到 `LogBox`。
 4. `LogBox` 没有内建行数上限。`_visibleLog`/绘制文本超过 2000 行时一次裁掉最旧一段并整体重画；
@@ -309,15 +297,18 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.1 查找 / 导出 / 日志目录 / 快捷键
 
-- **查找**（`LogFindBox` + `FindNextLog`）：回车或 F3 从**当前选区末尾**往下找下一个，到底**回绕**到开头；
-  未命中只在状态栏提示。用 `RichTextBox.Find` 原生查找，不自己遍历文本。
-  `LogBox.HideSelection = false` 是必需的 —— 命中时焦点还在查找框里，默认 `true` 会把高亮藏掉。
-- **导出**（`OnExportClick`）：`SaveFileDialog` 存 `LogBox.Text`（UTF-8 无 BOM），默认文件名带时间戳、
-  默认目录 `logs/`。日志为空时早退，不弹对话框。
+- **查找**（`LogFindBox` + `FindNextLog`）：回车或 F3 从**当前选中行**往下找下一个，到底**回绕**到开头；
+  未命中只在状态栏提示。Avalonia 没有 `RichTextBox.Find`：VM 通过 `FindNextRequested` 事件
+  （`LlmLauncher.App/ViewModels/MainViewModel.cs` 的 `FocusLogFindCommand` / `FindNextLogCommand`）
+  通知 View，由 `MainView.axaml.cs` 遍历可见日志项并选中匹配行。
+- **导出**（`OnExportClick`）：`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` 用
+  `TopLevel.StorageProvider.SaveFilePickerAsync` 选路径，写出 UTF-8 无 BOM 的日志文本；默认文件名带时间戳、
+  默认目录 `logs/`。日志为空时早退，不弹对话框。记住用 `TryGetLocalPath()` 取真实路径，
+  **要判非 null**——对话框取消时它返回 null。
 - **日志目录**（`OnOpenLogsClick`）：打开 `logs/`；**还没启动过时目录不存在**，此时退到程序根目录，
   而不是弹「目录不存在」把人堵死（与「打开配置」同一处理）。
-- **快捷键**（`KeyPreview = true` + `OnMainKeyDown`）：`Ctrl+F` 聚焦查找框并全选，`F3` 找下一个 ——
-  焦点在**任意控件**上都生效（否则焦点落进日志正文时快捷键就失灵了）。查找框内回车等同于 F3。
+- **快捷键**：在主窗用 `Window.KeyBindings` 定义 `Ctrl+F` / `F3`（`KeyGesture`），焦点在**任意控件**上都生效
+  （没有 WinForms 的 `KeyPreview`）。查找框内回车等同于 F3。
 - ⚠ **导出的是 UI 缓冲，不是完整历史**：`LogBox` 封顶 2000 行、且「清空」一键即清，
   还混有 `[cmd]`/`[日志]` 这类界面行；`logs/` 下轮转保留的 10 个 `engine-*.log` 才是历次启动的完整副本。
   要完整历史走「日志目录」。
@@ -329,26 +320,27 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 - **切过滤 = 从 Hub 重建本窗投影**（`RebuildLog()`）：以 `_displayStartSeq` 为下限取现存记录，
   通过过滤的行进入 `_visibleLog` 并绘制；同时把 `_displayCursor` 推到实际读取的最后一条 `Seq`。
 - **过滤不移动清空边界**：切回「全部等级」时，清空点之后被藏起来的行会回来；清空点之前的行不会。
-- **跳下一条错误**（`ErrNavBtn` → `OnLogErrClick`）：从当前选区所在行的下一行往下找第一条
-  `Level == EngineLogLevel.Error` 的可见记录，
-  **到底回绕**；命中后选中整行（`GetFirstCharIndexFromLine`）并 `ScrollToCaret`，状态行写行号与前 60 字。
+- **跳下一条错误**（`ErrNavBtn` → `OnLogErrClick`）：从当前选中行的下一行往下找第一条
+  `Level == EngineLogLevel.Error` 的可见记录，**到底回绕**；命中后在 `ListBox` 里选中该项并滚动到它
+  （`ListBox.ScrollIntoView`），状态行写行号与前 60 字。
   找不到（日志里一条错误都没有）只在状态行说明，不动选区。
 
-## 7. 托盘（`SetupTray`）
+## 7. 托盘（`App.axaml` + `TrayIconService`）
 
-代码里创建 `NotifyIcon`（不在 Designer）：`Text = BaseTitle`（`"本地大模型启动器"`）、`Icon = Icon ?? SystemIcons.Application`。
+托盘在 `LlmLauncher.App/App.axaml` 声明 `TrayIcon`（`Icon` 用 `Assets/Icons/` 下的图标），
+菜单是 `NativeMenu`；`LlmLauncher.App/Services/TrayIconService.cs` 负责运行时更新菜单项文字/可用性。
 双击图标 = 显示主窗口。菜单结构见 §7.2。
 
 **运行中托盘提示与标题栏同步显示模型名**（`UpdateTitle()`）：运行期两个下拉不禁用，改选后界面各处
 说的都是「下次启动」；标题若只写固定文案，切走窗口或缩进托盘后就认不出跑的是哪个模型。
 模型名取自 `LauncherService.CurrentRun.Plan.ModelDisplay`；即使参数里没有 host/port，标题仍显示模型名。
 进程退出后 `SetRunning()` 让标题回落基础值。
-**普通关窗 = 缩小到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
+**普通关窗 = 隐藏窗口到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
 
-### 7.1 关窗确认框（`OnFormClosing`）
+### 7.1 关窗确认框
 
-点右上角 × 时弹 `TaskDialog`（**不是 `MessageBox`** —— 后者的按钮文本固定为「是/否/取消」，
-跟三个动作对不上，这正是「信息不太明确」的来源），三个按钮文本即动作：
+点右上角 × 时由 `LlmLauncher.App/Services/DialogService.cs:ShowCloseAsync` 弹**三按钮对话框**
+（Arc `Dialog` + `DialogAction[]`，**不用只支持「是/否」的MessageBox**），按钮文本即动作：
 
 | 按钮 | 结果 |
 |---|---|
@@ -356,14 +348,12 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 退出 | 继续往下走真退出流程（引擎在跑则再问一次，见下） |
 | 取消 | `e.Cancel = true`，什么都不做 |
 
-> **ESC / 右上角 × 的坑**：`TaskDialogPage` **没有** `CancelButton` 属性，取消语义由 `AllowCancel = true` 接管，
-> 而它返回的是**静态** `TaskDialogButton.Cancel`（Text 恒为英文 `Cancel`），**不是**我们自己 new 的「取消」按钮。
-> 所以判定必须写成 `r == btnNone || r == TaskDialogButton.Cancel`，漏掉后者会让 ESC 静默无响应。
-引擎仍在运行时点「退出」会再弹一次 `MessageBox`（`YesNo`）确认强制停止。确认后先 `e.Cancel = true`，
-禁用主窗并在后台 `await StopAsync()`；成功才真正 `Close()`，失败则恢复窗口并显示错误。
+Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `TaskDialogButton.Cancel` 的坑）。
+引擎仍在运行时点「退出」会再弹一次确认框确认强制停止：确认后先 `e.Cancel = true`，
+在后台 `await StopAsync()`；成功才真正 `Close()`，失败则恢复窗口并显示错误。
 
-`ShowBalloon(title, body, icon = Info)`：借用托盘图标弹气泡（5000ms），供测速窗的 `Notify` 事件与
-本窗的状态播报用；托盘被关了（真退出路径）就跳过。
+`LlmLauncher.App/Services/NotificationService.cs`：双通道通知 —— 主窗可见时走窗口内 Toast，
+主窗隐藏/最小化时才走托盘气泡，避免噪音；供测速窗的本窗状态播报用；托盘被关了（真退出路径）就跳过。
 
 ### 7.2 托盘菜单
 
@@ -380,52 +370,52 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 「性能监控」**不需要**先 `ShowFromTray()`：主窗 `Hide()` 或最小化时，子窗
 `Show(owner)` 仍可见且在前台（见下表），所以从托盘开面板不会把主窗一起弹出来。
 
-| 主窗状态 | 子窗 `Show(owner)` | 结果 |
+| 主窗状态 | 子窗显示方式 | 结果 |
 |---|---|---|
-| `Hide()` | 不 `Activate()` | 可见、在前台 |
-| 最小化 | `+ Activate()` | 可见、在前台 |
-| `Hide()` 时弹 `MessageBox.Show(owner, …)` | — | 可见、在前台（所以从托盘启动的「确认启动」框不会弹到看不见的地方） |
+| `Hide()` | `Show()` 不抢焦点 | 可见、在前台 |
+| 最小化 | `Show()` + `Activate()` | 可见、在前台 |
+| `Hide()` 时弹 `DialogService.ShowCloseAsync(owner, …)` | — | 可见、在前台（所以从托盘启动的「确认启动」框不会弹到看不见的地方） |
 
 动态项可用性 = `busy || (_selEngine != null && _selModel != null)`，即**运行中才能停、选好引擎+模型才能启**；
-未选好时 `Enabled = false`（`ToolStripMenuItem` 的禁用态是灰字、读得出，不像 Flat 按钮那样近乎全黑，
-所以这里可以放心用 `Enabled`）。运行中一律可点（点下去走 `OnStopClick`）。
+未选好时把 `NativeMenuItem.IsEnabled = false`（Avalonia 原生菜单的禁用态是灰字、读得出，
+不像旧 WinForms Flat 按钮那样近乎全黑，所以这里可以放心禁用）。运行中一律可点（点下去走 `OnStopClick`）。
 
 「打开网页对话」是第二个动态项，判据比启停更严：运行中的 `ActiveRun.Plan` 还要同时有 endpoint
 与启用 WebUI 能力 —— 它只对应**正在跑且确实提供网页对话的服务**。托盘必须自己置灰、不能像底栏那样
 靠 `OnWebClick` 的守卫把原因写进状态行（主窗缩进托盘时那行字根本看不见）。
 
-**气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!Visible || WindowState == Minimized`）——
-主窗开着时状态行与日志就在眼前，再弹气泡是噪音。三个播报点：
+**托盘气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!IsVisible || WindowState == Minimized`）——
+主窗开着时状态行与日志就在眼前，再弹气泡是噪音（由 `NotificationService` 统一判定）。播报点：
 
 | 时机 | 气泡 | 备注 |
 |---|---|---|
 | 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时确认框点完就没了，这是唯一反馈 |
 | 服务就绪（`ProbeReadyAsync`） | 「服务已就绪 · host:port 已可连接」 | 是上一条的收尾 |
 | 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
-| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（`ToolTipIcon.Error`） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
+| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（错误级） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
 
 ## 8. 单实例保护（`Program.cs`）
 
-`Program.cs` 在 `Application.Run` 之前建两个 `Local\` 命名内核对象：
+`Program.cs` 在 `StartWithClassicDesktopLifetime` 之前建两个 `Local\` 命名内核对象：
 `Mutex("…SingleInstance." + id)` 判首个实例，`EventWaitHandle("…Activate." + id)` 用来叫醒它。
 `id` = exe 路径（小写）的 SHA256 前 16 位十六进制 —— **同一个 exe 只许跑一个**，
 仓库里另建一份副本（各自的 `config.json`、指向不同引擎/端口）互不影响。
 
 | 情况 | 行为 |
 |---|---|
-| 首个实例 | `isFirst = true` → 起后台线程 `activate.WaitOne()` → `form.BeginInvoke(ShowFromTray)`，然后 `Application.Run` |
+| 首个实例 | `isFirst = true` → 起后台线程 `activate.WaitOne()` → `Dispatcher.UIThread.Post(ShowFromTray)`，然后 `StartWithClassicDesktopLifetime` |
 | 第二个实例 | `activate.Set()` 后**立即 return（退出码 0）**，不弹「已有实例」提示 —— 双击图标想要的就是把窗口拿出来 |
 
-被唤醒的实例若主窗缩在托盘或最小化，`ShowFromTray()`（`public`，见 §7）负责 `Show` + `Normal` + `Activate`。
-`form.IsHandleCreated` 为假 = 自己还在启动中，这次唤醒丢弃即可。
+被唤醒的实例若主窗缩在托盘或最小化，`ShowFromTray()`（见 §7）负责 `Show` + `WindowState.Normal` + `Activate`。
+主窗尚未创建好时这次唤醒丢弃即可（要在 UI 线程调度后做存活/初始化守卫）。
 
-> **调用顺序铁律**：`SetCompatibleTextRenderingDefault(false)` 必须在 `SetColorMode(Dark)` **之前**。
-> 顺序反过来时第二个实例会在 `SetCompatibleTextRenderingDefault` 抛 `InvalidOperationException`
-> （「只能在创建第一个 IWin32Window 之前调用」）并带 `0xE0434352` 退出 —— 只有第二个实例复现，单实例启动正常。
+> **投递必须在 UI 线程**：后台唤醒线程不能直接碰 Avalonia 控件，必须
+> `Dispatcher.UIThread.Post/Invoke/InvokeAsync`；窗口 `Closing` 之后投递要吞
+> `ObjectDisposedException` / `InvalidOperationException`（已知坑：窗口销毁竞态）。
 
 ### 8.1 `--selftest` 入口（评审票 T5）
 
-`Main(args)` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
+`Program.cs` 最前面拦一条参数：`LlmLauncher.exe --selftest` **不建任何窗口**，
 用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
 （格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
 全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、配置候选快照、目录/参数诊断、
@@ -436,8 +426,9 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 
 ## 9. UI 状态记忆（`UiState`）
 
-- 构造时 `UiState.Load(_cfg.AppRoot)` 恢复上次选的引擎/模型。
-- 选择变化时 `_ui.Save(_cfg.AppRoot)`，**只在真的选中模型时才写**
+- **`UiState` 全进程只 `Load` 一次**（`App.axaml.cs` 加载后注入主窗、监控窗共用同一实例，避免整文件覆写互相覆盖，
+  见已知坑 9）；构造时用它恢复上次选的引擎/模型。
+- 选择变化时 `_ui.Save()`，**只在真的选中模型时才写**
   （重扫/清空下拉会途经 `_selModel == null`，那时写盘等于把记忆擦掉）。
 - `_ui.Model` 存 `ConfigService.ModelKey(ModelDir, modelPath)`（相对路径，`/` 分隔）。
 - **`Recents`（最近使用）**：`List<UiState.Recent>`，每条 = 引擎名 + 模型相对键 + 参数档名，
@@ -451,27 +442,27 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 
 | 现象 | 查什么 |
 |---|---|
-| 控件被盖住 / 标题看不见 | `Fill` 是否先加了；标题是否用了浮动 Label |
-| 底栏出现只有红框的空按钮 | 是否把 `StopBtn.Enabled` 设成了 `false` |
+| 控件被盖住 / 标题看不见 | XAML 声明顺序 / `Panel.ZIndex` 是否把日志区压在叠层之上；标题是否放在独立 Grid 行 |
+| 底栏出现看不见字的按钮 | 是否误设了禁用态；保留 `_stopping` 重入标志即可，Arc 主题禁用态本身可读 |
 | 日志清空后后开窗口也缺历史 | `ClearLog()` 是否误清 Hub；正确行为只推进本窗游标 |
-| 日志空态提示不显示 | `LogHintLbl` 是否 `BringToFront()`；`BackColor` 是否误用 `Transparent`；是否误改成 `LogBox.Paint`（原生控件画不上） |
-| 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `BeginInvoke`；应只置脏标记并由 80ms timer 批量取 |
+| 日志空态提示不显示 | 叠在 `ListBox` 上的空态 `TextBlock.IsVisible` 绑定是否正确；不要试图自绘（Avalonia 叠层用 Panel） |
+| 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `Dispatcher.UIThread.Post`；应只置脏标记并由 80ms `DispatcherTimer` 批量取 |
 | 切过滤后行少了 / 清空后旧行又冒回来 | 是否从 `_displayStartSeq` 之后的 Hub 记录重建；清空边界是否只前进不后退 |
 | 主窗指标条与监控窗不一致 | 两处是否都读 `EngineOutputHub.Snapshot().Live` |
 | 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
 | 切回「最近」某一组后参数档不对 | 档名不在当前 `Model.Presets`（越界回默认档）或记档时还没选档 |
-| 测速结果里引擎/模型列记错 | `BenchForm.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否调用 `InvalidateRun` |
+| 测速结果里引擎/模型列记错 | `BenchViewModel.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否触发 `BenchViewModel.cs:OnRunChanged` |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 参数档下拉不出现 | 同目录档文件是否被上次 `CatalogSnapshot` 扫到；新建/删除后点「重新扫描」 |
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
 | 确认框里没有显存预检那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null；预检只提示、不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
-| 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里的 `_trayToggle.Enabled` |
+| 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里 `NativeMenuItem.IsEnabled` 的更新 |
 | 托盘里「打开网页对话」点不动 | 未运行、无 endpoint，或 `EngineCapabilities.WebUiEnabled=false` |
 | 打开网页对话开错端口 / 连错服务 | 地址取 `ActiveRun.Plan.Endpoint` + `Capabilities.WebUiPath`，不能现读下拉 |
 | 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
-| 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否还是 `public`、`Program.cs` 的 `SetCompatibleTextRenderingDefault` 是否仍在 `SetColorMode` 之前 |
-| 第二个实例带 `0xE0434352` 退出 | 同上 —— `SetCompatibleTextRenderingDefault` 被 `SetColorMode` 拖到「已建窗口」之后调用 |
+| 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否仍可调用；后台唤醒是否走了 `Dispatcher.UIThread.Post`（不能直接碰控件） |
+| 唤醒时报 `ObjectDisposedException` / `InvalidOperationException` | 窗口 `Closing` 后仍投递 UI；对投递做守卫并吞这两个异常（窗口销毁竞态） |
 
 > AI生成

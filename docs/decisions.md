@@ -64,7 +64,7 @@
 | 清空环境变量后旧 `config.json` 的值又“复活” | 保存空环境变量时保留空覆盖节点，按“键存在即整组优先”屏蔽旧值 |
 | 大模型首启动慢 / 看不到进度 | 异步 + 流式日志（`BeginOutputReadLine`） |
 | 进程树未清（llama-server 会有子进程） | `taskkill /F /T` + `Kill(entireProcessTree: true)` 兜底 |
-| 跨线程改控件 | 事件统一经 `Ui()` → `UiThread.Post`（三窗共用守卫，见 [`architecture.md`](architecture.md) §2 共用 UI 件） |
+| 跨线程改控件 | 事件统一经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞 `ObjectDisposedException`（见 [`architecture.md`](architecture.md) §2 共用 UI 件） |
 | 端口冲突 | `config.json` 改默认端口；启动前 try-listen 预检并写进确认框 |
 | 中文路径/文件名 | 全程 UTF-8；`ArgumentList` 自动处理引号与空格 |
 | CPU 温度/功耗在管理员下也读不到（PawnIO 通道不通） | `LibreHardwareMonitorLib` **≥0.9.6**（0.9.5 用 `\\.\PawnIO` 打不开 PawnIO 2.x）；仍为 0 则更新 PawnIO 驱动；面板不显示 0 只显示 `—` |
@@ -72,13 +72,13 @@
 | 面板把「上一请求」的 prefill/draft 冒充实时 | `LiveGenParser.Freshness` 区分 `Live` / `LastRequest`，面板分别措辞 |
 | 死进程的读数挂在面板上 | 三块实时瓷砖统一 `!_launch.IsRunning` 守卫，服务一停立刻撤下 |
 | 进度条空槽被读成「0%」 | 只画有天然上限的 6 项，其余整条 `Visible = false` |
-| 自绘控件截图空白导致误判功能失效 | 用 `PrintWindow(..., 2)` 抓真窗口 + 读控件 `Text`，不用 `DrawToBitmap` |
+| 自绘控件截图空白导致误判功能失效 | 用 `PrintWindow(hwnd,hdc,2)` 抓真窗口 + UIA 读控件真实文本，不用 `DrawToBitmap`；Avalonia 控件须从 UIA 树取值，不信截图肉眼判读 |
 | 非 NVIDIA 机器无 GPU 传感器 | `Available` 只看 CPU/内存；GPU 项显示 `—`，不抛异常 |
 | 测速读数被 KV 缓存命中污染 | prompt 首部拼随机盐（复用测试除外，它就是要测缓存） |
 | 引擎控制台行解析静默失配 | 正则**一律不 `^` 锚定**（行带时间戳 + 级别前缀） |
-| 测速窗/CSV 记录错误口径 | 启动那一刻的 `LaunchPlan` 快照 + `BenchForm.RunId` / `CurrentRunId` 比对 |
-| 深色配色模式下代码赋的控件配色静默失效（`Application.SetColorMode(Dark)`） | 被接管的只有**原生绘制那一层**：`FlatAppearance.BorderColor` 赋过值也不上屏。下拉框走 `OwnerDrawFixed` + `DrawItem`，按钮描边走 `ThemedButton.Rim` 自绘；**以 `PrintWindow` 取的像素为准**，别信赋过值 |
-| 空态只留一个「—」/ 一片空白，不说为什么 | 统一口径**「为什么空 —— 怎么办」**：原因写在读数同一行的 `DimC` 小字上（卡片条 `EmptyText`／日志 `LogHintLbl`／参数井 `ParamEmptyHint`／监控瓷砖 note） |
+| 测速窗/CSV 记录错误口径 | 启动那一刻的 `LaunchPlan` 快照 + `BenchViewModel.RunId` / `CurrentRunId` 比对 |
+| 深色主题下写死的控件配色与主题不一致 | 统一走 Arc 主题 token（`ArcTheme.Appearance(Dark).Accent(Green)` 等 14 枚），按钮用 `arc:Button Variant`，下拉框用普通 `ComboBox` 由主题接管；**以 `PrintWindow` 取的像素 + UIA 读的真实文本为准**，别信赋过值 |
+| 空态只留一个「—」/ 一片空白，不说为什么 | 统一口径**「为什么空 —— 怎么办」**：原因写在读数同一行的次级小字上（Arc token `TextSecondary`/`TextMuted`，原 `DimC`；卡片条空态文本／日志空态提示／参数井空态提示／监控瓷砖 note） |
 | 同进程第二个 LHM `Computer` 被 `Close()`，打死还活着的第一个 | 显存预检 `ProbeVram` 的 GPU 专用 `Computer` 提成静态 `_probe`：**只开一次、进程内复用、绝不 `Close()`**（LHM 的 `Ring0` 进程级共享，任何 `Close()` 都会关掉它 —— 监控窗开着时点「启动服务」曾让面板永久变瞎） |
 | 文档与实现漂移 | 见 [`README.md`](README.md) 的 R1–R7；**冲突时先改代码跑通，再回改文档** |
 

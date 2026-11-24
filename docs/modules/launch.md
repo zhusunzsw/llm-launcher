@@ -33,7 +33,7 @@
 3. **二选一**：`param.HasFile && param.Args.Count > 0` → 加 `param.Args`；否则 → 加 `engine.DefaultArgs`。
    **两个条件都要**：0 字节或全注释的 `.txt` 解析出空 `Args`，只看 `HasFile` 会把
    `--host/--port/--ngl` 整体吞掉、只剩 `-m <模型>`（引擎退到自身默认端口 → 测速/监控都拿不到 host/port）。
-   `MainForm` 确认框侧用同一判据，保证「看到的 = 执行的」。
+   `MainViewModel` 确认框侧用同一判据，保证「看到的 = 执行的」。
 4. `portOverride` 非 null（第 4 个可选参数，默认 null）→ **替换**最后一个 `--port` 的值；
    参数里没有 `--port` 才追加一对。**替换而非追加**：追加会留下两个 `--port`，最终哪个生效取决于
    引擎的解析实现，不是可依赖的契约。用于「端口被占用 → 换一个空闲端口启动」。
@@ -101,7 +101,7 @@
 | 事件 | 触发线程 | 说明 |
 |---|---|---|
 | `EngineOutputHub.SessionChanged` | 启动线程 | 参数 = 新 `RunId`；旧 `RunId` 或更低 `RunId` 不替换当前会话 |
-| `EngineOutputHub.LineAdded` | **后台线程** | 参数 = `EngineLogEntry`；只读通知，UI 不得逐行 `BeginInvoke` |
+| `EngineOutputHub.LineAdded` | **后台线程** | 参数 = `EngineLogEntry`；只读通知，UI 不得逐行 `Dispatcher.UIThread.Post`（Avalonia 无 `BeginInvoke`） |
 | `LogLine`（`Action<long, string>`） | **后台线程** | 兼容低层入口；窗体现在统一消费 Hub |
 | `Exited`（`Action<long, int, bool>`） | **后台线程** | 参数 = `RunId` + 退出代码 + `userRequested`（是否我方停止） |
 | `RunChanged`（`Action<ActiveRun>`） | **可能后台线程** | 启动、停止、退出引起状态变化；订阅方自行切线程 |
@@ -162,7 +162,7 @@ Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标�
   日志副本失败绝不能让引擎启动或界面受影响。
 - 开文件失败 → `_w = null`、`Path = ""`，`Write` 变 no-op。
 
-`MainForm` 在开新文件前、同一把落盘锁内先解除旧 `RunId` 绑定，避免迟到行写进新文件。
+`MainViewModel.cs:BindLogFile` 在开新文件前、同一把落盘锁内先解除旧 `RunId` 绑定，避免迟到行写进新文件。
 `Start` 返回后按实际新 `RunId` 从 Hub 回放已有记录并重新绑定；之后只接受同一 `RunId`、更大 `Seq`
 的记录。绑定完成后把路径写一行进会话日志（`[日志] 本次输出的磁盘副本：…`）。
 
@@ -177,7 +177,7 @@ Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标�
 | 旧会话退出把新会话打成已停止 | `FinalizeExit` 是否同时校验 `RunId` 与 Process 实例 |
 | 启动失败但进程已起来 | `Start` 的竞态顺序（`RunId`/`_proc` 必须先于 `p.Start()` 和事件绑定） |
 | 新日志文件混入上一轮尾部 | 开文件前是否在同一落盘锁内解除旧 `RunId`，之后是否校验 `RunId + Seq` |
-| 高速日志下 UI 卡顿 | 是否仍逐行 `BeginInvoke`；应从 Hub 游标批量读取，事件只置脏标记 |
+| 高速日志下 UI 卡顿 | 是否仍逐行 `Dispatcher.UIThread.Post`；应从 Hub 游标批量读取，事件只置脏标记 |
 | 后开测速缺历史行 | 是否按 RunId 查询 Hub 的现存缓冲；不要从 `LogBox.Lines` 或主窗过滤结果回灌 |
 | 后开监控缺历史读数 | 是否读 `EngineOutputHub.Snapshot().Live`；不要新建窗体私有解析器 |
 

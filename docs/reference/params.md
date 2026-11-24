@@ -120,7 +120,7 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 ### 2.6 空结果也算「没有参数」
 读成功但一条参数都没解析出来（0 字节 / 全是注释或空行）→ `HasFile` 仍为 `true`、`Args` 为空。
 所以**调用方的判据必须是 `HasFile && Args.Count > 0`**，只看 `HasFile` 会把 `--host/--port/--ngl`
-整体吞掉、只剩模型路径（`LauncherService.BuildArgs` 与 `MainForm` 确认框两侧同源）。
+整体吞掉、只剩模型路径（`LauncherService.BuildArgs` 与 `MainViewModel` 确认框两侧同源）。
 
 ## 3. `Param` 的字段
 

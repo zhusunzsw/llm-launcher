@@ -102,8 +102,8 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 5. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>{网页对话路径}`；
    再开监控窗看实时 tok/s 有没有数（依据 §2）。
 
-> 改完 `config.json` 记得同步 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example) ——
-> `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher/` 筛选时**只认模板**。
+> 改完 `config.json` 记得同步 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example) ——
+> `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher.App/` 筛选时**只认模板**。
 
 ## 5. 照抄范例：现有引擎与 Basalt
 

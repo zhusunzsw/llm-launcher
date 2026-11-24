@@ -259,22 +259,22 @@ AppBuilder.Configure<App>()
 
 ## 8. 验收矩阵
 
-沿用 `docs/plan/architecture-refactor.md:§5` 的 22 行判据，并新增迁移专项：
+沿用 `docs/plan/architecture-refactor.md:§5` 的 21 行判据，并新增迁移专项：
 
 | 场景 | 操作 | 预期 |
 |---|---|---|
-| 构建 | `dotnet build LlmLauncher.slnx`（仓库根，含旧 WinForms 暂留至 AV-09c） | 0 错误 0 警告（ARCL002 归零） |
-| 引擎↔模型 | 逐个切换 7 个引擎并选对应模型 | 格式过滤正确；卡片条格式/大小/档数可见 |
-| 参数预览 | 选模型后改参数档并确认 | 预览命令与执行参数同源 |
-| 启动停止 | 启动 → 停止 → 再启动 | 旧 `RunId` 事件不影响新会话 |
-| 托盘 | 点关闭后从托盘唤醒 | 单实例、菜单可用、无异常 |
-| 剪贴板 | 复制日志行 | 无 `0x800401F0` |
-| 文件保存 | 导出测速历史 | StorageProvider 返回本地路径正确 |
-| 视觉对照 | `PrintWindow` 截图对比旧 UI | 16 色、布局、DIP 缩放一致 |
-| 监控共存 | 监控窗开着点启动 | LHM 面板不整排变 `—`；`MetricBar.Series` 中 null 项断开折线、不拉到 0 |
-| 断线语义 | 引擎无实时读数 | 16 瓦片读不到一律 `—`，stale 实时读数灰显「上次」；几何写 `监控窗` 键不与主窗互覆 |
-| 测速跨代 | 跑测速后重启引擎 | 旧窗立即失效，不写旧端点 |
-| 环境变量 | 修改并重启 | `config.json` 不变，`runtime-overrides.json` 生效 |
+| 构建 | `dotnet build LlmLauncher.slnx`（仓库根，只含 Core + App） | 0 错误 0 警告（ARCL002 归零）；`--selftest` 退出码 0 |
+| 引擎↔模型 | 逐个切换 7 个引擎并选对应模型 | 格式过滤正确；卡片条格式/大小/档数可见（AV-04 完成） |
+| 参数预览 | 选模型后改参数档并确认 | 预览命令与执行参数同源，UIA 读卡片条/摘要真实文本（AV-04 完成） |
+| 启动停止 | 启动 → 停止 → 再启动 | 旧 `RunId` 事件不影响新会话（AV-05 完成） |
+| 托盘 | 点关闭后从托盘唤醒 | 单实例、菜单可用、无异常；仓库 Low 完整性须用 `C:\Temp` Medium 副本复验 |
+| 剪贴板 | 复制日志行 / 启动命令 | 无 `0x800401F0`；`MainViewModel.cs:993-1009` 只复制 `plan.DisplayCommand`（不含前缀），`Program.cs:19` 的 `[STAThread]` 非 async |
+| 文件保存 | 导出测速历史 / 日志 | `StorageProviderExtensions.TryGetLocalPath` 返回本地非空路径、UTF-8 无 BOM |
+| 视觉对照 | `PrintWindow(hwnd,hdc,2)` 截图 + UIA 读真实文本 | 16 色、布局、DIP 缩放一致（AV-09 完成，证据 `C:\Temp\av09ab`） |
+| 监控共存 | 监控窗开着点启动 | LHM 面板不整排变 `—`；`MetricBar.Series` 中 null 项断开折线、不拉到 0（AV-08 完成，3dfd927） |
+| 断线语义 | 引擎无实时读数 | 16 瓦片读不到一律 `—`，stale 实时读数灰显「上次」；几何写 `监控窗` 键不与主窗互覆（AV-08 完成） |
+| 测速跨代 | 跑测速后重启引擎 | 旧窗立即失效，不写旧端点（AV-07 完成，0511284） |
+| 环境变量 | 修改并重启 | `config.json` 不变，新 AppRoot 下 `runtime-overrides.json` 生效（AV-06 完成） |
 
 ## 9. 风险与对策
 
@@ -310,7 +310,7 @@ AppBuilder.Configure<App>()
 | AV-07 | 完成 | 0511284 | Arc Table 13 列 + LineChart 双序列 + 三级档位真实文案；CSV/指纹/RunId 失效转发 Core；Medium 副本 PrintWindow+UIA 验证（真实基准因无可用引擎未跑，UI 由注入数据驱动） |
 | AV-08 | 完成 | 3dfd927 | 16 瓦片 4 列几何 + 磁盘/PCIe 宽格、自绘 `MetricBar` 保留 null 断线、三路数据 + 1s Timer、`WindowGeometry` 几何持久化（监控窗键）、LHM 毒药防护；slnx build 0 错误 0 警告、`--selftest` 退出码 0，Medium 副本 GUI 验收通过 |
 | AV-09 | 完成 | 8078752 / 88a720d | A/B 取证（C:\Temp\av09ab，两版 PrintWindow+UIA 全项、16 色板一致）→ slnx 迁根 → 删旧 WinForms 工程 + 配置迁 AppRoot；build 0/0、selftest 0、Medium 副本配置存在/缺失/ui-state 恢复验证 |
-| AV-10 | 待开始 | | |
+| AV-10 | 完成 | 0ff68eb | 文档全量同步（索引/架构/模块/UI/参考/决策/计划，冻结历史页不逐句改）+ 修配置摘要「参数来源」截断；CHECK2/收窄正则 bad=0、R3 bad=0、R5 bad=0、AGENTS.md 71 行、build 0/0、selftest 0、Medium 副本 UIA 实读两行完整 |
 
 ## 相关
 

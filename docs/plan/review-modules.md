@@ -9,30 +9,30 @@
 **一个模块 = 一个能独立给出「过了 / 没过 + 证据」的单元。** 目录只是取证范围，不是切分理由。
 ⚠️ **纵向切片（一条功能链完不完整）与横向层（结构）分开评** —— 「解耦好不好」和「启动链全不全」是两种性质的问题，混在一起评会互相掩盖。
 
-本项目规模小（13 个服务文件 + 4 个窗体），切 **8 块**：结构 3 + 功能 4 + 效率 1。
+本项目规模小（24 个 Core 文件 + Avalonia App UI），切 **8 块**：结构 3 + 功能 4 + 效率 1。
 
 ## A 组 · 结构（3 个）
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M1** | 架构基线与层规约 | [`../architecture.md`](../architecture.md)、AGENTS.md | `3.功能实现/` 内 `using System.Windows.Forms` = 0；UI→服务单向；无跨模块引用具体服务类（经接口/事件） | `grep -rn "System.Windows.Forms" LlmLauncher/3.功能实现/` 须空 |
+| **M1** | 架构基线与层规约 | [`../architecture.md`](../architecture.md)、AGENTS.md | `LlmLauncher.Core/` 内 `using System.Windows.Forms` / `Avalonia` = 0；UI→服务单向；无跨模块引用具体服务类（经接口/事件） | `grep -rn "System.Windows.Forms\|Avalonia" LlmLauncher.Core/` 须空 |
 | **M2** | 配置与状态层 | `LlmLauncher.Core/Config/`、`config.json.example` | `config.json` 唯一一份（输出目录无副本）；键表与 [`../reference/config.md`](../reference/config.md) 一一对应；缺失路径全部走「降级不崩」（[`../decisions.md`](../decisions.md) §1 逐行有对应代码分支） | 手动：删 `config.json` 启动一次，看警告区 |
-| **M3** | UI 层与线程约定 | `LlmLauncher/1.窗体界面/` | 所有引擎事件回 UI 经统一 `Ui()`→`BeginInvoke`（裸 `Invoke` / 直接改控件 = 0）；布局遵守 [`../ui/main-form.md`](../ui/main-form.md) 布局铁律；自绘控件取证只用 `PrintWindow`，禁 `DrawToBitmap`（已知坑 5） | grep：`1.窗体界面/` 中 `.Invoke(` 的调用点逐个核对 |
+| **M3** | UI 层与线程约定 | `LlmLauncher.App/`（Views/ViewModels/Controls/Services） | 所有引擎事件回 UI 经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync`（裸改控件 = 0，配 Closing guard + 吞 `ObjectDisposedException`）；布局遵守 [`../ui/main-form.md`](../ui/main-form.md) 布局铁律；自绘控件取证只用 `PrintWindow` + UIA 读真实文本，禁 `DrawToBitmap`（已知坑 5） | grep：`LlmLauncher.App/` 中 `.Invoke(` 的调用点逐个核对 + `PrintWindow`/UIA 取证 |
 
 ## B 组 · 功能（4 个）
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M4** | 引擎/模型发现与对应 | `2.引擎与模型/CatalogService.cs`、`CatalogSnapshot.cs`、`EngineService.cs`、`ModelService.cs`、[`../modules/discovery.md`](../modules/discovery.md) | 一次后台扫描；格式/辅助前缀投影正确；显式 exe 错误失败关闭；扫不动目录返回结构化诊断且保留旧列表 | 手动：构造双同名 exe + 多格式模型 + 无权限目录，核对快照与诊断 |
-| **M5** | 参数与启动链（核心纵向切片） | `2.引擎与模型/ParamService.cs`、`2.全局变量/EngineCapabilities.cs`、`3.启动与日志/LauncherService.cs`、[`../modules/launch.md`](../modules/launch.md) | positional/flag/config 模式一致；`.txt` 永不写回；模型 flag 与路径 flags 来自能力；config 模式忽略外部 `.txt`；停止 = 进程树兜底；端口预检在确认框内 | 手动：旧 `-m`、inline `--mmproj=...`、`--config` 三类走全链核对命令行 |
-| **M6** | 测速基准 | `4.测速基准/`、[`../modules/bench.md`](../modules/bench.md) | 三级矩阵每级场景可跑完；CSV 20 列稳定 + 旧表头原位迁移；趋势只比较同运行指纹/读数来源；口径快照启动即定格 | 手动：快测一遍 → 行数 +1、新行列数 =20；同/异参数档各一次看趋势隔离 |
-| **M7** | 性能监控与硬件采样 | `5.性能监控/`、[`../modules/monitor.md`](../modules/monitor.md) | LHM ≥0.9.6；读不到一律 `null`（用 0 顶替处 = 0）；CPU 温度/功耗有 `>0` 守卫；GPU 专用 `Computer` 只开一次、进程内不 Close（已知坑 6）；正则不 `^` 锚定（已知坑 2）；Freshness 区分 Live/LastRequest | 手动：监控窗开着点「启动服务」→ 面板不得整排变「—」；停止后实时瓷砖立即撤下 |
+| **M4** | 引擎/模型发现与对应 | `LlmLauncher.Core/Catalog/`（CatalogService/CatalogSnapshot/EngineService/ModelService/ParamService）、[`../modules/discovery.md`](../modules/discovery.md) | 一次后台扫描；格式/辅助前缀投影正确；显式 exe 错误失败关闭；扫不动目录返回结构化诊断且保留旧列表 | 手动：构造双同名 exe + 多格式模型 + 无权限目录，核对快照与诊断 |
+| **M5** | 参数与启动链（核心纵向切片） | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、[`../modules/launch.md`](../modules/launch.md) | positional/flag/config 模式一致；`.txt` 永不写回；模型 flag 与路径 flags 来自能力；config 模式忽略外部 `.txt`；停止 = 进程树兜底；端口预检在确认框内 | 手动：旧 `-m`、inline `--mmproj=...`、`--config` 三类走全链核对命令行 |
+| **M6** | 测速基准 | `LlmLauncher.Core/Bench/`、[`../modules/bench.md`](../modules/bench.md) | 三级矩阵每级场景可跑完；CSV 20 列稳定 + 旧表头原位迁移；趋势只比较同运行指纹/读数来源；口径快照启动即定格 | 手动：快测一遍 → 行数 +1、新行列数 =20；同/异参数档各一次看趋势隔离 |
+| **M7** | 性能监控与硬件采样 | `LlmLauncher.Core/Monitor/`、[`../modules/monitor.md`](../modules/monitor.md) | LHM ≥0.9.6；读不到一律 `null`（用 0 顶替处 = 0）；CPU 温度/功耗有 `>0` 守卫；GPU 专用 `Computer` 只开一次、进程内不 Close（已知坑 6）；正则不 `^` 锚定（已知坑 2）；Freshness 区分 Live/LastRequest | 手动：监控窗开着点「启动服务」→ 面板不得整排变「—」；停止后实时瓷砖立即撤下 |
 
 ## C 组 · 效率（1 个）
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、`Directory.Build.props` | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；`TreatWarningsAsErrors` 在位；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher.slnx` |
+| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、Core/App 各自 csproj | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`（旧 `Directory.Build.props` 已随 AV-09 删除）；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher.slnx` |
 
 ## 性能与资源怎么评（M7 展开）
 
@@ -46,6 +46,7 @@
 
 ## 基线快照（2026-10-30，首轮全量评审轮）
 
+> 本快照冻结于 WinForms 时代，迁移后基线另开新页；下列数字与路径仅作历史基线，不代表 Avalonia 迁移后的现状。
 > 以后每轮回审只更新**变化的那几行**。数字口径见每行后面的出处。
 > 首轮取证时无可用 shell；同轮后期 shell 恢复，构建与静态检查已补跑（见下）。**修复轮（同日）**：T3/T7 文档票闭环（检查一 0 命中）、T4（UiThread 合并）、T5（`--selftest` 入口实跑 exit 0）已提交。运行时全链与性能基线仍需真机。
 

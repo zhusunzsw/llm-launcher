@@ -1,5 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="本地大模型启动器">
-  <rect x="44" y="44" width="168" height="152" rx="20" fill="none" stroke="#d6dbe3" stroke-width="12"/>
-  <path d="M82 92 L110 120 L82 148" fill="none" stroke="#3fb950" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M134 148 H174" fill="none" stroke="#3fb950" stroke-width="16" stroke-linecap="round"/>
-</svg>

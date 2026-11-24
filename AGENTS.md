@@ -1,30 +1,30 @@
 # AGENTS.md — 项目说明书（AI 新对话优先读取）
 
 ## 项目
-- 本地大模型启动器（C# WinForm，.NET 10 / 10.0.401，WinForms，x64，唯一 NuGet 包 = LibreHardwareMonitorLib）
+- 本地大模型启动器（C# Avalonia 12.1.6 + TKCode.Arc 1.3.0，.NET 10 / 10.0.401，x64；NuGet = Avalonia 五包 + Arc 五包 + LHM 0.9.6，版本矩阵见 `docs/plan/ui-framework-migration.md` §2）
 - 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
 - **引擎与模型不在仓库内** —— 本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的 `引擎目录` / `模型目录` / `模板目录` 三个绝对路径键指向。仓库只留启动器本身
-- 工程目录：`LlmLauncher.App/LlmLauncher.App.csproj`（exe，AssemblyName=LlmLauncher）、`LlmLauncher.Core/LlmLauncher.Core.csproj`（类库）；solution：`LlmLauncher.slnx`（仓库根）。旧 `LlmLauncher/` WinForms 工程暂留至 AV-09c 删除
+- 工程目录：`LlmLauncher.App/LlmLauncher.App.csproj`（exe，AssemblyName=LlmLauncher）、`LlmLauncher.Core/LlmLauncher.Core.csproj`（类库）；solution：`LlmLauncher.slnx`（仓库根）。旧 WinForms 工程已删除（AV-09c）
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型（**模型卡片条**：格式 / 大小 / 参数档数在点选之前就看得见）→ 读取参数文件（同模型可有多套「参数档」，并可一键切回最近 5 组「引擎 + 模型 + 档」）→ 确认（含端口占用与显存预检）
   → 启动 → 流式日志（可按等级过滤、一键跳下一条错误；日志区顶上常驻**运行指标条**：解码 / prefill / draft 命中，每秒刷新，无实时读数写「—」）→ 停止；
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + 历史趋势折线 + bench-history.csv 历史回归）；
   可开独立性能监控窗（CPU/内存/GPU/显存 占用与余量 + 温度/功耗 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间；
   磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、PCIe 代数宽度 —— Strata 家族与 Basalt 都有该端点，不提供的引擎这几格显「—」）
-- 引擎表：由 `LlmLauncher/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 6 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
-- 配置：**全工程只有一份 `LlmLauncher/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
-  - **首次克隆必做**：`copy LlmLauncher\config.json.example LlmLauncher\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 返回配置诊断并按空配置继续
+- 引擎表：由 `LlmLauncher.App/config.json` 的「引擎」节点驱动（字典，可任意增删）；当前 7 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）+ `cyber-strata`（`.cyber`）；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
+- 配置：**全工程只有一份 `LlmLauncher.App/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
+  - **首次克隆必做**：`copy LlmLauncher.App\config.json.example LlmLauncher.App\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 返回配置诊断并按空配置继续
   - `config.json` 对程序只读；「模型」环境变量写入 AppRoot 下 `runtime-overrides.json`（原子替换 + 单份 `.bak`），旧 `config.json` 的「模型」节点只读兼容
 - 界面状态：`ui-state.json`（AppRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数文件：模型同名 `.txt`，每行一个参数，行首 `#` 为注释，只读（不改写）
 - 文档：见下方「文档地图」；变更历史见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)
-- Git：仓库已初始化（`main` 分支）；`.gitignore` 仍保留 `models/` `engines/` 规则，防止大文件被误放回仓库
+- Git：仓库已初始化（`main` 分支）；`.gitignore` 仍保留 `models/` `engines/` 规则，防止大文件被误放回仓库；`.temp/` 下的 UI 原型仅本地参考，不进仓库
 
 ## 硬性规定（必须遵守）
 1. **每次改动后必须创建对应的 Git commit** — 便于追踪和回滚。
    - 改代码/文档后执行 `git add` + `git commit`，提交信息说明本次改动内容。
    - 不空提交、不攒多个改动混一个提交；改动可被独立回滚。
 2. **每次改动后必须通过构建与功能验证，交付前确保验证通过**
-   - 交付前 `dotnet build LlmLauncher.slnx` 必须 **0 错误 0 警告**（Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`；旧 `LlmLauncher/Directory.Build.props` 随 AV-09c 删除），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
+   - 交付前 `dotnet build LlmLauncher.slnx` 必须 **0 错误 0 警告**（Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`；旧 Directory.Build.props 已随旧工程删除），且功能验证（引擎↔模型选择、参数读取、启动/停止）通过，方可算完成。
    - 单测工程 `Tests/` **不恢复**（用户要求）。
 3. **文档不复制源码** — 见「文档规则」。
 
@@ -44,25 +44,28 @@
 - [`docs/plan/review-standard.md`](docs/plan/review-standard.md) — 评审标准（七维尺子 + 评审节奏）
 - [`docs/plan/review-modules.md`](docs/plan/review-modules.md) — 评审模块清单、判据与基线快照
 - [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）
-- [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md) — 架构重构方案（运行会话、启动契约、统一发现、验收矩阵）
-- [`docs/plan/ui-framework-migration.md`](docs/plan/ui-framework-migration.md) — UI 框架迁移方案（WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵 / 控件映射 / AV 工作包）
+- [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md) — 架构重构方案（历史基线，已被 UI 迁移取代）
+- [`docs/plan/ui-framework-migration.md`](docs/plan/ui-framework-migration.md) — UI 框架迁移方案与 AV-00..10 状态（版本矩阵 / 控件映射 / 验收矩阵）
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
 ## 当前状态
-- 既有功能已实现并交付；架构重构已启动，当前进度见 `docs/plan/architecture-refactor.md`。
+- AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..08 完成、AV-09..10 收尾中。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 架构重构仍有待办工作包，状态以 `docs/plan/architecture-refactor.md` 为准。
-- UI 框架迁移已落方案（`docs/plan/ui-framework-migration.md`）：WinForms → Avalonia 12.1.6 + Arc 1.3.0；尚未实施，方案本身不改运行代码。
-- 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。
-- `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher/config.json.example`。
+- 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；当前待办以 `docs/plan/ui-framework-migration.md` §10 为准。
+- UI 框架迁移：AV-00..08 完成（5d468cf / 908cb44 / a73009d / abe0204 / 0753c23 / e85dc48 / 0511284 / 3dfd927），AV-09..10 收尾中。
+- 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。AppRoot 现为 config.json 所在目录：开发态 `LlmLauncher.App/`，发布态 exe 同目录。
+- `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher.App/config.json.example`。
 
 ## 已知坑（一句话版，详情见对应文档）
 1. **LHM 必须 ≥0.9.6**：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0（管理员也一样）；且它不 P/Invoke `PawnIOLib.dll`，直接 `CreateFile` 设备 —— 「预加载 DLL 就能修」是错方向。
 2. **解析引擎输出行的正则一律不 `^` 锚定** —— 引擎行带时间戳+级别前缀，锚定会静默失配。
 3. **传感器读不到一律 `null`，绝不用 0 顶替**；CPU 温度/功耗额外加 `>0` 守卫（PawnIO 不通时 LHM 返回 0 而非 null）。
 4. **测速口径在启动那一刻定格为快照** —— 运行中改选会把另一个模型的显示名写进仍在跑的进程那几行。
-5. **UI 验证别用 `Control.DrawToBitmap`**（会漏画自绘控件），用 `PrintWindow(hwnd, hdc, 2)`；判读数要读控件真实文本，不能靠截图肉眼判断。
+5. **UI 验证别靠截图肉眼判读** —— Win32 `PrintWindow(hwnd, hdc, 2)` + UIA 读 Avalonia 控件真实文本；仓库带 Low 完整性标签，托盘等外壳验证统一用 `C:\Temp` Medium 副本。
 6. **LHM 的 `Ring0` 是进程级共享，`Computer.Close()` 是毒药** —— 同进程里还活着的、带 CPU 组的 `Computer` 之后每次 `Update()` 都抛 `NullReferenceException` 且**永不恢复**。所以显存预检那只 GPU 专用 `Computer` **只开一次、进程内复用、绝不 Close**（监控窗开着时点「启动服务」曾把面板永久打成整排「—」）。
+7. **Lucide 绑定的 `Kind` 必须在 csproj 写 `<LucideIcon Include="..." />`** —— 否则 ARCL002 警告 + `TreatWarningsAsErrors` 直接构建失败。
+8. **Arc `ChartSeries.Values` 缺值按 0** —— 监控 Bar 必须自绘，保留 `double?[]` 的 `null`=断线语义。
+9. **`UiState` 全进程只 `Load` 一次并共享** —— App / 主窗 / 监控窗共用同一实例，避免整文件覆写互相覆盖。
 
 > AI生成

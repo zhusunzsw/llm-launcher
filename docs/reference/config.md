@@ -2,24 +2,28 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、
-> `LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher/config.json.example`
+> `LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
 > 校对：9b11864（AR-09：引擎版本进入启动指纹）
 
 ## 0. 一句话
 
-**全工程只有一份手写 `LlmLauncher/config.json`**（**不进 git，不复制到输出目录，程序只读**）。运行时
+**全工程只有一份手写 `LlmLauncher.App/config.json`**（**不进 git，不复制到输出目录，程序只读**）。运行时
 `ConfigService` 从 exe 目录向上逐级找到第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）。
 发布态把 `config.json` 放在 exe 同目录即可；程序自己的模型环境变量写到
 `AppRoot/runtime-overrides.json`，不再改写 `config.json`。
 
 > **首次克隆必做一步**：`config.json` 含各引擎 exe 的本机绝对路径，随机器而变，所以**不进 git**。
-> 进 git 的是模板 [`LlmLauncher/config.json.example`](../../LlmLauncher/config.json.example)，先复制再改：
+> 进 git 的是模板 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example)，先复制再改：
 > ```
-> copy LlmLauncher\config.json.example LlmLauncher\config.json
+> copy LlmLauncher.App\config.json.example LlmLauncher.App\config.json
 > ```
 > 不复制也能启动 —— `ConfigService.LoadSnapshot` 找不到文件时返回配置诊断并按空配置继续（引擎列表为空），**不抛异常**。
 >
-> ⚠️ **代价（已知）**：本页 §2 的「当前引擎表」是**手工快照**，而防漂检查一按 `git diff -- LlmLauncher/` 筛选，
+> **从旧 WinForms 工程迁移（AV-09c，一次性）**：旧 AppRoot `LlmLauncher/` 已删除。从旧版本升级时，把
+> `config.json`、`ui-state.json`、`runtime-overrides.json*`、`bench-history.csv`、`logs/` 从旧目录复制到
+> `LlmLauncher.App/`（均不进 git）；发布态则放到 exe 同目录。
+>
+> ⚠️ **代价（已知）**：本页 §2 的「当前引擎表」是**手工快照**，而防漂检查一按 `git diff -- LlmLauncher.App/` 筛选，
 > **不在 git 的文件永远不进它的视野** —— 改了引擎表而没同步本页，检查一不会报。所以改 `config.json` 时
 > 请顺手同步 `config.json.example` 与本页（`config.json.example` 在 git 里，改了它会触发检查一）。
 

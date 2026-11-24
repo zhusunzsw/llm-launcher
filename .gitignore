@@ -71,5 +71,5 @@ node_modules/
 ! .env.example
 
 # ---- 本机配置（含各引擎 exe 绝对路径，随机器而变，不进仓库）----
-# 进仓库的是模板 LlmLauncher/config.json.example；首次克隆后复制成 config.json。
-/LlmLauncher/config.json
+# 进仓库的是模板 LlmLauncher.App/config.json.example；首次克隆后复制成 config.json。
+/LlmLauncher.App/config.json

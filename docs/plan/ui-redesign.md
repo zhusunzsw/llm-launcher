@@ -10,7 +10,7 @@
 
 本页是 **UR-00 设计基线**。UR-00 只提交方案、视觉基准图和文档索引，不改 XAML / ViewModel / Core。后续每个 UR 工作包单独提交，完成一个再进入下一个。
 
-当前实施状态：**UR-03 已完成**；UR-04 起按本页顺序继续。
+当前实施状态：**UR-04、UR-05、UR-06 已完成**；UR-07 最终验收进行中。
 
 固定视觉基准：
 
@@ -268,9 +268,9 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 | **UR-01** | Arc 窗口壳、token、共享样式、响应式骨架 | `LlmLauncher.App/MainWindow.axaml(.cs)`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/Styles/` | UR-00 | 已完成 |
 | **UR-02** | 准备页：引擎、模型卡、参数档、摘要、风险、命令 | `LlmLauncher.App/Views/MainView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MainViewModel.cs` | UR-01 | 已完成 |
 | **UR-03** | 运行页：模式切换、运行态、指标、日志、会话工具 | 同 UR-02；日志相关符号保持 | UR-02 | 已完成 |
-| **UR-04** | 监控窗重排与自适应瓷砖 | `LlmLauncher.App/Views/MonitorView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs` | UR-01 | 待实施 |
-| **UR-05** | 测速窗重排、高级项、结果与曲线 | `LlmLauncher.App/Views/BenchView.axaml(.cs)`、`LlmLauncher.App/ViewModels/BenchViewModel.cs` | UR-01 | 待实施 |
-| **UR-06** | 环境变量、确认框和通用弹层统一 | `LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)`、`LlmLauncher.App/Services/DialogService.cs` | UR-01 | 待实施 |
+| **UR-04** | 监控窗重排与自适应瓷砖 | `LlmLauncher.App/Views/MonitorView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs` | UR-01 | 已完成 |
+| **UR-05** | 测速窗重排、高级项、结果与曲线 | `LlmLauncher.App/Views/BenchView.axaml(.cs)`、`LlmLauncher.App/ViewModels/BenchViewModel.cs` | UR-01 | 已完成 |
+| **UR-06** | 环境变量、确认框和通用弹层统一 | `LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)`、`LlmLauncher.App/Services/DialogService.cs` | UR-01 | 已完成 |
 | **UR-07** | 响应式、可访问性、视觉对照与文档收尾 | 全部 UI 文件、`docs/ui/*`、本页状态表 | UR-02..06 | 待实施 |
 
 ### UR-00 设计基线

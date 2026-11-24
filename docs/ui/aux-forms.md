@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchView.axaml`、`LlmLauncher.App/Views/BenchView.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorView.axaml`、`LlmLauncher.App/Views/MonitorView.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：9b11864（AR-09：历史趋势按运行指纹、参数档和读数来源隔离）
+> 校对：8becadf（UR-03 后，UR-04..06 实施）
 
 ## 0. 一句话
 
@@ -26,6 +26,14 @@
 > `MetricBar` 是 `Control` 自绘，**不需要** `Resize` / `Invalidate` 手动全量重绘（见 [`../modules/monitor.md`](../modules/monitor.md) §4 历史注记）。
 
 ## 2. `BenchView` —— 测速窗
+
+UR-05 已实施为 Arc 操作台：
+
+- 外层使用 `BenchView.axaml:ArcWindow` + Arc `TitleBar`，标题只出现一次。
+- 顶部是快测/标准测/全面测 `SegmentedControl` 与历史 CSV、趋势、开始/停止动作。
+- 语料、长度阶梯、轮数、最大出 token、超时秒常显；专项、自定义语料、复用、换页、并发收进“高级选项”`Accordion`。
+- 结果表只保留决策常用列；选中行后底部显示 decode 最优/P95、投机接受与 cache 的完整指标。
+- 曲线与结果同屏；执行日志折叠在底部；窄窗改为结果/曲线/日志单列并允许纵向滚动。
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
 `LaunchPlan`（端点、API key、模型显示名与冻结 `EngineCapabilities`）、`BenchmarkConfig`、

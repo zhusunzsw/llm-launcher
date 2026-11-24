@@ -139,8 +139,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）";
     public const string ConcurrencyHint = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队";
     public const string EmptyMessage = "尚未运行 · 点「开始」后每个场景一行结果";
-    public const string CurveEmptyLabel =
-        "选中上方结果行，这里画该场景中位轮的逐段 decode 速度（tok/s @ token 位）";
+    public const string CurveEmptyLabel = "选择结果行查看逐段速度";
     public const string CurveTitlePrefix = "decode 逐段速度 — ";
     public const string CurveTitleSuffix = "（每 50 token 一段，能看出换页塌陷/收尾掉速）";
 
@@ -205,6 +204,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
                 Raise(nameof(IsFast));
                 Raise(nameof(IsStandard));
                 Raise(nameof(IsFull));
+                Raise(nameof(LevelIndex));
                 UpdateLevelEnable();
             }
         }
@@ -213,6 +213,19 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public bool IsFast => Level == BenchLevel.Fast;
     public bool IsStandard => Level == BenchLevel.Standard;
     public bool IsFull => Level == BenchLevel.Full;
+    public int LevelIndex
+    {
+        get => Level switch
+        {
+            BenchLevel.Fast => 0,
+            BenchLevel.Standard => 1,
+            _ => 2,
+        };
+        set
+        {
+            if (value is >= 0 and <= 2) SetLevel((BenchLevel)value);
+        }
+    }
 
     private bool _canEditStd = true;
     public bool CanEditStd
@@ -333,6 +346,19 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     /// <summary>曲线/趋势共用一个 LineChart：两条序列共用同一份 ItemsSource，X 分类天然对齐。</summary>
     public System.Collections.IEnumerable ChartPoints => IsTrend ? TrendPoints : CurvePoints;
     public string RunInfoText => $"引擎会话 #{_runId} · {_plan.EngineDisplay} · {_plan.ModelDisplay}";
+
+    private bool _hasRows;
+    public bool HasRows { get => _hasRows; private set => SetProperty(ref _hasRows, value); }
+    private string _resultCountText = "0 个场景";
+    public string ResultCountText { get => _resultCountText; private set => SetProperty(ref _resultCountText, value); }
+    private bool _hasLogs;
+    public bool HasLogs { get => _hasLogs; private set => SetProperty(ref _hasLogs, value); }
+    private string _logCountText = "0 条";
+    public string LogCountText { get => _logCountText; private set => SetProperty(ref _logCountText, value); }
+    private bool _hasSelectedRow;
+    public bool HasSelectedRow { get => _hasSelectedRow; private set => SetProperty(ref _hasSelectedRow, value); }
+    private string _selectedRowDetails = "选中一条结果后显示完整指标";
+    public string SelectedRowDetails { get => _selectedRowDetails; private set => SetProperty(ref _selectedRowDetails, value); }
 
     public bool CanStart => !IsRunning && !IsInvalid;
     public bool CanStop => IsRunning;
@@ -478,11 +504,15 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             if (_closing) return;
             Rows.Clear();
+            RefreshResultState();
             CurvePoints.Clear();
             TrendPoints.Clear();
             Logs.Clear();
             _logLineCount = 0;
+            RefreshLogState();
             _selected = null;
+            HasSelectedRow = false;
+            SelectedRowDetails = "选中一条结果后显示完整指标";
             _trendRaw = null;
             IsTrend = false;
             CurveTitle = "逐段 decode 速度";
@@ -608,6 +638,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             if (_closing) return;
             Rows.Add(BenchRow.FromResult(result));
+            RefreshResultState();
         });
 
     private void OnAllDone(IReadOnlyList<BenchScenarioResult> results)
@@ -721,6 +752,9 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     {
         if (_closing || selected.Count == 0 || selected[0] is not BenchRow row) return;
         _selected = row;
+        HasSelectedRow = true;
+        SelectedRowDetails = $"完整指标 · decode 最优 {row.DecodeBest} tok/s · P95 {row.DecodeP95} tok/s" +
+                             $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct}";
         _trendRaw = null;
         IsTrend = false;
         TrendButtonTextChanged();
@@ -889,6 +923,19 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             for (var i = 0; i < LogTrimChunk && Logs.Count > 0; i++) Logs.RemoveAt(0);
             _logLineCount = Logs.Count;
         }
+        RefreshLogState();
+    }
+
+    private void RefreshResultState()
+    {
+        HasRows = Rows.Count > 0;
+        ResultCountText = $"{Rows.Count} 个场景";
+    }
+
+    private void RefreshLogState()
+    {
+        HasLogs = Logs.Count > 0;
+        LogCountText = $"{Logs.Count} 条";
     }
 
     private void SetStatus(string text, IBrush brush)

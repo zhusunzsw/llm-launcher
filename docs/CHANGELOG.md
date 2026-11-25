@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-25 — AO-08 发布配置与包体
+
+- **Windows-only**：App 改用 `Avalonia.Win32 + Avalonia.Skia`，启动器使用 `UseWin32().UseSkia().UseHarfBuzz()`，移除 Desktop/X11/macOS provider。
+- **发布 Profile**：新增 `win-x64-folder.pubxml` 与 `win-x64-single.pubxml`，固定自包含、单文件、压缩、无 PDB 策略。
+- **体积**：目录发布 `116.75 MiB`，单文件 `51.63 MiB`，两者 PDB 均为 0；单文件 selftest 与 UIA 监控开关通过。
+- **单文件兼容**：实例 ID 的 fallback 改用 `AppContext.BaseDirectory`，消除 single-file `IL3000` 并保持一机一实例槽位。
+
 ## 2026-11-25 — AO-07 监控分配与托盘驻留
 
 - **画刷复用**：新增 `SemanticBrushes`，主窗和测速日志不再逐行创建 `SolidColorBrush`；`MetricBar` 缓存按颜色生成的实色/淡化画刷和 Pen。

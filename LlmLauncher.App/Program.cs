@@ -78,7 +78,9 @@ static class Program
 
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
-                     .UsePlatformDetect()
+                     .UseWin32()
+                     .UseSkia()
+                     .UseHarfBuzz()
                      .WithInterFont()
                      .WithArcFonts()
                      .UseArc(a => a.UseArcControls()
@@ -136,7 +138,8 @@ static class Program
     /// </summary>
     private static string InstanceId()
     {
-        var path = (Environment.ProcessPath ?? typeof(Program).Assembly.Location).ToLowerInvariant();
+        var path = (Environment.ProcessPath ??
+                    System.IO.Path.Combine(AppContext.BaseDirectory, "LlmLauncher.exe")).ToLowerInvariant();
         return @"Local\LlmLauncher." + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..16];
     }
 }

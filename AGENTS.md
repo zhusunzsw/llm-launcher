@@ -1,7 +1,7 @@
 # AGENTS.md — 项目说明书（AI 新对话优先读取）
 
 ## 项目
-- 本地大模型启动器（C# Avalonia 12.1.6 + TKCode.Arc 1.3.0，.NET 10 / 10.0.401，x64；NuGet = Avalonia 五包 + Arc 五包 + LHM 0.9.6，版本矩阵见 `docs/plan/ui-framework-migration.md` §2）
+- 本地大模型启动器（C# Avalonia 12.1.6 + TKCode.Arc 1.3.0，.NET 10 / 10.0.401，x64；NuGet = Avalonia Windows-only 六包 + Arc 五包 + LHM 0.9.6，版本矩阵见 `docs/plan/ui-framework-migration.md` §2）
 - 仓库根目录：`C:\llm-launcher`（**全英文路径**；中文路径会导致部分引擎读不到模型文件）
 - **引擎与模型不在仓库内** —— 本机放在 `C:\Local_Llm\engines` / `C:\Local_Llm\models`，由 `config.json` 的 `引擎目录` / `模型目录` / `模板目录` 三个绝对路径键指向。仓库只留启动器本身
 - 工程目录：`LlmLauncher.App/LlmLauncher.App.csproj`（exe，AssemblyName=LlmLauncher）、`LlmLauncher.Core/LlmLauncher.Core.csproj`（类库）；solution：`LlmLauncher.slnx`（仓库根）。旧 WinForms 工程已删除（AV-09c）

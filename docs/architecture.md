@@ -132,7 +132,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 | 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；0.9.5 打不开 PawnIO 2.x（见已知坑 1） |
 | 测试 | 无（`Tests/` 不恢复） | 交付判据 = `dotnet build LlmLauncher.slnx` 0 警告 0 错误 + 功能验证 |
 
-**依赖**：.NET 标准库 + Avalonia/Arc（11 包）+ LHM；缓存锁定见方案 §2.1/§2.3。引 LHM 是为了**进程内读传感器**，
+**依赖**：.NET 标准库 + Avalonia Windows-only 六包 + Arc 五包 + LHM；版本锁定见框架迁移方案 §2。引 LHM 是为了**进程内读传感器**，
 而不是每秒 spawn `nvidia-smi`（后者在 WinExe 下每秒闪一个黑窗）。详见 [`decisions.md`](decisions.md)。
 
 **编码与行尾**：全程 UTF-8。真实 `.txt` 是 **CRLF 且行尾可能带空格**，解析时每个 token 先 `Trim()`。

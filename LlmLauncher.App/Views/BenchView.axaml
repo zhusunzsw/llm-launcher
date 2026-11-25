@@ -304,25 +304,42 @@
                         <arc:Table x:Name="ResultsTable"
                                    Grid.Row="1"
                                    ItemsSource="{Binding Rows}"
+                                   FontSize="11"
+                                   Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、decode 中位速度与备注"
                                    EmptyMessage="尚未运行 · 点「开始测速」后每个场景一行结果"
                                    IsStriped="True"
                                    SelectionChanged="OnTableSelectionChanged">
-                            <arc:DataTableColumn Header="场景" Width="150" Binding="{Binding Scene}" IsSortable="False" />
-                            <arc:DataTableColumn Header="题面" Width="64" Binding="{Binding PromptTok}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="输出" Width="60" Binding="{Binding OutTok}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="并发" Width="70" Binding="{Binding Concurrency}" IsSortable="False" />
-                            <arc:DataTableColumn Header="轮" Width="46" Binding="{Binding Rounds}" IsSortable="False" />
-                            <arc:DataTableColumn Header="首字" Width="70" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="PF" Width="58" Binding="{Binding PrefillMed}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="Dec" Width="64" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="备注" Width="140" Binding="{Binding NoteText}" IsSortable="False">
+                            <arc:DataTableColumn Header="场景"
+                                                 Width="200"
+                                                 Binding="{Binding Scene}"
+                                                 IsSortable="False"
+                                                 TextWrapping="Wrap"
+                                                 MaxLines="2">
+                                <arc:DataTableColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Scene}"
+                                                   ToolTip.Tip="{Binding Scene}"
+                                                   FontSize="11"
+                                                   TextWrapping="Wrap"
+                                                   MaxLines="2" />
+                                    </DataTemplate>
+                                </arc:DataTableColumn.CellTemplate>
+                            </arc:DataTableColumn>
+                            <arc:DataTableColumn Header="输入" Width="88" Binding="{Binding PromptTok}" IsSortable="False" IsNumeric="True" />
+                            <arc:DataTableColumn Header="输出" Width="88" Binding="{Binding OutTok}" IsSortable="False" IsNumeric="True" />
+                            <arc:DataTableColumn Header="并发" Width="76" Binding="{Binding Concurrency}" IsSortable="False" />
+                            <arc:DataTableColumn Header="轮" Width="56" Binding="{Binding Rounds}" IsSortable="False" />
+                            <arc:DataTableColumn Header="首字ms" Width="88" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
+                            <arc:DataTableColumn Header="Decode" Width="94" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
+                            <arc:DataTableColumn Header="备注" Width="180" Binding="{Binding NoteText}" IsSortable="False" TextWrapping="Wrap">
                                 <arc:DataTableColumn.CellTemplate>
                                     <DataTemplate>
                                         <TextBlock Text="{Binding NoteText}"
                                                    ToolTip.Tip="{Binding NoteTooltip}"
                                                    Foreground="{Binding NoteBrush}"
                                                    TextWrapping="Wrap"
-                                                   FontSize="10" />
+                                                   MaxLines="2"
+                                                   FontSize="11" />
                                     </DataTemplate>
                                 </arc:DataTableColumn.CellTemplate>
                             </arc:DataTableColumn>
@@ -335,7 +352,7 @@
                                 BorderThickness="0,1,0,0">
                             <TextBlock Text="{Binding SelectedRowDetails}"
                                        Classes="hint"
-                                       TextTrimming="CharacterEllipsis" />
+                                       TextWrapping="Wrap" />
                         </Border>
                     </Grid>
                 </Border>

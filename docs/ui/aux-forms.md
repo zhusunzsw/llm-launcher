@@ -2,7 +2,7 @@
 
 > 读者：要改测速窗、监控窗、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchView.axaml`、`LlmLauncher.App/Views/BenchView.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorView.axaml`、`LlmLauncher.App/Views/MonitorView.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：6f1450b（UR-06 文档同步后、UR-07 视觉收尾）
+> 校对：9d16972（修复前基线；本次测速表格变更随提交复校）
 
 ## 0. 一句话
 
@@ -32,7 +32,8 @@ UR-05 已实施为 Arc 操作台：
 - 外层使用 `BenchView.axaml:ArcWindow` + Arc `TitleBar`，标题只出现一次。
 - 顶部是快测/标准测/全面测 `SegmentedControl` 与历史 CSV、趋势、开始/停止动作。
 - 语料、长度阶梯、轮数、最大出 token、超时秒常显；专项、自定义语料、复用、换页、并发收进“高级选项”`Accordion`。
-- 结果表只保留决策常用列；选中行后底部显示 decode 最优/P95、投机接受与 cache 的完整指标。
+- 结果主表固定显示场景、输入、输出、并发、轮数、首字 ms、decode 中位和备注；数值列使用足够宽度，场景/备注最多两行并保留 Tooltip，不再把 `1,024`、`8,754` 截成 `1…`、`8,7…`。
+- 选中行后底部显示首字、prefill、decode 最优/P95、投机接受与 cache 的完整指标。
 - 曲线与结果同屏；执行日志折叠在底部；窄窗改为结果/曲线/日志单列并允许纵向滚动。
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
@@ -48,7 +49,7 @@ UR-05 已实施为 Arc 操作台：
 | | 长度阶梯：pp128 / pp4k / pp16k / pp64k + 短出 128 | 默认勾 4k / 16k（64k 需引擎上下文允许） |
 | | 并发 ×2 / ×4 / ×8 路 + 复用测试 + 超窗换页 | L3 专项 |
 | | `arc:Button`：`开始`（Primary）/ `停止`（Secondary）/ `历史 CSV` / `历史趋势`（Ghost）+ 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
-| 结果表 | `arc:Table` + `arc:DataTableColumn`，**13 列**：场景 / 题面tok / 出tok（实际完成中位）/ 并发 / 轮数 / TTFT中位 / prefill中位 / decode中位·最优·p95 / 投机接受 / cache% / 备注 | 行随 `ScenarioDone` 追加；失败行红、取消行灰、含 ⚠ 备注黄；备注全文走 `ToolTip.Tip` |
+| 结果表 | `arc:Table` + `arc:DataTableColumn`，主表 **8 列**：场景 / 输入tok / 输出tok（实际完成中位）/ 并发 / 轮数 / 首字中位ms / decode中位 / 备注 | 行随 `ScenarioDone` 追加；失败行红、取消行灰、含 ⚠ 备注黄；选中行详情展示 prefill、最优、P95、投机和 cache，全文走 Tooltip |
 | 曲线 | `arc:LineChart` + 两条 `arc:ChartSeries` | X 轴每点标 `"50 tok"`；第二条 `IsDashed=True` 画均值虚线；**没有 DPI 计算、没有 `Panel.Paint`** |
 | 过程日志 | `ListBox`（`ItemsSource` 绑定日志条目，文本按等级着色） | 封顶 2000 行批量裁切（同主窗策略） |
 

@@ -777,7 +777,7 @@
                                          Background="Transparent"
                                          BorderThickness="0"
                                          FontFamily="Consolas,monospace"
-                                         FontSize="11">
+                                         FontSize="13">
                                     <ListBox.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <VirtualizingStackPanel />
@@ -788,7 +788,8 @@
                                             <TextBlock Text="{Binding Text}"
                                                        Foreground="{Binding Brush}"
                                                        FontFamily="Consolas,monospace"
-                                                       FontSize="11" />
+                                                       FontSize="13"
+                                                       LineHeight="19" />
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>

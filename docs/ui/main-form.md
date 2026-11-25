@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：04cb3ce（UR-05 后、UR-07 视觉收尾）
+> 校对：9d16972（修复前基线；本次日志字号变更随提交复校）
 
 ## 0. 一句话
 
@@ -41,6 +41,7 @@
 - 运行页包含会话快照、六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
+- 日志正文使用 13 DIP 等宽字体、19 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - 运行中准备页选择控件只读；停止后保持运行页并显示“已停止”，可切回准备页修改下一轮。
 
 以下旧四区说明保留为后续排查历史：

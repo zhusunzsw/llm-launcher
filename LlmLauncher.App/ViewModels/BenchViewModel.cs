@@ -345,7 +345,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     /// <summary>曲线/趋势共用一个 LineChart：两条序列共用同一份 ItemsSource，X 分类天然对齐。</summary>
     public System.Collections.IEnumerable ChartPoints => IsTrend ? TrendPoints : CurvePoints;
-    public string RunInfoText => $"引擎会话 #{_runId} · {_plan.EngineDisplay} · {_plan.ModelDisplay}";
+    public string RunInfoText => $"引擎会话 #{_runId} · {_plan.EngineDisplay} · {Path.GetFileNameWithoutExtension(_plan.ModelPath)}";
 
     private bool _hasRows;
     public bool HasRows { get => _hasRows; private set => SetProperty(ref _hasRows, value); }
@@ -362,7 +362,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     public bool CanStart => !IsRunning && !IsInvalid;
     public bool CanStop => IsRunning;
-    public string WindowTitle => "测速 — " + _plan.EngineDisplay + " · " + _plan.ModelDisplay
+    public string WindowTitle => "测速 — " + _plan.EngineDisplay + " · " + Path.GetFileNameWithoutExtension(_plan.ModelPath)
         + (IsInvalid ? "（会话已失效）" : "");
 
     public ICommand StartCommand { get; }
@@ -753,7 +753,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         if (_closing || selected.Count == 0 || selected[0] is not BenchRow row) return;
         _selected = row;
         HasSelectedRow = true;
-        SelectedRowDetails = $"完整指标 · decode 最优 {row.DecodeBest} tok/s · P95 {row.DecodeP95} tok/s" +
+        SelectedRowDetails = $"完整指标 · 首字 {row.TtftMed} ms · prefill {row.PrefillMed} tok/s" +
+                             $" · decode 最优 {row.DecodeBest} tok/s · P95 {row.DecodeP95} tok/s" +
                              $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct}";
         _trendRaw = null;
         IsTrend = false;

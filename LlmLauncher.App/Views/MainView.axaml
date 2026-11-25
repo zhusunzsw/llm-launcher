@@ -737,7 +737,7 @@
                             ClipToBounds="True">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Grid.Row="0"
-                                  ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto"
+                                  ColumnDefinitions="Auto,Auto,*,Auto,Auto"
                                   ColumnSpacing="7"
                                   Margin="12,9">
                                 <StackPanel Grid.Column="0"
@@ -764,20 +764,7 @@
                                     <arc:SegmentedOption Value="warn" Label="警告+" />
                                     <arc:SegmentedOption Value="error" Label="错误" />
                                 </arc:SegmentedControl>
-                                <Grid Grid.Column="3" Width="210" Height="32">
-                                    <lucide:LucideIcon Kind="Search"
-                                                       Size="13"
-                                                       Margin="9,0,0,0"
-                                                       HorizontalAlignment="Left"
-                                                       VerticalAlignment="Center"
-                                                       IsHitTestVisible="False" />
-                                    <TextBox x:Name="LogFindBox"
-                                             Padding="30,0,8,0"
-                                             PlaceholderText="查找日志 (Ctrl+F)"
-                                             FontSize="11"
-                                             KeyDown="OnLogFindKeyDown" />
-                                </Grid>
-                                <arc:Button Grid.Column="4"
+                                <arc:Button Grid.Column="3"
                                             Classes="log-follow"
                                             Classes.active="{Binding AutoScroll}"
                                             Variant="Ghost"
@@ -787,7 +774,7 @@
                                             AutomationProperties.Name="{Binding AutoScrollActionText}">
                                     <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
                                 </arc:Button>
-                                <StackPanel Grid.Column="5"
+                                <StackPanel Grid.Column="4"
                                             Orientation="Horizontal"
                                             Spacing="2">
                                     <arc:Button Variant="Ghost"

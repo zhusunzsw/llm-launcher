@@ -253,8 +253,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
-        FocusLogFindCommand = new RelayCommand(_ => FocusLogFindRequested?.Invoke());
-        FindNextLogCommand = new RelayCommand(_ => FindNextRequested?.Invoke());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
         OpenBenchCommand = new RelayCommand(_ => OpenBench());
         OpenMonitorCommand = new RelayCommand(_ => OpenMonitor());
@@ -691,8 +689,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand OpenLogsCommand { get; }
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
-    public ICommand FocusLogFindCommand { get; }
-    public ICommand FindNextLogCommand { get; }
     public ICommand NextErrorCommand { get; }
     public ICommand OpenBenchCommand { get; }
     public ICommand OpenMonitorCommand { get; }
@@ -701,9 +697,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     /// <summary>日志追加信号：MainView 收到后把 ListBox 滚到最后一行。</summary>
     public event Action? ScrollRequested;
 
-    /// <summary>窗口级 Ctrl+F / F3：逻辑在 MainView，避免 VM 触碰控件选区。</summary>
-    public event Action? FocusLogFindRequested;
-    public event Action? FindNextRequested;
     public event Action? NextErrorRequested;
 
     /// <summary>通知播报（App 层统一交给 INotificationService）——只在状态确实变化时发。</summary>

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：ad4d2b1（本次日志跟随按钮调整前基线，随提交复校）
+> 校对：95835c9（本次移除日志查找前基线，随提交复校）
 
 ## 0. 一句话
 
@@ -43,7 +43,7 @@
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
-- “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框、Ctrl+F 和 F3 保留。
+- “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
 - 运行中准备页选择控件只读；停止后保持运行页并显示“已停止”，可切回准备页修改下一轮。
 
 以下旧四区说明保留为后续排查历史：
@@ -54,7 +54,7 @@
 |---|---|---|
 | 0 | `Auto` | ① 引擎下拉 + ② 模型卡片条（`CardStripPanel`） |
 | 1 | `Auto` | ③ 参数摘要 / 参数档 / 最近使用 mini-trigger + 参数预览 |
-| 2 | `Auto` | ③ 运行指标条（6 格读数）+ 日志标题 / 过滤 / 查找 |
+| 2 | `Auto` | ③ 运行指标条（6 格读数）+ 日志标题 / 过滤 / 跟随 / 清空 |
 | 3 | `*` | ④ 日志列表（`ListBox`） |
 | 4 | `Auto` | ④ 操作按钮 + 状态 |
 | 5 | `Auto` | 状态栏 |
@@ -80,7 +80,7 @@
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
 | ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
+| ④ 操作 | `LogTitleLbl` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + Button | 日志标题 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
 | ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
@@ -302,20 +302,15 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 > `ready` 必须带**前导空格**：`engine ready` / `weights ready` 才是就绪，
 > 而 `decode-ready` 是每 5 秒一次的心跳，不带前导空格会把心跳整片着成绿。
 
-### 6.1 查找 / 导出 / 日志目录 / 快捷键
+### 6.1 导出 / 日志目录
 
-- **查找**（`LogFindBox` + `FindNextLog`）：回车或 F3 从**当前选中行**往下找下一个，到底**回绕**到开头；
-  未命中只在状态栏提示。Avalonia 没有 `RichTextBox.Find`：VM 通过 `FindNextRequested` 事件
-  （`LlmLauncher.App/ViewModels/MainViewModel.cs` 的 `FocusLogFindCommand` / `FindNextLogCommand`）
-  通知 View，由 `MainView.axaml.cs` 遍历可见日志项并选中匹配行。
+- **日志查找已移除**：主窗不再显示查找框，也不注册 `Ctrl+F` / `F3`；日志筛选只保留左侧的等级过滤。
 - **导出**（`OnExportClick`）：`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` 用
   `TopLevel.StorageProvider.SaveFilePickerAsync` 选路径，写出 UTF-8 无 BOM 的日志文本；默认文件名带时间戳、
   默认目录 `logs/`。日志为空时早退，不弹对话框。记住用 `TryGetLocalPath()` 取真实路径，
   **要判非 null**——对话框取消时它返回 null。
 - **日志目录**（`OnOpenLogsClick`）：打开 `logs/`；**还没启动过时目录不存在**，此时退到程序根目录，
   而不是弹「目录不存在」把人堵死（与「打开配置」同一处理）。
-- **快捷键**：在主窗用 `Window.KeyBindings` 定义 `Ctrl+F` / `F3`（`KeyGesture`），焦点在**任意控件**上都生效
-  （没有 WinForms 的 `KeyPreview`）。查找框内回车等同于 F3。
 - ⚠ **导出的是 UI 缓冲，不是完整历史**：`LogBox` 封顶 2000 行、且「清空」一键即清，
   还混有 `[cmd]`/`[日志]` 这类界面行；`logs/` 下轮转保留的 10 个 `engine-*.log` 才是历次启动的完整副本。
   要完整历史走「日志目录」。

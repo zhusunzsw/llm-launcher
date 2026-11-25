@@ -49,9 +49,6 @@ public sealed class LauncherService : IDisposable
         }
     }
 
-    /// <summary>子进程每产出一行日志触发。**在后台线程**，参数 = RunId + 原文。</summary>
-    public event Action<long, string>? LogLine;
-
     /// <summary>子进程退出时触发。**在后台线程**。参数 = RunId + 退出代码；<paramref name="code"/> 之外还带
     /// <c>userRequested</c>：true 表示这次退出是我方 <see cref="Stop"/> 杀的，false 表示引擎自己退出/崩溃。
     /// 引擎被 taskkill 时退出代码同样是 1，只看代码会把每次「停止」都误判成失败（见 docs/modules/launch.md）。</summary>
@@ -365,13 +362,6 @@ public sealed class LauncherService : IDisposable
     {
         if (string.IsNullOrEmpty(line)) return;
         Output.Append(runId, line);
-        var handlers = LogLine;
-        if (handlers == null) return;
-        foreach (Action<long, string> handler in handlers.GetInvocationList())
-        {
-            try { handler(runId, line); }
-            catch { /* 订阅者异常不得影响进程与其它订阅者 */ }
-        }
     }
 
     private void RaiseRunChanged(ActiveRun run)

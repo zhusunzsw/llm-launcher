@@ -103,6 +103,7 @@ static class Program
             Core.ConfigService.RunSelfTest();
             Core.CatalogService.RunSelfTest();
             Core.ParamService.RunSelfTest();
+            Core.LogFile.RunSelfTest();
             Data.EngineCapabilities.RunSelfTest();
             Core.BenchmarkService.RunSelfTest();
             Core.BenchmarkRunner.RunSelfTest();

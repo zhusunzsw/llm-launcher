@@ -200,7 +200,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private long _displayCursor;
     private long _displayStartSeq;
     private long _logFileRunId;
-    private long _logFileSeq;
     private readonly object _logFileGate = new();
     private bool _stopping;
     private bool _disposed;
@@ -263,7 +262,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         _launch.Output.LineAdded += OnOutputLineAdded;
         _launch.Output.SessionChanged += OnOutputSessionChanged;
         _launch.Exited += OnEngineExited;
-        _launch.LogLine += OnLaunchLogLine;
         _launch.RunChanged += OnRunChanged;
 
         UpdateRunState();
@@ -1300,7 +1298,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         HasRunSession = true;
         MainViewMode = "run";
         ClearLog();
-        var previousRunId = _launch.Output.Snapshot().RunId;
         try { _logFile.Begin(_cfg.AppRoot, _selEngine.Display); }
         catch (ObjectDisposedException) { }
         if (!string.IsNullOrEmpty(_logFile.Path))
@@ -1317,9 +1314,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
             return;
         }
-
-        var attempted = _launch.Output.Snapshot().RunId;
-        if (attempted > 0 && attempted != previousRunId) BindLogFile(attempted);
 
         if (runId > 0)
         {
@@ -1380,15 +1374,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             _stopping = false;
             UpdateRunState();
             RefreshCanExecute();
-        }
-    }
-
-    private void BindLogFile(long runId)
-    {
-        lock (_logFileGate)
-        {
-            _logFileRunId = runId;
-            _logFileSeq = 0;
         }
     }
 
@@ -1605,18 +1590,24 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     // ---------- 日志 ----------
 
     private void OnOutputLineAdded(EngineLogEntry entry)
-        => UiPost(() =>
+    {
+        lock (_logFileGate)
         {
-            if (_launch.CurrentRunId != entry.RunId) return; // INV 2：旧 RunId 不碰新 UI
-            Interlocked.Exchange(ref _logPending, 1);       // INV 4：dirty flag
-        });
+            if (_logFileRunId == entry.RunId) _logFile.Write(entry.Text);
+        }
+        if (_closing || _disposed) return;
+        Interlocked.Exchange(ref _logPending, 1);
+    }
 
     private void OnOutputSessionChanged(long runId)
-        => UiPost(() =>
+    {
+        lock (_logFileGate) _logFileRunId = runId;
+        UiPost(() =>
         {
             if (_launch.CurrentRunId != runId) return;
             ResetLogView();
         });
+    }
 
     private void OnEngineExited(long runId, int code, bool userRequested)
         => UiPost(() =>
@@ -1635,15 +1626,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 RequestTray(TrayState.Idle);
                 Announce("引擎已退出", $"退出代码 {code}");
             }
-        });
-
-    private void OnLaunchLogLine(long runId, string text)
-        => UiPost(() =>
-        {
-            if (_launch.CurrentRunId != runId) return;
-            AppendVisible(new EngineLogEntry(runId, -1, DateTimeOffset.Now, "[日志] " + text, EngineLogLevel.Info));
-            RefreshLogProjection();
-            ScrollRequested?.Invoke();
         });
 
     private void OnRunChanged(ActiveRun run)
@@ -1686,17 +1668,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         foreach (var entry in entries)
         {
             _displayCursor = entry.Seq;
-            if (snapshot.RunId == _logFileRunId)
-            {
-                lock (_logFileGate)
-                {
-                    if (entry.Seq > _logFileSeq)
-                    {
-                        try { _logFile.Write(entry.Text); } catch (ObjectDisposedException) { }
-                        _logFileSeq = entry.Seq;
-                    }
-                }
-            }
             if (!PassFilter(entry.Level)) continue;
             AppendVisible(entry);
             appended = true;

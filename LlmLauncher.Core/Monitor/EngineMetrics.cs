@@ -119,6 +119,23 @@ public sealed class EngineMetrics : IDisposable
         }
     }
 
+    /// <summary>llama.cpp Prometheus 文本：只填有对应指标的项（瞬时速率、KV 占用），其余留 null，不编 0。</summary>
+    private static Snapshot PrometheusSnapshot(string text)
+    {
+        var v = PrometheusProbe.Parse(text);
+        double? M2(string name) => v.TryGetValue(name, out var x) ? x : null;
+        long? L2(string name) => v.TryGetValue(name, out var x) ? (long)Math.Round(x) : null;
+        return new Snapshot(
+            State: null, Phase: null, PromptRead: null, PromptTotal: null,
+            PromptTokens: L2(PrometheusProbe.KvTokens), Generated: null,
+            TokSPerSec: M2(PrometheusProbe.PredGauge), PrefillTokSPerSec: M2(PrometheusProbe.PromptGauge),
+            MaxTokens: null, MaxContext: null, LoadPercent: null, LoadGib: null,
+            ExpertSlots: null, ExpertTotal: null, ExpertCacheMib: null, ExpertCacheFullMib: null,
+            SpillMib: null, GpuPowerW: null, GpuPowerLimitW: null, PcieGen: null, PcieWidth: null,
+            PcieRxMbs: null, PcieTxMbs: null, DiskReadMbs: null, DiskWriteMbs: null,
+            Available: true, Error: null);
+    }
+
     private Snapshot Fetch()
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, _url);
@@ -129,6 +146,10 @@ public sealed class EngineMetrics : IDisposable
         if (resp.StatusCode == HttpStatusCode.Unauthorized)
             throw new UnauthorizedAccessException("API key 被拒（/metrics 401），检查启动参数里的 --api-key");
         if (!resp.IsSuccessStatusCode) throw new HttpRequestException("HTTP " + (int)resp.StatusCode);
+
+        // Prometheus 是文本端点（llama.cpp 家族，需 --metrics），走独立解析路径，不碰 JSON 分支。
+        if (_schema == MetricsSchema.Prometheus)
+            return PrometheusSnapshot(resp.Content.ReadAsStringAsync().GetAwaiter().GetResult());
 
         using var stream = resp.Content.ReadAsStream();
         using var doc = JsonDocument.Parse(stream);

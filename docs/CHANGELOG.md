@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-11-25 — BO-03 引擎侧 /metrics 第④读数源
+
+- **差分而非累计**：测速窗开跑前探一次 `GET /metrics`，每个场景前后各抓一帧，用
+  `tokens_predicted_total / tokens_predicted_seconds_total`（及 `spec_decode_*`）做差分算速率与投机接受率，
+  只写进场景备注，**不覆盖** req# 控制台行 / 响应 timings / 客户端估算的既有优先级；同时列出引擎自报的
+  `predicted_tokens_seconds` / `prompt_tokens_seconds` 作对照。
+- **不可读不报错**：没带 `--metrics`、引擎无该端点或 401 时只在运行日志写一次原因与「把 --metrics 加进启动参数」
+  的指引，场景备注不多行；测速窗不改用户启动参数。
+- **能力声明**：`MetricsSchema` 增 `Prometheus`（`metrics格式: "prometheus"` 显式 opt-in），监控窗走独立文本解析路径，
+  只填瞬时速率与 KV 占用，其余项照旧「—」；`auto` 对 llama_cpp 家族仍为 `none`（fail-closed，不假装有读数）。
+- 自检：Prometheus 文本解析（注释/标签/空行/脏行）、计数差分、计数不动返回「无差分」、空响应不抛。
+
 ## 2026-11-25 — BO-02a 题集引擎（opt-in 加挂）
 
 - **题集作为第四种语料**：高级选项勾「加挂 12 题小集」才跑（仅标准测/全面测）；三档默认矩阵、档位文案与原三语料不变，

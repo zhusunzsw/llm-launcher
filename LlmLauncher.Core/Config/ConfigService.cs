@@ -267,7 +267,7 @@ public sealed class ConfigService
             {
                 diagnostics.Add(new CatalogDiagnostic(
                     CatalogDiagnosticKind.Config,
-                    $"引擎 {kv.Key}：metrics格式 \"{kv.Value.MetricsMode}\" 不是 auto/none/strata/basalt，按 auto 继续",
+                    $"引擎 {kv.Key}：metrics格式 \"{kv.Value.MetricsMode}\" 不是 auto/none/strata/basalt/prometheus，按 auto 继续",
                     Engine: kv.Key));
                 kv.Value.MetricsMode = "auto";
             }

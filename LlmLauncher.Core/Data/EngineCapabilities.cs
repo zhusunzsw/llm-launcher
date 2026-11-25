@@ -6,7 +6,7 @@ namespace LlmLauncher.Data;
 
 public enum ModelParameterMode { Positional, Flag, ConfigFile }
 public enum LogParserFamily { None, Llama, NInfer, Strata, Basalt }
-public enum MetricsSchema { None, Strata, Basalt }
+public enum MetricsSchema { None, Strata, Basalt, Prometheus }   // Prometheus = llama.cpp 家族的 --metrics 文本端点（显式 opt-in）
 
 public sealed record EngineCapabilities(
     ModelParameterMode ModelParameterMode,
@@ -107,6 +107,7 @@ public sealed record EngineCapabilities(
             {
                 "strata" => MetricsSchema.Strata,
                 "basalt" => MetricsSchema.Basalt,
+                "prometheus" => MetricsSchema.Prometheus,
                 _ => MetricsSchema.None,
             };
         return modelFormat.Trim().ToLowerInvariant() switch
@@ -154,6 +155,8 @@ public sealed record EngineCapabilities(
         Check(basalt.LogParser == LogParserFamily.Basalt && basalt.SupportsStreamUsage,
               "basalt parser default");
         Check(basalt.Metrics == MetricsSchema.Basalt, "basalt metrics schema");
+        var prom = Create("gguf", "--model", "", null, "prometheus", true, "/chat", null, null);
+        Check(prom.Metrics == MetricsSchema.Prometheus, "explicit prometheus metrics schema");
         Check(basalt.WebUiEnabled && basalt.WebUiPath == "/chat", "web ui capability");
 
         var custom = Create("gguf", "-m", "llama", false, "none", false, "ui",

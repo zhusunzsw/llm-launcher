@@ -172,11 +172,21 @@ public sealed class BenchmarkRunner
     }
 
     private bool _suiteWarmed;
+    private bool _metricsOn;
 
     public void Run(BenchOptions opt)
     {
         _opt = opt;
         _suiteWarmed = false;
+        if (PrometheusProbe.TryRead(_endpoint, _apiKey, out var metricsError) != null)
+        {
+            _metricsOn = true;
+            Log("引擎侧 /metrics：可读（第④读数源，只记备注，不覆盖 req#/timings/估算 的优先级）");
+        }
+        else
+        {
+            Log($"引擎侧 /metrics 不可读（{metricsError}）：要第④读数源就在引擎启动参数里加 --metrics（本窗不改你的参数）");
+        }
         if (opt.UseSuite)
             Log(opt.Suite == null ? "⚠ 题集已勾选但未加载，跳过题集场景" : "题集：" + opt.Suite.Note);
         var swAll = Stopwatch.StartNew();
@@ -283,6 +293,7 @@ public sealed class BenchmarkRunner
     {
         Log($"—— {sc.Name} ——");
         var selectWatermark = sc.Paging ? _svc.CurrentSeq() : 0;
+        var metricsBefore = _metricsOn ? PrometheusProbe.TryRead(_endpoint, _apiKey, out _) : null;
 
         // 预热 1 轮丢弃（JIT/显存分配/GPU 升频；并发场景也先发单条预热再进并发轮）。
         // 套题只在第一题前预热一次（单遍 + 整体预热，否则耗时 ×(N+1)）。
@@ -407,8 +418,25 @@ public sealed class BenchmarkRunner
             notes.Add(result.SelectLines > 0
                 ? $"kvmem SELECT 行 {result.SelectLines}（超窗换页在跑）"
                 : "0 条 SELECT 行（题面可能未超窗，或引擎非 kvmem 系列）");
+        if (metricsBefore != null)
+        {
+            var metricsAfter = PrometheusProbe.TryRead(_endpoint, _apiKey, out _);
+            if (metricsAfter != null && PrometheusProbe.Diff(metricsBefore, metricsAfter) is { } metricsDelta)
+                notes.Add(DescribeMetrics(metricsDelta));
+        }
         result.Notes = string.Join("；", notes);
         return result;
+    }
+
+    /// <summary>第④读数源的可读摘要（只进备注；对不上时如实写引擎自报值，不替换既有列）。</summary>
+    private static string DescribeMetrics(PrometheusProbe.Delta m)
+    {
+        var sb = new StringBuilder("引擎侧 /metrics 差分");
+        if (m.PredTokS >= 0) sb.Append($"：decode {m.PredTokS:N1} tok/s" + (m.PredGauge >= 0 ? $"（引擎自报 {m.PredGauge:N1}）" : ""));
+        if (m.PromptTokS >= 0) sb.Append($" · prefill {m.PromptTokS:N1} tok/s" + (m.PromptGauge >= 0 ? $"（引擎自报 {m.PromptGauge:N1}）" : ""));
+        if (m.WindowSec > 0) sb.Append($" · 引擎计秒 {m.WindowSec:N1}s");
+        if (m.DraftTokens > 0) sb.Append($" · 投机接受 {m.AcceptedTokens / m.DraftTokens * 100:N1}%（{m.AcceptedTokens:N0}/{m.DraftTokens:N0}）");
+        return sb.ToString();
     }
 
     private SingleBenchResult Request(Scenario sc, int outTokens, JsonArray? messages = null, bool useEngineLine = true) =>
@@ -775,6 +803,7 @@ public sealed class BenchmarkRunner
     {
         BenchHistoryStore.RunSelfTest();
         BenchSuite.RunSelfTest();
+        PrometheusProbe.RunSelfTest();
         var options = new BenchOptions
         {
             Level = BenchLevel.Standard,

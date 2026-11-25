@@ -60,7 +60,7 @@
 | `辅助模型前缀` | **可选**。模型枚举排除以此前缀开头的文件（gguf 填 `mmproj-`：视觉投影不是可启动模型）。缺省 = 不排除 |
 | `日志族` | **可选**。`none` / `llama` / `ninfer` / `strata` / `basalt`，只选择实时日志解析器；未知显式值落 none |
 | `流式用量` | **可选 bool**。控制测速是否发送 `stream_options.include_usage`；缺省按日志族兼容旧行为 |
-| `metrics格式` | **可选**。`auto` / `none` / `strata` / `basalt`；none 不启动 `/metrics` 轮询 |
+| `metrics格式` | **可选**。`auto` / `none` / `strata` / `basalt` / `prometheus`；none 不启动 `/metrics` 轮询。`prometheus` 是 llama.cpp 家族的文本端点（引擎需带 `--metrics`，auto 不会自动猜） |
 | `网页对话` | **可选 bool**，缺省 true |
 | `网页对话路径` | **可选**，缺省 `/` |
 | `引擎版本` | **可选**。包装脚本/同一路径安装升级时，用它显式标识底层版本；进入启动指纹 |

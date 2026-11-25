@@ -284,6 +284,21 @@ public static class CorpusGen
   本批不支持 `filler`/NIAH 合成字段（长题靠内置草堆）。
 - **指纹**：`suite=id:内容短哈希` 进运行指纹——同文件名改了题面也不可比；只勾选不跑的档位不受影响。
 
+### 6.7 引擎侧 /metrics（第④读数源）
+
+llama.cpp 家族带 `--metrics` 启动时，`GET /metrics` 是一份 Prometheus 文本；测速窗开跑前探一次，
+可读就每个场景**请求前后各抓一帧做差分**，只写进备注，**不覆盖** ①req# 控制台行 / ②响应 timings / ③客户端估算
+的优先级。累计 counter 不是速率——`tokens_predicted_total / tokens_predicted_seconds_total` 与
+`spec_decode_num_accepted_tokens_total / spec_decode_num_draft_tokens_total` 都必须差分。
+备注里同时给引擎自报的 `predicted_tokens_seconds` / `prompt_tokens_seconds` 作对照。
+
+- 不可读（没带 `--metrics`、引擎不提供、401）时：只在运行日志写一次原因与「把 --metrics 加进启动参数」的指引，
+  场景备注不多一行——测速窗是运行中的旁窗，**不改**用户的启动参数。
+- `MetricsSchema` 增 `Prometheus`：`metrics格式` 显式写 `prometheus` 才让监控窗按文本端点解析
+  （只填瞬时速率与 KV 占用，其余项照旧「—」）；`auto` 对 llama_cpp 家族仍是 `none`（默认不开 `--metrics`，
+  不假装有读数）。
+- 验收口径：`/metrics` 关闭时零异常、①②③ 读数与改前逐位一致；差分值与 `/slots` / 引擎自报值同量级才算对上。
+
 ## 7. 排查清单
 
 | 现象 | 查什么 |
@@ -300,6 +315,8 @@ public static class CorpusGen
 | 长稳没判掉速 | 看备注里的首窗/末窗与轮数；样本不足 30s 分窗时会退化成三段并注明 |
 | 「对比上次」写没有上一次运行 | 同场景历史是否被裁剪（`historyRuns`）；旧 20 列行没有矩阵快照 |
 | 题集场景一个都没出现 | 是否勾了「加挂 12 题小集」且档位不是快测；日志是否写「题集已勾选但未加载」 |
+| 备注里没有「引擎侧 /metrics」 | 启动参数没带 `--metrics`，或引擎不提供该端点；日志里有写原因 |
+| 「引擎侧 /metrics」差分与 req# 读数差很远 | 差分窗口含预热轮与排队时间；先对 `/slots` 的引擎计秒再下结论 |
 | 外部题集没生效 | 看日志「题集：外部题集 …」的题数与「跳过 N 处（文件名:行号）」；全坏会回退内置 12 题 |
 | 测速显示默认 KV 池 | Hub 会话摘要是否没解析到 capacity 行；不要把主窗 `LogBox` 当数据源 |
 | `req#` 权威读数偶发退回响应 timings | 当前服务是否仍用同一 `RunId` 查询 Hub；是否出现 `watermark + 1 < FirstSeq` |

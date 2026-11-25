@@ -1804,14 +1804,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         catch (Exception ex)
         {
-            try { pendingView?.Close(); } catch { }
-            pendingVm?.Dispose();
+            try { pendingVm?.Dispose(); } catch { }
             SetStatus($"打不开测速窗：{ex.Message}", true);
         }
     }
 
-    /// <summary>AV-08：从主窗打开独立监控窗。无引擎会话也能开（硬件读数有自己的采样线程）；
-    /// 同会话复用旧窗，换会话 CloseForRecreate，几何由 App 注入的共享 UiState 的「监控窗」键保存。</summary>
+    /// <summary>AV-08：从主窗打开独立监控窗。无引擎会话也能开；
+    /// 窗口已开则复用，运行切换由 MonitorViewModel 原地处理；几何由共享 UiState 保存。</summary>
     private void OpenMonitor()
     {
         MonitorViewModel? pendingVm = null;
@@ -1836,8 +1835,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         catch (Exception ex)
         {
-            try { pendingView?.Close(); } catch { }
-            pendingVm?.Dispose();
+            try { pendingVm?.Dispose(); } catch { }
             SetStatus($"打不开监控窗：{ex.Message}", true);
         }
     }

@@ -282,7 +282,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private bool _initialized;
     private Visual? Owner { get; set; }
 
-    private sealed record RunSnapshot(string Engine, string Model, string Preset, long RunId);
+    private sealed record RunSnapshot(string Engine, string Model, string Preset, string Context, long RunId);
 
     // ---------- 绑定属性 ----------
 
@@ -736,6 +736,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         get => _selectedModelContext;
         private set => SetProperty(ref _selectedModelContext, value);
+    }
+
+    private string _activeContextValue = "—";
+    public string ActiveContextValue
+    {
+        get => _activeContextValue;
+        private set => SetProperty(ref _activeContextValue, value);
     }
 
     private string _selectedModelFile = "—";
@@ -1201,9 +1208,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     }
 
     private string CurrentContextText()
+        => ContextTextFromArgs(_selParam?.Args);
+
+    private static string ContextTextFromArgs(IReadOnlyList<string>? args)
     {
-        if (_selParam is null) return "上下文未声明";
-        var args = _selParam.Args;
+        if (args is null) return "上下文未声明";
         for (var i = 0; i < args.Count - 1; i++)
         {
             if (args[i] is not ("--max-context" or "--ctx-size" or "--ctx" or "-c")) continue;
@@ -1288,11 +1297,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             if (useAlt && alt is int port) plan = BuildCurrentPlan(port) ?? plan;
         }
 
-        var command = plan.DisplayCommand.Length > 400
-            ? plan.DisplayCommand[..400] + "…"
-            : plan.DisplayCommand;
-        var vram = VramBudgetNote();
-        var description = "将执行:\n" + command + (string.IsNullOrEmpty(vram) ? string.Empty : "\n\n" + vram);
+        var description = BuildLaunchDescription(plan);
         if (!await _dialogs.ConfirmAsync("确认启动", description, "启动", "取消")) return;
 
         HasRunSession = true;
@@ -1322,6 +1327,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 _selEngine.Display,
                 _selModel.Display,
                 CurrentParamTier(),
+                ContextTextFromArgs(plan.Arguments),
                 runId);
             RememberRecent();
             UpdateRunState();
@@ -1417,13 +1423,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         });
     }
 
-    private string VramBudgetNote()
+    private static string VramBudgetNote((double FreeMib, double NeedMib)? budget)
     {
-        if (VramBudget() is not { } budget) return string.Empty;
-        var (freeMib, needMib) = budget;
+        if (budget is not { } value) return string.Empty;
+        var (freeMib, needMib) = value;
         return freeMib >= needMib
             ? $"显存余量 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB"
             : $"⚠ 显存余量仅 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB，可能不足";
+    }
+
+    private string BuildLaunchDescription(LaunchPlan plan)
+    {
+        var command = plan.DisplayCommand.Length > 400
+            ? plan.DisplayCommand[..400] + "…"
+            : plan.DisplayCommand;
+        var vram = VramBudgetNote(VramBudget());
+        return "将执行:\n" + command +
+               (string.IsNullOrEmpty(vram) ? string.Empty : "\n\n" + vram);
     }
 
     private (double FreeMib, double NeedMib)? VramBudget()
@@ -1497,14 +1513,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             : "端口: —";
         EndpointValue = plan?.Endpoint is { } endpoint ? $"{endpoint.Host}:{endpoint.Port}" : "—";
 
-        var vram = VramBudgetNote();
+        var vramBudget = VramBudget();
+        var vram = VramBudgetNote(vramBudget);
         VramText = string.IsNullOrEmpty(vram) ? "显存: —" : vram;
-        UpdateVramSummary();
+        UpdateVramSummary(vramBudget);
 
         RunSessionTitle = active?.Plan?.ModelDisplay ?? _runSnapshot?.Model ?? "尚未启动";
         RunSessionState = RunStatusLabel;
         ActiveEndpointValue = EndpointValue;
         ActivePresetValue = active?.Plan?.ParameterTier ?? _runSnapshot?.Preset ?? CurrentParamTier();
+        ActiveContextValue = active?.Plan is { } activePlan
+            ? ContextTextFromArgs(activePlan.Arguments)
+            : _runSnapshot?.Context ?? "—";
         ActiveVramValue = VramFreeText;
         ActiveUptimeValue = FormatUptime(_launch.Uptime);
         SessionRunIdText = active is { RunId: > 0 } ? $"#{active.RunId}" : string.Empty;
@@ -1513,16 +1533,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         RefreshCanExecute();
     }
 
-    private void UpdateVramSummary()
+    private void UpdateVramSummary((double FreeMib, double NeedMib)? budget)
     {
-        if (VramBudget() is not { } budget)
+        if (budget is not { } value)
         {
             VramFreeText = "—";
             ShowVramAlert = false;
             return;
         }
 
-        var (freeMib, needMib) = budget;
+        var (freeMib, needMib) = value;
         var freeGb = freeMib / 1024;
         var needGb = needMib / 1024;
         VramFreeText = $"{freeGb:0.0} GB 可用";
@@ -1841,15 +1861,16 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private void OpenWeb()
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
-        var endpoint = _launch.CurrentRun?.Plan?.Endpoint;
+        var plan = _launch.CurrentRun?.Plan;
+        var endpoint = plan?.Endpoint;
         if (endpoint is null) { SetStatus("启动参数里没有 --host/--port，无法确定网页地址", true); return; }
-        if (_selEngine?.Capabilities.WebUiEnabled != true)
+        if (plan?.Capabilities.WebUiEnabled != true)
         {
             SetStatus("该引擎未声明网页对话能力", true);
             return;
         }
         var url = LaunchProbe.WebUiUrl(endpoint.Value.Host, endpoint.Value.Port,
-            _selEngine.Capabilities.WebUiPath);
+            plan.Capabilities.WebUiPath);
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

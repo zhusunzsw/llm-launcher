@@ -977,7 +977,7 @@
                                     <Grid ColumnDefinitions="*,Auto">
                                         <TextBlock Text="上下文" Classes="meta" />
                                         <TextBlock Grid.Column="1"
-                                                   Text="{Binding SelectedModelContext}"
+                                                   Text="{Binding ActiveContextValue}"
                                                    Classes="secondary" />
                                     </Grid>
                                     <Grid ColumnDefinitions="*,Auto">

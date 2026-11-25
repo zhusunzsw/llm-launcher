@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-25 — AO-03 采样与活动运行快照
+
+- **显存预检**：`UpdateRunState` 只执行一次 `ProbeVram`，同一结果同时驱动摘要和告警，消除重复约 0.3 秒的驱动采样。
+- **运行快照**：`RunSnapshot` 增加启动时上下文；运行页使用独立 `ActiveContextValue`，网页对话能力与路径也读取当前 `ActiveRun.Plan`，不再混用准备页选择。
+- **验证**：构建 0 警告 0 错误，`--selftest` 退出码 0；代码路径确认启动确认、运行摘要和网页入口均使用同一冻结计划。
+
 ## 2026-11-25 — AO-02 日志单通道
 
 - **单源**：删除 `LauncherService.LogLine` 兼容事件；`EngineOutputHub` 成为日志唯一事实源，后台行到达只置 dirty flag，由 80ms 定时器批量投影。

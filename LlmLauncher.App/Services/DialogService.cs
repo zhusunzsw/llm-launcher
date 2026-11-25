@@ -20,14 +20,13 @@ public interface IDialogService
     Task<bool> ConfirmAsync(string title, string description, string confirmText, string cancelText,
         bool isDanger = false);
     Task<object?> ShowAsync(string title, object content, string description, params DialogAction[] actions);
-    void Toast(string title, string description, ToastKind kind = ToastKind.Info);
     Task<CloseChoice> ShowCloseAsync();
     void RegisterEnvironmentDialog(EnvDialog dialog);
     Task<Dictionary<string, string>?> EditEnvironmentAsync(string modelDisplay,
         IEnumerable<KeyValuePair<string, string>> current);
 }
 
-/// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync / Toast.Show 收在一处，
+/// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync 收在一处，
 /// owner 由主窗在 Initialize 时注入 —— VM 只依赖 <see cref="IDialogService"/>，不再直接引用 Arc 弹窗 API。</summary>
 public sealed class DialogService : IDialogService
 {
@@ -57,14 +56,6 @@ public sealed class DialogService : IDialogService
     {
         if (_owner is null) return null;
         return await Dialog.ShowAsync(_owner, title, content, description, actions).ConfigureAwait(true);
-    }
-
-    public void Toast(string title, string description, ToastKind kind = ToastKind.Info)
-    {
-        if (_owner is null) return;
-        try { TKCode.Arc.Toast.Show(_owner, title, kind, description, null, TimeSpan.FromSeconds(5), null); }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
     }
 
     /// <summary>关窗三按钮。Esc / 遮罩 / 关闭按钮都返回 null —— 与「取消」同一分支。</summary>

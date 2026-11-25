@@ -66,7 +66,7 @@
 | M7：已知坑静态核验 | 解析正则 27 条**无一 `^` 锚定**；`Computer.Close()` 仅进程退出路径（`SystemSampler.cs:107`，注释「进程要退了」）；GPU 预检 `_probe` 单例只开不关（`SystemSampler.cs:ProbeVram`）；CPU 温度/功耗 `>0` 守卫（`SystemSampler.cs:136,138`）；`return 0` 顶替 = 0；`LiveGenParser.cs` 自带 `Check` 断言组，已接 `--selftest` 入口（`Program.cs:RunSelfTest`，实跑 exit 0） | grep + 读码 |
 | M7：采样一次占主线程 | **未量**（需真机） | M7 口径 1 |
 | M7：连续 1h 句柄增长 | **未量**（需真机） | M7 口径 2 |
-| LHM 版本钉死 | `LlmLauncher.csproj` 引用 `LibreHardwareMonitorLib` **0.9.6**，注释写明 0.9.5 的 PawnIO 2.x 失效原因（已知坑 1 的构建侧固化） | 读 csproj |
+| LHM 版本钉死 | `LlmLauncher.Core/LlmLauncher.Core.csproj` 引用 `LibreHardwareMonitorLib` **0.9.6**，注释写明 0.9.5 的 PawnIO 2.x 失效原因（已知坑 1 的构建侧固化） | 读 csproj |
 | `Tests/` 不在位 / `config.json.example` 在位 | 均符合 AGENTS.md（单测不恢复；模板进 git） | glob |
 | 三级测速矩阵 / 模型卡片条 / 托盘与指标条 | 均在位：`BenchmarkRunner.cs` 的 Level 判定、`MainForm.Designer.cs:MetricsBar`、`MainForm.cs` 托盘与状态同步、模型卡片渲染 32 处 | grep |
 | M5 参数链全链码证 | 分词→剥 exe 名→模型 flag 连值剔除/路径 flag 连值保留→路径重写（`ParamService.cs:Tokenize/StripEngineName/StripModelArgs/RewritePaths`）；读取失败→引擎默认参数（`:51-56`） | 读码 |

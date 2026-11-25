@@ -166,14 +166,14 @@ AppBuilder.Configure<App>()
 | 16 瓦片 | `Views/MonitorView.axaml`：`Grid` 4 列 × 5 行 + `Border.tile` + 标题/数值/小字 `TextBlock` | 以旧 `MonitorForm` 的 16 数据契约为准（`T_STATE`…`T_UP`，索引一一对应），余量不拆独立瓦片、保留 note；采纳 HTML 原型 4 列几何，磁盘 I/O（`tile-09`）与 PCIe（`tile-14`）跨 2 列宽格，末行右侧为空态/归因底栏 |
 | 自绘 Bar（fraction 背景 + 60 点折线） | `Controls/MetricBar.cs` : `Control` + `Render(DrawingContext)` | **必须自绘**：`Sparkline` 无 fraction 背景；`ChartSeries.Values` 缺值按 0，无法表达 `double?[]` 的 null=断线。Avalonia XAML 绑定只认 `AvaloniaProperty`，因此 `Fraction` / `Series` / `Fill` 都是 `StyledProperty`（不是普通 CLR 属性）；null 点断开折线，两者皆 null 时整条 `IsVisible=false` |
 | `LlmLauncher/1.窗体界面/MonitorForm.cs:Refresh_` | `ViewModels/MonitorViewModel.cs:Refresh` + `DispatcherTimer` 1 秒 | 三路数据：`SystemSampler.Read()` + `Output.Snapshot().Live`（会话内 LiveGenParser 结果，开窗后新行才置 live）+ `EngineMetrics.Read()` + `StartedAt` 算 uptime；采样全在 Core 的后台线程，VM 绝不 new/Close 任何 LHM `Computer` |
-| 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 复用 `WindowGeometry.Capture/Restore/IsOnScreen`（屏外回退），写共享 `UiState` 的 `监控窗` / `监控窗置顶` 键；同会话复用窗、`换会话 CloseForRecreate`，清空/复位 900×760 居中拥有者 |
+| 窗口几何 | `Window.Position`(PixelPoint) / `Width,Height`(DIP) | 复用 `WindowGeometry.Capture/Restore`（Restore 内含屏外回退），写共享 `UiState` 的 `监控窗` / `监控窗置顶` 键；同会话复用窗、`换会话 CloseForRecreate`，清空/复位 900×760 居中拥有者 |
 
 ### 5.5 通用能力
 
 | 现有 | 目标 | 要点 |
 |---|---|---|
 | TaskDialog 三按钮 | `LlmLauncher.App/Services/DialogService.cs:ShowCloseAsync` | 统一收口 Arc `Dialog.ShowAsync`；`DialogAction` 是 sealed record `(Label, Result, Variant)`；Esc/遮罩返回 null 与「取消」同分支 |
-| MessageBox | `LlmLauncher.App/Services/DialogService.cs:ConfirmAsync` / `:Toast` | 收口 `Dialog.ConfirmAsync` 与 `Toast.Show`，无 MessageBox/TaskDialog；VM 通过 `IDialogService` 注入 |
+| MessageBox | `LlmLauncher.App/Services/DialogService.cs:ConfirmAsync` | 收口 `Dialog.ConfirmAsync`，无 MessageBox/TaskDialog；短结果通知统一走 `NotificationService` |
 | SaveFileDialog | `LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` | `TopLevel.StorageProvider.SaveFilePickerAsync` + `StorageProviderExtensions.TryGetLocalPath`，UTF-8 无 BOM |
 | 剪贴板 | `LlmLauncher.App/ViewModels/MainViewModel.cs:CopyCommandLine` | `TopLevel.Clipboard.SetTextAsync`；复制内容是命令行本体，参数框的「将执行: 」前缀不进剪贴板 |
 | 窗口边框 | `WindowDecorations` | `SystemDecorations` 仍存在但 `[Obsolete]`，不用 |
@@ -221,8 +221,8 @@ AppBuilder.Configure<App>()
 
 ### AV-06 收尾
 
-目标：对话框、Toast、剪贴板、StorageProvider、托盘通知、窗口几何持久化。
-要点：`LlmLauncher.App/Services/DialogService.cs` 收口全部 Arc Dialog/Toast（三按钮关窗、Esc/遮罩同取消）；`LlmLauncher.App/Dialogs/EnvDialog.axaml` 用 `arc:Dialog` 内联报错；`LlmLauncher.App/Services/NotificationService.cs` 双通道替气泡；`LlmLauncher.App/Services/TrayIconService.cs` 四态图标；`LlmLauncher.App/Services/WindowGeometry.cs` 做屏幕相交校验并给 AV-08 复用；Ctrl+F/F3 是窗口级 `KeyBindings`，不发明 Esc 绑定。
+目标：对话框、剪贴板、StorageProvider、托盘通知、窗口几何持久化。
+要点：`LlmLauncher.App/Services/DialogService.cs` 收口 Arc Dialog（三按钮关窗、Esc/遮罩同取消；独立 Toast API 已移除）；`LlmLauncher.App/Dialogs/EnvDialog.axaml` 用 `arc:Dialog` 内联报错；`LlmLauncher.App/Services/NotificationService.cs` 负责窗口通知；`LlmLauncher.App/Services/TrayIconService.cs` 四态图标；`LlmLauncher.App/Services/WindowGeometry.cs` 在 Restore 内做屏幕相交校验并给 AV-08 复用。
 完成判据：确认/错误/提示三类交互逐项通过；环境变量保存后 `config.json` SHA256 不变且 `runtime-overrides.json` 正确；关窗三按钮/Esc、复制命令与剪贴板一致、查找状态栏文本、几何存盘与屏外回退、隐藏主窗通知入队并在恢复后读出均通过；slnx build 0 错误 0 警告、`--selftest` 退出码 0。
 
 ### AV-07 测速窗

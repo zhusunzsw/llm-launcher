@@ -64,34 +64,30 @@ internal sealed class RelayCommand : ICommand
 
 public sealed class EngineChoice
 {
-    public EngineChoice(string name, string display, string format, string detail, ICommand command)
+    public EngineChoice(string name, string display, string format, string detail)
     {
         Name = name;
         Display = display;
         Format = format;
         Detail = detail;
-        Command = command;
     }
 
     public string Name { get; }
     public string Display { get; }
     public string Format { get; }
     public string Detail { get; }
-    public ICommand Command { get; }
 }
 
 public sealed class PresetChoice
 {
-    public PresetChoice(string label, string tag, ICommand command)
+    public PresetChoice(string label, string tag)
     {
         Label = label;
         Tag = tag;
-        Command = command;
     }
 
     public string Label { get; }
     public string Tag { get; }
-    public ICommand Command { get; }
 }
 
 public sealed class RecentChoice
@@ -177,7 +173,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
-    private readonly DispatcherTimer _copyTimer;
 
     private CatalogSnapshot? _catalog;
     private List<Engine> _engines = new();
@@ -185,11 +180,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private Engine? _selEngine;
     private Model? _selModel;
     private Param? _selParam;
-    private IReadOnlyList<CatalogDiagnostic> _paramDiagnostics = Array.Empty<CatalogDiagnostic>();
     private IReadOnlyDictionary<string, string> _selectedEnv =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    private readonly List<string> _presetTags = new();
     private readonly Dictionary<string, string> _presetPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _presetPick = new(StringComparer.OrdinalIgnoreCase);
     private bool _presetFilling;
@@ -229,19 +222,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         _dialogs = dialogs;
         _notifications = notifications;
 
-        // INV 6：三个 DispatcherTimer —— 80ms 日志批量、1s 指标刷新、1.2s 复制提示复位。
+        // INV 6：80ms 日志批量、1s 指标刷新。
         _logTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Normal, OnLogTimerTick);
         _metricsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnMetricsTimerTick);
-        _copyTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(1200), DispatcherPriority.Normal, OnCopyTimerTick);
         _logTimer.Start();
         _metricsTimer.Start();
 
         RefreshCommand = new RelayCommand(_ => RefreshAll());
-        ToggleEngineListCommand = new RelayCommand(_ => IsEngineListOpen = !IsEngineListOpen);
-        SelectEngineCommand = new RelayCommand(p => { if (p is string s) SelectEngine(s); });
-        SelectModelCommand = new RelayCommand(p => { if (p is int i) SelectedModelIndex = i; });
-        TogglePresetListCommand = new RelayCommand(_ => IsPresetListOpen = !IsPresetListOpen);
-        ToggleRecentListCommand = new RelayCommand(_ => IsRecentListOpen = !IsRecentListOpen);
         StartCommand = new RelayCommand(_ => _ = StartAsync());
         StopCommand = new RelayCommand(_ => _ = StopAsync());
         CopyCommand = new RelayCommand(_ => CopyCommandLine());
@@ -327,34 +314,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _currentEngineDisplay, value);
     }
 
-    private string _currentEngineFormat = string.Empty;
-    public string CurrentEngineFormat
-    {
-        get => _currentEngineFormat;
-        private set => SetProperty(ref _currentEngineFormat, value);
-    }
-
-    private bool _isEngineListOpen;
-    public bool IsEngineListOpen
-    {
-        get => _isEngineListOpen;
-        set => SetProperty(ref _isEngineListOpen, value);
-    }
-
-    private bool _isPresetListOpen;
-    public bool IsPresetListOpen
-    {
-        get => _isPresetListOpen;
-        set => SetProperty(ref _isPresetListOpen, value);
-    }
-
-    private bool _isRecentListOpen;
-    public bool IsRecentListOpen
-    {
-        get => _isRecentListOpen;
-        set => SetProperty(ref _isRecentListOpen, value);
-    }
-
     private int _selectedModelIndex = -1;
     public int SelectedModelIndex
     {
@@ -423,13 +382,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         get => _currentPresetLabel;
         private set => SetProperty(ref _currentPresetLabel, value);
-    }
-
-    private string _paramPreview = string.Empty;
-    public string ParamPreview
-    {
-        get => _paramPreview;
-        private set => SetProperty(ref _paramPreview, value);
     }
 
     private string _statusText = "准备就绪";
@@ -664,19 +616,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         set { if (SetProperty(ref _logFilter, value)) RebuildLogFromHistory(); }
     }
 
-    private string _copyButtonText = "复制命令";
-    public string CopyButtonText
-    {
-        get => _copyButtonText;
-        private set => SetProperty(ref _copyButtonText, value);
-    }
-
     public ICommand RefreshCommand { get; }
-    public ICommand ToggleEngineListCommand { get; }
-    public ICommand SelectEngineCommand { get; }
-    public ICommand SelectModelCommand { get; }
-    public ICommand TogglePresetListCommand { get; }
-    public ICommand ToggleRecentListCommand { get; }
     public ICommand StartCommand { get; }
     public ICommand StopCommand { get; }
     public ICommand CopyCommand { get; }
@@ -943,7 +883,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             var detail = string.IsNullOrEmpty(e.BinaryPath)
                 ? e.ModelFormat
                 : $"{e.ModelFormat} · {Path.GetFileName(e.BinaryPath)}";
-            EngineChoices.Add(new EngineChoice(e.Name, e.Display, e.ModelFormat, detail, SelectEngineCommand));
+            EngineChoices.Add(new EngineChoice(e.Name, e.Display, e.ModelFormat, detail));
         }
 
         var prevEngine = _selEngine?.Name ?? _ui.Engine;
@@ -986,18 +926,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         return false;
     }
 
-    private void SelectEngine(string name)
-    {
-        IsEngineListOpen = false;
-        if (!string.Equals(SelectedEngineName, name, StringComparison.Ordinal)) SelectedEngineName = name;
-    }
-
     private void OnEngineChanged(string name)
     {
         _selEngine = _engines.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase));
         CurrentEngineDisplay = _selEngine?.Display ?? "未选择";
-        CurrentEngineFormat = _selEngine?.ModelFormat ?? string.Empty;
-
         _selModel = null;
         _syncingModelKey = true;
         SelectedModelKey = string.Empty;
@@ -1008,7 +940,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         HasModels = false;
         ModelCountText = "0 个匹配项";
         Presets.Clear();
-        ParamPreview = string.Empty;
         SelectedModelIndex = -1;
 
         if (_selEngine is not null)
@@ -1051,19 +982,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         _presetFilling = true;
         Presets.Clear();
-        _presetTags.Clear();
         _presetPaths.Clear();
-        Presets.Add(new PresetChoice("默认", string.Empty,
-            new RelayCommand(_ => { if (!_presetFilling) SelectedPresetIndex = 0; IsPresetListOpen = false; })));
+        Presets.Add(new PresetChoice("默认", string.Empty));
         if (_selModel is not null)
         {
             foreach (var tier in _selModel.Presets.OrderBy(t => t.Tag, StringComparer.OrdinalIgnoreCase))
             {
-                _presetTags.Add(tier.Tag);
                 _presetPaths[tier.Tag] = tier.Path;
-                var presetIndex = Presets.Count;
-                Presets.Add(new PresetChoice(tier.Tag, tier.Tag,
-                    new RelayCommand(_ => { if (!_presetFilling) SelectedPresetIndex = presetIndex; IsPresetListOpen = false; })));
+                Presets.Add(new PresetChoice(tier.Tag, tier.Tag));
             }
         }
 
@@ -1131,54 +1057,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             var result = _ps.Read(CurrentParamPath(), CatalogModelDir, CatalogTemplateDir, _selEngine,
                 _catalog?.ModelFormats.ToList() ?? new List<string>());
             _selParam = result.Param;
-            _paramDiagnostics = result.Diagnostics;
         }
         else
         {
             _selParam = null;
-            _paramDiagnostics = Array.Empty<CatalogDiagnostic>();
         }
         UpdateParamCard();
     }
 
     private void UpdateParamCard()
     {
-        var sb = new StringBuilder();
         var plan = BuildCurrentPlan();
         LaunchCommandText = plan?.DisplayCommand ?? string.Empty;
-        if (plan is not null)
-        {
-            sb.AppendLine("将执行: " + plan.DisplayCommand);
-            if (_launch.IsRunning && _launch.CurrentRun?.Plan is { } running &&
-                _selModel is not null && running.ModelDisplay != _selModel.Display)
-                sb.AppendLine("（重启后生效，当前运行的是另一个模型）");
-        }
-
         if (_selModel is not null)
         {
             var envRead = _cfg.ReadModelEnv(_selModel.Path);
             _selectedEnv = envRead.Environment;
-            sb.AppendLine($"模型: {_selModel.Display}");
-            sb.AppendLine($"大小: {(_selModel.SizeBytes < 0 ? Dash : FormatSize(_selModel.SizeBytes))}");
-            sb.AppendLine($"文件: {_selModel.Path}");
-            sb.AppendLine($"参数文件: {(_selParam?.HasFile == true ? _selParam.SourceFile : "（无 / 引擎默认）")}");
-            sb.AppendLine($"档位: {CurrentParamTier()}");
         }
         else
         {
-            sb.AppendLine("未选择模型");
+            _selectedEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
-
-        if (_selParam is not null)
-        {
-            if (_selParam.Args.Count > 0) sb.AppendLine("参数: " + string.Join(" ", _selParam.Args));
-            if (_selParam.Rewritten.Count > 0) sb.AppendLine("重写: " + string.Join(" ", _selParam.Rewritten));
-        }
-
-        if (_selectedEnv.Count > 0)
-            sb.AppendLine("环境变量: " + string.Join(" ", _selectedEnv.Select(kv => kv.Key + "=" + kv.Value)));
-        EmitDiagnostics(sb, _paramDiagnostics);
-        ParamPreview = sb.ToString();
         UpdateSelectionSummary(plan);
     }
 
@@ -1223,11 +1122,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             return args[i + 1];
         }
         return "上下文未声明";
-    }
-
-    private static void EmitDiagnostics(StringBuilder sb, IReadOnlyList<CatalogDiagnostic> diagnostics)
-    {
-        foreach (var d in diagnostics.Take(8)) sb.AppendLine("⚠ " + d.Message);
     }
 
     private static string FormatSize(long bytes)
@@ -1459,9 +1353,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         {
             var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
             _ = top?.Clipboard?.SetTextAsync(plan.DisplayCommand);
-            CopyButtonText = "已复制 ✓";
-            _copyTimer.Stop();
-            _copyTimer.Start();
         }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
@@ -1671,14 +1562,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         catch (InvalidOperationException) { }
     }
 
-    private void OnCopyTimerTick(object? sender, EventArgs e)
-    {
-        _copyTimer.Stop();
-        try { CopyButtonText = "复制命令"; }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
-    }
-
     private void FlushOutput()
     {
         var snapshot = _launch.Output.Snapshot();
@@ -1782,7 +1665,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private void ApplyRecent(UiState.Recent recent)
     {
-        IsRecentListOpen = false;
         if (!RestoreSelection(recent.Engine, recent.Model))
         {
             SetStatus("最近项已失效（引擎/模型不在当前配置中）", true);
@@ -2073,7 +1955,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
         try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
-        try { _copyTimer.Stop(); } catch (ObjectDisposedException) { }
         // AV-08：附属窗先关，让各自的 Closed 处理器保存几何并 Dispose 采样器；不把 LHM 的 Computer 留给进程退出。
         try { _monitorVm?.CloseForRecreate(); } catch { }
         try { _benchVm?.CloseForRecreate(); } catch { }

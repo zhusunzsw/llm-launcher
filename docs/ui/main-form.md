@@ -2,11 +2,11 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：95835c9（本次移除日志查找前基线，随提交复校）
+> 校对：0beee93（AO-03 后基线，AO-04 清理时复校）
 
 ## 0. 一句话
 
-四个停靠面板拼成一屏：选引擎/模型 → 看参数卡 → 启动 → 流式日志。关窗缩到托盘，引擎继续跑。
+Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志。关窗缩到托盘，引擎继续跑。
 
 ## 1. 窗体属性
 
@@ -52,8 +52,8 @@
 
 | Grid 行 | 高度 | 内容 |
 |---|---|---|
-| 0 | `Auto` | ① 引擎下拉 + ② 模型卡片条（`CardStripPanel`） |
-| 1 | `Auto` | ③ 参数摘要 / 参数档 / 最近使用 mini-trigger + 参数预览 |
+| 0 | `Auto` | ① 引擎下拉 + ② `RadioCards` 模型网格 |
+| 1 | `Auto` | ③ 参数档 / 最近使用 + 启动摘要 |
 | 2 | `Auto` | ③ 运行指标条（6 格读数）+ 日志标题 / 过滤 / 跟随 / 清空 |
 | 3 | `*` | ④ 日志列表（`ListBox`） |
 | 4 | `Auto` | ④ 操作按钮 + 状态 |
@@ -72,9 +72,9 @@
 |---|---|---|---|
 | ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：后台重读配置并建立新 `CatalogSnapshot`；扫描中保留旧列表，新请求会取消旧请求 |
 | ① | `EngineLbl` `EngineCb` | `TextBlock` + `ComboBox` | 引擎下拉；普通 Avalonia `ComboBox`（主题自动套用，见 §1）；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序 |
-| ② 模型 | `ModelCards` | **`CardStripPanel`**（`LlmLauncher.App/Controls/CardStripPanel.cs`） | **模型卡片条**（替换原模型下拉）：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 文件名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
+| ② 模型 | `ModelCards` | **`arc:RadioCards`** | **模型卡片网格**：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 文件名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
-| ③ | `ParamBox` | `TextBox`（`IsReadOnly=True`、`AcceptsReturn=True`、等宽字体） | 参数卡（只读）：来源 `.txt` / 规范化后 token / 路径重写 / 警告；无 `.txt` 时写明「用默认参数」并列出。高度已加到 **120 DIP**，让第 6 行「参数文件: …」及后续诊断完整显示（视觉收尾） |
+| ③ | `LaunchCommandText` | `TextBlock` / 折叠区 | 启动摘要中的完整命令来源；未绑定的 `ParamPreview` 旧文本投影已删除。模型、参数文件、环境变量和诊断不再维护第二份隐藏字符串 |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
@@ -139,27 +139,7 @@
 > 若只在选中模型时读一次，改完的参数既不会进确认框、也不会进真正执行的命令 ——
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
 
-> **参数井空态**：未选齐「引擎 + 模型」时 VM 往 `ParamPreview` 写一句固定提示
-> （Arc `TextMuted` 一档色，口径见 §3.1 末条），替代此前三个分支各自清空 ——
-> 空框和不合口径的旧文案是两回事。
-
-**「将执行」放首屏第一行** —— 它是点「启动服务」前唯一必须核对的一行。
-`ParamBox` 已调到 120 DIP 高，参数来源（「参数文件: …」）与后续诊断不会被截在框外。
-
-内容顺序：
-1. `将执行: {LaunchPlan.DisplayCommand}` —— 运行中且选中模型 ≠ 运行中模型时，追加
-   `（重启后生效，当前运行的是另一个模型）`（**下拉运行期不禁用**）。
-2. 模型 `Display` / 大小（`SizeText` 非空才写；**1 MB 以下按 KB** —— 与卡片条同一口径，见 §3.1）/ 文件绝对路径。
-3. 有同名 `.txt` → `参数文件: {路径}` + 规范化后 token（**空格连接**，不逐 token 换行 ——
-   参数文件一行可能含多个 token，拆行会平白多出几十行）+ 已重写路径；
-   否则 → `（无 / 引擎默认）` + 默认参数。
-4. `档位: {当前档}`。
-5. 环境变量（`ReadModelEnv` 返回的 `Environment`，与启动时注入的是**同一份缓存**）。
-6. 诊断（**无条件渲染**）：合并 `ParamReadResult.Diagnostics` 与 `ModelEnvReadResult.Diagnostics`。
-
-> 历史项（WinForms 时代的「参数串三色 ColorArgs」）：旧版用富文本框按 token 类型染色。
-> Avalonia 版参数预览是绑定 `ParamPreview` 的只读 `TextBox` 纯文本，不再做逐 token 富文本染色 ——
-> 内容完整性以纯文本行为准。
+**启动摘要**：`UpdateParamCard` 只更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要，不再拼接无人绑定的 `ParamPreview` 字符串。完整命令由确认框和折叠区从同一个 `LaunchPlan` 读取。
 
 ## 5. 事件
 

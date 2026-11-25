@@ -133,7 +133,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SessionStatusText = _activeRun is null ? "服务未运行 · 硬件监控可用" : "正在读取运行状态…";
         IsTopMost = _ui.MonitorTopMost;
 
-        ToggleTopMostCommand = new RelayCommand(_ => IsTopMost = !IsTopMost);
         ClearPeaksCommand = new RelayCommand(_ => ClearPeaks());
         ResetBoundsCommand = new RelayCommand(_ => ResetBoundsRequested?.Invoke());
 
@@ -173,7 +172,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private string _statusSubText = string.Empty;
     public string StatusSubText { get => _statusSubText; set => SetProperty(ref _statusSubText, value); }
 
-    public ICommand ToggleTopMostCommand { get; }
     public ICommand ClearPeaksCommand { get; }
     public ICommand ResetBoundsCommand { get; }
 

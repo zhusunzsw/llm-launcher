@@ -43,15 +43,6 @@ public static class WindowGeometry
         return true;
     }
 
-    /// <summary>供 AV-08 复用：矩形是否至少有一块落在某块可用工作区内。</summary>
-    public static bool IsOnScreen(UiState.Rect? rect, Window window)
-    {
-        if (rect is null) return false;
-        foreach (var screen in window.Screens?.All ?? Array.Empty<Screen>())
-            if (Intersects(rect, screen.WorkingArea)) return true;
-        return false;
-    }
-
     private static bool Intersects(UiState.Rect r, PixelRect area)
         => r.X < area.Right - MinVisible && r.X + r.Width > area.X + MinVisible &&
            r.Y < area.Bottom - MinVisible && r.Y + r.Height > area.Y + MinVisible;

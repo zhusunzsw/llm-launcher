@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-25 — AO-04 死代码与基础复用
+
+- **UI 死码**：删除已被 `RadioCards` 替代的 `CardStripPanel`、未绑定 `ParamPreview`/复制复位状态、旧 Popup 列表状态、仅服务旧控件的选择命令和 `CurrentEngineFormat`。
+- **附属窗**：删除未绑定的监控置顶命令和测速档位命令；`IsTopMost`、等级选择和最近组合命令保持不变。
+- **依赖/声明**：删除 19 个未使用 Lucide 图标、App 中重复的直接 LHM 引用、失效 friend assembly，以及无调用的 DialogService Toast 和 WindowGeometry 屏外 helper。
+- **验证**：构建 0 警告 0 错误；`arc:Select`、`RadioCards`、最近组合命令和 Monitoring LHM 路径保持；相关架构/UI/迁移文档同步。
+
 ## 2026-11-25 — AO-03 采样与活动运行快照
 
 - **显存预检**：`UpdateRunState` 只执行一次 `ProbeVram`，同一结果同时驱动摘要和告警，消除重复约 0.3 秒的驱动采样。

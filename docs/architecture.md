@@ -68,7 +68,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 │   ├── App.axaml(.cs) · Program.cs · MainWindow.axaml(.cs)
 │   ├── Views/                   # MainView · BenchView · MonitorView（各 .axaml + .axaml.cs）
 │   ├── ViewModels/              # MainViewModel · BenchViewModel · MonitorViewModel
-│   ├── Controls/                # CardStripPanel · MetricBar
+│   ├── Controls/                # MetricBar
 │   ├── Services/                # DialogService · NotificationService · TrayIconService · WindowGeometry
 │   ├── Dialogs/                 # EnvDialog.axaml(.cs)
 │   ├── Assets/Icons/            # 嵌入图标（应用 / 托盘）
@@ -104,9 +104,8 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 | `LlmLauncher.Core/Monitor/LiveGenParser.cs` | 解析引擎控制台行拿 tok/s / prefill / draft / 首 token 延迟 | [`modules/monitor.md`](modules/monitor.md) |
 
 **共用 UI 件在 `LlmLauncher.App/Services/` 与 `LlmLauncher.App/Controls/`**（UI 层内部共享，不违反「Core 不引用 UI 框架」的方向规则）：
-`Controls/CardStripPanel.cs` = 模型卡片条（命中/滚轮/键盘，见 [`ui/main-form.md`](ui/main-form.md) §1）；
 `Controls/MetricBar.cs` = 监控自绘折线（null 断线，见 [`modules/monitor.md`](modules/monitor.md)）；
-`Services/DialogService.cs` = 对话框 / Toast / 剪贴板 / 导出统一收口；
+`Services/DialogService.cs` = 对话框 / 剪贴板 / 导出统一收口；
 `Services/NotificationService.cs` = 托盘不可见时的双通道通知（可见直接 Show + 不可见入队 + 状态栏回显）；
 `Services/TrayIconService.cs` = 托盘图标与原生菜单；`Services/WindowGeometry.cs` = 主窗/监控窗几何持久化。
 线程约定：引擎事件经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞

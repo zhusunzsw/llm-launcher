@@ -180,7 +180,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         StopCommand = new RelayCommand(_ => Stop());
         OpenHistoryCommand = new RelayCommand(_ => _ = OpenHistoryAsync());
         ToggleTrendCommand = new RelayCommand(_ => ToggleTrend());
-        SetLevelCommand = new RelayCommand(p => SetLevel(ToLevel(p)));
 
         _launch.RunChanged += OnRunChanged;
     }
@@ -369,17 +368,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public ICommand StopCommand { get; }
     public ICommand OpenHistoryCommand { get; }
     public ICommand ToggleTrendCommand { get; }
-    public ICommand SetLevelCommand { get; }
 
     // ---------- 档位与选项 ----------
-    private static BenchLevel ToLevel(object? p) => p switch
-    {
-        int i => i switch { 0 => BenchLevel.Fast, 1 => BenchLevel.Standard, _ => BenchLevel.Full },
-        string s when int.TryParse(s, out var i) && i == 0 => BenchLevel.Fast,
-        string s when int.TryParse(s, out var i) && i == 1 => BenchLevel.Standard,
-        _ => BenchLevel.Full,
-    };
-
     private void SetLevel(BenchLevel level)
     {
         if (IsInvalid || IsRunning) return;

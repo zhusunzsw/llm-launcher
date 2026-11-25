@@ -35,7 +35,29 @@ public sealed class ModelService
             return new ModelScanResult(EmptyModels(engines), diagnostics);
         }
 
-        var relevant = EnumerateRelevantFiles(modelRoot, formats, diagnostics, cancel);
+        var walk = CatalogDirectoryWalker.Walk(modelRoot, "*", cancel);
+        foreach (var issue in walk.Issues)
+        {
+            var message = issue.Kind switch
+            {
+                CatalogDirectoryIssueKind.FileEnumeration =>
+                    $"扫描模型目录文件失败（{issue.Path}）：{issue.Error}",
+                CatalogDirectoryIssueKind.DirectoryEnumeration =>
+                    $"枚举模型子目录失败（{issue.Path}）：{issue.Error}",
+                CatalogDirectoryIssueKind.AttributeRead =>
+                    $"无法读取目录属性（{issue.Path}）：{issue.Error}",
+                _ => $"已跳过重解析点目录（避免循环）：{issue.Path}",
+            };
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.ModelDirectory, message, issue.Path));
+        }
+        var relevant = walk.Files
+            .Where(file =>
+            {
+                var ext = ExtensionOf(file);
+                return ext.Equals("txt", StringComparison.OrdinalIgnoreCase) || formats.Contains(ext);
+            })
+            .ToList();
         var txtByDirectory = relevant
             .Where(x => ExtensionOf(x).Equals("txt", StringComparison.OrdinalIgnoreCase))
             .GroupBy(x => Path.GetDirectoryName(x) ?? string.Empty, StringComparer.OrdinalIgnoreCase)
@@ -162,72 +184,6 @@ public sealed class ModelService
         foreach (var engine in engines)
             result[engine.Name] = Array.Empty<Model>();
         return result;
-    }
-
-    private static List<string> EnumerateRelevantFiles(
-        string root, HashSet<string> formats, List<CatalogDiagnostic> diagnostics,
-        CancellationToken cancel)
-    {
-        var files = new List<string>();
-        var pending = new Stack<string>();
-        pending.Push(root);
-
-        while (pending.Count > 0)
-        {
-            cancel.ThrowIfCancellationRequested();
-            var dir = pending.Pop();
-            try
-            {
-                foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.TopDirectoryOnly))
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    var ext = ExtensionOf(file);
-                    if (ext.Equals("txt", StringComparison.OrdinalIgnoreCase) ||
-                        formats.Contains(ext))
-                        files.Add(file);
-                }
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                diagnostics.Add(new CatalogDiagnostic(
-                    CatalogDiagnosticKind.ModelDirectory,
-                    $"扫描模型目录文件失败（{dir}）：{ex.Message}", dir));
-            }
-
-            try
-            {
-                foreach (var child in Directory.EnumerateDirectories(dir, "*", SearchOption.TopDirectoryOnly))
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    FileAttributes attributes;
-                    try { attributes = File.GetAttributes(child); }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex)
-                    {
-                        diagnostics.Add(new CatalogDiagnostic(
-                            CatalogDiagnosticKind.ModelDirectory,
-                            $"无法读取目录属性（{child}）：{ex.Message}", child));
-                        continue;
-                    }
-
-                    if ((attributes & FileAttributes.ReparsePoint) == 0)
-                        pending.Push(child);
-                    else
-                        diagnostics.Add(new CatalogDiagnostic(
-                            CatalogDiagnosticKind.ModelDirectory,
-                            $"已跳过重解析点目录（避免循环）：{child}", child));
-                }
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                diagnostics.Add(new CatalogDiagnostic(
-                    CatalogDiagnosticKind.ModelDirectory,
-                    $"枚举模型子目录失败（{dir}）：{ex.Message}", dir));
-            }
-        }
-        return files;
     }
 
     private static string ExtensionOf(string path) =>

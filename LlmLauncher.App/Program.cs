@@ -102,6 +102,7 @@ static class Program
             Core.LaunchPlanBuilder.RunSelfTest();
             Core.ConfigService.RunSelfTest();
             Core.CatalogService.RunSelfTest();
+            Core.CatalogDirectoryWalker.RunSelfTest();
             Core.ParamService.RunSelfTest();
             Core.LogFile.RunSelfTest();
             Data.EngineCapabilities.RunSelfTest();

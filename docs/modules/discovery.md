@@ -1,7 +1,7 @@
 # 模块：引擎与模型枚举
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
-> 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/Engine.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Data/Model.cs`
+> 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/CatalogDirectoryWalker.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/Engine.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Data/Model.cs`
 > 校对：9b11864（AR-09 后复校：能力对象增加引擎版本并进入运行指纹）
 
 ## 0. 一句话
@@ -74,12 +74,13 @@
 ## 3. 扫描流程
 
 1. `ConfigService.LoadSnapshot` 读取并归一化配置，诊断以结构化列表返回；此时不发布新配置。
-2. `EngineService.Scan` 按引擎名排序解析 exe：
+2. Engine/Model 共用 `CatalogDirectoryWalker`：栈式 DFS、取消原样传播、重解析点目录不递归、错误以结构化 issue 返回；具体格式筛选和诊断文案仍归各自服务。
+3. `EngineService.Scan` 按引擎名排序解析 exe：
    - 显式 `exe路径` 存在 → 直接使用；
    - 显式 `exe路径` **不存在或格式非法** → 失败关闭，不回退搜索；
    - 未写路径才按 `exe名` 递归搜索，命中多个取全路径字典序第一个并诊断；
    - 目录遍历跳过重解析点，无法读取的子目录记诊断后继续。
-3. `ModelService.Scan` 对模型根做**一次**深度遍历：
+4. `ModelService.Scan` 对模型根做**一次**深度遍历：
    - 只收集配置中声明的模型扩展名和 `.txt`；
    - 每个模型文件只读取一次 `FileInfo` 和参数档；
    - 同一批 artifact 投影到各引擎，再按该引擎的 `AuxModelPrefix` 排除辅助文件；

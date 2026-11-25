@@ -103,7 +103,23 @@ public sealed class EngineService
         if (string.IsNullOrWhiteSpace(ec.ExeName) || !Directory.Exists(cfg.EngineDir))
             return null;
 
-        var hits = FindExecutables(cfg.EngineDir, ec.ExeName, engineName, diagnostics, cancel);
+        var walk = CatalogDirectoryWalker.Walk(cfg.EngineDir, ec.ExeName, cancel);
+        foreach (var issue in walk.Issues)
+        {
+            var message = issue.Kind switch
+            {
+                CatalogDirectoryIssueKind.FileEnumeration =>
+                    $"引擎 {engineName}：枚举目录文件失败（{issue.Path}）：{issue.Error}",
+                CatalogDirectoryIssueKind.DirectoryEnumeration =>
+                    $"引擎 {engineName}：枚举子目录失败（{issue.Path}）：{issue.Error}",
+                CatalogDirectoryIssueKind.AttributeRead =>
+                    $"引擎 {engineName}：读取目录属性失败（{issue.Path}）：{issue.Error}",
+                _ => $"引擎 {engineName}：已跳过重解析点目录（避免循环）：{issue.Path}",
+            };
+            diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Engine, message, issue.Path, engineName));
+        }
+        var hits = walk.Files.ToList();
+        hits.Sort(StringComparer.Ordinal);
 
         if (hits.Count == 0) return null;
         if (hits.Count > 1)
@@ -117,67 +133,4 @@ public sealed class EngineService
         return hits[0];
     }
 
-    private static List<string> FindExecutables(
-        string root, string exeName, string engineName,
-        List<CatalogDiagnostic> diagnostics, CancellationToken cancel)
-    {
-        var hits = new List<string>();
-        var pending = new Stack<string>();
-        pending.Push(root);
-        while (pending.Count > 0)
-        {
-            cancel.ThrowIfCancellationRequested();
-            var dir = pending.Pop();
-            try
-            {
-                foreach (var file in Directory.EnumerateFiles(dir, exeName, SearchOption.TopDirectoryOnly))
-                    hits.Add(file);
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                diagnostics.Add(new CatalogDiagnostic(
-                    CatalogDiagnosticKind.Engine,
-                    $"引擎 {engineName}：枚举目录文件失败（{dir}）：{ex.Message}",
-                    dir, engineName));
-            }
-
-            try
-            {
-                foreach (var child in Directory.EnumerateDirectories(dir, "*", SearchOption.TopDirectoryOnly))
-                {
-                    cancel.ThrowIfCancellationRequested();
-                    FileAttributes attributes;
-                    try { attributes = File.GetAttributes(child); }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex)
-                    {
-                        diagnostics.Add(new CatalogDiagnostic(
-                            CatalogDiagnosticKind.Engine,
-                            $"引擎 {engineName}：读取目录属性失败（{child}）：{ex.Message}",
-                            child, engineName));
-                        continue;
-                    }
-
-                    if ((attributes & FileAttributes.ReparsePoint) == 0)
-                        pending.Push(child);
-                    else
-                        diagnostics.Add(new CatalogDiagnostic(
-                            CatalogDiagnosticKind.Engine,
-                            $"引擎 {engineName}：已跳过重解析点目录（避免循环）：{child}",
-                            child, engineName));
-                }
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                diagnostics.Add(new CatalogDiagnostic(
-                    CatalogDiagnosticKind.Engine,
-                    $"引擎 {engineName}：枚举子目录失败（{dir}）：{ex.Message}",
-                    dir, engineName));
-            }
-        }
-        hits.Sort(StringComparer.Ordinal);
-        return hits;
-    }
 }

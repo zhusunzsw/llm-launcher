@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-25 — AO-06 CatalogDirectoryWalker
+
+- **遍历单源**：新增 `CatalogDirectoryWalker`，Engine/Model 共用栈式 DFS、取消、子目录属性读取、重解析点跳过和结构化 issue。
+- **边界保持**：配置根仍是信任锚点；显式 exe 路径、格式筛选、排序和业务诊断类别仍归各服务，不把 helper 包装成安全沙箱。
+- **验证**：selftest 覆盖递归文件收集和取消传播；构建 0 警告 0 错误，`--selftest` 退出码 0。
+
 ## 2026-11-25 — AO-06 BenchHistoryStore
 
 - **CSV 单源**：新增 `BenchHistoryStore`，统一 20 列表头、17/19 列表头原位迁移、UTF-8 BOM、追加、裁剪、引号感知拆分和趋势筛选。

@@ -48,6 +48,26 @@
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontSize" Value="10" />
         </Style>
+        <Style Selector="arc|Button.log-follow">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        </Style>
+        <Style Selector="arc|Button.log-follow:pointerover">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderStrong}" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        </Style>
+        <Style Selector="arc|Button.log-follow.active">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        </Style>
         <Style Selector="arc|Button.primary-action">
             <Setter Property="Background" Value="{arc:ArcDesignTokenResource Accent}" />
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
@@ -757,15 +777,16 @@
                                              FontSize="11"
                                              KeyDown="OnLogFindKeyDown" />
                                 </Grid>
-                                <StackPanel Grid.Column="4"
-                                            Orientation="Horizontal"
-                                            Spacing="5"
-                                            VerticalAlignment="Center"
-                                            ToolTip.Tip="跟随日志末尾；向上滚动会暂停">
-                                    <arc:Switch IsChecked="{Binding AutoScroll, Mode=TwoWay}"
-                                                AutomationProperties.Name="跟随日志" />
+                                <arc:Button Grid.Column="4"
+                                            Classes="log-follow"
+                                            Classes.active="{Binding AutoScroll}"
+                                            Variant="Ghost"
+                                            Size="Small"
+                                            Command="{Binding ToggleAutoScrollCommand}"
+                                            ToolTip.Tip="{Binding AutoScrollActionText}"
+                                            AutomationProperties.Name="{Binding AutoScrollActionText}">
                                     <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
-                                </StackPanel>
+                                </arc:Button>
                                 <StackPanel Grid.Column="5"
                                             Orientation="Horizontal"
                                             Spacing="2">

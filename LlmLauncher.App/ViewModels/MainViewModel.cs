@@ -650,8 +650,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool AutoScroll
     {
         get => _autoScroll;
-        set => SetProperty(ref _autoScroll, value);
+        set
+        {
+            if (SetProperty(ref _autoScroll, value))
+                Raise(nameof(AutoScrollActionText));
+        }
     }
+
+    public string AutoScrollActionText => AutoScroll ? "暂停跟随" : "跟随日志末尾";
 
     private int _logFilter;
     public int LogFilter

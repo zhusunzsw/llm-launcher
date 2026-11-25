@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：9d16972（修复前基线；本次日志字号变更随提交复校）
+> 校对：dbf6f2a（本次入口与行距调整前基线，随提交复校）
 
 ## 0. 一句话
 
@@ -35,13 +35,14 @@
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 内容区五段：Arc 标题栏、命令头、准备/运行模式条、内容、状态栏。
-- 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量与参数文件。
+- 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量、参数文件与配置文件入口。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
+- 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时监控/测速入口收成带 Tooltip 的图标按钮。
 - 运行页包含会话快照、六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
-- 日志正文使用 13 DIP 等宽字体、19 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
+- 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - 运行中准备页选择控件只读；停止后保持运行页并显示“已停止”，可切回准备页修改下一轮。
 
 以下旧四区说明保留为后续排查历史：
@@ -76,7 +77,7 @@
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
-| ③ | `EnvBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入；`config.json` 只读） |
+| ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
 | ④ 操作 | `LogTitleLbl` `LogFindBox` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + TextBox + Button | 日志标题 + 查找框 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |

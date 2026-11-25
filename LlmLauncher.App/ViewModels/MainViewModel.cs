@@ -250,6 +250,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ToggleAutoScrollCommand = new RelayCommand(_ => AutoScroll = !AutoScroll);
         OpenEnvironmentCommand = new RelayCommand(_ => _ = OpenEnvironmentAsync());
         OpenParamFileCommand = new RelayCommand(_ => _ = OpenParamFileAsync());
+        OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
         OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
@@ -681,6 +682,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public ICommand ToggleAutoScrollCommand { get; }
     public ICommand OpenEnvironmentCommand { get; }
     public ICommand OpenParamFileCommand { get; }
+    public ICommand OpenConfigFileCommand { get; }
     public ICommand OpenWebCommand { get; }
     public ICommand OpenLogsCommand { get; }
     public ICommand ExportLogCommand { get; }
@@ -1847,6 +1849,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         OpenFile(CurrentParamPath(), "参数文件");
     }
 
+    private void OpenConfigFile()
+    {
+        var path = Path.Combine(_cfg.AppRoot, "config.json");
+        if (!File.Exists(path))
+        {
+            SetStatus("配置文件不存在：" + path, true);
+            _ = _dialogs.ShowAsync("配置文件不存在",
+                $"未在程序根目录找到 config.json：\n{path}\n\n可从 config.json.example 复制一份后修改。",
+                string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+        if (OpenFile(path, "配置文件")) SetStatus("已打开配置文件");
+    }
+
     private void OpenWeb()
     {
         if (!_launch.IsRunning) { SetStatus("请先启动服务再打开网页对话"); return; }
@@ -1975,17 +1991,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
-    private void OpenFile(string path, string kind)
+    private bool OpenFile(string path, string kind)
     {
         try
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            return true;
         }
         catch (Exception ex)
         {
             SetStatus("打开失败：" + ex.Message, true);
             _ = _dialogs.ShowAsync("打开失败", $"无法打开{kind}：{path}\n{ex.Message}",
                 string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return false;
         }
     }
 

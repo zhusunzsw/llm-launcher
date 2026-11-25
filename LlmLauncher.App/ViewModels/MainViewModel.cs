@@ -149,7 +149,7 @@ public sealed class LogLineVm
 /// 主窗 ViewModel：引擎/模型/参数档选择、启动停止、日志流与实时指标。
 /// 六条不变量的落点见各方法的 <c>INV</c> 注释。
 /// </summary>
-public sealed class MainViewModel : ObservableObject, IDisposable
+public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposable
 {
     private const int MaxUiLogLines = 2000;
     private const int LogTrimChunk = 200;
@@ -164,6 +164,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly LogFile _logFile;
     private readonly IDialogService _dialogs;
     private readonly INotificationService _notifications;
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
 
     // AV-07：独立测速窗生命周期（同会话复用 / 换会话 CloseForRecreate）。
     private BenchView? _benchView;
@@ -883,6 +885,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async void RefreshAll()
     {
+        if (_closing) return;
         var gen = ++_scanGeneration;
         _refreshCts?.Cancel();
         var cts = new CancellationTokenSource();
@@ -903,7 +906,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 return (snapshot, catalog);
             }, cts.Token).ConfigureAwait(true);
 
-            if (gen != _scanGeneration) return;
+            if (_closing || gen != _scanGeneration) return;
             var apply = _cfg.ApplySnapshot(result.snapshot);
             if (!apply.Applied)
             {
@@ -915,7 +918,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (gen == _scanGeneration) SetStatus("扫描失败: " + ex.Message, true);
+            if (!_closing && gen == _scanGeneration) SetStatus("扫描失败: " + ex.Message, true);
+        }
+        finally
+        {
+            cts.Dispose();
+            if (ReferenceEquals(_refreshCts, cts)) _refreshCts = null;
         }
     }
 
@@ -2017,22 +2025,78 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
-        if (_disposed) return;
+        lock (_disposeGate)
+        {
+            _disposeTask ??= DisposeCoreAsync();
+            return new ValueTask(_disposeTask);
+        }
+    }
+
+    public void Dispose()
+        => DisposeAsync().AsTask().GetAwaiter().GetResult();
+
+    private async Task DisposeCoreAsync()
+    {
+        if (!BeginDispose()) return;
+        try
+        {
+            StopResult result;
+            try
+            {
+                result = await _launch.StopAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                result = new StopResult(false, true, null, ex.Message);
+            }
+
+            if (!result.Success)
+            {
+                _logFile.Write("# shutdown stop failed: " + (result.Error ?? "process still running"));
+                try
+                {
+                    var retry = _launch.Stop();
+                    if (!retry.Success)
+                        _logFile.Write("# shutdown retry failed: " + (retry.Error ?? "process still running"));
+                }
+                catch (Exception ex)
+                {
+                    _logFile.Write("# shutdown retry exception: " + ex.Message);
+                }
+            }
+        }
+        finally
+        {
+            FinishDispose();
+        }
+    }
+
+    private bool BeginDispose()
+    {
+        if (_disposed) return false;
         _closing = true;
         _disposed = true;
-        _refreshCts?.Cancel();
-        _logTimer.Stop();
-        _metricsTimer.Stop();
-        _copyTimer.Stop();
+        try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
+        try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
+        try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
+        try { _copyTimer.Stop(); } catch (ObjectDisposedException) { }
         // AV-08：附属窗先关，让各自的 Closed 处理器保存几何并 Dispose 采样器；不把 LHM 的 Computer 留给进程退出。
-        _monitorVm?.CloseForRecreate();
-        _benchVm?.CloseForRecreate();
-        _launch.Output.LineAdded -= OnOutputLineAdded;
-        _launch.Output.SessionChanged -= OnOutputSessionChanged;
-        _launch.Exited -= OnEngineExited;
-        _launch.LogLine -= OnLaunchLogLine;
-        _launch.RunChanged -= OnRunChanged;
+        try { _monitorVm?.CloseForRecreate(); } catch { }
+        try { _benchVm?.CloseForRecreate(); } catch { }
+        return true;
+    }
+
+    private void FinishDispose()
+    {
+        try { _logFile.Dispose(); }
+        finally
+        {
+            try { _launch.Output.LineAdded -= OnOutputLineAdded; } catch { }
+            try { _launch.Output.SessionChanged -= OnOutputSessionChanged; } catch { }
+            try { _launch.Exited -= OnEngineExited; } catch { }
+            try { _launch.RunChanged -= OnRunChanged; } catch { }
+        }
     }
 }

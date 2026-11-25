@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -22,6 +23,7 @@ public partial class App : Application
     // AV-08：主窗与监控窗共用同一份 UiState（「主窗」/「监控窗」两个键互不覆盖）。
     private Core.UiState? _ui;
     private string? _appRoot;
+    private bool _exitInProgress;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -112,13 +114,35 @@ public partial class App : Application
         _notifications?.Flush();   // 隐藏期间排队的通知此时才弹（回显仍留在状态栏）
     }
 
-    private void OnExit(object? sender, EventArgs e)
+    private async void OnExit(object? sender, EventArgs e)
     {
+        await ExitAsync();
+    }
+
+    private async Task ExitAsync()
+    {
+        if (_exitInProgress) return;
+        _exitInProgress = true;
         _closing = true;
-        _vm?.MarkClosing();
-        if (_desk?.MainWindow is MainWindow mw) mw.OnExit();
-        _vm?.Dispose();           // 内部先关附属窗：监控窗 Closed 时存「监控窗」几何并停采样器
-        try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
-        _desk?.Shutdown();
+
+        try
+        {
+            try { _vm?.MarkClosing(); } catch { }
+            if (_desk?.MainWindow is MainWindow mw)
+            {
+                try { mw.OnExit(); } catch { }
+            }
+            if (_vm is not null)
+            {
+                try { await _vm.DisposeAsync(); }
+                catch { }
+            }
+        }
+        finally
+        {
+            // 保存几何和退出进程都不能被停止引擎失败挡住。
+            try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+            _desk?.Shutdown();
+        }
     }
 }

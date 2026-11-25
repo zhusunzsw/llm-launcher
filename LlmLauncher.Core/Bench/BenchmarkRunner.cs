@@ -36,6 +36,8 @@ public sealed class BenchOptions
     public string RequestModel { get; set; } = "";
     public string ParameterTier { get; set; } = "";
     public string HistoryFingerprint { get; set; } = "";
+    /// <summary>引擎启动后首跑 = 冷。只落 CSV「冷/热」列，不参与运行指纹（进指纹会把趋势碎片化）。</summary>
+    public bool ColdRun { get; set; }
     public string AppRoot { get; set; } = "";                 // bench-history.csv 落点
     /// <summary>历史 CSV 只保留最近多少次运行（0 = 不裁）。来自 config.json「测速.HistoryRuns」。</summary>
     public int HistoryRuns { get; set; }
@@ -70,6 +72,18 @@ public sealed class BenchScenarioResult
     public int SelectLines { get; set; } = -1;       // 换页场景：kvmem SELECT 行数（-1 = 未统计）
     /// <summary>实际完成 token 中位（区别于 OutTokens 上限；早停时会远小于上限）。</summary>
     public int CompletionMed { get; set; } = -1;
+    /// <summary>BO-01：decode 均值与样本标准差（跑满轮；样本 <2 时 std 为 -1）。</summary>
+    public double DecodeMean { get; set; } = -1;
+    public double DecodeStd { get; set; } = -1;
+    /// <summary>「冷」= 引擎启动后首跑；趋势读取默认滤掉冷行。</summary>
+    public string ColdStart { get; set; } = "";
+    /// <summary>ITL / TPOT / E2E 中位（跑满轮，ms）。ITL = 内容 chunk 间隔，TPOT = 每输出 token 均摊，E2E = 整轮墙钟。</summary>
+    public double ItlP50Med { get; set; } = -1;
+    public double ItlP95Med { get; set; } = -1;
+    public double TpotMed { get; set; } = -1;
+    public double E2eMed { get; set; } = -1;
+    /// <summary>可读参数矩阵快照（12 位指纹不可反读，跨行对比靠它）。</summary>
+    public string MatrixSnapshot { get; set; } = "";
 }
 
 /// <summary>基准矩阵编排：预热 + 多轮统计（中位/最优/p95）+ 三语料 + 长度阶梯 + 并发 +
@@ -311,6 +325,14 @@ public sealed class BenchmarkRunner
             DecodeMed = decodeValid ? Median(fullRounds.Select(x => x.DecodeTokS).ToList()) : -1,
             DecodeBest = decodeValid ? fullRounds.Max(x => x.DecodeTokS) : -1,
             DecodeP95 = decodeValid ? P95(fullRounds.Select(x => x.DecodeTokS).ToList()) : -1,
+            DecodeMean = decodeValid ? fullRounds.Average(x => x.DecodeTokS) : -1,
+            DecodeStd = Std(fullRounds.Select(x => x.DecodeTokS).ToList()),
+            ItlP50Med = decodeValid ? Median(fullRounds.Select(x => x.ItlP50Ms).ToList()) : -1,
+            ItlP95Med = decodeValid ? Median(fullRounds.Select(x => x.ItlP95Ms).ToList()) : -1,
+            TpotMed = decodeValid ? Median(fullRounds.Select(x => x.TpotMs).ToList()) : -1,
+            E2eMed = decodeValid ? Median(fullRounds.Select(x => x.TotalMs).ToList()) : -1,
+            ColdStart = _opt.ColdRun ? "冷" : "热",
+            MatrixSnapshot = MatrixSnapshot(sc),
             SpecAccepted = PickMedianRound(decodeSrc).SpecAccepted,
             CachePct = PickMedianRound(decodeSrc).CachePct,
             Source = PickMedianRound(decodeSrc).Source,
@@ -405,6 +427,9 @@ public sealed class BenchmarkRunner
             MaxTokens = sc.OutTokens,
             PrefillTokS = singleMed,
             DecodeTokS = totalTok / sw.Elapsed.TotalSeconds,
+            ItlP50Ms = Median(ok.Select(x => x.ItlP50Ms).Where(x => x >= 0).ToList()),
+            ItlP95Ms = Median(ok.Select(x => x.ItlP95Ms).Where(x => x >= 0).ToList()),
+            TpotMs = Median(ok.Select(x => x.TpotMs).Where(x => x >= 0).ToList()),
             Source = "并发合计",
         };
     }
@@ -463,6 +488,9 @@ public sealed class BenchmarkRunner
             TtftMed = r1.TtftMs,
             PrefillMed = r1.PrefillTokS,
             DecodeMed = r1.DecodeTokS,
+            ColdStart = _opt.ColdRun ? "冷" : "热",
+            MatrixSnapshot = MatrixSnapshot(new Scenario
+                { Name = "复用测试", Corpus = BenchCorpus.RandomDigits, TargetPromptTokens = target, OutTokens = 64 }),
             Source = r1.Source,
             Notes = $"第二轮 TTFT {r2.TtftMs:N0}ms · cache {Math.Max(r2.CachePct, 0):N1}% ⇒ {(reuseOk ? "复用生效（判据：cache≥90% 且 TTFT 塌缩过半）" : "复用未生效/不确定")}"
                   + (notes.Count > 0 ? "；" + string.Join("；", notes) : ""),
@@ -486,11 +514,41 @@ public sealed class BenchmarkRunner
         return s[Math.Clamp(idx, 0, s.Count - 1)];
     }
 
-    /// <summary>取 decode 中位那一轮（曲线与投机接受率从它身上取，避免拿最优轮的曲线装中位）。</summary>
+    /// <summary>取 decode 中位那一轮（曲线与投机接受率从它身上取，避免拿最优轮的曲线装中位）。
+    /// 偶数轮取偏低一侧：与「宁低估不虚标」的口径一致。</summary>
     private static SingleBenchResult PickMedianRound(List<SingleBenchResult> rounds)
     {
         var sorted = rounds.OrderBy(x => x.DecodeTokS).ToList();
-        return sorted[sorted.Count / 2];
+        return sorted[(sorted.Count - 1) / 2];
+    }
+
+    /// <summary>样本标准差（n-1）；样本 <2 返回 -1（界面上显「-」）。</summary>
+    private static double Std(List<double> v)
+    {
+        if (v.Count < 2) return -1;
+        var mean = v.Average();
+        return Math.Sqrt(v.Sum(x => (x - mean) * (x - mean)) / (v.Count - 1));
+    }
+
+    /// <summary>本轮参数矩阵的可读快照：对比两行是否同口径时，12 位指纹没法反读，看这列。</summary>
+    private string MatrixSnapshot(Scenario sc)
+    {
+        var parts = new List<string>
+        {
+            "级=" + _opt.Level,
+            "轮=" + _opt.Rounds,
+            "pp≈" + sc.TargetPromptTokens,
+            "出=" + sc.OutTokens,
+            "并发=" + sc.Concurrency,
+            "语料=" + CorpusGen.Display(sc.Corpus),
+            "超时=" + _opt.TimeoutSeconds + "s",
+            "reasoning=" + (string.IsNullOrEmpty(_opt.ReasoningEffort) ? "默认" : _opt.ReasoningEffort),
+            "流usage=" + (_opt.SendStreamOptions ? "开" : "关"),
+            "kv池=" + _opt.KvPoolTokens,
+        };
+        if (sc.Paging) parts.Add("换页");
+        if (sc.Reuse) parts.Add("复用");
+        return string.Join(",", parts);
     }
 
     private BenchScenarioResult Failed(string name, string error)

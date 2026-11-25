@@ -13,6 +13,9 @@ internal sealed record BenchTrendPoint(DateTime At, double DecodeMedian);
 internal static class BenchHistoryStore
 {
     internal const string HistoryHeader =
+        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源,decode均值,decode标准差,冷/热,ITL中位ms,ITL p95ms,TPOT中位ms,E2E中位ms,矩阵快照";
+    /// <summary>BO-01 前的 20 列旧头：迁移白名单成员（旧数据行原样保留，仍可参与趋势）。</summary>
+    internal const string Legacy20Header =
         "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源";
     internal const string Legacy17Header =
         "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
@@ -30,7 +33,7 @@ internal static class BenchHistoryStore
                 return true;
             }
             if (lines[0] == HistoryHeader) return true;
-            if (lines[0] != Legacy17Header && lines[0] != Legacy19Header) return false;
+            if (lines[0] != Legacy17Header && lines[0] != Legacy19Header && lines[0] != Legacy20Header) return false;
             lines[0] = HistoryHeader;
             File.WriteAllLines(path, lines, new UTF8Encoding(true));
             return true;
@@ -77,7 +80,10 @@ internal static class BenchHistoryStore
                         F(row.TtftMed), F(row.PrefillMed), F(row.DecodeMed), F(row.DecodeBest), F(row.DecodeP95),
                         Csv(row.SpecAccepted), F(row.CachePct < 0 ? -1 : row.CachePct), Num(seed),
                         Csv(row.Failed ? "失败：" + row.Error : row.Notes),
-                        Csv(options.ParameterTier), Csv(options.HistoryFingerprint), Csv(row.Source)));
+                        Csv(options.ParameterTier), Csv(options.HistoryFingerprint), Csv(row.Source),
+                        F(row.DecodeMean), F(row.DecodeStd), Csv(row.ColdStart),
+                        F(row.ItlP50Med), F(row.ItlP95Med), F(row.TpotMed), F(row.E2eMed),
+                        Csv(row.MatrixSnapshot)));
                 }
             }
 
@@ -95,7 +101,13 @@ internal static class BenchHistoryStore
             return false;
         }
 
-        static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
+        static string Csv(string s)
+        {
+            s = s.Replace("\r", " ").Replace("\n", " ");   // 换行会伪造出 CSV 新行
+            if (s.Length > 0 && (s[0] == '=' || s[0] == '+' || s[0] == '-' || s[0] == '@'))
+                s = "'" + s;                               // Excel 公式注入防护
+            return "\"" + s.Replace("\"", "\"\"") + "\"";
+        }
         static string Num(double value) => value < 0 ? "" : value.ToString("0", CultureInfo.InvariantCulture);
         static string F(double value) => value < 0 ? "" : value.ToString("F1", CultureInfo.InvariantCulture);
     }
@@ -106,7 +118,8 @@ internal static class BenchHistoryStore
         string model,
         string scenario,
         string fingerprint,
-        string source)
+        string source,
+        bool excludeCold = true)
     {
         var byStamp = new Dictionary<string, BenchTrendPoint>(StringComparer.Ordinal);
         if (!File.Exists(path) || !EnsureHeader(path)) return Array.Empty<BenchTrendPoint>();
@@ -115,6 +128,7 @@ internal static class BenchHistoryStore
         {
             var cells = SplitCsv(line);
             if (cells.Count < 20) continue;
+            if (excludeCold && cells.Count > 22 && cells[22] == "冷") continue;   // 引擎启动后首跑，读数不稳
             if (!DateTime.TryParseExact(cells[0], "yyyy-MM-dd HH:mm:ss.fff",
                     CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) continue;
             if (cells[1] != engine || cells[2] != model || cells[3] != scenario) continue;
@@ -224,6 +238,35 @@ internal static class BenchHistoryStore
             var points = ReadTrend(trend, "e", "m", "s", "fp", "src");
             Check(points.Count == 2 && points[1].DecodeMedian == 6, "trend filters current schema");
             Check(SplitCsv("\"a,b\",\"c\"\"d\"").SequenceEqual(new[] { "a,b", "c\"d" }), "csv parser");
+
+            var legacy20 = Path.Combine(root, "legacy20.csv");
+            File.WriteAllLines(legacy20, new[] { Legacy20Header, legacyRow }, new UTF8Encoding(true));
+            Check(EnsureHeader(legacy20), "legacy 20-col header migrated");
+            Check(File.ReadAllLines(legacy20)[0] == HistoryHeader && File.ReadAllLines(legacy20)[1] == legacyRow,
+                "legacy 20-col row preserved");
+
+            var opts = new BenchOptions { EngineDisplay = "e", ModelDisplay = "m", HistoryFingerprint = "fp", HistoryRuns = 0 };
+            var injectRow = new BenchScenarioResult
+            {
+                Name = "注入", PromptTokens = 1, Rounds = 1, DecodeMed = 5, DecodeMean = 4, DecodeStd = 1,
+                ColdStart = "热", ItlP50Med = 20, ItlP95Med = 40, TpotMed = 10, E2eMed = 2000,
+                MatrixSnapshot = "级=Fast,轮=1", Notes = "=1+1\n第二行",
+            };
+            Check(Append(legacy20, opts, new[] { injectRow }, 8, null), "append to migrated file");
+            var appended = File.ReadAllLines(legacy20);
+            Check(appended.Length == 3 && SplitCsv(appended[2]).Count == HistoryHeader.Split(',').Length,
+                "appended row matches 28 columns");
+            Check(appended[2].Contains("'=1+1 第二行", StringComparison.Ordinal), "csv injection defused");
+
+            var cold = Path.Combine(root, "cold.csv");
+            File.WriteAllLines(cold, new[]
+            {
+                HistoryHeader,
+                "\"2026-01-01 00:00:00.000\",\"e\",\"m\",\"s\",1,2,1,1,3,4,5,6,7,\"\",0,8,\"ok\",\"p\",\"fp\",\"src\",\"\",\"\",\"热\",\"\",\"\",\"\",\"\",\"\",\"\"",
+                "\"2026-01-03 00:00:00.000\",\"e\",\"m\",\"s\",1,2,1,1,3,4,9,6,7,\"\",0,8,\"ok\",\"p\",\"fp\",\"src\",\"\",\"\",\"冷\",\"\",\"\",\"\",\"\",\"\",\"\"",
+            }, new UTF8Encoding(true));
+            Check(ReadTrend(cold, "e", "m", "s", "fp", "src").Count == 1, "trend excludes cold rows");
+            Check(ReadTrend(cold, "e", "m", "s", "fp", "src", excludeCold: false).Count == 2, "trend can include cold rows");
         }
         finally
         {

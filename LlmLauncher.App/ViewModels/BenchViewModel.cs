@@ -32,6 +32,15 @@ public sealed class BenchRow
     public string DecodeMed { get; }
     public string DecodeBest { get; }
     public string DecodeP95 { get; }
+    // BO-01 新增（不进 13 列主表，只在选中详情展示，全量进 CSV）
+    public string DecodeMean { get; }
+    public string DecodeStd { get; }
+    public string ColdStart { get; }
+    public string ItlP50 { get; }
+    public string ItlP95 { get; }
+    public string Tpot { get; }
+    public string E2e { get; }
+    public string MatrixSnapshot { get; }
     public string SpecAccepted { get; }
     public string CachePct { get; }
     public string NoteText { get; }
@@ -60,6 +69,14 @@ public sealed class BenchRow
         DecodeMed = F(r.DecodeMed, "N0");
         DecodeBest = F(r.DecodeBest, "N0");
         DecodeP95 = F(r.DecodeP95, "N0");
+        DecodeMean = F(r.DecodeMean, "N0");
+        DecodeStd = F(r.DecodeStd, "N0");
+        ColdStart = string.IsNullOrEmpty(r.ColdStart) ? "-" : r.ColdStart;
+        ItlP50 = F(r.ItlP50Med, "N0");
+        ItlP95 = F(r.ItlP95Med, "N0");
+        Tpot = F(r.TpotMed, "N1");
+        E2e = F(r.E2eMed, "N0");
+        MatrixSnapshot = string.IsNullOrEmpty(r.MatrixSnapshot) ? "-" : r.MatrixSnapshot;
         SpecAccepted = r.SpecAccepted;
         CachePct = r.CachePct >= 0 ? F(r.CachePct, "N1") : "-";
         NoteText = r.Failed ? "失败：" + r.Error : r.Cancelled ? "已取消" : r.Notes;
@@ -130,6 +147,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private bool _closing;
     private bool _disposed;
     private int _logLineCount;
+    /// <summary>引擎会话启动后的首跑 = 冷；本窗口（单 RunId）只标一次。</summary>
+    private bool _coldPending = true;
 
     private const int MaxLogLines = 2000;
     private const int LogTrimChunk = 200;
@@ -415,6 +434,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             ShortOut = UseShort,
             ReuseTest = UseReuse,
             PagingTest = UsePaging,
+            ColdRun = _coldPending,
         };
 
         var snap = _launch.Output.Snapshot();
@@ -547,6 +567,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             }
             UiPost(() => SetStatus("测速进行中…（每完成一个场景写一行）", StatusNormal));
             await Task.Run(() => runner.Run(opt)).ConfigureAwait(true);
+            _coldPending = false;   // 首跑已执行（哪怕整轮失败也会写行），之后的运行按「热」记
         }
         catch (OperationCanceledException) { }
         catch (ObjectDisposedException) { }
@@ -748,8 +769,9 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         _selected = row;
         HasSelectedRow = true;
         SelectedRowDetails = $"完整指标 · 首字 {row.TtftMed} ms · prefill {row.PrefillMed} tok/s" +
-                             $" · decode 最优 {row.DecodeBest} tok/s · P95 {row.DecodeP95} tok/s" +
-                             $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct}";
+                             $" · decode 中位 {row.DecodeMed} / 最优 {row.DecodeBest} / P95 {row.DecodeP95} / 均值±σ {row.DecodeMean}±{row.DecodeStd} tok/s" +
+                             $" · ITL {row.ItlP50}/{row.ItlP95} ms · TPOT {row.Tpot} ms · E2E {row.E2e} ms" +
+                             $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct} · {row.ColdStart} · {row.MatrixSnapshot}";
         _trendRaw = null;
         IsTrend = false;
         TrendButtonTextChanged();

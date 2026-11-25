@@ -31,6 +31,10 @@ public sealed class SingleBenchResult
     public int MaxTokens { get; init; }
     public double PrefillTokS { get; init; }
     public double DecodeTokS { get; init; }
+    public double ItlP50Ms { get; init; } = -1;       // 内容 chunk 间隔中位（-1 = 不足两个内容块）
+    public double ItlP95Ms { get; init; } = -1;
+    /// <summary>每输出 token 均摊耗时：(总时长−TTFT)/(完成数−1)；单 token 轮为 -1。</summary>
+    public double TpotMs { get; init; } = -1;
     public double CachePct { get; init; } = -1;       // <0 = 引擎没报
     public string FinishReason { get; init; } = "";
     public string SpecAccepted { get; init; } = "";
@@ -46,6 +50,24 @@ public sealed class SingleBenchResult
     public bool RanFull =>
         Ok && CompletionTokens > 0 &&
         (CompletionTokens >= MaxTokens * 0.98 || FinishReason.Contains("limit", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>TPOT 口径：首 token 之后每个 token 的均摊耗时（含序列化开销）；单 token 轮 / 无 TTFT 返回 -1。</summary>
+    internal static double TpotMsOf(double ttftMs, double totalMs, int completionTokens) =>
+        completionTokens > 1 && ttftMs >= 0 && totalMs > ttftMs
+            ? (totalMs - ttftMs) / (completionTokens - 1)
+            : -1;
+
+    /// <summary>内容 chunk 间隔分位（ITL 按 chunk 计：一个间隔可能携带多 token，含序列化开销；
+    /// timeline[0] 是 TTFT 锚点，首个间隔不算 ITL）。不足两个内容块返回 -1。</summary>
+    internal static (double P50, double P95) ChunkItl(List<(double Ms, int Chars)> timeline)
+    {
+        var gaps = new List<double>(timeline.Count);
+        for (var i = 2; i < timeline.Count; i++) gaps.Add(timeline[i].Ms - timeline[i - 1].Ms);
+        if (gaps.Count == 0) return (-1, -1);
+        gaps.Sort();
+        return (gaps[gaps.Count / 2],
+                gaps[Math.Clamp((int)Math.Ceiling(0.95 * gaps.Count) - 1, 0, gaps.Count - 1)]);
+    }
 }
 
 /// <summary>一次流式 chat 请求的参数。</summary>
@@ -356,6 +378,7 @@ public sealed class BenchmarkService
                        : engPrefill != null || engDecode != null ? "响应 timings"
                        : "客户端估算";
 
+            var (itlP50, itlP95) = SingleBenchResult.ChunkItl(timeline);
             return new SingleBenchResult
             {
                 Ok = true,
@@ -366,6 +389,9 @@ public sealed class BenchmarkService
                 MaxTokens = rq.MaxTokens,
                 PrefillTokS = prefill,
                 DecodeTokS = decode,
+                ItlP50Ms = itlP50,
+                ItlP95Ms = itlP95,
+                TpotMs = SingleBenchResult.TpotMsOf(ttftMs, total, cTokF),
                 CachePct = done?.CachePct ?? -1,
                 FinishReason = done?.FinishReason ?? "",
                 SpecAccepted = done?.SpecAccepted ?? "",

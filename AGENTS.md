@@ -46,7 +46,7 @@
 - [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）
 - [`docs/plan/architecture-refactor.md`](docs/plan/architecture-refactor.md) — 架构重构方案（历史基线，已被 UI 迁移取代）
 - [`docs/plan/ui-framework-migration.md`](docs/plan/ui-framework-migration.md) — UI 框架迁移方案与 AV-00..10 状态（版本矩阵 / 控件映射 / 验收矩阵）
-- [`docs/plan/ui-redesign.md`](docs/plan/ui-redesign.md) — 已确认的 Arc 操作台视觉、准备/运行双视图、附属窗规格与 UR-00..07 实施计划
+- [`docs/plan/ui-redesign.md`](docs/plan/ui-redesign.md) — 已实施并冻结的 Arc 操作台视觉、准备/运行双视图、附属窗规格与 UR-00..07 记录
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
@@ -54,7 +54,7 @@
 - AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..10 全部完成。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
 - 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；历史验收矩阵见 `docs/plan/ui-framework-migration.md` §8/§10。
-- UI 重设计视觉与交互已确认，实施尚未开始；后续按 `docs/plan/ui-redesign.md` 的 UR-01..07 顺序逐票提交。
+- UI 重构 UR-01..07 已完成；现行主窗/附属窗契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准，设计基线冻结在 `docs/plan/ui-redesign.md`。
 - UI 框架迁移：AV-00..10 全部完成（5d468cf / 908cb44 / a73009d / abe0204 / 0753c23 / e85dc48 / 0511284 / 3dfd927 / 8078752 / 88a720d / 0ff68eb / 86a255e）。
 - 运行时常驻旁生文件（均不进仓库）：`ui-state.json` / `runtime-overrides.json`（含 `.bak` / `.lock`）/ `logs/` / `bench-history.csv`；旧版本可能遗留 `config.json.bak*`。AppRoot 现为 config.json 所在目录：开发态 `LlmLauncher.App/`，发布态 exe 同目录。
 - `config.json` 本身也不进仓库（含本机绝对路径），进的是模板 `LlmLauncher.App/config.json.example`。

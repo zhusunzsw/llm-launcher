@@ -44,4 +44,13 @@
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
         <Setter Property="Height" Value="1" />
     </Style>
+    <Style Selector="arc|Button[Variant=Primary]">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentForeground}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Primary]:pointerover">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
 </Styles>

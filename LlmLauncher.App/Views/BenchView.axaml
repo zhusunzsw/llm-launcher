@@ -312,7 +312,7 @@
                             <arc:DataTableColumn Header="输出" Width="60" Binding="{Binding OutTok}" IsSortable="False" IsNumeric="True" />
                             <arc:DataTableColumn Header="并发" Width="70" Binding="{Binding Concurrency}" IsSortable="False" />
                             <arc:DataTableColumn Header="轮" Width="46" Binding="{Binding Rounds}" IsSortable="False" />
-                            <arc:DataTableColumn Header="首字" Width="56" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
+                            <arc:DataTableColumn Header="首字" Width="70" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
                             <arc:DataTableColumn Header="PF" Width="58" Binding="{Binding PrefillMed}" IsSortable="False" IsNumeric="True" />
                             <arc:DataTableColumn Header="Dec" Width="64" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
                             <arc:DataTableColumn Header="备注" Width="140" Binding="{Binding NoteText}" IsSortable="False">

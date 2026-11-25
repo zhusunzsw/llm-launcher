@@ -1,16 +1,16 @@
 # UI 重构实施方案：Arc 操作台
 
-> 读者：准备按已确认的 HTML 预览重做主窗、监控窗、测速窗和环境变量对话框的人。
+> 读者：需要追溯已确认视觉、交互契约与 UR 实施状态的人。
 > 覆盖源码：（无对应源码；本页是目标设计、交互契约与实施顺序，不改运行代码）
-> 校对：4807421（已确认视觉基线，尚未实施）
+> 校对：04cb3ce（UR-07 最终回归）
 
 ## 0. 状态与结论
 
 **视觉方向已确认**：深色 Arc 操作台，主窗使用“准备 / 运行”两个工作视图；监控、测速继续作为独立非模态窗口。HTML 中的弹层只用于单页预览，不改变正式窗口模型。
 
-本页是 **UR-00 设计基线**。UR-00 只提交方案、视觉基准图和文档索引，不改 XAML / ViewModel / Core。后续每个 UR 工作包单独提交，完成一个再进入下一个。
+本页最初作为 **UR-00 设计基线**，实施期间每个 UR 工作包独立提交；完成后冻结为设计基线与实施历史。
 
-当前实施状态：**UR-04、UR-05、UR-06 已完成**；UR-07 最终验收进行中。
+当前实施状态：**UR-00..07 全部完成**。本页已冻结为设计基线与实施历史；现行控件行为以 `docs/ui/*` 和源码为准。
 
 固定视觉基准：
 
@@ -271,7 +271,7 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 | **UR-04** | 监控窗重排与自适应瓷砖 | `LlmLauncher.App/Views/MonitorView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs` | UR-01 | 已完成 |
 | **UR-05** | 测速窗重排、高级项、结果与曲线 | `LlmLauncher.App/Views/BenchView.axaml(.cs)`、`LlmLauncher.App/ViewModels/BenchViewModel.cs` | UR-01 | 已完成 |
 | **UR-06** | 环境变量、确认框和通用弹层统一 | `LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)`、`LlmLauncher.App/Services/DialogService.cs` | UR-01 | 已完成 |
-| **UR-07** | 响应式、可访问性、视觉对照与文档收尾 | 全部 UI 文件、`docs/ui/*`、本页状态表 | UR-02..06 | 待实施 |
+| **UR-07** | 响应式、可访问性、视觉对照与文档收尾 | 全部 UI 文件、`docs/ui/*`、本页状态表 | UR-02..06 | 已完成 |
 
 ### UR-00 设计基线
 

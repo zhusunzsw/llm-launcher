@@ -51,8 +51,7 @@ public sealed class SingleBenchResult
 /// <summary>一次流式 chat 请求的参数。</summary>
 public sealed class BenchRequest
 {
-    public required string Host { get; init; }
-    public required int Port { get; init; }
+    public required EngineEndpoint Endpoint { get; init; }
     public string Model { get; init; } = "";              // 空 = 不发（llama-server 不匹配会 404）
     /// <summary>启动参数里的 <c>--api-key</c>：非空则请求带 <c>Authorization: Bearer</c>。
     /// 引擎开了鉴权而这里不发 → 所有测速请求 401，读数全空。</summary>
@@ -118,9 +117,9 @@ public sealed class BenchmarkService
 
     /// <summary>轻量就绪探测：GET /v1/models（有 key 就带 Bearer）。不跑生成请求，不占模型算力。
     /// 调用方每秒调一次、最多等 120 秒 —— 引擎加载模型期间端口可能还没开始监听。</summary>
-    public async Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel)
+    public async Task<BenchProbeResult> ProbeReadyAsync(EngineEndpoint endpoint, string? apiKey, CancellationToken cancel)
     {
-        var url = $"http://{host}:{port}/v1/models";
+        var url = endpoint.ModelsUri.AbsoluteUri;
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         cts.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
         try
@@ -247,7 +246,7 @@ public sealed class BenchmarkService
             // 发请求前记水位：水位之后出现的 req# started/done 行才是本次请求的
             var watermark = rq.UseEngineLine ? CurrentSeq() : 0L;
 
-            using var reqMsg = new HttpRequestMessage(HttpMethod.Post, $"http://{rq.Host}:{rq.Port}/v1/chat/completions")
+            using var reqMsg = new HttpRequestMessage(HttpMethod.Post, rq.Endpoint.ChatCompletionsUri)
             {
                 Content = new StringContent(root.ToJsonString(), Encoding.UTF8, "application/json"),
             };
@@ -569,12 +568,12 @@ public sealed class BenchmarkService
         static JsonArray Messages() =>
             new(new JsonObject { ["role"] = "user", ["content"] = "x" });
 
-        var rq = new BenchRequest { Host = "127.0.0.1", Port = 1, MaxTokens = 1 };
+        var rq = new BenchRequest { Endpoint = new EngineEndpoint("127.0.0.1", 1), MaxTokens = 1 };
         var off = BuildRequestJson(rq, Messages());
         Check(!off.ContainsKey("stream_options"), "stream_options absent when capability is false");
         var on = BuildRequestJson(new BenchRequest
         {
-            Host = "127.0.0.1", Port = 1, MaxTokens = 1, SendStreamOptions = true,
+            Endpoint = new EngineEndpoint("127.0.0.1", 1), MaxTokens = 1, SendStreamOptions = true,
         }, Messages());
         Check(on["stream_options"] is JsonObject { } options &&
               options["include_usage"]?.GetValue<bool>() == true,

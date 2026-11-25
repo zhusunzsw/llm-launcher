@@ -167,10 +167,10 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
 **运行口径定格在启动这一瞬**：`ActiveRun.Plan` 同时包含模型、host/port、API key、引擎族和显示名。
 此后用户改下拉不再影响已跑起来的服务；测速、监控、WebUI 与 CSV 都读同一份快照。
 
-> `FindHostPort` **只认参数里的 `--host` / `--port`**；`.txt` 没写就退化成「不可测速」
+> `LaunchProbe.FindEndpoint` **只认参数里的 `--host` / `--port`**；`.txt` 没写或端口越界就退化成「不可测速」
 > （引擎自身默认端口不猜）。`FindApiKey` 取最后一次 `--api-key` 的逗号首段。
 > 这三个（含 `IsPortFree` / `FindFreePort` / `OccupierOf`）都是**静态纯函数**，住在
-> `LlmLauncher.Core/Launch/LaunchProbe.cs:FindHostPort` 等，不占 `MainViewModel` 行数。
+> `LlmLauncher.Core/Launch/LaunchProbe.cs:FindEndpoint` 与 `EngineEndpoint` 等，不占 `MainViewModel` 行数。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
 不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
@@ -222,7 +222,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 
 ### 5.5 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
-与「打开参数文件」同一套做法）。地址 = `LlmLauncher.Core/Launch/LaunchProbe.cs:WebUiUrl`
+与「打开参数文件」同一套做法）。地址 = `LlmLauncher.Core/Launch/EngineEndpoint.cs:WebUiUrl`
 给出 `http://{host}:{port}{WebUiPath}`：
 
 - 旧引擎能力缺省 `网页对话=true`、路径 `/`，行为不变；新引擎可显式关闭或改路径。
@@ -234,7 +234,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 - **不判服务是否已就绪**：探活只是状态行的提示（§5.1），进程可能还在加载权重，
   此时浏览器报连不上、刷新即可 —— 不为此多存一份就绪状态。
 
-`WebUiUrl` 对 `0.0.0.0` / `::` 回退成 `127.0.0.1`（监听全部网卡不等于浏览器连得上），
+`EngineEndpoint.WebUiUrl` 对 `0.0.0.0` / `::` 回退成 `127.0.0.1`（监听全部网卡不等于浏览器连得上），
 IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 5.6 其他

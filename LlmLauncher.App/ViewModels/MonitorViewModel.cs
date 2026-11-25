@@ -94,7 +94,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private bool _closing;
     private bool _disposed;
 
-    private sealed record EngineTarget(long RunId, string Host, int Port, string? ApiKey, MetricsSchema Schema);
+    private sealed record EngineTarget(long RunId, EngineEndpoint Endpoint, string? ApiKey, MetricsSchema Schema);
 
     internal MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notifications)
     {
@@ -282,12 +282,12 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var schema = run?.Plan?.Capabilities.Metrics ?? MetricsSchema.None;
         var metrics = live && schema != MetricsSchema.None;
         var target = metrics && run?.Plan?.Endpoint is { } endpoint
-            ? new EngineTarget(run.RunId, endpoint.Host, endpoint.Port, run.Plan.ApiKey, schema)
+            ? new EngineTarget(run.RunId, endpoint, run.Plan.ApiKey, schema)
             : null;
         if (target != _engineTarget)
         {
             DisposeMetricsAsync(_engine);
-            _engine = target is { } t ? new EngineMetrics(t.Host, t.Port, t.ApiKey, t.Schema) : null;
+            _engine = target is { } t ? new EngineMetrics(t.Endpoint, t.ApiKey, t.Schema) : null;
             _engineTarget = target;
         }
         return _engine;

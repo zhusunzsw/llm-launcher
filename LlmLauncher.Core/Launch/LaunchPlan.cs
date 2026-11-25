@@ -47,7 +47,7 @@ public sealed class LaunchPlan
     public string ParamSourceFile { get; init; } = string.Empty;
     public string ParameterTier { get; init; } = string.Empty;
     public required string LaunchFingerprint { get; init; }
-    public (string Host, int Port)? Endpoint { get; init; }
+    public EngineEndpoint? Endpoint { get; init; }
     public string? ApiKey { get; init; }
     public required EngineCapabilities Capabilities { get; init; }
     public int? PortOverride { get; init; }
@@ -86,7 +86,7 @@ public static class LaunchPlanBuilder
             ParameterTier = parameterTier,
             LaunchFingerprint = Fingerprint(engine, model, capabilities, frozenArgs, frozenEnv,
                                             paramSource, parameterTier),
-            Endpoint = LaunchProbe.FindHostPort(frozenArgs),
+            Endpoint = LaunchProbe.FindEndpoint(frozenArgs),
             ApiKey = LaunchProbe.FindApiKey(frozenArgs),
             Capabilities = capabilities,
             PortOverride = portOverride,
@@ -255,7 +255,7 @@ public static class LaunchPlanBuilder
 
         var plan = Build(engine, model, param, sourceEnv);
         Check(plan.Arguments.Take(2).SequenceEqual(new[] { "-m", model.Path }), "launch plan model flag");
-        Check(plan.Endpoint is ("127.0.0.1", 8080), "launch plan endpoint");
+        Check(plan.Endpoint is { DeclaredHost: "127.0.0.1", Port: 8080 }, "launch plan endpoint");
         Check(plan.Environment["TEST_ENV"] == "1", "launch plan env copy");
         Check(plan.LaunchFingerprint.Length == 12, "launch fingerprint length");
         Check(Build(engine, model, param, sourceEnv).LaunchFingerprint == plan.LaunchFingerprint,
@@ -266,7 +266,7 @@ public static class LaunchPlanBuilder
         Check(plan.Environment["TEST_ENV"] == "1", "launch plan env freeze");
 
         var overridden = Build(engine, model, param, null, 9090);
-        Check(overridden.Endpoint is ("127.0.0.1", 9090), "launch plan port override");
+        Check(overridden.Endpoint is { DeclaredHost: "127.0.0.1", Port: 9090 }, "launch plan port override");
         Check(overridden.DisplayCommand.Contains("9090", StringComparison.Ordinal), "launch plan preview");
 
         var inlineParam = new Param
@@ -280,7 +280,7 @@ public static class LaunchPlanBuilder
             },
         };
         var inline = Build(engine, model, inlineParam, null, 9091);
-        Check(inline.Endpoint is ("127.0.0.1", 9091), "launch plan inline endpoint override");
+        Check(inline.Endpoint is { DeclaredHost: "127.0.0.1", Port: 9091 }, "launch plan inline endpoint override");
         Check(inline.ApiKey == "inline-key", "launch plan inline api key");
         Check(inline.Arguments.Any(a => a == "--port=9091"), "launch plan inline port rewritten");
         Check(!inline.Arguments.Contains("--port"), "launch plan inline port not appended");
@@ -331,10 +331,19 @@ public static class LaunchPlanBuilder
         Check(forcedPositionalPlan.Arguments[0] == model.Path &&
               !forcedPositionalPlan.Arguments.Contains("--ignored"),
               "explicit positional mode ignores model flag");
-        Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080) == "http://127.0.0.1:8080/",
+        Check(new EngineEndpoint("127.0.0.1", 8080).WebUiUrl() == "http://127.0.0.1:8080/",
               "web ui root path");
-        Check(LaunchProbe.WebUiUrl("127.0.0.1", 8080, "chat") == "http://127.0.0.1:8080/chat",
+        Check(new EngineEndpoint("127.0.0.1", 8080).WebUiUrl("chat") == "http://127.0.0.1:8080/chat",
               "web ui custom path");
+        var wildcard = new EngineEndpoint("0.0.0.0", 8080);
+        Check(wildcard.Display == "0.0.0.0:8080" && wildcard.ConnectHost == "127.0.0.1",
+              "wildcard endpoint keeps display and connects loopback");
+        var ipv6 = new EngineEndpoint("[::1]", 8080);
+        Check(ipv6.ConnectHost == "::1" && ipv6.HttpHost == "[::1]" &&
+              ipv6.MetricsUri.AbsoluteUri == "http://[::1]:8080/metrics",
+              "ipv6 endpoint brackets");
+        Check(LaunchProbe.FindEndpoint(new[] { "--host", "127.0.0.1", "--port", "70000" }) is null,
+              "endpoint rejects invalid port");
     }
 
     private static void Check(bool condition, string name)

@@ -11,8 +11,8 @@ namespace LlmLauncher.Core;
 /// —— 主窗不该既管界面又内嵌 netstat 文本解析。</summary>
 public static class LaunchProbe
 {
-    /// <summary>从最终参数列表解析 --host/--port；找不到返回 null。</summary>
-    public static (string Host, int Port)? FindHostPort(IReadOnlyList<string> args)
+    /// <summary>从最终参数列表解析 --host/--port；找不到或端口越界返回 null。</summary>
+    public static EngineEndpoint? FindEndpoint(IReadOnlyList<string> args)
     {
         string? host = null;
         var port = 0;
@@ -27,7 +27,9 @@ public static class LaunchProbe
                      int.TryParse(args[i]["--port=".Length..], out var inlinePort))
                 port = inlinePort;
         }
-        return host != null && port > 0 ? (host, port) : null;
+        return !string.IsNullOrWhiteSpace(host) && port is >= 1 and <= 65535
+            ? new EngineEndpoint(host, port)
+            : null;
     }
 
     /// <summary>从最终参数列表解析 <c>--api-key</c>，供测速请求带 Authorization 头。
@@ -47,21 +49,6 @@ public static class LaunchProbe
         }
 
         return string.IsNullOrEmpty(key) ? null : key;
-    }
-
-    /// <summary>网页对话地址：5 个引擎的 WebUI 都挂在 <c>GET /</c>（llama.cpp 的 --webui 默认 enabled；
-    /// NInfer 的 --no-webui 不传即内嵌提供），所以一律 <c>http://host:port/</c>，无需额外 flag。
-    /// 只做地址拼装，不带 <c>--api-key</c> —— 实测 WebUI 不需要它（<c>GET /</c> 无 key 返回 200，
-    /// 而 <c>/v1/models</c> 无 key 返回 401），把 key 写进地址栏等于留在浏览器历史里，不做。</summary>
-    public static string WebUiUrl(string host, int port, string path = "/")
-    {
-        // 0.0.0.0 / :: 表示「监听全部网卡」，浏览器连不上这两个地址，换回环；
-        // 含冒号的 IPv6 字面量必须加方括号，否则端口会被解析成路径的一部分。
-        var h = host is "0.0.0.0" or "::" or "[::]" ? "127.0.0.1" : host;
-        if (h.Contains(':') && !h.StartsWith('[')) h = "[" + h + "]";
-        var p = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
-        if (!p.StartsWith("/", StringComparison.Ordinal)) p = "/" + p;
-        return $"http://{h}:{port}{p}";
     }
 
     /// <summary>端口能不能 bind —— 比「进程在不在」更早、更准的启动前信号。

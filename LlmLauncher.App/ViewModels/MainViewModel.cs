@@ -1103,7 +1103,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 ? "模型位于配置的模型目录根"
                 : selectedCard.Sub;
         SelectedModelContext = CurrentContextText();
-        EndpointValue = plan?.Endpoint is { } ep ? $"{ep.Host}:{ep.Port}" : "—";
+        EndpointValue = plan?.Endpoint is { } ep ? ep.Display : "—";
         ParamSourceText = _selEngine?.ModelIsConfigFile == true
             ? "模型配置"
             : _selParam?.HasFile == true ? Path.GetFileName(_selParam.SourceFile) : "引擎默认参数";
@@ -1183,12 +1183,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         var plan = BuildCurrentPlan();
         if (plan is null) return;
 
-        if (plan.Endpoint is { } endpoint && !LaunchProbe.IsPortFree(endpoint.Host, endpoint.Port))
+        if (plan.Endpoint is { } endpoint && !LaunchProbe.IsPortFree(endpoint.BindHost, endpoint.Port))
         {
-            var alt = LaunchProbe.FindFreePort(endpoint.Host, endpoint.Port);
+            var alt = LaunchProbe.FindFreePort(endpoint.BindHost, endpoint.Port);
             var occupier = LaunchProbe.OccupierOf(endpoint.Port);
             var who = string.IsNullOrEmpty(occupier) ? "未知进程" : occupier;
-            var msg = $"端口 {endpoint.Port} 已被 {who} 占用。" +
+            var msg = $"端口 {endpoint.Display} 已被 {who} 占用。" +
                       (alt is null ? string.Empty : $"\n建议使用替代端口 {alt}。");
             _ = owner;
             var useAlt = await _dialogs.ConfirmAsync("端口被占用", msg, "使用替代端口", "仍用原端口");
@@ -1292,7 +1292,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 if (_launch.CurrentRunId != runId || !_launch.IsRunning) return;
                 var endpoint = _launch.CurrentRun?.Plan?.Endpoint;
                 if (endpoint is null) return;
-                var readyHost = endpoint.Value.Host;
+                var readyHost = endpoint.Value.ConnectHost;
                 var readyPort = endpoint.Value.Port;
                 try
                 {
@@ -1404,9 +1404,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             : CurrentParamTier());
 
         PortText = plan?.Endpoint is { } ep
-            ? $"端口: {ep.Host}:{ep.Port}"
+            ? $"端口: {ep.Display}"
             : "端口: —";
-        EndpointValue = plan?.Endpoint is { } endpoint ? $"{endpoint.Host}:{endpoint.Port}" : "—";
+        EndpointValue = plan?.Endpoint is { } endpoint ? endpoint.Display : "—";
 
         var vramBudget = VramBudget();
         var vram = VramBudgetNote(vramBudget);
@@ -1755,8 +1755,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             SetStatus("该引擎未声明网页对话能力", true);
             return;
         }
-        var url = LaunchProbe.WebUiUrl(endpoint.Value.Host, endpoint.Value.Port,
-            plan.Capabilities.WebUiPath);
+        var url = endpoint.Value.WebUiUrl(plan.Capabilities.WebUiPath);
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });

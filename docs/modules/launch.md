@@ -47,6 +47,8 @@
 、`ApiKey` 与冻结的 `EngineCapabilities` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
 **真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
 计划同时保存 `ParameterTier` 与 `LaunchFingerprint`，供测速历史区分参数档/参数/环境/模型/二进制变化。
+`Endpoint` 是 `EngineEndpoint`：声明值用于 UI 显示，`BindHost` 用于端口预检，`ConnectHost` 用于 TCP/HTTP，
+`MetricsUri` / `ModelsUri` / `ChatCompletionsUri` 统一处理回环替换和 IPv6 方括号，API key 不进入该值对象。
 
 > **`DisplayCommand()` 式的自写重算必须避免**：另写一份命令行拼装会在**无同名 `.txt` 时把默认参数整个丢掉**，
 > 造成确认框与实际执行不一致。命令行只有 `LaunchPlan` 一份来源。
@@ -153,18 +155,15 @@
 Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标，而 L3 全面测跑半小时以上；
 `LogFile` 仍提供跨进程启动保留的磁盘副本。
 
-- **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss-fff.log`（`UTF8Encoding(false)`，无 BOM，`AutoFlush`）。
+- **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss-fff.log`（`UTF8Encoding(false)`，无 BOM，后台 worker `AutoFlush`）。
   时间戳带**毫秒**：秒级粒度下「停止后立刻重启」会撞进同一文件名，而 `StreamWriter` 是 `append: false`，
   直接把上一次的日志截掉。毫秒撞名对人工点击可忽略。
 - 首行写 `# {时间} · {引擎显示名}`。
 - **只保留最近 `KeepFiles = 10` 个** `engine-*.log`，按文件名排序（= 时间顺序）删最旧的。
-- 写入发生在**记录发布线程**（通常为引擎读线程）→ `LogFile` 内部加锁；**任何 IO 异常都吞掉** ——
-  日志副本失败绝不能让引擎启动或界面受影响。
-- 开文件失败 → `_w = null`、`Path = ""`，`Write` 变 no-op。
-
-`MainViewModel.cs:BindLogFile` 在开新文件前、同一把落盘锁内先解除旧 `RunId` 绑定，避免迟到行写进新文件。
-`Start` 返回后按实际新 `RunId` 从 Hub 回放已有记录并重新绑定；之后只接受同一 `RunId`、更大 `Seq`
-的记录。绑定完成后把路径写一行进会话日志（`[日志] 本次输出的磁盘副本：…`）。
+- `Begin` 只计算路径并建立 16384 行有界队列；目录、文件、轮转和写入全部在单个后台 worker。
+- Hub 的 `LineAdded` 在发布线程只做 RunId 过滤和 `TryAdd`；队列满丢最新行并计数，绝不回压 stdout。
+- 任何 IO 异常都吞掉，日志副本失败不影响引擎或 UI；关闭时完成队列并有界等待 worker drain。
+- `MainViewModel` 在启动前 `Begin`，`SessionChanged` 时绑定当前 `RunId`，因此 `[cmd]` 和引擎首行不会因 UI 定时器晚到而丢。
 
 ## 8. 排查清单
 
@@ -176,9 +175,10 @@ Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标�
 | 确认框命令与实际执行不一致 | 确认框和 `Start` 是否都消费同一个 `LaunchPlan`（别自写重算） |
 | 旧会话退出把新会话打成已停止 | `FinalizeExit` 是否同时校验 `RunId` 与 Process 实例 |
 | 启动失败但进程已起来 | `Start` 的竞态顺序（`RunId`/`_proc` 必须先于 `p.Start()` 和事件绑定） |
-| 新日志文件混入上一轮尾部 | 开文件前是否在同一落盘锁内解除旧 `RunId`，之后是否校验 `RunId + Seq` |
+| 新日志文件混入上一轮尾部 | `SessionChanged` 是否在首行前更新 sink 的 RunId，`LineAdded` 是否按 RunId 过滤 |
 | 高速日志下 UI 卡顿 | 是否仍逐行 `Dispatcher.UIThread.Post`；应从 Hub 游标批量读取，事件只置脏标记 |
 | 后开测速缺历史行 | 是否按 RunId 查询 Hub 的现存缓冲；不要从 `LogBox.Lines` 或主窗过滤结果回灌 |
 | 后开监控缺历史读数 | 是否读 `EngineOutputHub.Snapshot().Live`；不要新建窗体私有解析器 |
 
 > AI生成
+

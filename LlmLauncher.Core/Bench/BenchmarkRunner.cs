@@ -78,8 +78,7 @@ public sealed class BenchScenarioResult
 public sealed class BenchmarkRunner
 {
     private readonly BenchmarkService _svc;
-    private readonly string _host;
-    private readonly int _port;
+    private readonly EngineEndpoint _endpoint;
     private readonly string _model;
     private readonly string? _apiKey;                    // 启动参数里的 --api-key；空 = 不发 Authorization
     private readonly int _seed = Random.Shared.Next();   // 随机数语料的种子（本次运行内可复现）
@@ -91,9 +90,9 @@ public sealed class BenchmarkRunner
     public event Action<BenchScenarioResult>? ScenarioDone;
     public event Action<IReadOnlyList<BenchScenarioResult>>? AllDone;
 
-    public BenchmarkRunner(BenchmarkService svc, string host, int port, string model, string? apiKey = null)
+    public BenchmarkRunner(BenchmarkService svc, EngineEndpoint endpoint, string model, string? apiKey = null)
     {
-        _svc = svc; _host = host; _port = port; _model = model; _apiKey = apiKey;
+        _svc = svc; _endpoint = endpoint; _model = model; _apiKey = apiKey;
     }
 
     public void Stop() => _cts.Cancel();
@@ -352,8 +351,7 @@ public sealed class BenchmarkRunner
     private SingleBenchResult Request(Scenario sc, int outTokens, JsonArray? messages = null, bool useEngineLine = true) =>
         _svc.RunOnce(new BenchRequest
         {
-            Host = _host,
-            Port = _port,
+            Endpoint = _endpoint,
             Model = _model,
             ApiKey = _apiKey,
             Prompt = messages == null ? BuildPrompt(sc) : "",

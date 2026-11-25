@@ -72,16 +72,12 @@ public sealed class EngineMetrics : IDisposable
     private readonly MetricsSchema _schema;
     private Snapshot _snap = Snapshot.None;
 
-    public EngineMetrics(string host, int port, string? apiKey, MetricsSchema schema)
+    public EngineMetrics(EngineEndpoint endpoint, string? apiKey, MetricsSchema schema)
     {
         if (schema == MetricsSchema.None)
             throw new ArgumentOutOfRangeException(nameof(schema), "metrics schema is disabled");
         _schema = schema;
-        // 0.0.0.0 / :: 是「监听全部网卡」，本机连不上这两个地址，换回环；
-        // 含冒号的 IPv6 字面量必须加方括号，否则端口会被解析成路径的一部分（与 LaunchProbe.WebUiUrl 同规矩）。
-        var h = host is "0.0.0.0" or "::" or "[::]" ? "127.0.0.1" : host;
-        if (h.Contains(':') && !h.StartsWith('[')) h = "[" + h + "]";
-        _url = new Uri($"http://{h}:{port}/metrics");
+        _url = endpoint.MetricsUri;
         _apiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey;
 
         _thread = new Thread(Loop) { IsBackground = true, Name = "engine-metrics" };

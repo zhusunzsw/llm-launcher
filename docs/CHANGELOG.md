@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-25 — AO-06 EngineEndpoint
+
+- **端点**：新增 `EngineEndpoint`，统一声明显示、绑定 host、连接 host、IPv6 方括号、WebUI、`/metrics`、`/v1/models` 和 chat completions URI。
+- **迁移**：`LaunchPlan.Endpoint`、主窗端口预检/TCP 就绪、EngineMetrics、BenchmarkService/Runner、BenchViewModel 和网页对话全部使用同一值对象；API key 不进入 endpoint。
+- **验证**：selftest 增加通配地址、IPv6、WebUI 路径和非法端口断言；构建 0 警告 0 错误，`--selftest` 退出码 0。
+
 ## 2026-11-25 — AO-05 窗口与通知生命周期
 
 - **主视图**：Loaded/Unloaded 改为可重复挂接/解绑，Hide/Show 后自动滚动、下一条错误和响应式布局不会永久失效；配置诊断 Tooltip 改为可通知绑定属性。

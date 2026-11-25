@@ -522,7 +522,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             readyCts = new CancellationTokenSource();
             lock (_sessionGate) _readyCts = readyCts;
-            var probe = await WaitForServiceReadyAsync(endpoint.Host, endpoint.Port, _plan.ApiKey, readyCts.Token)
+            var probe = await WaitForServiceReadyAsync(endpoint, _plan.ApiKey, readyCts.Token)
                 .ConfigureAwait(true);
             if (probe is null)
             {
@@ -537,7 +537,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             }
 
             var model = string.IsNullOrWhiteSpace(_benchCfg.Model) ? probe.ModelId ?? "" : _benchCfg.Model;
-            runner = new BenchmarkRunner(_svc, endpoint.Host, endpoint.Port, model, _plan.ApiKey);
+            runner = new BenchmarkRunner(_svc, endpoint, model, _plan.ApiKey);
             runner.LogLine += OnRunnerLog;
             runner.ScenarioDone += OnScenarioDone;
             runner.AllDone += OnAllDone;
@@ -583,7 +583,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     }
 
     private async Task<BenchProbeResult?> WaitForServiceReadyAsync(
-        string host, int port, string? apiKey, CancellationToken token)
+        EngineEndpoint endpoint, string? apiKey, CancellationToken token)
     {
         for (var i = 0; i < ReadyWaitSeconds; i++)
         {
@@ -591,7 +591,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             BenchProbeResult probe;
             try
             {
-                probe = await _svc.ProbeReadyAsync(host, port, apiKey, token).ConfigureAwait(false);
+                probe = await _svc.ProbeReadyAsync(endpoint, apiKey, token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { return null; }
             if (probe.Ready) return probe;

@@ -109,7 +109,7 @@ public sealed class RecentChoice
 public sealed class ModelCard
 {
     public ModelCard(string key, string title, string sub, string format, string size, string tier,
-        string quant, string recommended, string tip)
+        string quant, string tip)
     {
         Key = key;
         Title = title;
@@ -118,7 +118,6 @@ public sealed class ModelCard
         Size = size;
         Tier = tier;
         Quant = quant;
-        Recommended = recommended;
         Tip = tip;
     }
 
@@ -129,7 +128,6 @@ public sealed class ModelCard
     public string Size { get; }
     public string Tier { get; }
     public string Quant { get; }
-    public string Recommended { get; }
     public string Tip { get; }
 }
 
@@ -1004,7 +1002,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (_selEngine is not null)
         {
             _models = _catalog?.ModelsFor(_selEngine.Name).ToList() ?? new List<Model>();
-            for (var i = 0; i < _models.Count; i++) Cards.Add(BuildCard(_models[i], i));
+            for (var i = 0; i < _models.Count; i++) Cards.Add(BuildCard(_models[i]));
             HasModels = _models.Count > 0;
             ModelCountText = $"{_models.Count} 个匹配项";
         }
@@ -1225,7 +1223,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         return $"{bytes / (1024d * 1024):0} MB";
     }
 
-    private ModelCard BuildCard(Model m, int index)
+    private ModelCard BuildCard(Model m)
     {
         var bytes = m.SizeBytes;
         var totalTiers = (m.HasParamFile ? 1 : 0) + m.Presets.Count;
@@ -1257,9 +1255,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
                 break;
             }
         }
-        var recommended = index == 0 ? "★ 推荐" : string.Empty;
         return new ModelCard(ConfigService.ModelKey(CatalogModelDir, m.Path),
-            title, sub, format, size, tier, quant, recommended,
+            title, sub, format, size, tier, quant,
             $"{title}\n{sub}\n{format} · {size} · {tier}");
     }
 

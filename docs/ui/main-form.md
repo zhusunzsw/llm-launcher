@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：dbf6f2a（本次入口与行距调整前基线，随提交复校）
+> 校对：d224e37（本次模型卡调整前基线，随提交复校）
 
 ## 0. 一句话
 
@@ -95,28 +95,18 @@
 排在启停之后、离状态行最近的一档，不与启动前的选择动作混在一起。
 **启动与停止互斥**（测速、网页对话：服务未运行或能力不足时灰字；**监控不依赖服务**，始终可点）。
 
-### 3.1 模型卡片条（`ModelCardStrip`）
+### 3.1 模型卡片（`RadioCards`）
 
-原来是一个 `ComboBox`：不点开只看得到名字。而「选哪个模型」是整屏风险最高的决定（选错 = 显存爆或跑不起来），
-格式 / 大小 / 有几个参数档恰恰是**点之前**就得看见的三件事。所以换成横向卡片条。
+模型选择使用 Arc `RadioCards`，以稳定模型相对键绑定 `SelectedValue`，保留单选、方向键、Home/End 与 UIA 语义。
 
 | 项 | 值 |
 |---|---|
-| 卡片尺寸 | `CardWidth=232` / `CardHeight=76`（DIP），间距 8；**全部 DIP，Avalonia 自动按屏幕 DPI 缩放** |
-| 缩放 | 不写 `Px()`（Avalonia 布局本就是 DIP）；不用 `AutoScaleMode.Dpi`；也不受 WinForms 分析器 `WFO1000` 约束 |
-| 卡上内容 | 标题 = **模型文件名**；副标题 = **相对模型目录的子目录**（根目录为空）；底行 = 格式徽章 + 大小 + 参数档摘要 |
-| 数据来源 | `Model.SizeBytes` / `Modified` / `ParamPath` / `Presets` 全部由 `CatalogSnapshot` 后台扫描定格；`BuildCard` 不再 `FileInfo` 或 `Directory.GetFiles` |
-| 档数文案 | 有默认 `.txt` 时计 1 档；两者都无写「引擎默认」；只有预设无默认写「N 个预设档」；`ModelIsConfigFile` 引擎写「配置内参数」 |
-| 为什么标题不用 `Model.Display` | 真实仓库里模型都在子目录（`models\Qwen3.8-27B\kvmem_ninfer\xxx.ninfer`）：用相对路径当标题既跟副标题重复，又会被卡片宽度从**右边**截断 —— 几张同目录模型的前缀一模一样，区分全在被截掉那段（实测三张卡只剩 `Qwen3.8-27B/kvmem_ninfer/…`）。文件名 + 子目录合起来仍然唯一，全路径在 ToolTip 里 |
-| 空态 | `EmptyText`：未选引擎写「还没选择引擎 —— 用上面「引擎」下拉挑一个」，选了引擎但一个模型都没有写「该引擎下没有 *.<格式> 模型 —— 放进模型目录后点右上角「重新扫描」」；此时整条 `Enabled = false` |
-| 空态统一口径 | **「为什么空 —— 怎么办」一句写全**，Arc `TextMuted` 一档色，与日志空态 `TextBlock`、参数井空态、监控瓷砖的小字行同一句读法。只写「为什么」（如旧的「先选择引擎」）或只写「怎么办」都算不合口径 |
-| 交互 | 点选 / `←``→`·`Home`·`End` / 横向滚轮 / 悬停 ToolTip（全路径 + 档数说明）；选中卡 = 绿边 + 左侧 3px 绿条。**焦点可见**（UI 评审 S2，WCAG 2.4.7）：整条参与 Tab 导航，焦点圈画在「当前卡」外侧（内侧会和边框/绿条糊在一起）；无选中时焦点落第一张，与 `→` 键从 -1 起跳的口径一致。自绘控件要给 UIA 暴露 `Name=「模型列表」` + `ControlType=List`，否则屏幕阅读器只能报「面板」 |
-
-**索引即模型索引**：卡片按 `_models` 同序生成，`SelectedIndex` 直接当 `_models` 下标用（`OnModelChanged` 只有这一条映射）。
-所以卡片列表一变（换引擎、重新扫描）就整批重给：`SetCards(cards)` 一律**全不选**（旧下标对新列表没有意义）；
-`RestoreSelection` 把「上次选的模型」换算成下标再给回去，与手工点一次卡走同一条路径。
-
-**`SelectedIndex` setter 同值短路**：`RefreshAll()` 会用同样的下标重给一遍卡片，不短路就会连带白读一次参数文件。
+| 布局 | `MinColumnWidth=240`、`Layout=Grid`，宽窗口自动增列；卡片 `Padding=9`，内容最小高度 `84 DIP` |
+| 卡上内容 | 标题 = 模型文件名；副标题 = 相对模型目录的子目录；底行 = 格式徽章 + 量化（可空）+ 大小 + 参数档摘要 |
+| 数据来源 | `Model.SizeBytes` / `ParamPath` / `Presets` 来自 `CatalogSnapshot`，卡片构建不额外访问磁盘 |
+| 推荐标记 | **不显示**。不再从第一张卡生成 `★ 推荐`，也不保留隐藏字段 |
+| 空态 | 未选引擎或没有匹配格式时显示「为什么空 —— 怎么办」，并禁用模型组 |
+| 交互 | 点选、方向键、Home/End；选中环由 Arc 绘制，ToolTip 显示完整模型路径与档位摘要 |
 
 ### 3.2 运行指标条（`MetricsBar`）
 

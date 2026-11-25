@@ -60,7 +60,7 @@
         <Style Selector="arc|RadioCard">
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
-            <Setter Property="Padding" Value="12" />
+            <Setter Property="Padding" Value="9" />
         </Style>
         <Style Selector="Border.metric-cell">
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
@@ -330,33 +330,21 @@
                             <arc:RadioCards ItemsSource="{Binding Cards}"
                                             SelectedValueBinding="{Binding Key}"
                                             SelectedValue="{Binding SelectedModelKey, Mode=TwoWay}"
-                                            MinColumnWidth="300"
+                                            MinColumnWidth="240"
                                             Layout="Grid"
                                             IsEnabled="{Binding CanSelectConfiguration}"
                                             AutomationProperties.Name="模型">
                                 <arc:RadioCards.ItemTemplate>
                                     <DataTemplate>
-                                        <StackPanel Spacing="6"
-                                                    MinHeight="126"
+                                        <StackPanel Spacing="4"
+                                                    MinHeight="84"
                                                     AutomationProperties.Name="{Binding Title}"
                                                     ToolTip.Tip="{Binding Tip}">
-                                            <Grid ColumnDefinitions="*,Auto">
-                                                <TextBlock Grid.Column="0"
-                                                           Text="{Binding Title}"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                                           TextTrimming="CharacterEllipsis" />
-                                                <Border Grid.Column="1"
-                                                        Padding="5,1"
-                                                        CornerRadius="3"
-                                                        Background="{arc:ArcDesignTokenResource WarningSubtle}"
-                                                        IsVisible="{Binding Recommended, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                                    <TextBlock Text="{Binding Recommended}"
-                                                               FontSize="9"
-                                                               Foreground="{arc:ArcDesignTokenResource Warning}" />
-                                                </Border>
-                                            </Grid>
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                                       TextTrimming="CharacterEllipsis" />
                                             <TextBlock Text="{Binding Sub}"
                                                        FontSize="10"
                                                        Foreground="{arc:ArcDesignTokenResource TextMuted}"

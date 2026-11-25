@@ -532,262 +532,38 @@ public sealed class BenchmarkRunner
             SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))[..6]);
     }
 
-    // ================= 历史 CSV（BOM，Excel 友好）=================
-
-    private const string HistoryHeader =
-        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源";
-    private const string LegacyHistoryHeader =
-        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
-    private const string Previous19HistoryHeader =
-        "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,启动指纹";
-
-    /// <summary>历史只保留最近 <paramref name="keepRuns"/> 次**测速运行**（同一时间戳 = 同一次运行，
-    /// 一次运行会写多行场景），顺手丢掉空行/脏行。每次落盘后都重写一遍（文件很小），
-    /// 这样存量脏行——老版本列错位修复留下的空行——也会被这次重写清掉。
-    /// 失败不让测速报错（历史是附带产物），但**必须把原因回传**：静默吞掉正是本函数
-    /// 一度因为调用点持有文件句柄而整段失效、却无人察觉的原因。</summary>
-    /// <returns>空串 = 成功；否则为失败原因。</returns>
-    internal static string TrimHistoryFile(string path, int keepRuns)
-    {
-        if (keepRuns <= 0 || !File.Exists(path)) return string.Empty;
-        try
-        {
-            var lines = File.ReadAllLines(path);
-            if (lines.Length == 0) return string.Empty;
-
-            var header = lines[0];
-            var data   = new List<(string Stamp, string Line)>();
-            var runs   = new List<string>();               // 出现顺序 = 写入顺序 = 时间顺序
-            foreach (var line in lines.Skip(1))
-            {
-                // 脏行（`,,,,,,` 与列错位残留 `,,,,,,,,,,,12,,,`）的真特征是**时间列为空**，
-                // 而不是「没有逗号」——它们逗号一个不少，用 Contains(',') 判会全部漏过。
-                var raw = StampOf(line);
-                if (raw.Length == 0) continue;
-                // 老行用当前区域性的 ToString() 写成 `2026/10/8 9:41`，新行固定写 `yyyy-MM-dd HH:mm:ss`。
-                // 同列两种写法会让 Excel 按时间排序时把它们分成两组（实测 103 行 vs 12 行），
-                // 而排序正是回归对比的第一步 —— 能解析的一律归一，解析不了的原样保留。
-                var stamp = NormalizeStamp(raw);
-                if (!runs.Contains(stamp)) runs.Add(stamp);
-                data.Add((stamp, line));
-            }
-
-            var orderedRuns = runs
-                .Select((stamp, index) => new
-                {
-                    Stamp = stamp,
-                    Index = index,
-                    At = ParseStamp(stamp),
-                })
-                .OrderBy(x => x.At ?? DateTime.MinValue)
-                .ThenBy(x => x.Index)
-                .Select(x => x.Stamp)
-                .ToList();
-            var kept = new HashSet<string>(orderedRuns.Skip(Math.Max(0, orderedRuns.Count - keepRuns)));
-
-            var outLines = new List<string>(data.Count + 1) { header };
-            foreach (var (stamp, line) in data)
-            {
-                if (!kept.Contains(stamp)) continue;
-                outLines.Add(stamp == StampOf(line) ? line : ReplaceFirstField(line, stamp));
-            }
-            File.WriteAllLines(path, outLines, new UTF8Encoding(true));
-            return string.Empty;
-        }
-        catch (Exception ex) { return ex.Message; }
-    }
-
-    /// <summary>把时间列归一到 <c>yyyy-MM-dd HH:mm:ss</c>；解析不了就原样返回（宁可留着也不猜）。</summary>
-    private static string NormalizeStamp(string raw)
-    {
-        // 用当前区域性能解析老格式，因为老行正是同一个 ToString() 的产物
-        if (DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.None, out var dt) ||
-            DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out dt))
-            return dt.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-        return raw;
-    }
-
-    private static DateTime? ParseStamp(string raw) =>
-        DateTime.TryParse(raw, CultureInfo.CurrentCulture, DateTimeStyles.None, out var local)
-            ? local
-            : DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out local)
-                ? local
-                : null;
-
-    /// <summary>换掉 CSV 行的时间列（第一个字段），其余原样保留 —— 不重排、不重算任何指标。</summary>
-    private static string ReplaceFirstField(string line, string stamp)
-    {
-        var end = line.IndexOf(',');
-        return "\"" + stamp + "\"" + line[end..];
-    }
-
-    private static string StampOf(string line)
-    {
-        var end = line.IndexOf(',');
-        return (end < 0 ? line : line[..end]).Trim('"').Trim();
-    }
-
     private bool AppendHistoryCsv(List<BenchScenarioResult> rows)
     {
-        // 取消行（Rounds=0、全指标 -1）没有可比的数，落进历史只会变成一排空壳污染回归对比：
-        // 取消路径现在会落盘，所以这道过滤是必需的（不是可选清理）。
-        var real = rows.Where(r => !r.Cancelled).ToList();
-        if (real.Count != rows.Count)
-            Log($"[历史] 跳过 {rows.Count - real.Count} 个未跑完（已取消）的场景行");
-        rows = real;
-        if (rows.Count == 0 || string.IsNullOrWhiteSpace(_opt.AppRoot)) return true;
-        try
-        {
-            var path = Path.Combine(_opt.AppRoot, "bench-history.csv");
-            var newFile = !File.Exists(path);
-            if (!newFile && !EnsureCurrentHistoryHeader(path))
-            {
-                Log("[历史] 表头无法识别，未追加本次结果：" + path);
-                return false;
-            }
-            // 写入器必须收进显式作用域：TrimHistoryFile 要重写同一个文件，句柄没释放就会被
-            // IOException（文件正由另一进程使用）挡下，再被它自己的 catch 吞掉——裁剪会静默失效。
-            using (var w = new StreamWriter(path, append: true, new UTF8Encoding(true)))
-            {
-                if (newFile)
-                    w.WriteLine(HistoryHeader);
-                // 出tok = 实际完成中位（旧文件此列是配置上限；上限在场景名「出1000」与未跑满备注里都有）。
-                // 题面tok / 语料种子 = 2026-10-08 补列：b36246a 起数据行漏写题面tok，整行相对表头左移一格
-                // （存量 24 行已脚本右移修复，题面列留空——该值当时就没落盘；种子让随机数语料可复现）。
-                // 一次运行 = 一个时间戳：**在循环外取一次**。原先每行各取一次 DateTime.Now，一次跑几分钟的运行
-                // 会跨越秒边界、被切成「两次运行」（实测存量文件就有 20:30:53 一行 + 20:30:54 五行），
-                // 而「同一时间戳 = 同一次运行」正是保留最近 N 次所依赖的分组口径。
-                var stamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-                foreach (var r in rows)
-                    w.WriteLine(string.Join(",",
-                        Csv(stamp),
-                        Csv(_opt.EngineDisplay), Csv(_opt.ModelDisplay), Csv(r.Name),
-                        Num(r.PromptTokens),
-                        Num(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens), Num(r.Concurrency), Num(r.Rounds),
-                        F(r.TtftMed), F(r.PrefillMed), F(r.DecodeMed), F(r.DecodeBest), F(r.DecodeP95),
-                        Csv(r.SpecAccepted), F(r.CachePct < 0 ? -1 : r.CachePct), Num(_seed),
-                        Csv(r.Failed ? "失败：" + r.Error : r.Notes),
-                        Csv(_opt.ParameterTier), Csv(_opt.HistoryFingerprint), Csv(r.Source)));
-
-                static string Csv(string s) => "\"" + s.Replace("\"", "\"\"") + "\"";
-                static string Num(double v) => v < 0 ? "" : v.ToString("0", CultureInfo.InvariantCulture);
-                static string F(double v) => v < 0 ? "" : v.ToString("F1", CultureInfo.InvariantCulture);
-            }
-            Log($"历史已追加到 {path}");
-
-            // 落盘后裁到最近 N 次运行，避免历史无限增长（N 见 config.json「测速」节点 HistoryRuns）。
-            // 放在 using 之外：此刻写入器已释放，重写同一文件才不会撞锁。
-            if (_opt.HistoryRuns > 0)
-            {
-                var err = TrimHistoryFile(path, _opt.HistoryRuns);
-                if (err.Length > 0) Log("[历史] 裁剪失败：" + err);
-            }
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Log("历史 CSV 写入失败：" + ex.Message);
-            return false;
-        }
+        if (string.IsNullOrWhiteSpace(_opt.AppRoot)) return true;
+        var path = Path.Combine(_opt.AppRoot, "bench-history.csv");
+        return BenchHistoryStore.Append(path, _opt, rows, _seed, Log);
     }
 
     private void Log(string line) => LogLine?.Invoke(line);
 
-    internal static bool EnsureCurrentHistoryHeader(string path)
-    {
-        try
-        {
-            var lines = File.ReadAllLines(path);
-            if (lines.Length == 0 || lines.All(x => string.IsNullOrWhiteSpace(x)))
-            {
-                File.WriteAllLines(path, new[] { HistoryHeader }, new UTF8Encoding(true));
-                return true;
-            }
-            if (lines[0] == HistoryHeader) return true;
-            if (lines[0] != LegacyHistoryHeader && lines[0] != Previous19HistoryHeader) return false;
-            lines[0] = HistoryHeader;
-            File.WriteAllLines(path, lines, new UTF8Encoding(true));
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     internal static void RunSelfTest()
     {
-        var root = Path.Combine(Path.GetTempPath(), "llm-history-selftest-" + Guid.NewGuid().ToString("N"));
-        try
+        BenchHistoryStore.RunSelfTest();
+        var options = new BenchOptions
         {
-            Directory.CreateDirectory(root);
-        }
-        catch
+            Level = BenchLevel.Standard,
+            Rounds = 3,
+            ReasoningEffort = "none",
+            MaxTokens = 1000,
+        };
+        options.Corpora.Add(BenchCorpus.Counting);
+        var fingerprint = RunFingerprint("launch", options);
+        Check(fingerprint.Length == 12, "run fingerprint length");
+        var changed = new BenchOptions
         {
-            root = Path.Combine(AppContext.BaseDirectory,
-                                "llm-history-selftest-" + Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(root);
-        }
-        try
-        {
-            var path = Path.Combine(root, "bench-history.csv");
-            const string oldHeader =
-                "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注";
-            const string row = "\"2026-01-01 00:00:00\",\"engine\",\"model\",\"scene\",1,2,1,1,3,4,5,6,7,\"\",0,8,\"ok\"";
-            File.WriteAllLines(path, new[] { oldHeader, row }, new UTF8Encoding(true));
-            Check(EnsureCurrentHistoryHeader(path), "legacy header migrated");
-            var lines = File.ReadAllLines(path);
-            Check(lines.Length == 2 && lines[0].EndsWith(",参数档,运行指纹,读数来源", StringComparison.Ordinal) &&
-                  lines[1] == row, "legacy data preserved");
-            Check(TrimHistoryFile(path, 10).Length == 0, "trim accepts mixed-width legacy rows");
-
-            var previous = Path.Combine(root, "previous.csv");
-            File.WriteAllLines(previous,
-                new[]
-                {
-                    "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,启动指纹",
-                    row,
-                }, new UTF8Encoding(true));
-            Check(EnsureCurrentHistoryHeader(previous) &&
-                  File.ReadAllLines(previous)[0] ==
-                  "时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源",
-                  "previous 19-column header migrated");
-
-            var empty = Path.Combine(root, "empty.csv");
-            File.WriteAllText(empty, string.Empty);
-            Check(EnsureCurrentHistoryHeader(empty) &&
-                  File.ReadAllText(empty).StartsWith("时间,引擎,", StringComparison.Ordinal),
-                  "empty CSV gets current header");
-
-            var unknown = Path.Combine(root, "unknown.csv");
-            File.WriteAllLines(unknown, new[] { "时间,引擎,未知列", row });
-            Check(!EnsureCurrentHistoryHeader(unknown), "unknown header is not rewritten");
-
-            var options = new BenchOptions
-            {
-                Level = BenchLevel.Standard,
-                Rounds = 3,
-                ReasoningEffort = "none",
-                MaxTokens = 1000,
-            };
-            options.Corpora.Add(BenchCorpus.Counting);
-            var fingerprint = RunFingerprint("launch", options);
-            Check(fingerprint.Length == 12, "run fingerprint length");
-            var changed = new BenchOptions
-            {
-                Level = BenchLevel.Standard,
-                Rounds = 4,
-                ReasoningEffort = "none",
-                MaxTokens = 1000,
-            };
-            changed.Corpora.Add(BenchCorpus.Counting);
-            Check(RunFingerprint("launch", changed) != fingerprint,
-                  "run matrix changes history fingerprint");
-        }
-        finally
-        {
-            try { Directory.Delete(root, recursive: true); } catch { }
-        }
+            Level = BenchLevel.Standard,
+            Rounds = 4,
+            ReasoningEffort = "none",
+            MaxTokens = 1000,
+        };
+        changed.Corpora.Add(BenchCorpus.Counting);
+        Check(RunFingerprint("launch", changed) != fingerprint,
+              "run matrix changes history fingerprint");
     }
 
     private static void Check(bool condition, string name)

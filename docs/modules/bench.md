@@ -201,12 +201,12 @@ public static class CorpusGen
 
 跑完把汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好）。
 
-**表头（20 列，常量 `BenchmarkRunner.HistoryHeader`）**：
+**表头（20 列，常量 `BenchHistoryStore.HistoryHeader`）**：
 ```
 时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源
 ```
 
-> **列号就是接口**：测速窗的「历史趋势」视图（`BenchViewModel.LoadTrend`）按**固定列号**读这份 CSV
+> **CSV schema 只在 `BenchHistoryStore`**：测速窗的「历史趋势」通过 `BenchHistoryStore.ReadTrend` 读取
 > （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位、第 18 列运行指纹、第 19 列读数来源）——
 > 写侧与读侧改列必须同步，表头串与读侧都只认位置不认列名。
 
@@ -225,15 +225,15 @@ public static class CorpusGen
 
 **一次运行的身份用毫秒时间戳**，裁剪按时间列排序而不是文件出现顺序，避免 Excel 重排后误删新批次。
 
-**落盘后按 `测速.historyRuns`（默认 10）裁剪**（`TrimHistoryFile`）：同一时间戳 = 同一次运行，取末 N 组。
+**落盘后按 `测速.historyRuns`（默认 10）裁剪**（`BenchHistoryStore.Trim`）：同一时间戳 = 同一次运行，取末 N 组。
 每次落盘后重写整个文件（文件很小），顺带：
 - 归一化老行时间列（`2026/10/8 9:41` → `2026-10-08 09:41:00`）—— 同列两种写法会让 Excel 排序把它们分成两组；
 - 丢弃脏行/残行 —— **真特征是「时间列为空」**，不是「没有逗号」（列错位残留行逗号一个不少）。
 
 > **裁剪必须在写入器释放之后调用**：`AppendHistoryCsv` 里若把写入器留在方法作用域内又同域调
-> `TrimHistoryFile`，后者 `File.WriteAllLines` 同一路径撞上未释放的句柄会抛 `IOException` 并被自身
+> `BenchHistoryStore.Trim`，后者 `File.WriteAllLines` 同一路径撞上未释放的句柄会抛 `IOException` 并被自身
 > `catch { }` 吞掉 —— 裁剪、归一化、丢脏行**三项一起静默失效**，文件无上限增长。故写入器用
-> `using (…) { … }` 块包住，裁剪移到块外；`TrimHistoryFile` 返回失败原因（空串 = 成功），
+> `using (…) { … }` 块包住，裁剪移到块外；`BenchHistoryStore.Trim` 返回失败原因（空串 = 成功），
 > 调用点把非空原因记进日志，不再无声。
 
 写入侧一次运行只调一次 `DateTime.Now`（逐行取会跨秒被切成两次运行）。

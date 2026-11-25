@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-25 — AO-06 BenchHistoryStore
+
+- **CSV 单源**：新增 `BenchHistoryStore`，统一 20 列表头、17/19 列表头原位迁移、UTF-8 BOM、追加、裁剪、引号感知拆分和趋势筛选。
+- **调用方收敛**：`BenchmarkRunner` 不再持有 CSV schema/读写实现；`BenchViewModel` 不再硬编码列号或维护 `SplitCsv`。
+- **验证**：selftest 覆盖旧 17 列表头迁移且旧行原样保留、未知表头拒绝、20 列趋势过滤和引号 CSV；构建 0 警告 0 错误，`--selftest` 退出码 0。
+
 ## 2026-11-25 — AO-06 EngineEndpoint
 
 - **端点**：新增 `EngineEndpoint`，统一声明显示、绑定 host、连接 host、IPv6 方括号、WebUI、`/metrics`、`/v1/models` 和 chat completions URI。

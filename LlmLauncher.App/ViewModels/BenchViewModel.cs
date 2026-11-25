@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -829,55 +828,11 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
 
-    /// <summary>表头迁移/裁剪都交给 Core（internal + InternalsVisibleTo），App 不重写一份。</summary>
-    private static bool EnsureCurrentHistoryHeader(string path)
-        => File.Exists(path) && BenchmarkRunner.EnsureCurrentHistoryHeader(path);
-
     private List<(DateTime At, double TokS)> LoadTrend(string scenario, string fingerprint, string source)
-    {
-        var byStamp = new Dictionary<string, (DateTime At, double TokS)>();
-        var path = HistoryPath;
-        if (!File.Exists(path)) return new();
-        EnsureCurrentHistoryHeader(path);
-        foreach (var line in File.ReadAllLines(path))
-        {
-            if (line.Length == 0) continue;
-            var c = SplitCsv(line);
-            if (c.Count < 20) continue;
-            if (!DateTime.TryParseExact(c[0], "yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture,
-                    DateTimeStyles.None, out var at)) continue;
-            if (c[1] != _plan.EngineDisplay || c[2] != _plan.ModelDisplay || c[3] != scenario) continue;
-            if (c[18] != fingerprint || c[19] != source) continue;
-            if (!double.TryParse(c[10], NumberStyles.Float, CultureInfo.InvariantCulture, out var v) || v <= 0) continue;
-            byStamp[c[0]] = (at, v);
-        }
-        return byStamp.Values.OrderBy(p => p.At).ToList();
-    }
-
-    private static List<string> SplitCsv(string line)
-    {
-        var cells = new List<string>();
-        var sb = new StringBuilder();
-        var quoted = false;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var ch = line[i];
-            if (quoted)
-            {
-                if (ch == '"')
-                {
-                    if (i + 1 < line.Length && line[i + 1] == '"') { sb.Append('"'); i++; }
-                    else quoted = false;
-                }
-                else sb.Append(ch);
-            }
-            else if (ch == '"') quoted = true;
-            else if (ch == ',') { cells.Add(sb.ToString()); sb.Clear(); }
-            else sb.Append(ch);
-        }
-        cells.Add(sb.ToString());
-        return cells;
-    }
+        => BenchHistoryStore.ReadTrend(HistoryPath, _plan.EngineDisplay, _plan.ModelDisplay,
+                scenario, fingerprint, source)
+            .Select(p => (p.At, p.DecodeMedian))
+            .ToList();
 
     private async Task OpenHistoryAsync()
     {

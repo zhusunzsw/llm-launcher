@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-25 — AO-07 监控分配与托盘驻留
+
+- **画刷复用**：新增 `SemanticBrushes`，主窗和测速日志不再逐行创建 `SolidColorBrush`；`MetricBar` 缓存按颜色生成的实色/淡化画刷和 Pen。
+- **监控分配**：60 点历史序列去掉中间 `raw` 数组，只保留最终绑定数组。
+- **托盘**：主窗隐藏或最小化时暂停日志与指标 UI 定时器；重新显示时置日志 dirty、刷新指标并从 Hub 回放，不销毁视觉树。
+- **验证**：构建 0 警告 0 错误，`--selftest` 退出码 0；隔离副本关窗最小化后隐藏 CPU 3 秒约 15.6ms，第二实例唤醒成功且启动按钮可继续操作。
+
 ## 2026-11-25 — AO-06 CatalogDirectoryWalker
 
 - **遍历单源**：新增 `CatalogDirectoryWalker`，Engine/Model 共用栈式 DFS、取消、子目录属性读取、重解析点跳过和结构化 issue。

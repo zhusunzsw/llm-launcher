@@ -43,10 +43,10 @@ public sealed class BenchRow
     public string Source { get; }
     public string HistoryFingerprint { get; }
 
-    private static readonly IBrush NormalBrush = new SolidColorBrush(Color.FromRgb(154, 164, 178));
-    private static readonly IBrush WarnBrush = new SolidColorBrush(Color.FromRgb(210, 153, 34));
-    private static readonly IBrush ErrorBrush = new SolidColorBrush(Color.FromRgb(248, 81, 73));
-    private static readonly IBrush DimBrush = new SolidColorBrush(Color.FromRgb(107, 118, 134));
+    private static readonly IBrush NormalBrush = SemanticBrushes.FromRgb(LogClassify.Info);
+    private static readonly IBrush WarnBrush = SemanticBrushes.FromRgb(LogClassify.Warn);
+    private static readonly IBrush ErrorBrush = SemanticBrushes.FromRgb(LogClassify.Err);
+    private static readonly IBrush DimBrush = SemanticBrushes.FromRgb(new LogRgb(107, 118, 134));
 
     private BenchRow(BenchScenarioResult r)
     {
@@ -144,10 +144,10 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public const string CurveTitlePrefix = "decode 逐段速度 — ";
     public const string CurveTitleSuffix = "（每 50 token 一段，能看出换页塌陷/收尾掉速）";
 
-    private static readonly IBrush StatusNormal = new SolidColorBrush(Color.FromRgb(154, 164, 178));
-    private static readonly IBrush StatusWarnBrush = new SolidColorBrush(Color.FromRgb(210, 153, 34));
-    private static readonly IBrush StatusError = new SolidColorBrush(Color.FromRgb(248, 81, 73));
-    private static readonly IBrush StatusOk = new SolidColorBrush(Color.FromRgb(63, 185, 80));
+    private static readonly IBrush StatusNormal = SemanticBrushes.FromRgb(LogClassify.Info);
+    private static readonly IBrush StatusWarnBrush = SemanticBrushes.FromRgb(LogClassify.Warn);
+    private static readonly IBrush StatusError = SemanticBrushes.FromRgb(LogClassify.Err);
+    private static readonly IBrush StatusOk = SemanticBrushes.FromRgb(LogClassify.Ok);
 
     public BenchViewModel(
         ConfigService cfg,
@@ -865,9 +865,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     private void AppendLog(string line)
     {
-        var rgb = LogClassify.Classify(line);
-        Logs.Add(new BenchLogEntry(line,
-            new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B))));
+        Logs.Add(new BenchLogEntry(line, SemanticBrushes.Log(LogClassify.ClassifyLevel(line))));
         _logLineCount++;
         if (_logLineCount >= MaxLogLines)
         {

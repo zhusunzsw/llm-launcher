@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -14,6 +15,7 @@ namespace LlmLauncher.Controls;
 public sealed class MetricBar : Control
 {
     private static readonly IBrush TrackBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x2a, 0x35));
+    private static readonly Dictionary<Color, BrushSet> BrushCache = new();
 
     public static readonly StyledProperty<double?> FractionProperty =
         AvaloniaProperty.Register<MetricBar, double?>(nameof(Fraction));
@@ -73,13 +75,13 @@ public sealed class MetricBar : Control
             var fw = Math.Clamp(f, 0.0, 1.0) * w;
             if (fw > 0)
                 context.FillRectangle(
-                    new SolidColorBrush(Series is null ? Fill : Color.FromArgb(70, Fill.R, Fill.G, Fill.B)),
+                    Series is null ? GetBrushSet(Fill).Solid : GetBrushSet(Fill).Dimmed,
                     new Rect(0, 0, fw, h));
         }
 
         if (Series is not { Length: >= 2 } s) return;
 
-        var pen = new Pen(new SolidColorBrush(Fill), 1.4);
+        var pen = GetBrushSet(Fill).Pen;
         Point? prev = null;
         var last = s.Length - 1;
         var span = Math.Max(1.0, w - 1.0);
@@ -96,4 +98,17 @@ public sealed class MetricBar : Control
             prev = pt;
         }
     }
+
+    private static BrushSet GetBrushSet(Color color)
+    {
+        if (BrushCache.TryGetValue(color, out var set)) return set;
+        set = new BrushSet(
+            new SolidColorBrush(color),
+            new SolidColorBrush(Color.FromArgb(70, color.R, color.G, color.B)),
+            new Pen(new SolidColorBrush(color), 1.4));
+        BrushCache[color] = set;
+        return set;
+    }
+
+    private sealed record BrushSet(IBrush Solid, IBrush Dimmed, Pen Pen);
 }

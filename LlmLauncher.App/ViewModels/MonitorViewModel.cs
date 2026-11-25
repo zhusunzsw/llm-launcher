@@ -705,14 +705,12 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         {
             if (_count < 2) return null;
 
-            var raw = new double?[_count];
             var start = (_next - _count + _buf.Length) % _buf.Length;
             var valid = 0;
             var peak = 0.0;
             for (var i = 0; i < _count; i++)
             {
                 var v = _buf[(start + i) % _buf.Length];
-                raw[i] = v;
                 if (v is { } d)
                 {
                     valid++;
@@ -724,7 +722,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             var scale = max is { } m && m > 0 ? m : peak > 0 ? peak : 1.0;
             var result = new double?[_count];
             for (var i = 0; i < _count; i++)
-                result[i] = raw[i] is { } d2 ? d2 / scale : null;
+            {
+                var value = _buf[(start + i) % _buf.Length];
+                result[i] = value is { } d ? d / scale : null;
+            }
             return result;
         }
     }

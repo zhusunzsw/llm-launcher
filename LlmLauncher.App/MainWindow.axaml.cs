@@ -45,8 +45,20 @@ public partial class MainWindow : ArcWindow
 
     private void OnWindowPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
+        if (e.Property == IsVisibleProperty)
+        {
+            _vm.SetWindowVisible(IsVisible && WindowState != WindowState.Minimized);
+            return;
+        }
         if (e.Property == WindowStateProperty && WindowState == WindowState.Normal)
+        {
             _lastNormalRect = WindowGeometry.Capture(this);
+            _vm.SetWindowVisible(IsVisible);
+        }
+        else if (e.Property == WindowStateProperty && WindowState == WindowState.Minimized)
+        {
+            _vm.SetWindowVisible(false);
+        }
     }
 
     private async void OnClosing(object? sender, WindowClosingEventArgs e)

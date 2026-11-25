@@ -827,6 +827,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     internal void MarkClosing() => _closing = true;
 
+    internal void SetWindowVisible(bool visible)
+    {
+        if (_disposed || _closing) return;
+        if (!visible)
+        {
+            _logTimer.Stop();
+            _metricsTimer.Stop();
+            return;
+        }
+
+        if (!_logTimer.IsEnabled) _logTimer.Start();
+        if (!_metricsTimer.IsEnabled) _metricsTimer.Start();
+        Interlocked.Exchange(ref _logPending, 1);
+        UpdateRunState();
+        UpdateMetrics();
+    }
+
     // ---------- 扫描 / 选择 ----------
 
     private async void RefreshAll()
@@ -1598,9 +1615,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private void AppendVisible(EngineLogEntry entry)
     {
-        var rgb = LogClassify.ColorFor(entry.Level);
-        LogLines.Add(new LogLineVm(entry.Text,
-            new SolidColorBrush(Color.FromRgb(rgb.R, rgb.G, rgb.B)), entry.Level));
+        LogLines.Add(new LogLineVm(entry.Text, SemanticBrushes.Log(entry.Level), entry.Level));
     }
 
     private void RebuildLogFromHistory()

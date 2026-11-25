@@ -51,6 +51,8 @@ public sealed class BenchRow
     public IReadOnlyList<(double AtTok, double TokS)> Curve { get; }
     public string Source { get; }
     public string HistoryFingerprint { get; }
+    /// <summary>本行在 CSV 里的时间戳（BO-05 跨行对比要靠它找上一次运行）。</summary>
+    public string Stamp { get; }
 
     private static readonly IBrush NormalBrush = SemanticBrushes.FromRgb(LogClassify.Info);
     private static readonly IBrush WarnBrush = SemanticBrushes.FromRgb(LogClassify.Warn);
@@ -86,6 +88,7 @@ public sealed class BenchRow
         Curve = r.Curve;
         Source = r.Source;
         HistoryFingerprint = r.HistoryFingerprint;
+        Stamp = r.Stamp;
     }
 
     public static BenchRow FromResult(BenchScenarioResult r) => new(r);
@@ -134,6 +137,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private readonly long _runId;
     private readonly LaunchPlan _plan;
     private readonly BenchmarkService _svc;
+    private readonly Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? _sensorProbe;
     private readonly object _sessionGate = new();
     private Visual? _dialogOwner;
 
@@ -174,7 +178,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         INotificationService notifications,
         IDialogService dialogs,
         long runId,
-        LaunchPlan plan)
+        LaunchPlan plan,
+        Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? sensorProbe = null)
     {
         _cfg = cfg;
         _launch = launch;
@@ -184,6 +189,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         _appRoot = cfg.AppRoot;
         _runId = runId;
         _plan = plan;
+        _sensorProbe = sensorProbe;   // 长稳场景的温/功耗探针；监控窗没开就为 null（结果里注明未采）
         _svc = new BenchmarkService(launch.Output, runId);
 
         RoundsText = Math.Clamp(_benchCfg.Rounds, 1, 10).ToString(CultureInfo.InvariantCulture);
@@ -297,6 +303,10 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public bool UseReuse { get => _useReuse; set => SetProperty(ref _useReuse, value); }
     private bool _usePaging;
     public bool UsePaging { get => _usePaging; set => SetProperty(ref _usePaging, value); }
+    private bool _useLongRun;
+    public bool UseLongRun { get => _useLongRun; set => SetProperty(ref _useLongRun, value); }
+    private string _longRunMinutesText = "5";
+    public string LongRunMinutesText { get => _longRunMinutesText; set => SetProperty(ref _longRunMinutesText, value); }
 
     private string _roundsText = "3";
     public string RoundsText { get => _roundsText; set => SetProperty(ref _roundsText, value); }
@@ -406,6 +416,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         if (!std)
         {
             UseCustom = false;
+            UseLongRun = false;   // 长稳只挂标准测/全面测
             Use128 = Use4K = Use16K = Use64K = false;
         }
         if (!CanEditFull)
@@ -435,6 +446,9 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             ReuseTest = UseReuse,
             PagingTest = UsePaging,
             ColdRun = _coldPending,
+            LongRun = UseLongRun,
+            LongRunMinutes = ParseInt(LongRunMinutesText, 5, 1, 30),
+            SensorProbe = _sensorProbe,
         };
 
         var snap = _launch.Output.Snapshot();
@@ -771,11 +785,27 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         SelectedRowDetails = $"完整指标 · 首字 {row.TtftMed} ms · prefill {row.PrefillMed} tok/s" +
                              $" · decode 中位 {row.DecodeMed} / 最优 {row.DecodeBest} / P95 {row.DecodeP95} / 均值±σ {row.DecodeMean}±{row.DecodeStd} tok/s" +
                              $" · ITL {row.ItlP50}/{row.ItlP95} ms · TPOT {row.Tpot} ms · E2E {row.E2e} ms" +
-                             $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct} · {row.ColdStart} · {row.MatrixSnapshot}";
+                             $" · 投机接受 {row.SpecAccepted} · cache {row.CachePct} · {row.ColdStart} · {row.MatrixSnapshot}"
+                             + DescribeComparison(row);
         _trendRaw = null;
         IsTrend = false;
         TrendButtonTextChanged();
         BuildCurve(row);
+    }
+
+    /// <summary>BO-05 最小版：本行与历史里同场景的上一次运行逐字段对比（矩阵快照列）；
+    /// 指纹不同就显式写「不可直接比」，不静默并排。</summary>
+    private string DescribeComparison(BenchRow row)
+    {
+        if (string.IsNullOrEmpty(row.Stamp)) return "";
+        var prev = BenchHistoryStore.PreviousRun(HistoryPath, _plan.EngineDisplay, _plan.ModelDisplay,
+            row.Scene, row.Stamp);
+        if (prev is not { } p) return "\n对比：历史里没有同场景的上一次运行";
+        var head = "对比上次 " + (p.Stamp.Length >= 16 ? p.Stamp[..16] : p.Stamp);
+        if (p.Fingerprint != row.HistoryFingerprint) head += "：⚠ 运行指纹不同，不可直接比";
+        if (p.Snapshot.Length == 0) return "\n" + head + " · 上次行是旧版本，没有矩阵快照";
+        var diffs = BenchHistoryStore.DiffMatrixSnapshot(p.Snapshot, row.MatrixSnapshot);
+        return "\n" + head + " · " + (diffs.Count == 0 ? "参数一致（同一矩阵）" : string.Join("；", diffs));
     }
 
     private void BuildCurve(BenchRow row)

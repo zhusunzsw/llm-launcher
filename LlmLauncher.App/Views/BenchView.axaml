@@ -239,6 +239,24 @@
                             </WrapPanel>
                         </StackPanel>
                         <StackPanel Width="220" Margin="0,0,18,8">
+                            <TextBlock Text="长稳（opt-in）" Classes="field-label" />
+                            <WrapPanel Orientation="Horizontal">
+                                <arc:Checkbox Content="跑一段长稳"
+                                              IsChecked="{Binding UseLongRun}"
+                                              IsEnabled="{Binding CanEditStd}"
+                                              Margin="0,0,10,4"
+                                              ToolTip.Tip="固定短请求循环测热衰减；不进默认三档，会额外跑很久" />
+                                <TextBox Classes="number"
+                                         Width="46"
+                                         Text="{Binding LongRunMinutesText}"
+                                         IsEnabled="{Binding CanEditStd}" />
+                                <TextBlock Text="分钟"
+                                           Classes="hint"
+                                           VerticalAlignment="Center"
+                                           Margin="6,0,0,0" />
+                            </WrapPanel>
+                        </StackPanel>
+                        <StackPanel Width="220" Margin="0,0,18,8">
                             <TextBlock Text="自定义语料" Classes="field-label" />
                             <arc:Checkbox Content="使用配置中的 prompt"
                                           IsChecked="{Binding UseCustom}"

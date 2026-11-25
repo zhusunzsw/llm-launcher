@@ -96,6 +96,17 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     private sealed record EngineTarget(long RunId, EngineEndpoint Endpoint, string? ApiKey, MetricsSchema Schema);
 
+    /// <summary>给测速窗长稳场景用的温/功耗快照（只读最近一帧；采样线程与 Computer 归 SystemSampler 独占）。</summary>
+    public (double? CpuTempC, double? GpuTempC, double? GpuPowerW)? SensorSnapshot()
+    {
+        try
+        {
+            var s = _sampler.Read();
+            return (s.CpuTempC, s.GpuTempC, s.GpuPowerW);
+        }
+        catch { return null; }
+    }
+
     internal MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notifications)
     {
         _launch = launch;

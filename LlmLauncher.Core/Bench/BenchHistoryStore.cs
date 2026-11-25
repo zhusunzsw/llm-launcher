@@ -71,6 +71,7 @@ internal static class BenchHistoryStore
                 if (newFile) writer.WriteLine(HistoryHeader);
                 foreach (var row in real)
                 {
+                    row.Stamp = stamp;
                     writer.WriteLine(string.Join(",",
                         Csv(stamp),
                         Csv(options.EngineDisplay), Csv(options.ModelDisplay), Csv(row.Name),
@@ -211,6 +212,56 @@ internal static class BenchHistoryStore
         return cells;
     }
 
+    /// <summary>BO-05：同一场景、早于 <paramref name="beforeStamp"/> 的最近一次运行。
+    /// 旧 20 列行没有矩阵快照列 → Snapshot 为空串，调用方要自己给「上次行没有快照」的说法。</summary>
+    internal static (string Stamp, string Fingerprint, string Snapshot)? PreviousRun(
+        string path, string engine, string model, string scenario, string beforeStamp)
+    {
+        if (!File.Exists(path) || !EnsureHeader(path)) return null;
+        string bestStamp = "";
+        (string Stamp, string Fingerprint, string Snapshot)? best = null;
+        foreach (var line in File.ReadLines(path).Skip(1))
+        {
+            var cells = SplitCsv(line);
+            if (cells.Count < 20) continue;
+            if (cells[1] != engine || cells[2] != model || cells[3] != scenario) continue;
+            if (string.CompareOrdinal(cells[0], beforeStamp) >= 0) continue;
+            if (string.CompareOrdinal(cells[0], bestStamp) <= 0) continue;
+            bestStamp = cells[0];
+            best = (cells[0], cells[18], cells.Count >= 28 ? cells[^1] : "");   // 矩阵快照永远是最后一列
+        }
+        return best;
+    }
+
+    /// <summary>BO-05：逐字段比较矩阵快照（"级=Fast,出=512"），只列不同项：「键 旧 → 新」，
+    /// 一方没有的键标「新增/消失」。比较对象是 BO-00 就随行落盘的矩阵快照列。</summary>
+    internal static IReadOnlyList<string> DiffMatrixSnapshot(string previous, string current)
+    {
+        static Dictionary<string, string> Parse(string s)
+        {
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var part in s.Split(',', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var at = part.IndexOf('=');
+                if (at <= 0) continue;
+                map[part[..at].Trim()] = part[(at + 1)..].Trim();
+            }
+            return map;
+        }
+        var a = Parse(previous);
+        var b = Parse(current);
+        var diffs = new List<string>();
+        foreach (var (key, oldValue) in a)
+        {
+            if (!b.TryGetValue(key, out var newValue)) { diffs.Add($"{key} 消失（{oldValue}）"); continue; }
+            if (!string.Equals(oldValue, newValue, StringComparison.Ordinal))
+                diffs.Add($"{key} {oldValue} → {newValue}");
+        }
+        foreach (var (key, newValue) in b)
+            if (!a.ContainsKey(key)) diffs.Add($"{key} 新增（{newValue}）");
+        return diffs;
+    }
+
     internal static void RunSelfTest()
     {
         var root = Path.Combine(Path.GetTempPath(), "llm-history-selftest-" + Guid.NewGuid().ToString("N"));
@@ -267,6 +318,22 @@ internal static class BenchHistoryStore
             }, new UTF8Encoding(true));
             Check(ReadTrend(cold, "e", "m", "s", "fp", "src").Count == 1, "trend excludes cold rows");
             Check(ReadTrend(cold, "e", "m", "s", "fp", "src", excludeCold: false).Count == 2, "trend can include cold rows");
+
+            Check(DiffMatrixSnapshot("级=Fast,出=512,语料=数数字", "级=Standard,出=256,语料=数数字")
+                    .SequenceEqual(new[] { "级 Fast → Standard", "出 512 → 256" }), "matrix diff fields");
+            Check(DiffMatrixSnapshot("", "").Count == 0, "matrix diff empty");
+
+            var prev = Path.Combine(root, "prev.csv");
+            File.WriteAllLines(prev, new[]
+            {
+                HistoryHeader,
+                "\"2026-01-05 00:00:00.000\",\"e\",\"m\",\"s\",1,2,1,1,3,4,5,6,7,\"\",0,8,\"ok\",\"p\",\"fp1\",\"src\",\"\",\"\",\"热\",\"\",\"\",\"\",\"\",\"\",\"级=Fast,出=512\"",
+                "\"2026-01-06 00:00:00.000\",\"e\",\"m\",\"s\",1,2,1,1,3,4,5,6,7,\"\",0,8,\"ok\",\"p\",\"fp2\",\"src\",\"\",\"\",\"热\",\"\",\"\",\"\",\"\",\"\",\"级=Standard,出=256\"",
+            }, new UTF8Encoding(true));
+            var previous = PreviousRun(prev, "e", "m", "s", "2026-02-01 00:00:00.000");
+            Check(previous is { } pv && pv.Fingerprint == "fp2" && pv.Snapshot.Contains("级=Standard", StringComparison.Ordinal),
+                "previous run lookup");
+            Check(PreviousRun(prev, "e", "m", "s", "2026-01-05 00:00:00.000") is null, "previous run respects stamp");
         }
         finally
         {

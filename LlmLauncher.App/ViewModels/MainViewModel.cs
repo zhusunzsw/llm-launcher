@@ -1805,7 +1805,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 _benchVm = null;
             }
             var vm = pendingVm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
-                _launch.CurrentRunId, plan);
+                _launch.CurrentRunId, plan, () => _monitorVm?.SensorSnapshot());
             var view = pendingView = new BenchView(vm);
             view.Closed += (_, _) =>
             {

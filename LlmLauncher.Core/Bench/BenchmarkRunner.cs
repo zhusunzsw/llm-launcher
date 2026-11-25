@@ -41,6 +41,13 @@ public sealed class BenchOptions
     public string AppRoot { get; set; } = "";                 // bench-history.csv 落点
     /// <summary>历史 CSV 只保留最近多少次运行（0 = 不裁）。来自 config.json「测速.HistoryRuns」。</summary>
     public int HistoryRuns { get; set; }
+    /// <summary>BO-04 长稳/热衰减（opt-in；不进默认三档，L3 文案不变）。</summary>
+    public bool LongRun { get; set; }
+    /// <summary>长稳时长（分钟，1..30）；场景硬上限 = 时长 + 120s。</summary>
+    public int LongRunMinutes { get; set; } = 5;
+    /// <summary>温度/功耗探针：由宿主接监控窗的快照（监控窗未开 = null，结果里注明未采）。
+    /// Bench 不自己 new LHM（Computer 归 SystemSampler 独占，见 AGENTS 坑 6）。</summary>
+    public Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? SensorProbe { get; set; }
 }
 
 /// <summary>一个场景的聚合结果。</summary>
@@ -84,6 +91,8 @@ public sealed class BenchScenarioResult
     public double E2eMed { get; set; } = -1;
     /// <summary>可读参数矩阵快照（12 位指纹不可反读，跨行对比靠它）。</summary>
     public string MatrixSnapshot { get; set; } = "";
+    /// <summary>落 CSV 时写回该行的运行时间戳（BO-05 跨行对比要按时间找上一次运行）。</summary>
+    public string Stamp { get; internal set; } = "";
 }
 
 /// <summary>基准矩阵编排：预热 + 多轮统计（中位/最优/p95）+ 三语料 + 长度阶梯 + 并发 +
@@ -155,6 +164,7 @@ public sealed class BenchmarkRunner
         public int Concurrency = 1;
         public bool Paging;
         public bool Reuse;
+        public bool LongRun;
     }
 
     public void Run(BenchOptions opt)
@@ -174,7 +184,7 @@ public sealed class BenchmarkRunner
             {
                 if (_cts.IsCancellationRequested) { Log("[取消] 收到停止请求，结束后续场景"); break; }
                 BenchScenarioResult r;
-                try { r = sc.Reuse ? RunReuseTest() : RunScenario(sc); }
+                try { r = sc.Reuse ? RunReuseTest() : sc.LongRun ? RunLongRun(sc) : RunScenario(sc); }
                 catch (Exception ex) { r = Failed(sc.Name, ex.Message); }
                 results.Add(r);
                 ScenarioDoneCount = results.Count;
@@ -237,6 +247,14 @@ public sealed class BenchmarkRunner
             if (o.ReuseTest)
                 list.Add(new Scenario { Name = "复用测试 随机四位数 出64", Corpus = BenchCorpus.RandomDigits, Reuse = true });
         }
+        // 长稳/热衰减（opt-in；快测没有这一段，三档默认文案不变）
+        if (o.LongRun && o.Level != BenchLevel.Fast)
+            list.Add(new Scenario
+            {
+                Name = $"长稳 {Math.Clamp(o.LongRunMinutes, 1, 30)} 分钟 数数字 pp≈1100 出256",
+                Corpus = BenchCorpus.Counting, TargetPromptTokens = 1133, OutTokens = 256, LongRun = true,
+            });
+
         return list;
     }
 
@@ -497,6 +515,133 @@ public sealed class BenchmarkRunner
         };
     }
 
+    /// <summary>BO-04 长稳/热衰减（opt-in）：固定短请求循环 时长 分钟，每 30s 一窗；
+    /// 末窗/首窗 <0.9 判掉速并写备注。场景硬上限 = 时长 + 120s（默认 300s 单请求超时不会截断短请求循环）。</summary>
+    private BenchScenarioResult RunLongRun(Scenario sc)
+    {
+        var minutes = Math.Clamp(_opt.LongRunMinutes, 1, 30);
+        var duration = TimeSpan.FromMinutes(minutes);
+        var cap = duration + TimeSpan.FromSeconds(120);
+        Log($"—— {sc.Name} ——");
+        Log($"  长稳：{minutes} 分钟 · 每 30s 一窗 · 硬上限 {cap.TotalSeconds:N0}s · 单请求超时 {_opt.TimeoutSeconds}s");
+
+        var warm = Request(sc, sc.OutTokens);
+        if (warm.Cancelled) return Cancelled(sc);
+        if (!warm.Ok)
+        {
+            var failed = Failed(sc.Name, "预热轮失败：" + warm.Error);
+            failed.Notes = warm.Error;
+            failed.Fatal = warm.Fatal;
+            return failed;
+        }
+
+        var sensorFirst = ProbeSensors();
+        var samples = new List<(double Sec, SingleBenchResult R)>();
+        var errors = new List<string>();
+        var sw = Stopwatch.StartNew();
+        while (!_cts.IsCancellationRequested && sw.Elapsed < duration && sw.Elapsed < cap)
+        {
+            var res = Request(sc, sc.OutTokens);
+            if (res.Cancelled) break;
+            if (!res.Ok)
+            {
+                errors.Add(res.Error);
+                Log($"  第{samples.Count + errors.Count}轮失败：{res.Error}");
+                if (res.Fatal) break;
+                continue;
+            }
+            if (!res.RanFull) { errors.Add("提前停止轮（decode 不计）"); continue; }
+            samples.Add((sw.Elapsed.TotalSeconds, res));
+            if (samples.Count % 5 == 1)
+                Log($"  第{samples.Count}轮 @{sw.Elapsed.TotalSeconds:N0}s: decode {res.DecodeTokS:N1} tok/s");
+        }
+        var sensorLast = ProbeSensors();
+
+        if (samples.Count == 0)
+            return errors.Count > 0 ? Failed(sc.Name, string.Join("；", errors.Take(3))) : Cancelled(sc);
+
+        var fulls = samples.Select(x => x.R).ToList();
+        var notes = new List<string>();
+        var (firstWin, lastWin, windowNote) = RunWindows(samples, duration.TotalSeconds);
+        if (firstWin > 0 && lastWin > 0 && lastWin / firstWin < 0.9)
+            notes.Add($"⚠ 掉速 {(1 - lastWin / firstWin) * 100:N1}%：{windowNote}（判据：末窗/首窗 <0.9）");
+        else
+            notes.Add(windowNote);
+        if (errors.Count > 0) notes.Add($"⚠ {errors.Count} 轮失败/未跑满，已跳过");
+        notes.Add(SensorNote(sensorFirst, sensorLast));
+        if (_cts.IsCancellationRequested) notes.Add("用户中止：只统计已跑完的轮");
+
+        var med = PickMedianRound(fulls);
+        return new BenchScenarioResult
+        {
+            Name = sc.Name,
+            Corpus = CorpusGen.Display(sc.Corpus),
+            PromptTokens = (int)Median(fulls.Select(x => (double)x.PromptTokens).ToList()),
+            OutTokens = sc.OutTokens,
+            Concurrency = 1,
+            CompletionMed = (int)Median(fulls.Select(x => (double)x.CompletionTokens).ToList()),
+            Rounds = fulls.Count,
+            TtftMed = Median(fulls.Select(x => x.TtftMs).ToList()),
+            PrefillMed = Median(fulls.Select(x => x.PrefillTokS).ToList()),
+            DecodeMed = Median(fulls.Select(x => x.DecodeTokS).ToList()),
+            DecodeBest = fulls.Max(x => x.DecodeTokS),
+            DecodeP95 = P95(fulls.Select(x => x.DecodeTokS).ToList()),
+            DecodeMean = fulls.Average(x => x.DecodeTokS),
+            DecodeStd = Std(fulls.Select(x => x.DecodeTokS).ToList()),
+            ItlP50Med = Median(fulls.Select(x => x.ItlP50Ms).ToList()),
+            ItlP95Med = Median(fulls.Select(x => x.ItlP95Ms).ToList()),
+            TpotMed = Median(fulls.Select(x => x.TpotMs).ToList()),
+            E2eMed = Median(fulls.Select(x => x.TotalMs).ToList()),
+            ColdStart = _opt.ColdRun ? "冷" : "热",
+            MatrixSnapshot = MatrixSnapshot(sc),
+            SpecAccepted = med.SpecAccepted,
+            CachePct = med.CachePct,
+            Source = med.Source,
+            Curve = med.Curve,
+            HistoryFingerprint = _opt.HistoryFingerprint,
+            Notes = string.Join("；", notes),
+        };
+    }
+
+    /// <summary>首 30s 窗 / 末 30s 窗的 decode 均值；窗内没样本时退化为三等分并注明。</summary>
+    private static (double First, double Last, string Note) RunWindows(
+        List<(double Sec, SingleBenchResult R)> samples, double durationSec)
+    {
+        static double Avg(IEnumerable<(double Sec, SingleBenchResult R)> v)
+        {
+            var list = v.Select(x => x.R.DecodeTokS).ToList();
+            return list.Count == 0 ? -1 : list.Average();
+        }
+        var first = Avg(samples.Where(x => x.Sec < 30));
+        var last = Avg(samples.Where(x => x.Sec >= Math.Max(0, durationSec - 30)));
+        if (first > 0 && last > 0)
+            return (first, last, $"首窗 {first:N1} → 末窗 {last:N1} tok/s（{last / first * 100:N1}%，{samples.Count} 轮）");
+        var third = durationSec / 3;
+        var f2 = Avg(samples.Where(x => x.Sec < third));
+        var l2 = Avg(samples.Where(x => x.Sec >= third * 2));
+        return f2 > 0 && l2 > 0
+            ? (f2, l2, $"首 1/3 {f2:N1} → 末 1/3 {l2:N1} tok/s（{l2 / f2 * 100:N1}%，样本不足 30s 分窗，共 {samples.Count} 轮）")
+            : (-1, -1, $"样本不足以判掉速（{samples.Count} 轮）");
+    }
+
+    private (double? CpuTempC, double? GpuTempC, double? GpuPowerW)? ProbeSensors()
+    {
+        try { return _opt.SensorProbe?.Invoke(); }
+        catch { return null; }
+    }
+
+    private static string SensorNote(
+        (double? CpuTempC, double? GpuTempC, double? GpuPowerW)? first,
+        (double? CpuTempC, double? GpuTempC, double? GpuPowerW)? last)
+    {
+        static string V(double? v, string unit) => v is { } x ? $"{x:N0}{unit}" : "—";
+        if (first is null && last is null) return "监控窗未开，温/功耗未采";
+        var a = first ?? last!.Value;
+        var b = last ?? first!.Value;
+        return $"温度 CPU {V(a.CpuTempC, "°C")}→{V(b.CpuTempC, "°C")} · GPU {V(a.GpuTempC, "°C")}→{V(b.GpuTempC, "°C")}"
+             + $" · 功耗 GPU {V(a.GpuPowerW, "W")}→{V(b.GpuPowerW, "W")}";
+    }
+
     // ================= 统计与失败 =================
 
     private static double Median(List<double> v)
@@ -546,6 +691,7 @@ public sealed class BenchmarkRunner
             "流usage=" + (_opt.SendStreamOptions ? "开" : "关"),
             "kv池=" + _opt.KvPoolTokens,
         };
+        if (sc.LongRun) parts.Add("时长=" + Math.Clamp(_opt.LongRunMinutes, 1, 30) + "min");
         if (sc.Paging) parts.Add("换页");
         if (sc.Reuse) parts.Add("复用");
         return string.Join(",", parts);
@@ -580,6 +726,7 @@ public sealed class BenchmarkRunner
         Add("short-out", options.ShortOut.ToString());
         Add("reuse", options.ReuseTest.ToString());
         Add("paging", options.PagingTest.ToString());
+        if (options.LongRun) Add("long-run", Math.Clamp(options.LongRunMinutes, 1, 30).ToString(CultureInfo.InvariantCulture));
         foreach (var corpus in options.Corpora.OrderBy(x => x)) Add("corpus", corpus.ToString());
         foreach (var tokens in options.LadderTokens.OrderBy(x => x))
             Add("ladder", tokens.ToString(CultureInfo.InvariantCulture));

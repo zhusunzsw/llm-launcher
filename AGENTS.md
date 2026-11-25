@@ -48,6 +48,7 @@
 - [`docs/plan/ui-framework-migration.md`](docs/plan/ui-framework-migration.md) — UI 框架迁移方案与 AV-00..10 状态（版本矩阵 / 控件映射 / 验收矩阵）
 - [`docs/plan/ui-redesign.md`](docs/plan/ui-redesign.md) — 已实施并冻结的 Arc 操作台视觉、准备/运行双视图、附属窗规格与 UR-00..07 记录
 - [`docs/plan/architecture-optimization.md`](docs/plan/architecture-optimization.md) — 架构与资源优化基线、AO-00..08 实施结果与 AO-09 冻结项
+- [`docs/plan/bench-optimization.md`](docs/plan/bench-optimization.md) — 测速优化方案（调研结论 + 12 项差距 + BO-00..07 + 题集规格）
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 

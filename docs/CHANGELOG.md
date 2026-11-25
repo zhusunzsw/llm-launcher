@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-25 — 测速优化方案调研
+
+- **调研**：三路并行（业界方法论 / 测速题集 / 同类工具对标），验证 llama-bench 口径、llama.cpp server `/metrics` 与 `/slots`、MT-Bench 与长上下文题集可用性。
+- **产出**：新增 [`plan/bench-optimization.md`](plan/bench-optimization.md)：12 项差距、BO-00..07 工作包、三级题集规格与落地顺序。
+- **边界**：本轮只落方案，未改代码；现行口径仍以 [`modules/bench.md`](modules/bench.md) 为准。
+
 ## 2026-11-25 — 架构与资源优化 AO-00..08 完成
 
 - **完成**：基线脚本、退出生命周期、日志单通道、活动运行快照、死代码清理、窗口/通知生命周期、Core 协议复用、监控分配与发布 Profile 已全部落地。

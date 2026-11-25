@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
+using Avalonia;
 using Avalonia.Media;
 using TKCode.Arc;
 using LlmLauncher.Core;
@@ -118,6 +119,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private readonly LaunchPlan _plan;
     private readonly BenchmarkService _svc;
     private readonly object _sessionGate = new();
+    private Visual? _dialogOwner;
 
     private BenchmarkRunner? _runner;
     private CancellationTokenSource? _readyCts;
@@ -185,6 +187,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     }
 
     public long RunId => _runId;
+
+    internal void Attach(Visual owner) => _dialogOwner = owner;
 
     // ---------- 绑定属性 ----------
     public ObservableCollection<BenchRow> Rows { get; } = new();
@@ -728,7 +732,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     internal Task<bool> ConfirmCloseAsync()
     {
         if (_forceClose || !IsRunning) return Task.FromResult(true);
-        return _dialogs.ConfirmAsync("测速运行中", "测速还在跑，关闭窗口将停止它。继续？", "继续", "取消");
+        return _dialogs.ConfirmAsync(_dialogOwner!, "测速运行中", "测速还在跑，关闭窗口将停止它。继续？",
+            "继续", "取消");
     }
 
     internal void MarkClosing()
@@ -896,7 +901,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     {
         try
         {
-            return _dialogs.ShowAsync(title, body, "",
+            return _dialogs.ShowAsync(_dialogOwner!, title, body, "",
                 new DialogAction("知道了", "ok", ButtonVariant.Primary));
         }
         catch (ObjectDisposedException) { return Task.CompletedTask; }

@@ -19,6 +19,8 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         SizeChanged += OnSizeChanged;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     /// <summary>由 MainWindow 注入 VM；Loaded 后再触发首次扫描，确保 Owner 视觉树已就绪。</summary>
@@ -26,22 +28,21 @@ public partial class MainView : UserControl
     {
         _vm = vm;
         DataContext = vm;
-        Loaded += OnLoaded;
-        Unloaded += OnUnloaded;
-        vm.ScrollRequested += OnScrollRequested;
-        vm.NextErrorRequested += OnNextErrorRequested;
         vm.Dialogs.Attach(this);
         vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
-        ToolTip.SetTip(ConfigWarningsButton,
-            vm.WarningCount == 0 ? "没有配置警告" : vm.ConfigWarningsText);
-        LogBox.AddHandler(PointerWheelChangedEvent, OnLogWheel, RoutingStrategies.Bubble);
         UpdateResponsiveLayout(Bounds.Width);
-        _wired = true;
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
+        if (!_wired)
+        {
+            _wired = true;
+            _vm.ScrollRequested += OnScrollRequested;
+            _vm.NextErrorRequested += OnNextErrorRequested;
+            LogBox.AddHandler(PointerWheelChangedEvent, OnLogWheel, RoutingStrategies.Bubble);
+        }
         try { _vm.Initialize(this); }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
@@ -56,10 +57,7 @@ public partial class MainView : UserControl
             _vm.ScrollRequested -= OnScrollRequested;
             _vm.NextErrorRequested -= OnNextErrorRequested;
         }
-        Loaded -= OnLoaded;
-        Unloaded -= OnUnloaded;
         LogBox.RemoveHandler(PointerWheelChangedEvent, OnLogWheel);
-        SizeChanged -= OnSizeChanged;
     }
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)

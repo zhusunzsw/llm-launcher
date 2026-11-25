@@ -19,7 +19,11 @@ public interface IDialogService
     void Attach(Visual owner);
     Task<bool> ConfirmAsync(string title, string description, string confirmText, string cancelText,
         bool isDanger = false);
+    Task<bool> ConfirmAsync(Visual owner, string title, string description, string confirmText, string cancelText,
+        bool isDanger = false);
     Task<object?> ShowAsync(string title, object content, string description, params DialogAction[] actions);
+    Task<object?> ShowAsync(Visual owner, string title, object content, string description,
+        params DialogAction[] actions);
     Task<CloseChoice> ShowCloseAsync();
     void RegisterEnvironmentDialog(EnvDialog dialog);
     Task<Dictionary<string, string>?> EditEnvironmentAsync(string modelDisplay,
@@ -42,7 +46,14 @@ public sealed class DialogService : IDialogService
         bool isDanger = false)
     {
         if (_owner is null) return false;
-        var result = await Dialog.ShowAsync(_owner, title, BuildConfirmationBody(title, description),
+        return await ConfirmAsync(_owner, title, description, confirmText, cancelText, isDanger)
+            .ConfigureAwait(true);
+    }
+
+    public async Task<bool> ConfirmAsync(Visual owner, string title, string description, string confirmText,
+        string cancelText, bool isDanger = false)
+    {
+        var result = await Dialog.ShowAsync(owner, title, BuildConfirmationBody(title, description),
                 string.Empty,
                 new DialogAction(cancelText, "cancel", ButtonVariant.Secondary),
                 new DialogAction(confirmText, ConfirmResult,
@@ -55,7 +66,13 @@ public sealed class DialogService : IDialogService
         params DialogAction[] actions)
     {
         if (_owner is null) return null;
-        return await Dialog.ShowAsync(_owner, title, content, description, actions).ConfigureAwait(true);
+        return await ShowAsync(_owner, title, content, description, actions).ConfigureAwait(true);
+    }
+
+    public async Task<object?> ShowAsync(Visual owner, string title, object content, string description,
+        params DialogAction[] actions)
+    {
+        return await Dialog.ShowAsync(owner, title, content, description, actions).ConfigureAwait(true);
     }
 
     /// <summary>关窗三按钮。Esc / 遮罩 / 关闭按钮都返回 null —— 与「取消」同一分支。</summary>

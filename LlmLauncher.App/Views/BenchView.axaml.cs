@@ -23,6 +23,7 @@ public partial class BenchView : ArcWindow
     internal BenchView(BenchViewModel vm) : this()
     {
         _vm = vm;
+        _vm.Attach(this);
         DataContext = vm;
         Closing += OnClosing;
         Closed += OnClosed;

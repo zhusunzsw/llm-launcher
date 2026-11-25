@@ -235,6 +235,7 @@
                                        Command="{Binding OpenLogsCommand}" />
                         <arc:MenuEntry x:Name="ConfigWarningsButton"
                                        Header="配置诊断"
+                                       ToolTip.Tip="{Binding ConfigWarningsToolTip}"
                                        Command="{Binding ShowConfigWarningsCommand}" />
                     </arc:DropdownMenu>
                 </StackPanel>

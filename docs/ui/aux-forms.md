@@ -38,7 +38,7 @@ UR-05 已实施为 Arc 操作台：
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
 `LaunchPlan`（端点、API key、模型显示名与冻结 `EngineCapabilities`）、`BenchmarkConfig`、
-`AppRoot`（历史 CSV 落点）。这些由 `MainViewModel.cs:OpenBenchCommand` 从主窗传入。
+`AppRoot`（历史 CSV 落点）、`IDialogService` 与 `INotificationService`。这些由 `MainViewModel.cs:OpenBenchCommand` 从主窗传入；`BenchView` 再把自身注册为弹层 owner。
 
 构造时用 `RunId` 建立 `BenchmarkService(EngineOutputHub, RunId)`；KV 池从 Hub 会话摘要读取，`null` 才退回默认 16384 并在就绪日志里说明。
 
@@ -78,7 +78,7 @@ CSV 用自写的 `SplitCsv` 拆（写入侧每格都带引号，直接 `Split(',
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Dispatcher.UIThread.Post` 回 UI 线程。
 `BenchOptions.SendStreamOptions` 只取 `LaunchPlan.Capabilities.SupportsStreamUsage`。
 
-**关窗**：运行中先确认再 `runner.Stop()`。
+**关窗**：运行中先以 `BenchView` 自身为 owner 确认，再 `runner.Stop()`。
 
 **会话失效**：新运行 / 停止 / 引擎退出时 `BenchViewModel.cs:OnRunChanged` 订阅 `LauncherService.RunChanged`
 立即处理：取消 readiness、停止 Runner、禁止再次开跑并写明原因；旧 `RunId` 日志与迟到结果不能污染本窗。
@@ -98,7 +98,7 @@ UR-04 已实施为 Arc 操作台：
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot)`
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
-新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；实时读数始终读
+新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；窗口保持同一实例与同一 `SystemSampler`，不因换运行关闭重建；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**三项：`窗口置顶`、`重置窗口位置`、`峰值清零`（清空各瓷砖的峰值记录并立刻刷新——峰值小字从下一次采样重新累积），

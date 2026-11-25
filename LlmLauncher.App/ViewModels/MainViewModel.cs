@@ -648,6 +648,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     public string ConfigWarningsText => _warnText;
     public int WarningCount => _warnCount;
+    public string ConfigWarningsToolTip => _warnCount == 0 ? "没有配置警告" : _warnText;
     public string AppRoot => _cfg.AppRoot;
 
     private string _selectedModelTitle = "未选择模型";
@@ -900,6 +901,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
         _warnCount = snapshot.Diagnostics.Count(d => d.Kind != CatalogDiagnosticKind.Engine);
         _warnText = string.Join("；", snapshot.Diagnostics.Take(3).Select(d => d.Message));
+        Raise(nameof(ConfigWarningsText));
+        Raise(nameof(WarningCount));
+        Raise(nameof(ConfigWarningsToolTip));
         SetStatus(_engines.Count == 0
             ? $"未加载到引擎 · 配置根 {_cfg.AppRoot}"
             : _warnCount > 0 ? $"配置已加载（{_warnCount} 项警告）" : "配置已加载",
@@ -1770,6 +1774,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             SetStatus("尚无带网络端点的引擎会话，无法开始测速", true);
             return;
         }
+        BenchViewModel? pendingVm = null;
+        BenchView? pendingView = null;
         try
         {
             // 同会话复用旧窗（旧 WinForms MainForm.OnBenchClick 语义）；会话已换则 CloseForRecreate 兜底。
@@ -1784,9 +1790,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 _benchView = null;
                 _benchVm = null;
             }
-            var vm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
+            var vm = pendingVm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
                 _launch.CurrentRunId, plan);
-            var view = new BenchView(vm);
+            var view = pendingView = new BenchView(vm);
             view.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_benchView, view)) { _benchView = null; _benchVm = null; }
@@ -1796,29 +1802,29 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             _benchView = view;
             _benchVm = vm;
         }
-        catch (Exception ex) { SetStatus($"打不开测速窗：{ex.Message}", true); }
+        catch (Exception ex)
+        {
+            try { pendingView?.Close(); } catch { }
+            pendingVm?.Dispose();
+            SetStatus($"打不开测速窗：{ex.Message}", true);
+        }
     }
 
     /// <summary>AV-08：从主窗打开独立监控窗。无引擎会话也能开（硬件读数有自己的采样线程）；
     /// 同会话复用旧窗，换会话 CloseForRecreate，几何由 App 注入的共享 UiState 的「监控窗」键保存。</summary>
     private void OpenMonitor()
     {
-        var runId = _launch.CurrentRun?.RunId ?? 0;
+        MonitorViewModel? pendingVm = null;
+        MonitorView? pendingView = null;
         try
         {
-            if (_monitorView is not null && _monitorVm?.RunId == runId)
+            if (_monitorView is not null)
             {
                 _monitorView.Activate();
                 return;
             }
-            if (_monitorView is not null)
-            {
-                _monitorVm?.CloseForRecreate();
-                _monitorView = null;
-                _monitorVm = null;
-            }
-            var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
-            var view = new MonitorView(vm, _ui);
+            var vm = pendingVm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
+            var view = pendingView = new MonitorView(vm, _ui);
             view.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_monitorView, view)) { _monitorView = null; _monitorVm = null; }
@@ -1828,7 +1834,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             _monitorView = view;
             _monitorVm = vm;
         }
-        catch (Exception ex) { SetStatus($"打不开监控窗：{ex.Message}", true); }
+        catch (Exception ex)
+        {
+            try { pendingView?.Close(); } catch { }
+            pendingVm?.Dispose();
+            SetStatus($"打不开监控窗：{ex.Message}", true);
+        }
     }
 
     private async Task ExportLogAsync()

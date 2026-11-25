@@ -17,9 +17,11 @@ public interface INotificationService
 
 public sealed class NotificationService : INotificationService
 {
+    private const int MaxPending = 30;
     private sealed record Pending(string Title, string Message, NotificationType Type);
 
     private readonly Queue<Pending> _pending = new();
+    private readonly Queue<string> _echoLines = new();
     private Window? _window;
     private TextBlock? _echo;
     private WindowNotificationManager? _manager;
@@ -46,10 +48,12 @@ public sealed class NotificationService : INotificationService
         }
         // 窗口不可见：Notification 看不到，入队 + 回显（验收读真实控件文本）。
         _pending.Enqueue(new Pending(title, message, type));
+        while (_pending.Count > MaxPending) _pending.Dequeue();
         if (_echo is not null)
         {
-            var old = _echo.Text ?? string.Empty;
-            _echo.Text = (old.Length == 0 ? string.Empty : old + "\n") + title + "：" + message;
+            _echoLines.Enqueue(title + "：" + message);
+            while (_echoLines.Count > MaxPending) _echoLines.Dequeue();
+            _echo.Text = string.Join("\n", _echoLines);
         }
     }
 

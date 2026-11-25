@@ -257,6 +257,13 @@
                             </WrapPanel>
                         </StackPanel>
                         <StackPanel Width="220" Margin="0,0,18,8">
+                            <TextBlock Text="题集（opt-in）" Classes="field-label" />
+                            <arc:Checkbox Content="加挂 12 题小集"
+                                          IsChecked="{Binding UseSuite}"
+                                          IsEnabled="{Binding CanEditStd}"
+                                          ToolTip.Tip="内置 12 题单遍加挂，不进默认三档；AppRoot/bench-suite/*.jsonl 存在时覆盖内置（坏行跳过并报行号）" />
+                        </StackPanel>
+                        <StackPanel Width="220" Margin="0,0,18,8">
                             <TextBlock Text="自定义语料" Classes="field-label" />
                             <arc:Checkbox Content="使用配置中的 prompt"
                                           IsChecked="{Binding UseCustom}"

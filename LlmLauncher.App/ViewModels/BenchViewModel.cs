@@ -307,6 +307,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public bool UseLongRun { get => _useLongRun; set => SetProperty(ref _useLongRun, value); }
     private string _longRunMinutesText = "5";
     public string LongRunMinutesText { get => _longRunMinutesText; set => SetProperty(ref _longRunMinutesText, value); }
+    private bool _useSuite;
+    public bool UseSuite { get => _useSuite; set => SetProperty(ref _useSuite, value); }
 
     private string _roundsText = "3";
     public string RoundsText { get => _roundsText; set => SetProperty(ref _roundsText, value); }
@@ -417,6 +419,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             UseCustom = false;
             UseLongRun = false;   // 长稳只挂标准测/全面测
+            UseSuite = false;     // 题集同理（快测不加挂，否则一脚踩进十几分钟）
             Use128 = Use4K = Use16K = Use64K = false;
         }
         if (!CanEditFull)
@@ -449,7 +452,9 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             LongRun = UseLongRun,
             LongRunMinutes = ParseInt(LongRunMinutesText, 5, 1, 30),
             SensorProbe = _sensorProbe,
+            UseSuite = UseSuite,
         };
+        if (o.UseSuite) o.Suite = BenchSuite.Load(_appRoot);   // 每次开跑重读：题面一改，指纹跟着变
 
         var snap = _launch.Output.Snapshot();
         if (snap.RunId == _runId && snap.KvCapacity is int kv) o.KvPoolTokens = kv;

@@ -5,7 +5,7 @@ namespace LlmLauncher.Core;
 
 /// <summary>测速语料种类。三语料对照才能说清投机解码的真实收益（外部白皮书 §6.2，未入库：
 /// 数数字（可预测）draft 12 → 600 tok/s，随机四位数（不可预测）→ 184 tok/s，散文居中）。</summary>
-public enum BenchCorpus { Counting, RandomDigits, Prose, Custom }
+public enum BenchCorpus { Counting, RandomDigits, Prose, Custom, Suite }
 
 /// <summary>语料生成器。token 数按白皮书口径标定（数数字 1..300 ≈ 1,100 token ⇒ ≈3.7 token/个；
 /// 随机四位数 ≈3 token/个）；估算只用于凑目标长度，真实题面 token 数以引擎自报为准。</summary>
@@ -54,6 +54,7 @@ public static class CorpusGen
         BenchCorpus.Counting    => "数数字",
         BenchCorpus.RandomDigits => "随机四位数",
         BenchCorpus.Prose       => "散文",
+        BenchCorpus.Suite       => "题集",
         _                       => "自定义",
     };
 }

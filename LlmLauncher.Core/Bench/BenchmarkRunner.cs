@@ -48,6 +48,9 @@ public sealed class BenchOptions
     /// <summary>温度/功耗探针：由宿主接监控窗的快照（监控窗未开 = null，结果里注明未采）。
     /// Bench 不自己 new LHM（Computer 归 SystemSampler 独占，见 AGENTS 坑 6）。</summary>
     public Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? SensorProbe { get; set; }
+    /// <summary>BO-02a 题集（opt-in 加挂；不进三级默认矩阵）。由宿主加载后传入，运行指纹用它的 id + 内容短哈希。</summary>
+    public bool UseSuite { get; set; }
+    public BenchSuite? Suite { get; set; }
 }
 
 /// <summary>一个场景的聚合结果。</summary>
@@ -165,11 +168,17 @@ public sealed class BenchmarkRunner
         public bool Paging;
         public bool Reuse;
         public bool LongRun;
+        public BenchSuiteItem? Item;          // 非空 = 题集里的这一题
     }
+
+    private bool _suiteWarmed;
 
     public void Run(BenchOptions opt)
     {
         _opt = opt;
+        _suiteWarmed = false;
+        if (opt.UseSuite)
+            Log(opt.Suite == null ? "⚠ 题集已勾选但未加载，跳过题集场景" : "题集：" + opt.Suite.Note);
         var swAll = Stopwatch.StartNew();
         var scenarios = BuildScenarios(opt);
         ScenarioTotal     = scenarios.Count;
@@ -255,6 +264,16 @@ public sealed class BenchmarkRunner
                 Corpus = BenchCorpus.Counting, TargetPromptTokens = 1133, OutTokens = 256, LongRun = true,
             });
 
+        // 题集（opt-in 加挂；不进默认三档，场景名带 suite 标识；数数字/随机四位数语料保留）
+        if (o.UseSuite && o.Suite != null)
+            foreach (var item in o.Suite.Items)
+                for (var k = 0; k < item.Repeat; k++)
+                    list.Add(new Scenario
+                    {
+                        Name = $"题集 {item.Id} 出{item.MaxOutputTokens}" + (item.Repeat > 1 ? $" #{k + 1}" : ""),
+                        Corpus = BenchCorpus.Suite, Item = item, OutTokens = item.MaxOutputTokens,
+                    });
+
         return list;
     }
 
@@ -265,7 +284,9 @@ public sealed class BenchmarkRunner
         Log($"—— {sc.Name} ——");
         var selectWatermark = sc.Paging ? _svc.CurrentSeq() : 0;
 
-        // 预热 1 轮丢弃（JIT/显存分配/GPU 升频；并发场景也先发单条预热再进并发轮）
+        // 预热 1 轮丢弃（JIT/显存分配/GPU 升频；并发场景也先发单条预热再进并发轮）。
+        // 套题只在第一题前预热一次（单遍 + 整体预热，否则耗时 ×(N+1)）。
+        if (!(sc.Item != null && _suiteWarmed))
         {
             var warm = Request(sc, sc.OutTokens);
             if (warm.Cancelled) return Cancelled(sc);
@@ -277,12 +298,14 @@ public sealed class BenchmarkRunner
                 return failed;
             }
             Log($"  预热轮（丢弃）: decode {warm.DecodeTokS:N1} tok/s（{warm.Source}）");
+            if (sc.Item != null) _suiteWarmed = true;
         }
 
         var rounds = new List<SingleBenchResult>();
         var errors = new List<string>();
         var fatal = false;
-        for (var r = 1; r <= _opt.Rounds; r++)
+        var roundTotal = sc.Item != null ? 1 : _opt.Rounds;   // 套题单遍（计划口径）
+        for (var r = 1; r <= roundTotal; r++)
         {
             if (_cts.IsCancellationRequested) break;
             if (sc.Concurrency == 1)
@@ -692,6 +715,7 @@ public sealed class BenchmarkRunner
             "kv池=" + _opt.KvPoolTokens,
         };
         if (sc.LongRun) parts.Add("时长=" + Math.Clamp(_opt.LongRunMinutes, 1, 30) + "min");
+        if (sc.Item != null) parts.Add("题集=" + sc.Item.Id + "@" + (_opt.Suite?.ContentHash ?? ""));
         if (sc.Paging) parts.Add("换页");
         if (sc.Reuse) parts.Add("复用");
         return string.Join(",", parts);
@@ -727,6 +751,7 @@ public sealed class BenchmarkRunner
         Add("reuse", options.ReuseTest.ToString());
         Add("paging", options.PagingTest.ToString());
         if (options.LongRun) Add("long-run", Math.Clamp(options.LongRunMinutes, 1, 30).ToString(CultureInfo.InvariantCulture));
+        if (options.UseSuite) Add("suite", (options.Suite?.Id ?? "missing") + ":" + (options.Suite?.ContentHash ?? ""));
         foreach (var corpus in options.Corpora.OrderBy(x => x)) Add("corpus", corpus.ToString());
         foreach (var tokens in options.LadderTokens.OrderBy(x => x))
             Add("ladder", tokens.ToString(CultureInfo.InvariantCulture));
@@ -749,6 +774,7 @@ public sealed class BenchmarkRunner
     internal static void RunSelfTest()
     {
         BenchHistoryStore.RunSelfTest();
+        BenchSuite.RunSelfTest();
         var options = new BenchOptions
         {
             Level = BenchLevel.Standard,
@@ -769,6 +795,18 @@ public sealed class BenchmarkRunner
         changed.Corpora.Add(BenchCorpus.Counting);
         Check(RunFingerprint("launch", changed) != fingerprint,
               "run matrix changes history fingerprint");
+        var withSuite = new BenchOptions
+        {
+            Level = BenchLevel.Standard,
+            Rounds = 3,
+            ReasoningEffort = "none",
+            MaxTokens = 1000,
+            UseSuite = true,
+            Suite = new BenchSuite("test", BenchSuite.Builtin()),
+        };
+        withSuite.Corpora.Add(BenchCorpus.Counting);
+        Check(RunFingerprint("launch", withSuite) != fingerprint,
+              "suite changes history fingerprint");
     }
 
     private static void Check(bool condition, string name)

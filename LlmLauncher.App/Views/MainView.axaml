@@ -79,13 +79,11 @@
         <Style Selector="Border.rail.collapsed TextBlock.rail-label">
             <Setter Property="IsVisible" Value="False" />
         </Style>
-        <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
-            <Setter Property="Width" Value="40" />
-            <Setter Property="Height" Value="44" />
-        </Style>
         <Style Selector="arc|Button.rail-tab">
             <Setter Property="Width" Value="76" />
             <Setter Property="Height" Value="60" />
+            <Setter Property="MinWidth" Value="76" />
+            <Setter Property="MinHeight" Value="60" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
@@ -111,6 +109,13 @@
         </Style>
         <Style Selector="arc|Button.rail-tab.active lucide|LucideIcon">
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        </Style>
+        <!-- 收起态覆盖必须写在基础 rail-tab 之后：Avalonia 的样式按声明顺序后写者胜，不按选择器特异性。 -->
+        <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="44" />
+            <Setter Property="MinWidth" Value="40" />
+            <Setter Property="MinHeight" Value="44" />
         </Style>
     </UserControl.Styles>
 
@@ -1026,6 +1031,7 @@
                 Grid.RowSpan="3"
                 Classes="rail"
                 Classes.collapsed="{Binding !IsRailExpanded}"
+                ClipToBounds="True"
                 Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,0,1,0">
@@ -1033,6 +1039,7 @@
                 <arc:Button Grid.Row="0"
                             Classes="rail-tab"
                             Height="34"
+                            MinHeight="34"
                             Margin="6,8,6,0"
                             Command="{Binding ToggleRailCommand}"
                             ToolTip.Tip="收起 / 展开侧栏"

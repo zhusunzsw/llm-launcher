@@ -1006,8 +1006,6 @@
                             </StackPanel>
                         </arc:Button>
                     </arc:DropdownMenu.Trigger>
-                    <arc:MenuEntry Header="目录设置…"
-                                   Command="{Binding EditDirectoriesCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
                     <arc:MenuEntry Header="配置诊断"

@@ -30,6 +30,7 @@ public partial class MainView : UserControl
         DataContext = vm;
         vm.Dialogs.Attach(this);
         vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
+        vm.Dialogs.RegisterDirectoryDialog(DirectoryDialogHost);
         UpdateResponsiveLayout(Bounds.Width);
     }
 

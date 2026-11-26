@@ -92,6 +92,7 @@ public sealed class ConfigService
 {
     private readonly object _gate = new();
     private readonly RuntimeOverrideStore _runtimeOverrides;
+    private DirectoryOverrides _directoryOverrides = new();
     private bool _legacyMigrationNoticeAdded;
 
     private static readonly JsonSerializerOptions Options = new()
@@ -144,10 +145,11 @@ public sealed class ConfigService
         lock (_gate)
         {
             var diagnostics = new List<CatalogDiagnostic>();
-            var config = Load(diagnostics);
+            var runtimeOverrides = _runtimeOverrides.LoadSnapshot();
+            var config = Load(diagnostics, runtimeOverrides.Directories);
             return new ConfigLoadSnapshot(config, diagnostics.ToArray())
             {
-                RuntimeOverrides = _runtimeOverrides.LoadSnapshot(),
+                RuntimeOverrides = runtimeOverrides,
             };
         }
     }
@@ -172,11 +174,25 @@ public sealed class ConfigService
             }
 
             Current = snapshot.Config;
+            _directoryOverrides = snapshot.RuntimeOverrides?.Directories?.Clone() ?? new DirectoryOverrides();
             return new ConfigApplyResult(true, diagnostic);
         }
     }
 
-    private Config Load(List<CatalogDiagnostic> diagnostics)
+    /// <summary>当前生效的目录运行覆盖（全空 = 三个目录都走 config.json）。</summary>
+    public DirectoryOverrides GetDirectoryOverrides()
+    {
+        lock (_gate) return _directoryOverrides.Clone();
+    }
+
+    /// <summary>写 runtime-overrides.json 的「目录」节点（空值 = 删除该键，全空 = 删节点）；
+    /// config.json 不改写，写入后要重新加载（刷新）才生效。</summary>
+    public bool SaveDirectoryOverrides(DirectoryOverrides directories, out string? error)
+    {
+        lock (_gate) return _runtimeOverrides.SaveDirectories(directories, out error);
+    }
+
+    private Config Load(List<CatalogDiagnostic> diagnostics, DirectoryOverrides? directoryOverrides)
     {
         if (!File.Exists(ConfigPath))
         {
@@ -200,6 +216,7 @@ public sealed class ConfigService
         try
         {
             NormalizeConfig(cfg, diagnostics);
+            ApplyDirectoryOverrides(cfg, directoryOverrides, diagnostics);
         }
         catch (Exception ex)
         {
@@ -287,6 +304,45 @@ public sealed class ConfigService
         }
 
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
+    }
+
+    /// <summary>运行覆盖优先于 config.json；覆盖路径不存在/无效时回落 config 值并出一条诊断。</summary>
+    private void ApplyDirectoryOverrides(
+        Config cfg, DirectoryOverrides? overrides, List<CatalogDiagnostic> diagnostics)
+    {
+        if (overrides == null || overrides.IsEmpty) return;
+        ApplyDirectoryOverride("引擎目录", overrides.EngineDir, v => cfg.EngineDir = v, diagnostics);
+        ApplyDirectoryOverride("模型目录", overrides.ModelDir, v => cfg.ModelDir = v, diagnostics);
+        ApplyDirectoryOverride("模板目录", overrides.TemplateDir, v => cfg.TemplateDir = v, diagnostics);
+    }
+
+    private void ApplyDirectoryOverride(
+        string label, string? value, Action<string> apply, List<CatalogDiagnostic> diagnostics)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+
+        string resolved;
+        try
+        {
+            resolved = Resolve(value.Trim());
+        }
+        catch (Exception ex)
+        {
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config,
+                $"运行覆盖里的「{label}」路径无效（已回落 config.json）：{ex.Message}"));
+            return;
+        }
+
+        if (!Directory.Exists(resolved))
+        {
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config,
+                $"运行覆盖里的「{label}」不存在（已回落 config.json）：{resolved}"));
+            return;
+        }
+
+        apply(resolved);
     }
 
     private static List<string> NormalizeFlags(List<string>? values)
@@ -514,6 +570,28 @@ public sealed class ConfigService
                   "stale runtime candidate rejected");
             Check(svc.ReadModelEnv(modelPath).Environment.TryGetValue("LATEST", out var latest) &&
                   latest == "yes", "latest runtime override retained");
+
+            var altModelDir = Path.Combine(root, "models-alt");
+            Directory.CreateDirectory(altModelDir);
+            Check(svc.Current.ModelDir == modelDir, "model dir from config");
+            Check(svc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
+                  "directory override save");
+            svc.Reload();
+            Check(svc.Current.ModelDir == altModelDir, "directory override applied");
+            Check(File.ReadAllBytes(configPath).SequenceEqual(before), "config unchanged after dir override");
+
+            var missingDir = Path.Combine(root, "models-missing");
+            Check(svc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = missingDir }, out _),
+                  "missing directory override persisted");
+            var dirFallback = svc.LoadSnapshot();
+            Check(dirFallback.Config.ModelDir == modelDir, "missing directory override falls back to config");
+            Check(dirFallback.Diagnostics.Any(d => d.Message.Contains("运行覆盖里的「模型目录」不存在")),
+                  "missing directory override reported");
+
+            Check(svc.SaveDirectoryOverrides(new DirectoryOverrides(), out _), "directory override clear");
+            svc.Reload();
+            Check(svc.Current.ModelDir == modelDir && svc.GetDirectoryOverrides().IsEmpty,
+                  "directory override cleared");
 
             const string broken = "{ broken json";
             File.WriteAllText(svc.RuntimeOverridesPath, broken);

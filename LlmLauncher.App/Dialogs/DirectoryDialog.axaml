@@ -1,0 +1,56 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="LlmLauncher.Dialogs.DirectoryDialog">
+    <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
+    <arc:Dialog x:Name="Dlg" Width="720" Height="440"
+                Closing="OnDialogClosing" Closed="OnDialogClosed">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+            <TextBlock Grid.Row="0" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                       Text="改动写进 runtime-overrides.json 的「目录」节点，覆盖 config.json 的同名键；config.json 本身不改。" />
+            <arc:Alert x:Name="ValidationAlert" Grid.Row="1"
+                       Tone="Danger" Title="无法应用"
+                       IsOpen="False" />
+            <Grid Grid.Row="2" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="引擎目录" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="EngineBox" Grid.Column="1"
+                           AutomationProperties.Name="引擎目录"
+                           Placeholder="C:\Local_Llm\engines"
+                           FontFamily="Consolas,monospace" FontSize="12"
+                           TextChanged="OnPathTextChanged" />
+                <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseEngine" />
+                <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenEngine" />
+            </Grid>
+            <Grid Grid.Row="3" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="模型目录" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="ModelBox" Grid.Column="1"
+                           AutomationProperties.Name="模型目录"
+                           Placeholder="C:\Local_Llm\models"
+                           FontFamily="Consolas,monospace" FontSize="12"
+                           TextChanged="OnPathTextChanged" />
+                <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseModel" />
+                <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenModel" />
+            </Grid>
+            <Grid Grid.Row="4" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="模板目录" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="TemplateBox" Grid.Column="1"
+                           AutomationProperties.Name="模板目录"
+                           Placeholder="C:\Local_Llm\templates"
+                           FontFamily="Consolas,monospace" FontSize="12"
+                           TextChanged="OnPathTextChanged" />
+                <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseTemplate" />
+                <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenTemplate" />
+            </Grid>
+            <TextBlock x:Name="OverrideHint" Grid.Row="5" FontSize="11" TextWrapping="Wrap"
+                       Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+        </Grid>
+        <arc:Dialog.Actions>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
+                <arc:Button Content="恢复配置值" Variant="Secondary" arc:Dialog.Result="reset" />
+                <arc:Button Content="应用并重新扫描" Variant="Primary" arc:Dialog.Result="save" />
+            </StackPanel>
+        </arc:Dialog.Actions>
+    </arc:Dialog>
+</UserControl>

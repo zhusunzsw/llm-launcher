@@ -947,6 +947,12 @@
                             </StackPanel>
                         </arc:Button>
                     </arc:DropdownMenu.Trigger>
+                    <arc:MenuEntry Header="目录设置…"
+                                   Command="{Binding EditDirectoriesCommand}" />
+                    <arc:MenuEntry Header="打开引擎目录"
+                                   Command="{Binding OpenEngineDirCommand}" />
+                    <arc:MenuEntry Header="打开模型目录"
+                                   Command="{Binding OpenModelDirCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
                     <arc:MenuEntry Header="打开日志目录"
@@ -1003,5 +1009,12 @@
                            Grid.Column="0"
                            Grid.ColumnSpan="2"
                            Grid.RowSpan="3" />
+
+        <!-- 目录设置弹层：常驻视觉树，IsOpen=false 时不显示。 -->
+        <dialogs:DirectoryDialog x:Name="DirectoryDialogHost"
+                                 Grid.Row="0"
+                                 Grid.Column="0"
+                                 Grid.ColumnSpan="2"
+                                 Grid.RowSpan="3" />
     </Grid>
 </UserControl>

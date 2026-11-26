@@ -21,6 +21,7 @@ using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Core;
 using LlmLauncher.Data;
+using LlmLauncher.Dialogs;
 using LlmLauncher.Services;
 using LlmLauncher.Views;
 
@@ -237,6 +238,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
         OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
         OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
+        OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
+        EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
@@ -629,6 +632,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand OpenLogsCommand { get; }
     /// <summary>模型空态里的出口：直接打开模型目录（路径来自 catalog / config）。</summary>
     public ICommand OpenModelDirCommand { get; }
+    public ICommand OpenEngineDirCommand { get; }
+    public ICommand EditDirectoriesCommand { get; }
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
@@ -928,6 +933,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             ? ConfigService.ModelKey(CatalogModelDir, _selModel.Path)
             : _ui.Model;
 
+        // 引擎名没变时 SelectedEngineName 的 setter 不会重跑 OnEngineChanged，而目录一换模型集合就变了；
+        // 显式重建一次，否则「目录设置 / 重新扫描」后模型列表还是旧的。
+        if (_selEngine is not null) OnEngineChanged(_selEngine.Name);
+
         // 先恢复选择（级联 OnEngineChanged/OnModelChanged），再写状态。
         if (!RestoreSelection(prevEngine, prevModel) && _engines.Count > 0)
         {
@@ -1056,6 +1065,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         CurrentPresetLabel = index >= 0 && index < Presets.Count ? Presets[index].Label : "默认";
     }
 
+    private string CatalogEngineDir => _catalog?.EngineDir ?? _cfg.Current.EngineDir;
     private string CatalogModelDir => _catalog?.ModelDir ?? _cfg.Current.ModelDir;
     private string CatalogTemplateDir => _catalog?.TemplateDir ?? _cfg.Current.TemplateDir;
 
@@ -1769,6 +1779,52 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         if (OpenFile(path, "配置文件")) SetStatus("已打开配置文件");
     }
+
+    /// <summary>目录设置：改动只写 runtime-overrides.json；应用后重新扫描一次让三页一起换目录。</summary>
+    private async Task EditDirectoriesAsync()
+    {
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能改目录，请先停止服务", true);
+            return;
+        }
+
+        var applied = _cfg.GetDirectoryOverrides();
+        var result = await _dialogs.EditDirectoriesAsync(new DirectoryEditRequest(
+            CatalogEngineDir, CatalogModelDir, CatalogTemplateDir,
+            applied.EngineDir is not null, applied.ModelDir is not null,
+            applied.TemplateDir is not null));
+        if (result is null) return;
+
+        var next = applied.Clone();
+        if (result.ResetOverrides)
+        {
+            next = new DirectoryOverrides();
+        }
+        else
+        {
+            next.EngineDir = KeepOrOverride(applied.EngineDir, result.EngineDir, CatalogEngineDir);
+            next.ModelDir = KeepOrOverride(applied.ModelDir, result.ModelDir, CatalogModelDir);
+            next.TemplateDir = KeepOrOverride(applied.TemplateDir, result.TemplateDir, CatalogTemplateDir);
+        }
+
+        if (!_cfg.SaveDirectoryOverrides(next, out var error))
+        {
+            SetStatus("目录保存失败：" + error, true);
+            _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "runtime-overrides.json 写入失败。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+
+        SetStatus(result.ResetOverrides ? "已恢复 config.json 的目录，正在重新扫描" : "目录已更新，正在重新扫描");
+        RefreshAll();
+    }
+
+    /// <summary>没改的项保持原覆盖状态；改了才写成覆盖（清覆盖只走「恢复配置值」）。</summary>
+    private static string? KeepOrOverride(string? current, string picked, string effective) =>
+        string.Equals(picked.TrimEnd('\\', '/'), effective.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
+            ? current
+            : picked;
 
     private void OpenWeb()
     {

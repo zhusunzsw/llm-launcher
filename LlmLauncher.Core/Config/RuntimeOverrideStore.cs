@@ -31,6 +31,7 @@ internal sealed class RuntimeOverrideStore
     {
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     private readonly object _gate = new();
@@ -56,12 +57,13 @@ internal sealed class RuntimeOverrideStore
             {
                 var document = ReadDocument(out var fingerprint);
                 return new RuntimeOverrideSnapshot(
-                    BuildSnapshot(document.Models), null, version, fingerprint);
+                    BuildSnapshot(document.Models), document.Directories, null, version, fingerprint);
             }
             catch (Exception ex)
             {
                 return new RuntimeOverrideSnapshot(
                     new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal),
+                    null,
                     $"runtime-overrides.json 读取/解析失败（已忽略运行覆盖，继续使用 config.json 旧「模型」节点）：{ex.Message}",
                     version, FileFingerprint());
             }
@@ -141,6 +143,43 @@ internal sealed class RuntimeOverrideStore
         }
     }
 
+    /// <summary>写「目录」运行覆盖：逐键覆盖，值为空 → 删除该键；三项都空 → 删除整个节点。
+    /// config.json 永不改写，优先级见 ConfigService.ApplyDirectoryOverrides。</summary>
+    public bool SaveDirectories(DirectoryOverrides directories, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                using var processLock = AcquireProcessLock();
+
+                var document = ReadDocument(out _);
+                var normalized = new DirectoryOverrides
+                {
+                    EngineDir = Clean(directories.EngineDir),
+                    ModelDir = Clean(directories.ModelDir),
+                    TemplateDir = Clean(directories.TemplateDir),
+                };
+                document.Directories = normalized.IsEmpty ? null : normalized;
+
+                WriteAtomically(JsonSerializer.Serialize(document, WriteOptions));
+                _version++;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
+    private static string? Clean(string? path) =>
+        string.IsNullOrWhiteSpace(path) ? null : path.Trim();
+
     private RuntimeOverridesDocument ReadDocument(out string fingerprint)
     {
         if (!File.Exists(FilePath))
@@ -165,14 +204,17 @@ internal sealed class RuntimeOverrideStore
         }) as JsonObject ?? throw new InvalidDataException("runtime-overrides.json 根节点不是 JSON 对象");
 
         RuntimeOverridesDocument document;
-        if (root.ContainsKey("模型"))
+        if (root.ContainsKey("模型") || root.ContainsKey("目录"))
         {
-            document = root["模型"] is JsonObject models
-                ? new RuntimeOverridesDocument
-                {
-                    Models = models.Deserialize<Dictionary<string, ModelConfig>>(ReadOptions),
-                }
-                : new RuntimeOverridesDocument();
+            document = new RuntimeOverridesDocument
+            {
+                Models = root["模型"] is JsonObject models
+                    ? models.Deserialize<Dictionary<string, ModelConfig>>(ReadOptions)
+                    : null,
+                Directories = root["目录"] is JsonObject directories
+                    ? directories.Deserialize<DirectoryOverrides>(ReadOptions)
+                    : null,
+            };
         }
         else
         {
@@ -279,11 +321,36 @@ internal sealed class RuntimeOverrideStore
     {
         [JsonPropertyName("模型")]
         public Dictionary<string, ModelConfig>? Models { get; set; }
+
+        [JsonPropertyName("目录")]
+        public DirectoryOverrides? Directories { get; set; }
     }
+}
+
+/// <summary>runtime-overrides.json 的「目录」节点：存在即覆盖 config.json 同名键。
+/// 空/缺省 = 该目录仍用 config.json 的值。</summary>
+public sealed class DirectoryOverrides
+{
+    [JsonPropertyName("引擎目录")] public string? EngineDir { get; set; }
+    [JsonPropertyName("模型目录")] public string? ModelDir { get; set; }
+    [JsonPropertyName("模板目录")] public string? TemplateDir { get; set; }
+
+    [JsonIgnore] public bool IsEmpty =>
+        string.IsNullOrWhiteSpace(EngineDir) &&
+        string.IsNullOrWhiteSpace(ModelDir) &&
+        string.IsNullOrWhiteSpace(TemplateDir);
+
+    public DirectoryOverrides Clone() => new()
+    {
+        EngineDir = EngineDir,
+        ModelDir = ModelDir,
+        TemplateDir = TemplateDir,
+    };
 }
 
 internal sealed record RuntimeOverrideSnapshot(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Models,
+    DirectoryOverrides? Directories,
     string? Warning,
     long Version,
     string Fingerprint);

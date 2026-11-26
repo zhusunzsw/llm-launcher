@@ -320,6 +320,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _sampler.ViewActive = _viewCount > 0;   // IR-09：没人看时降采样，节省 LHM 全量 Update
+        _sampler.SessionActive = _sessionLive;  // P1：会话结束且没人看时连 Update 也跳过
         var wanted = _viewCount > 0 || _sessionLive;
         if (wanted && !_timer.IsEnabled) _timer.Start();
         else if (!wanted && _timer.IsEnabled) _timer.Stop();

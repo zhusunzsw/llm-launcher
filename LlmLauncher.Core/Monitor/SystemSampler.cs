@@ -48,6 +48,10 @@ public sealed class SystemSampler : IDisposable
 
     private readonly object _gate = new();
     private readonly ManualResetEventSlim _stop = new(false);
+
+    // 空闲时不再轮询传感器；视图/会话重新出现时用它立刻打断等待，别让面板等满 3 秒。
+    private readonly AutoResetEvent _wake = new(false);
+    private volatile bool _sessionActive;
     private readonly Thread _thread;
     private Computer? _pc;
     private Snapshot _snap = Fail("正在初始化…");
@@ -68,7 +72,21 @@ public sealed class SystemSampler : IDisposable
     /// <summary>IR-09：监控页/独立壳打开时回 1 秒；没人看时降到 3 秒（积分仍按时间戳，不受影响）。</summary>
     public bool ViewActive
     {
-        set => _viewActive = value;
+        set
+        {
+            _viewActive = value;
+            if (value) _wake.Set();
+        }
+    }
+
+    /// <summary>P1：会话在跑（启动/运行/停止中）才需要传感器；停掉且没人看时整段跳过 Update，只留线程待命。</summary>
+    public bool SessionActive
+    {
+        set
+        {
+            _sessionActive = value;
+            if (value) _wake.Set();
+        }
     }
 
     private void Publish(Snapshot s)
@@ -80,6 +98,13 @@ public sealed class SystemSampler : IDisposable
     {
         while (!_stop.IsSet)
         {
+            // 没有视图也没有会话：不碰 LHM（每秒全量 Update 是常驻 CPU 的大头），等唤醒即可。
+            if (!_viewActive && !_sessionActive)
+            {
+                _wake.WaitOne(IdleIntervalMs);
+                continue;
+            }
+
             if (_pc == null)
             {
                 try
@@ -114,7 +139,7 @@ public sealed class SystemSampler : IDisposable
                 Publish(Fail(ex.Message));
             }
 
-            if (_stop.Wait(_viewActive ? ActiveIntervalMs : IdleIntervalMs)) break;
+            _wake.WaitOne(_viewActive ? ActiveIntervalMs : IdleIntervalMs);
         }
 
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }
@@ -246,7 +271,9 @@ public sealed class SystemSampler : IDisposable
     public void Dispose()
     {
         _stop.Set();
+        _wake.Set();          // 打断空闲等待，否则最长要等 3 秒才看到 _stop
         _thread.Join(3000);   // 等它 Close() 掉驱动句柄再走，别让退出时留半开的 LHM
+        _wake.Dispose();
         _stop.Dispose();
     }
 }

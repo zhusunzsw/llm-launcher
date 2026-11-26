@@ -3,6 +3,7 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:dialogs="using:LlmLauncher.Dialogs"
+             xmlns:views="using:LlmLauncher.Views"
              x:Class="LlmLauncher.Views.MainView">
     <UserControl.Styles>
         <Style Selector="Border.status-pill">
@@ -155,7 +156,7 @@
                     <arc:Button x:Name="MonitorAction"
                                 Variant="Secondary"
                                 Size="Small"
-                                Command="{Binding OpenMonitorCommand}"
+                                Command="{Binding ShowMonitorPageCommand}"
                                 ToolTip.Tip="打开独立性能监控窗">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="Gauge" Size="14" />
@@ -168,7 +169,7 @@
                                 Variant="Secondary"
                                 Size="Small"
                                 IsEnabled="{Binding CanOpenBench}"
-                                Command="{Binding OpenBenchCommand}"
+                                Command="{Binding ShowBenchPageCommand}"
                                 ToolTip.Tip="对当前运行会话测速">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="Activity" Size="14" />
@@ -255,6 +256,9 @@
                     <arc:SegmentedOption Value="prepare" Label="准备" />
                     <arc:SegmentedOption Value="run" Label="运行"
                                          IsEnabled="{Binding CanSwitchToRun}" />
+                    <arc:SegmentedOption Value="bench" Label="测速"
+                                         IsEnabled="{Binding CanOpenBench}" />
+                    <arc:SegmentedOption Value="monitor" Label="监控" />
                 </arc:SegmentedControl>
                 <StackPanel x:Name="ModeMeta"
                             Grid.Column="2"
@@ -860,7 +864,7 @@
                             <arc:Button Grid.Column="1"
                                         Variant="Ghost"
                                         Size="Small"
-                                        Command="{Binding OpenMonitorCommand}"
+                                        Command="{Binding ShowMonitorPageCommand}"
                                         ToolTip.Tip="性能监控"
                                         AutomationProperties.Name="性能监控">
                                 <lucide:LucideIcon Kind="Gauge" Size="14" />
@@ -869,7 +873,7 @@
                                         Variant="Ghost"
                                         Size="Small"
                                         IsEnabled="{Binding CanOpenBench}"
-                                        Command="{Binding OpenBenchCommand}"
+                                        Command="{Binding ShowBenchPageCommand}"
                                         ToolTip.Tip="测速"
                                         AutomationProperties.Name="测速">
                                 <lucide:LucideIcon Kind="Activity" Size="14" />
@@ -927,7 +931,7 @@
                                     <arc:Button Classes="session-tool"
                                                 Variant="Ghost"
                                                 Size="Small"
-                                                Command="{Binding OpenMonitorCommand}">
+                                                Command="{Binding ShowMonitorPageCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <lucide:LucideIcon Kind="Gauge" Size="14" />
                                             <StackPanel Spacing="1">
@@ -941,7 +945,7 @@
                                                 Variant="Ghost"
                                                 Size="Small"
                                                 IsEnabled="{Binding CanOpenBench}"
-                                                Command="{Binding OpenBenchCommand}">
+                                                Command="{Binding ShowBenchPageCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="8">
                                             <lucide:LucideIcon Kind="Activity" Size="14" />
                                             <StackPanel Spacing="1">
@@ -1025,6 +1029,40 @@
                         </ScrollViewer>
                     </Border>
                 </Grid>
+            </Grid>
+
+            <!-- 测速页：面板自带档位条 / 选项带 / 结果 300 / 通栏曲线 / 日志折叠 -->
+            <views:BenchPanel IsVisible="{Binding IsBenchView}"
+                              DataContext="{Binding BenchVm}" />
+
+            <!-- 监控页：采样由可见性驱动；独立壳是可选入口 -->
+            <Grid IsVisible="{Binding IsMonitorView}"
+                  RowDefinitions="Auto,*">
+                <Border Grid.Row="0"
+                        Padding="20,12"
+                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                        BorderThickness="0,0,0,1">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                        <StackPanel Spacing="3" VerticalAlignment="Center">
+                            <TextBlock Text="性能监控" Classes="eyebrow" />
+                            <TextBlock Text="CPU / 内存 / GPU / 显存与实时读数；关掉本页即暂停采样"
+                                       Classes="meta" />
+                        </StackPanel>
+                        <arc:Button Grid.Column="1"
+                                    Variant="Secondary"
+                                    Size="Small"
+                                    Command="{Binding OpenMonitorWindowCommand}"
+                                    ToolTip.Tip="在独立窗口中常驻监控"
+                                    AutomationProperties.Name="独立窗口">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <lucide:LucideIcon Kind="Gauge" Size="14" />
+                                <TextBlock Text="独立窗口" FontSize="12" />
+                            </StackPanel>
+                        </arc:Button>
+                    </Grid>
+                </Border>
+                <views:MonitorPanel Grid.Row="1"
+                                    DataContext="{Binding MonitorVm}" />
             </Grid>
         </Grid>
 

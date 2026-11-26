@@ -1,0 +1,40 @@
+<arc:ArcWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+               xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+               xmlns:views="using:LlmLauncher.Views"
+               x:Class="LlmLauncher.Views.MonitorWindow"
+               Title="{Binding WindowTitle}"
+               Width="940" Height="660"
+               MinWidth="760" MinHeight="560"
+               WindowDecorations="Full"
+               Background="{arc:ArcDesignTokenResource Background}"
+               Topmost="{Binding IsTopMost}">
+    <arc:ArcWindow.TitleBar>
+        <arc:TitleBar Title="性能监控" CaptionButtons="Drawn">
+            <arc:TitleBar.Icon>
+                <lucide:LucideIcon Kind="Activity" Size="16" />
+            </arc:TitleBar.Icon>
+            <arc:TitleBar.LeftContent>
+                <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                    <Border Width="1" Height="12"
+                            Background="{arc:ArcDesignTokenResource Border}" />
+                    <TextBlock Text="{Binding SessionContextText}"
+                               Classes="meta"
+                               MaxWidth="480"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </arc:TitleBar.LeftContent>
+        </arc:TitleBar>
+    </arc:ArcWindow.TitleBar>
+
+    <arc:ArcWindow.Styles>
+        <Style Selector="TextBlock.meta">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+    </arc:ArcWindow.Styles>
+
+    <views:MonitorPanel />
+</arc:ArcWindow>

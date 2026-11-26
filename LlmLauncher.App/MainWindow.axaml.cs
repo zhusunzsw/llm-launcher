@@ -75,6 +75,8 @@ public partial class MainWindow : ArcWindow
                 "退出", "取消"))
             return;
 
+        if (_vm.BenchRunning && !await _vm.ConfirmBenchCloseAsync()) return;
+
         SaveGeometry();
         _exitRequested = true;
         ExitRequested?.Invoke();

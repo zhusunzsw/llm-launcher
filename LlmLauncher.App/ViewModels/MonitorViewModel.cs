@@ -150,8 +150,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _launch.Output.LineAdded += OnOutputLine;
         _launch.RunChanged += OnRunChanged;
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnTick);
-        Refresh();                       // 首帧先画上（否则头一秒是空白）
-        _timer.Start();
+        Refresh();                       // 首帧先画上（否则头一秒是空白）；计时器等视图 Attach 再起
     }
 
     /// <summary>16 块瓦片，索引与旧 MonitorForm 的 T_* 常量一一对应。</summary>
@@ -186,12 +185,13 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     public ICommand ClearPeaksCommand { get; }
     public ICommand ResetBoundsCommand { get; }
 
-    /// <summary>VM 主动请求关窗（换会话重建 / App 退出）——视图订阅后先 MarkClosing 再 Close。</summary>
-    internal event Action? CloseRequested;
     /// <summary>右键菜单「重置窗口位置」——几何归视图管，VM 只发信号。</summary>
     internal event Action? ResetBoundsRequested;
 
     // ---------- 生命周期 / 线程桥 ----------
+
+    /// <summary>当前挂着的视图数（监控页 + 可选独立壳）；0 表示没人看，停采样。</summary>
+    private int _viewCount;
 
     private void OnTick(object? sender, EventArgs e) => Refresh();
 
@@ -247,12 +247,18 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         catch (InvalidOperationException) { }
     }
 
-    internal void MarkClosing() => _closing = true;
-
-    internal void CloseForRecreate()
+    /// <summary>EM-01：采样由可见性驱动 —— 监控页与独立壳各算一份引用，最后一个离开才停表。</summary>
+    internal void AttachView()
     {
-        MarkClosing();
-        CloseRequested?.Invoke();
+        if (++_viewCount != 1 || _disposed) return;
+        Refresh();
+        _timer.Start();
+    }
+
+    internal void DetachView()
+    {
+        if (_viewCount == 0) return;
+        if (--_viewCount == 0) _timer.Stop();
     }
 
     /// <summary>视图在 Closed 里调用；写入的是 App 注入的那一份 UiState，键与主窗互不覆盖。</summary>

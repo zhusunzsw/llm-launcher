@@ -163,13 +163,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
 
-    // AV-07：独立测速窗生命周期（同会话复用 / 换会话 CloseForRecreate）。
-    private BenchView? _benchView;
+    // EM-01：测速与监控都是主窗内页面。测速 VM 按 RunId 缓存（换会话先 Dispose）；
+    // 监控 VM 单实例——主窗页面与可选的独立监控壳共用同一份采样计数。
     private BenchViewModel? _benchVm;
-
-    // AV-08：独立监控窗生命周期（同会话复用 / 换会话 CloseForRecreate）。
-    private MonitorView? _monitorView;
     private MonitorViewModel? _monitorVm;
+    private MonitorWindow? _monitorWindow;
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
@@ -242,8 +240,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
-        OpenBenchCommand = new RelayCommand(_ => OpenBench());
-        OpenMonitorCommand = new RelayCommand(_ => OpenMonitor());
+        ShowBenchPageCommand = new RelayCommand(_ => ShowBenchPage());
+        ShowMonitorPageCommand = new RelayCommand(_ => ShowMonitorPage());
+        OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -476,14 +475,25 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         set
         {
             if (value == "run" && !HasRunSession) return;
-            if (!SetProperty(ref _mainViewMode, value)) return;
+            if (value == "bench" && !CanOpenBench) return;
+            if (value == _mainViewMode) return;
+            if (value == "bench") EnsureBenchVm();
+            var leavingMonitor = _mainViewMode == "monitor";
+            SetProperty(ref _mainViewMode, value);
+            // 采样由可见性驱动：监控页/独立壳进出时改引用计数，页面关掉就停表。
+            if (leavingMonitor) _monitorVm?.DetachView();
+            if (value == "monitor") EnsureMonitorVm().AttachView();
             Raise(nameof(IsPrepareView));
             Raise(nameof(IsRunView));
+            Raise(nameof(IsBenchView));
+            Raise(nameof(IsMonitorView));
         }
     }
 
     public bool IsPrepareView => MainViewMode == "prepare";
     public bool IsRunView => MainViewMode == "run";
+    public bool IsBenchView => MainViewMode == "bench";
+    public bool IsMonitorView => MainViewMode == "monitor";
 
     private bool _hasRunSession;
     public bool HasRunSession
@@ -630,8 +640,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
-    public ICommand OpenBenchCommand { get; }
-    public ICommand OpenMonitorCommand { get; }
+    public ICommand ShowBenchPageCommand { get; }
+    public ICommand ShowMonitorPageCommand { get; }
+    public ICommand OpenMonitorWindowCommand { get; }
+
+    /// <summary>测速页 / 监控页的 VM；页面容器与独立监控壳都绑这两个属性。</summary>
+    public BenchViewModel? BenchVm
+    {
+        get => _benchVm;
+        private set => SetProperty(ref _benchVm, value);
+    }
+
+    public MonitorViewModel? MonitorVm
+    {
+        get => _monitorVm;
+        private set => SetProperty(ref _monitorVm, value);
+    }
     public IDialogService Dialogs => _dialogs;
 
     /// <summary>日志追加信号：MainView 收到后把 ListBox 滚到最后一行。</summary>
@@ -1273,6 +1297,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             }
             return;
         }
+        // 测速还在跑时先确认：停引擎会连带让测速失效，确认后先取消测速。
+        if (!await ConfirmBenchCloseAsync()) return;
+        _benchVm?.StopCommand.Execute(null);
         _stopping = true;
         RefreshCanExecute();
         try
@@ -1443,6 +1470,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (!string.IsNullOrEmpty(_logFile.Path))
             LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
         RefreshCanExecute();
+
+        // 引擎没了或没有可用端点时测速页没有意义 —— 退回准备页。
+        if (_mainViewMode == "bench" && !CanOpenBench) MainViewMode = "prepare";
     }
 
     private void UpdateVramSummary((double FreeMib, double NeedMib)? budget)
@@ -1564,6 +1594,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         => UiPost(() =>
         {
             if (_launch.CurrentRunId != run.RunId) return;
+            // 换会话后旧测速页的数据已不属于当前引擎：整个 VM 作废，下次进测速页重建。
+            if (_benchVm is not null && _benchVm.RunId != run.RunId)
+            {
+                try { _benchVm.Dispose(); } catch { }
+                BenchVm = null;
+            }
             UpdateRunState();
         });
 
@@ -1779,80 +1815,80 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", true); }
     }
 
-    /// <summary>AV-07：从主窗打开独立测速窗；owner 取本窗 TopLevel，关引擎由测速窗订阅 RunChanged 自失效。</summary>
-    private void OpenBench()
+    /// <summary>EM-01：测速页 = 主窗第四个模式。同 RunId 复用同一份 VM，换会话先 Dispose。</summary>
+    private void ShowBenchPage()
     {
-        var run = _launch.CurrentRun;
-        if (run is null || run.Plan is not { } plan || plan.Endpoint is null)
+        if (EnsureBenchVm() is null)
         {
             SetStatus("尚无带网络端点的引擎会话，无法开始测速", true);
             return;
         }
-        BenchViewModel? pendingVm = null;
-        BenchView? pendingView = null;
-        try
-        {
-            // 同会话复用旧窗（旧 WinForms MainForm.OnBenchClick 语义）；会话已换则 CloseForRecreate 兜底。
-            if (_benchView is not null && _benchVm?.RunId == run.RunId)
-            {
-                _benchView.Activate();
-                return;
-            }
-            if (_benchView is not null)
-            {
-                _benchVm?.CloseForRecreate();
-                _benchView = null;
-                _benchVm = null;
-            }
-            var vm = pendingVm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
-                _launch.CurrentRunId, plan, () => _monitorVm?.SensorSnapshot());
-            var view = pendingView = new BenchView(vm);
-            view.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_benchView, view)) { _benchView = null; _benchVm = null; }
-            };
-            var owner = TopLevel.GetTopLevel(Owner) as Window;
-            if (owner is not null) view.Show(owner); else view.Show();
-            _benchView = view;
-            _benchVm = vm;
-        }
-        catch (Exception ex)
-        {
-            try { pendingVm?.Dispose(); } catch { }
-            SetStatus($"打不开测速窗：{ex.Message}", true);
-        }
+        MainViewMode = "bench";
     }
 
-    /// <summary>AV-08：从主窗打开独立监控窗。无引擎会话也能开；
-    /// 窗口已开则复用，运行切换由 MonitorViewModel 原地处理；几何由共享 UiState 保存。</summary>
-    private void OpenMonitor()
+    private BenchViewModel? EnsureBenchVm()
     {
-        MonitorViewModel? pendingVm = null;
-        MonitorView? pendingView = null;
+        var run = _launch.CurrentRun;
+        if (run is null || run.Plan is not { } plan || plan.Endpoint is null) return null;
+        if (_benchVm is not null && _benchVm.RunId == run.RunId) return _benchVm;
+
+        if (_benchVm is not null)
+        {
+            try { _benchVm.Dispose(); } catch { }
+        }
+        var vm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
+            run.RunId, plan, () => _monitorVm?.SensorSnapshot());
+        if (Owner is Visual owner) vm.Attach(owner);
+        BenchVm = vm;
+        return vm;
+    }
+
+    /// <summary>EM-01：监控页与独立壳共用单实例 VM；没有引擎会话也能看。</summary>
+    private void ShowMonitorPage()
+    {
+        EnsureMonitorVm();
+        MainViewMode = "monitor";
+    }
+
+    private MonitorViewModel EnsureMonitorVm()
+    {
+        if (_monitorVm is not null) return _monitorVm;
+        var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
+        MonitorVm = vm;
+        return vm;
+    }
+
+    /// <summary>EM-01：可选独立监控壳；关掉它只 Detach，主窗监控页不受影响。</summary>
+    private void OpenMonitorWindow()
+    {
         try
         {
-            if (_monitorView is not null)
+            var vm = EnsureMonitorVm();
+            if (_monitorWindow is not null)
             {
-                _monitorView.Activate();
+                _monitorWindow.Activate();
                 return;
             }
-            var vm = pendingVm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
-            var view = pendingView = new MonitorView(vm, _ui);
-            view.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_monitorView, view)) { _monitorView = null; _monitorVm = null; }
-            };
             var owner = TopLevel.GetTopLevel(Owner) as Window;
-            if (owner is not null) view.Show(owner); else view.Show();
-            _monitorView = view;
-            _monitorVm = vm;
+            var window = new MonitorWindow(vm, _ui);
+            _monitorWindow = window;
+            window.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_monitorWindow, window)) _monitorWindow = null;
+            };
+            if (owner is not null) window.Show(owner); else window.Show();
         }
         catch (Exception ex)
         {
-            try { pendingVm?.Dispose(); } catch { }
             SetStatus($"打不开监控窗：{ex.Message}", true);
         }
     }
+
+    /// <summary>测速还在跑时，主窗退出 / 停止引擎前都要先确认。</summary>
+    internal bool BenchRunning => _benchVm is { IsRunning: true };
+
+    internal Task<bool> ConfirmBenchCloseAsync()
+        => _benchVm is { IsRunning: true } ? _benchVm.ConfirmCloseAsync() : Task.FromResult(true);
 
     private async Task ExportLogAsync()
     {
@@ -1978,9 +2014,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
         try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
-        // AV-08：附属窗先关，让各自的 Closed 处理器保存几何并 Dispose 采样器；不把 LHM 的 Computer 留给进程退出。
-        try { _monitorVm?.CloseForRecreate(); } catch { }
-        try { _benchVm?.CloseForRecreate(); } catch { }
+        // EM-01：VM 归主窗所有，退出时直接 Dispose；独立监控壳只 Detach（它的 Closed 负责存几何）。
+        try { _monitorWindow?.Close(); } catch { }
+        try { _benchVm?.Dispose(); } catch { }
+        try { _monitorVm?.Dispose(); } catch { }
         return true;
     }
 

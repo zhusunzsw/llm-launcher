@@ -1,14 +1,9 @@
-<arc:ArcWindow xmlns="https://github.com/avaloniaui"
-               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-               xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
-               xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
-               x:Class="LlmLauncher.Views.BenchView"
-               Title="{Binding WindowTitle}"
-               Width="1120" Height="860"
-               MinWidth="960" MinHeight="700"
-               WindowStartupLocation="CenterOwner"
-               WindowDecorations="Full">
-    <arc:ArcWindow.Styles>
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="LlmLauncher.Views.BenchPanel">
+    <UserControl.Styles>
         <Style Selector="TextBlock.field-label">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -52,15 +47,7 @@
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
-    </arc:ArcWindow.Styles>
-
-    <arc:ArcWindow.TitleBar>
-        <arc:TitleBar CaptionButtons="Drawn">
-            <arc:TitleBar.Icon>
-                <lucide:LucideIcon Kind="Activity" Size="16" />
-            </arc:TitleBar.Icon>
-        </arc:TitleBar>
-    </arc:ArcWindow.TitleBar>
+    </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,Auto,*,30"
           Background="{arc:ArcDesignTokenResource Background}">
@@ -510,4 +497,4 @@
             </Grid>
         </Border>
     </Grid>
-</arc:ArcWindow>
+</UserControl>

@@ -145,7 +145,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _readyCts;
     private BenchRow? _selected;
     private List<(DateTime At, double TokS)>? _trendRaw;
-    private bool _forceClose;
     private bool _invalid;
     private bool _allDoneReceived;
     private bool _closing;
@@ -776,30 +775,12 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         });
     }
 
-    /// <summary>主窗重建路径：跳过「还在跑」确认，先停 Runner 再关窗。</summary>
-    internal void CloseForRecreate()
-    {
-        _forceClose = true;
-        CancelActiveWork();
-        CloseRequested?.Invoke();
-    }
-
-    internal bool ForceClose => _forceClose;
-
-    /// <summary>视图订阅：VM 主动请求关窗（重建路径）。</summary>
-    internal event Action? CloseRequested;
-
+    /// <summary>EM-01：测速页不再自己关窗；停止引擎 / 退出主窗前由主窗问这一句。</summary>
     internal Task<bool> ConfirmCloseAsync()
     {
-        if (_forceClose || !IsRunning) return Task.FromResult(true);
-        return _dialogs.ConfirmAsync(_dialogOwner!, "测速运行中", "测速还在跑，关闭窗口将停止它。继续？",
+        if (!IsRunning) return Task.FromResult(true);
+        return _dialogs.ConfirmAsync(_dialogOwner!, "测速运行中", "测速还在跑，继续将停止它。继续？",
             "继续", "取消");
-    }
-
-    internal void MarkClosing()
-    {
-        _closing = true;
-        CancelActiveWork();
     }
 
     // ---------- 选中 / 曲线 / 趋势 ----------

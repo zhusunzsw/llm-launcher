@@ -201,6 +201,7 @@
 - 验收：单文件无 PDB；预计缩小 0.5 至 1.0 MiB；目标区间 51.3 至 51.8 MiB；目录版仍可从仓库复现。
 - 不在本工作包启用 Trim、AOT、软件渲染或字体替换。
 - 实施结果：`.pubxml` 固定目录版/单文件版；目录包 `116.75 MiB`、PDB `0`；单文件 `51.63 MiB`、PDB `0`，selftest 和 UIA 冒烟通过。Windows-only 包集比旧目录包减少约 `1.75 MiB`。
+- 发布统一走 `scripts/publish.ps1`（`-Sku folder|single`）；裸 `dotnet publish` 会带 `libSkiaSharp.pdb` 与 `libHarfBuzzSharp.pdb`（约 100 MB），不要用。
 
 ### AO-09 裁剪与 AOT 研究（冻结）
 

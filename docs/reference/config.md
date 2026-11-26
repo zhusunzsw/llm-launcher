@@ -148,8 +148,9 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   客户端会按更大的窗口算 `max_tokens` 把上下文撑爆。
 
 **默认参数来源 = 本机真实 bat**，不是凭感觉写的：
-- llama 系（`llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`）：
-  `--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`；
+- llama.cpp 官方版（`llama_cpp_CUDA` / `llama_cpp_CPU`）：
+  `--host 127.0.0.1 --port 8093|8094 --metrics -ngl 99 -c 4096 -t 8`（CPU 那条不带 `-ngl`；开 `--metrics` 后监控窗能读 `/metrics`）；
+- llama-kvmem 版（`llama-kvmem_cpp`）：`--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`；
 - NInfer 系（`Kvmem_NInfer_SSS` / `Kvmem_NInfer`）：
   `--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2 --max-context 195000
   --kv-capacity auto --kv-dtype nvfp4 --max-concurrency 1`。

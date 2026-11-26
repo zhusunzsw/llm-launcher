@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx）。
-> 校对：9b11864（AR-09 后复校：运行指纹、20 列历史与持久化保护）
+> 校对：857af13（EM-01..04 后复校：附附属窗改为主窗页，运行指纹与历史列不变）
 
 ## 0. 目标与边界
 
@@ -37,7 +37,7 @@
 
 ```
 ┌──────────────────────────────────────────────┐
-│  Avalonia + Arc UI (MainView / BenchView / MonitorView / EnvDialog)
+│  Avalonia + Arc UI (MainView / BenchPanel / MonitorPanel / MonitorWindow / EnvDialog)
 └───────────────┬──────────────────────────────┘
                 │ 事件 / 调用
 ┌───────────────▼──────────────────────────────┐
@@ -66,7 +66,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 │   └── Data/                    # Engine · EngineCapabilities · Model · Param（+ AssemblyInfo.cs）
 ├── LlmLauncher.App/             # Avalonia + Arc UI；AppRoot = config.json 所在目录
 │   ├── App.axaml(.cs) · Program.cs · MainWindow.axaml(.cs)
-│   ├── Views/                   # MainView · BenchView · MonitorView（各 .axaml + .axaml.cs）
+│   ├── Views/                   # MainView · BenchPanel · MonitorPanel · MonitorWindow（各 .axaml + .axaml.cs）
 │   ├── ViewModels/              # MainViewModel · BenchViewModel · MonitorViewModel
 │   ├── Controls/                # MetricBar
 │   ├── Services/                # DialogService · NotificationService · TrayIconService · WindowGeometry
@@ -107,7 +107,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 `Controls/MetricBar.cs` = 监控自绘折线（null 断线，见 [`modules/monitor.md`](modules/monitor.md)）；
 `Services/DialogService.cs` = 对话框 / 剪贴板 / 导出统一收口；
 `Services/NotificationService.cs` = 托盘不可见时的双通道通知（可见直接 Show + 不可见入队 + 状态栏回显）；
-`Services/TrayIconService.cs` = 托盘图标与原生菜单；`Services/WindowGeometry.cs` = 主窗/监控窗几何持久化。
+`Services/TrayIconService.cs` = 托盘图标与原生菜单；`Services/WindowGeometry.cs` = 主窗与独立监控壳几何持久化。
 线程约定：引擎事件经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞
 `ObjectDisposedException` / `InvalidOperationException`（见 [`ui/main-form.md`](ui/main-form.md) 线程约定）。
 
@@ -129,7 +129,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 | 配置 | `System.Text.Json` | 强类型反序列化 |
 | 参数 | `File.ReadAllText`（UTF-8） | 只读 `.txt`；**绝不写回** |
 | 进程 | `System.Diagnostics.Process` | 启动 / 停 / 流式日志 |
-| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控窗数据源；0.9.5 打不开 PawnIO 2.x（见已知坑 1） |
+| 硬件传感器 | `LibreHardwareMonitorLib` **0.9.6** | 监控页数据源；0.9.5 打不开 PawnIO 2.x（见已知坑 1） |
 | 测试 | 无（`Tests/` 不恢复） | 交付判据 = `dotnet build LlmLauncher.slnx` 0 警告 0 错误 + 功能验证 |
 
 **依赖**：.NET 标准库 + Avalonia Windows-only 六包 + Arc 五包 + LHM；版本锁定见框架迁移方案 §2。引 LHM 是为了**进程内读传感器**，
@@ -162,8 +162,8 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 9. 关闭窗口时若引擎仍在跑 → 弹框确认 → 禁用窗口并后台停止 → 成功后才关闭（不留占显存的孤儿进程）。
 
 > 线程：记录发布在引擎读线程，Hub 以 `RunId + Seq` 串行化并逐订阅者隔离异常；UI 不逐行投递，
-> 由 timer 按视图游标批量刷新。测速窗绑定启动时的 `RunId + LaunchPlan`；
-> 监控窗跟随最新 `ActiveRun`，但解析读数始终来自 Hub。
+> 由 timer 按视图游标批量刷新。测速页绑定启动时的 `RunId + LaunchPlan`；
+> 监控页跟随最新 `ActiveRun`，但解析读数始终来自 Hub。
 
 ## 5. 运行时旁生文件
 
@@ -184,7 +184,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 **做**：Avalonia 四区（引擎 + 模型 + 参数卡 + 启动/停止/测速/监控/日志/状态）；枚举引擎与模型；
 引擎↔模型按格式对应；读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
 确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；每模型环境变量（编辑 + 启动注入）；
-独立测速窗（三级基准矩阵 + 逐段速度曲线 + 历史趋势折线 + 历史 CSV）；独立性能监控窗；
+主窗内测速页（三级基准矩阵 + 逐段速度曲线 + 历史趋势折线 + 历史 CSV）与性能监控页（另可选独立壳）；
 关窗缩托盘 + 托盘菜单与双通道通知播报（测速完成 / 引擎异常退出）；空态与错误友好提示；`config.json`。
 
 **不做**：其他引擎（接口预留）；多实例并发；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。

@@ -3,7 +3,7 @@
 > 读者：要增删引擎、改默认参数、调测速口径的人。
 > 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、
 > `LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
-> 校对：9b11864（AR-09：引擎版本进入启动指纹）
+> 校对：857af13（EM-01..04 后复校：测速/监控改为主窗页）
 
 ## 0. 一句话
 
@@ -43,7 +43,7 @@
 
 **`null` 节点兜底**（`config.json` 里显式写 `null` 会绕过 C# 默认值）：`引擎` / `模型` 为 null → 换成空字典；
 某个引擎项为 `null` → 跳过；`默认参数` 为 `null` → 换成空数组；`环境变量` 为 `null` → 换成空字典；
-**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速窗读 `Rounds` 会 NRE）。
+**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速页读 `Rounds` 会 NRE）。
 这些分支都由 `ConfigService.Load` 处理，全部不抛异常。
 
 ## 2. `引擎.<名>` 的字段
@@ -104,17 +104,17 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
   `*.{模型格式}` 扫到；`server.py` 只按 JSON 解析，换名无碍。故 `模型参数` = `--config`。
 - `默认参数` 只留 `--engine strata --host 127.0.0.1 --port 8080`。**`--port` 必须由启动器传**：
   `server.py` 的 `--port` 是 CLI 参数，**没有从 config 读 `port` 的分支**（`cfg["port"]` 只给网页用）。
-  `--host` 同理（`a.host = a.host or cfg.get("host")`，CLI 优先）。这两个值也是测速窗能工作的前提
+  `--host` 同理（`a.host = a.host or cfg.get("host")`，CLI 优先）。这两个值也是测速页能工作的前提
   —— `LaunchProbe.FindHostPort` 只认参数里的 `--host`/`--port`，缺一个就整窗不可测速。
 - `日志族 = strata`（模板已显式声明）⇒ 只启用 Strata 日志解析；
-  `流式用量` 缺省 true，所以测速窗仍可发 `stream_options.include_usage`。
+  `流式用量` 缺省 true，所以测速页仍可发 `stream_options.include_usage`。
   它读响应里的 `usage` 与 `timings`（两者都发，字段名与 llama.cpp 相同）
   → 测速可用，读数来源显示「响应 timings」。
 - **实时 tok/s 可用**（`LiveGenParser` 已加 Strata 规则）：`server.py` 把引擎子进程的 stdout 吞掉路由给
   请求槽、stderr 写进 cfg 的 `log` 文件，所以引擎自己的 `n_gen = ..., tg_3s = ...` 行到不了启动器 ——
   但 **`server.py` 自己的 stdout 会实时打进度行**（约 1s 一条）：
   `[strata] thinking: 12 of max 48 tokens, 15.7 tok/s, 3 s` / `[strata] answering: ...`，
-  这些**是**启动器日志里能看到的，`LiveGenParser` 已按此格式加正则 → 监控窗实时 tok/s 正常显示。
+  这些**是**启动器日志里能看到的，`LiveGenParser` 已按此格式加正则 → 监控页实时 tok/s 正常显示。
   prefill 取请求末行 `[strata] request ... prefill X tok/s`（需 `STRATA_REQUEST_LINES=1`），标「上一请求」。
   **Strata 的 draft 命中率恒为 `—`**：该数只在 HTTP 响应 `timings.draft_n/draft_n_accepted` 里，
   控制台行不含 → 引擎不吐，不是解析失败。
@@ -217,7 +217,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 ```json
 "测速": {
-  "prompt": "",                // 非空 = 测速窗「自定义」语料勾选项；空 = 不提供
+  "prompt": "",                // 非空 = 测速页「自定义」语料勾选项；空 = 不提供
   "maxTokens": 1000,           // 长出（短出 128 固定在场景里）
   "model": "",                 // 空 = 不发该字段（llama-server 不匹配会 404）
   "reasoningEffort": "none",   // 空 = 不发；none 防思考吃掉 max_tokens
@@ -227,7 +227,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 }
 ```
 
-`temperature=0` 在代码里固定，不进配置。其余场景选项（语料 / 阶梯 / 并发 / 专项）在测速窗勾选，也不进配置。
+`temperature=0` 在代码里固定，不进配置。其余场景选项（语料 / 阶梯 / 并发 / 专项）在测速页勾选，也不进配置。
 
 **历史裁剪**（`historyRuns`）：`BenchmarkRunner.TrimHistoryFile` 按「同一时间戳 = 同一次运行（一次运行写多行场景）」
 取末 N 组，每次落盘后重写整个文件 —— 重写同时归一化老行的时间列、清掉列错位残留的空行/残行。
@@ -241,7 +241,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 不是配置。`config.json`、`runtime-overrides.json`、`ui-state.json` 各管一类数据，程序只写后两者。
 
 字段：`引擎`（引擎名）、`模型`（相对 `模型目录` 的键，同 §3）、
-`主窗` / `监控窗`（`{x,y,w,h}`，两窗上次的位置与大小）、`监控窗置顶`（bool）、
+`主窗` / `监控页`（`{x,y,w,h}`，两窗上次的位置与大小）、`监控页置顶`（bool）、
 `动效级别`（`Full` / `Reduced` / `Off`，Arc 全局动效，非法值回落 `Full`）。
 几何字段由各窗在 `Closed` 写；还原前先判断矩形是否还与某块屏幕相交，改过分辨率/拔了副屏就回居中。
 读不到 / 解析失败 → 全空（等于没有记忆）；写失败静默。丢了无害。

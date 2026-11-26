@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-26 — 测速 / 性能监控并入主窗实施（EM-01..04，857af13）
+
+- **形态**：主窗模式条从准备/运行两档扩为四档（准备 / 运行 / 测速 / 监控）；测速与性能监控成为主窗内的一级页，不再各弹独立窗。
+- **面板化**：`BenchView.axaml(.cs)` → `Views/BenchPanel.axaml(.cs)`（UserControl，只留 Table 选中同步，`SizeChanged` 窄窗补丁已在此前删除）；`MonitorView.axaml(.cs)` → `Views/MonitorPanel.axaml(.cs)`（硬件瓷砖 4/2/1 列排版搬进面板）；新增 `Views/MonitorWindow.axaml(.cs)` 作为**可选独立壳**，内含同一个 `MonitorPanel`，只负责 `TitleBar`、置顶、复位与几何持久化。git 识别为 rename（BenchPanel 97% / MonitorPanel 95%）。
+- **VM 所有权上移**：`MainViewModel` 持有 `BenchVm` / `MonitorVm`；`EnsureBenchVm()` 按 `RunId` 懒建、换会话直接 `Dispose` 旧实例；`EnsureMonitorVm()` 单实例（`SystemSampler` 与 LHM 探针全进程仍只有一份）。
+- **采样可见性驱动**：`MonitorViewModel` 构造不再 `Timer.Start()`，新增 `AttachView` / `DetachView` 引用计数——第一个附着者才 `Refresh()` 并起 1 秒表，最后一个离开就停表；独立壳 ctor `AttachView()`、`Closed` `DetachView()`。
+- **关闭确认两条路径**：主窗 `Closing` 与 `StopAsync` 之前都先 `ConfirmBenchCloseAsync()`（测速在跑才问），取消则既不退出也不停止；`BenchViewModel` 删除 `CloseForRecreate` / `CloseRequested` / `MarkClosing`，`ConfirmCloseAsync` 只保留运行中确认。
+- **接线**：三处入口（命令头、会话快栏、会话侧栏）命令改为 `ShowBenchPageCommand` / `ShowMonitorPageCommand`；监控页头新增「独立窗口」（`OpenMonitorWindowCommand`，壳已开只 `Activate`）。`MainViewMode` 增 `bench` / `monitor` 取值与 `IsBenchView` / `IsMonitorView`；`UpdateRunState` 在测速档失去 `CanOpenBench` 时自动回准备页。
+- **文档**：`docs/ui/aux-forms.md`（改述为测速页/监控页/可选壳、4 参监控 VM 构造、可见性驱动）、`docs/ui/main-form.md`（四档模式条、§5.3/5.4 改写、托盘「性能监控」切页）、`docs/modules/bench.md` 与 `docs/modules/monitor.md`（页面化与采样可见性）、`docs/plan/ui-redesign.md` 留修订记录、`docs/plan/bench-monitor-embed.md` 标已实施、`docs/architecture.md` / `docs/README.md` 索引同步。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；`--selftest` 全通过（含测速统计与历史 CSV、输出 Hub 与运行会话断言）。真实 GUI 未跑（本机 computer use 关闭）。
+
 ## 2026-11-26 — 测速 / 性能监控并入主窗方案（EM-01..05，待实施）
 
 - **目标**：测速与性能监控从独立窗改为主窗一级视图（模式条四档：准备/运行/测速/监控）；监控保留「独立窗口」按钮，复用同一份 VM。

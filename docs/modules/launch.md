@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
 > 覆盖源码：`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LogClassify.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：9b11864（AR-09：LaunchPlan 携带参数档、引擎版本与现读启动指纹）
+> 校对：857af13（EM-01..04 后复校：测速/监控读 Hub 的措辞更新）
 
 ## 0. 一句话
 
@@ -124,14 +124,14 @@
   等级由 `LogClassify.ClassifyLevel` 只计算一次，颜色由 UI 映射。
 - 原文环形缓冲容量 **2000 条**；超出后一次淘汰最旧一段。`EngineOutputSnapshot.FirstSeq/LastSeq`
   同时给出当前可回灌范围，调用方不得把已淘汰的水位当成仍可查询。
-- 会话同时维护唯一的 `LiveGenParser` 和 KV capacity 摘要；主窗指标条、监控窗、测速窗都从
+- 会话同时维护唯一的 `LiveGenParser` 和 KV capacity 摘要；主窗指标条、监控页、测速页都从
   `EngineOutputHub.Snapshot()` 读同一份派生状态。
 - `Append` 由独立发布锁串行化“分配 Seq → 更新原文/解析器 → 分发通知”，因此订阅者看到的 Seq 有序；
   `BeginRun` 也走同一把锁，旧会话事件不会跨进新会话。
 - 每个订阅者单独 `try/catch`；一个订阅者抛异常不阻断其他订阅者，也不影响引擎读取。
 - 需要连续显示日志的视图把事件当脏通知，再按自己的游标批量读取 `EntriesAfter(runId, seq)`；
   具体 UI 节拍归各窗体文档。主窗清空只把它自己的游标推进到当前 `LastSeq`。
-- 测速窗按 `RunId` 查询现存范围并维护请求水位；监控窗读会话解析快照；都不读取 `LogBox.Lines`。
+- 测速页按 `RunId` 查询现存范围并维护请求水位；监控页读会话解析快照；都不读取 `LogBox.Lines`。
 
 > **为什么 `Exited` 必须带 `userRequested`**：引擎被 `taskkill` 杀掉时退出代码同样是 **1**
 > （实测 `taskkill` 掉的进程退出码就是 1，正常跑满几十分钟的长会话也一样）。只按 `code != 0` 判失败，
@@ -139,7 +139,7 @@
 > 会串味（旧进程的 `Exited` 晚到，会把新进程的崩溃误判成主动停止）。登记在 `Stop()` 里**动手杀之前**完成
 > —— `Exited` 可能在 taskkill 返回前后任意时刻到达，晚登记就会漏标。
 
-## 6. 存活时间（监控窗数据源）
+## 6. 存活时间（监控页数据源）
 
 | 成员 | 含义 |
 |---|---|
@@ -148,7 +148,7 @@
 | `Uptime` | `DateTime.Now - ActiveRun.StartedAt`；未运行为 `null`。**锁保护** |
 | `IsRunning` | `_proc != null && !HasExited`。`HasExited` 抛异常（已 `Dispose`）→ `false`，不抛给调用方 |
 
-> 监控窗的「模型存活时间」读的就是这两个属性，**面板不自己数秒**。
+> 监控页的「模型存活时间」读的就是这两个属性，**面板不自己数秒**。
 
 ## 7. 日志落盘（`LogFile`）
 

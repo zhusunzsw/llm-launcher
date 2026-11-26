@@ -1,12 +1,12 @@
-# UI：附属窗口（测速 / 监控 / 环境变量）
+# UI：附属界面（测速 / 监控 / 环境变量）
 
-> 读者：要改测速窗、监控窗、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher.App/Views/BenchView.axaml`、`LlmLauncher.App/Views/BenchView.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorView.axaml`、`LlmLauncher.App/Views/MonitorView.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：8e11720
+> 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
+> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：857af13（EM-01..04 并入主窗后复校）
 
 ## 0. 一句话
 
-三个附属窗，**与主窗同构：XAML（`.axaml`）+ 后台（`.axaml.cs`）+ ViewModel（VM）**；没有 WinForms 的 Designer 层。
+测速与性能监控是**主窗内的两个模式页**（`BenchPanel` / `MonitorPanel`），不再各自弹独立窗；性能监控另保留一个可选的独立壳（`MonitorWindow`，里面装的仍是同一个 `MonitorPanel`）。环境变量是主窗内的模态对话框。三者**与主窗同构：XAML（`.axaml`）+ 后台（`.axaml.cs`）+ ViewModel（VM）**；没有 WinForms 的 Designer 层。
 
 ## 1. 共同规矩
 
@@ -25,11 +25,11 @@
 > **缩放重绘**：旧 WinForms 版需要在 `Resize` 里 `Invalidate(true)` 防梳齿状残影；Avalonia 由布局系统自动重绘，
 > `MetricBar` 是 `Control` 自绘，**不需要** `Resize` / `Invalidate` 手动全量重绘（见 [`../modules/monitor.md`](../modules/monitor.md) §4 历史注记）。
 
-## 2. `BenchView` —— 测速窗
+## 2. `BenchPanel` —— 测速页
 
 UR-05 已实施为 Arc 操作台：
 
-- 外层使用 `BenchView.axaml:ArcWindow` + Arc `TitleBar`，标题只出现一次。
+- 宿主是 `BenchPanel.axaml:UserControl`，没有自己的窗口与 `TitleBar`；页名由主窗模式条的「测速」档体现，标题只出现一次。
 - 顶部是快测/标准测/全面测 `SegmentedControl`、状态文本与历史 CSV、趋势、开始/停止动作；**只有「开始测速」是 Primary**，其余 Ghost/Danger。状态文本带 Tooltip 与 `AutomationProperties.LiveSetting=Polite`。
 - 语料、长度阶梯、轮数、最大出 token、超时秒常显；专项、长稳、题集、自定义语料、复用、换页、并发收进同一分区内折叠的「高级选项」`Accordion`，不再与基础选项分成两块背景。
 - 结果面板顶部三格**头条数字**：本轮最佳 decode 中位、最低首字中位、场景数；前两格由每行结果增量更新（失败/取消行不计），开跑清零。
@@ -41,7 +41,7 @@ UR-05 已实施为 Arc 操作台：
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
 `LaunchPlan`（端点、API key、模型显示名与冻结 `EngineCapabilities`）、`BenchmarkConfig`、
-`AppRoot`（历史 CSV 落点）、`IDialogService` 与 `INotificationService`。这些由 `MainViewModel.cs:OpenBenchCommand` 从主窗传入；`BenchView` 再把自身注册为弹层 owner。
+`AppRoot`（历史 CSV 落点）、`IDialogService` 与 `INotificationService`、可空的监控传感器探针。这些由 `MainViewModel.cs:EnsureBenchVm` 传入，VM 由主窗持有（`BenchVm` 属性绑到面板 `DataContext`），并注册主窗为弹层 owner；换 `RunId` 时主窗先 `Dispose` 旧 VM 再建新的。
 
 构造时用 `RunId` 建立 `BenchmarkService(EngineOutputHub, RunId)`；KV 池从 Hub 会话摘要读取，`null` 才退回默认 16384 并在就绪日志里说明。
 
@@ -61,7 +61,7 @@ UR-05 已实施为 Arc 操作台：
 **档位提示原文（必须照抄，禁止 HTML 原型里的 15s/2min/6min）**：
 `快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）`；
 并发提示：`仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队`。
-两条都写在 `BenchView.axaml` 的 `TextBlock.Text` 上（选项区与底部状态栏各一处）。
+两条都写在 `BenchPanel.axaml` 的 `TextBlock.Text` 上（选项区与底部状态栏各一处）。
 
 **历史趋势**（`ToggleTrendCommand` / `LoadTrend`）：把同一**引擎 + 模型 + 场景 + 运行指纹 + 读数来源**在
 `bench-history.csv` 里的历次运行画成折线 —— y = 第 11 列 decode 中位，x = **第几次运行等距排列**
@@ -81,35 +81,36 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 `LogLine` / `ScenarioDone` / `AllDone` 经 `Dispatcher.UIThread.Post` 回 UI 线程。
 `BenchOptions.SendStreamOptions` 只取 `LaunchPlan.Capabilities.SupportsStreamUsage`。
 
-**关窗**：运行中先以 `BenchView` 自身为 owner 确认，再 `runner.Stop()`。
+**关页/退出**：面板没有自己的关闭按钮。测速运行中点主窗「停止」或关主窗，由主窗先 `ConfirmBenchCloseAsync()` 询问（取消则不停止/不退出），确认后 `StopCommand` 走正常停止链；换会话直接 `Dispose` VM，不再有「免确认关窗重建」这一步。
 
 **会话失效**：新运行 / 停止 / 引擎退出时 `BenchViewModel.cs:OnRunChanged` 订阅 `LauncherService.RunChanged`
-立即处理：取消 readiness、停止 Runner、禁止再次开跑并写明原因；旧 `RunId` 日志与迟到结果不能污染本窗。
-用户再点主窗「测速」时免确认关闭旧窗并新建当前会话窗口。
+立即处理：取消 readiness、停止 Runner、禁止再次开跑并写明原因；旧 `RunId` 日志与迟到结果不能污染本页。
+主窗 `OnRunChanged` 见 `RunId` 变化就直接 `Dispose` 旧 VM 并置空，用户再点「测速」时按当前会话内存建。
 
 测速口径本身见 [`../modules/bench.md`](../modules/bench.md)。
 
-## 3. `MonitorView` —— 性能监控窗
+## 3. `MonitorPanel` / `MonitorWindow` —— 性能监控页与可选独立壳
 
 UR-04 已实施为 Arc 操作台：
 
-- 外层使用 `MonitorView.axaml:ArcWindow` + Arc `TitleBar`，置顶、清峰值、复位位置仍在窗口工具栏。
+- 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
 - 首行优先显示模型状态、decode、prefill、draft 四个主读数；硬件占用随后进入自适应 `TilePanel`。
 - 温度、功耗、磁盘、PCIe 和存活时间保留紧凑次级区；传感器读不到仍显示 `—`，不写 0。
 - 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
 - 窄窗自然减少列数并允许纵向滚动；16 个稳定 `tile-00`..`tile-15` AutomationId 保留。
 
-**构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot)`
+**构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
-新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；窗口保持同一实例与同一 `SystemSampler`，不因换运行关闭重建；实时读数始终读
+新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；**全进程只有一个 VM 与一个 `SystemSampler`**（主窗持有，页面与独立壳共用），不因换运行关闭重建；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**三项：`窗口置顶`、`重置窗口位置`、`峰值清零`（清空各瓷砖的峰值记录并立刻刷新——峰值小字从下一次采样重新累积），
-用 `NativeMenu` 实现。位置/大小/置顶由 `WindowGeometry` 在 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
+用 `NativeMenu` 实现。**采样由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并起 1 秒表，最后一个离开就停表——页面没在看时不做常驻采样。
+位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
 布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
-**瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorView.axaml` 的 `Grid.Column/Row`。
+**瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。
 没有 `SizeChanged` / `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
 
 16 块瓷砖的下标常量 `T_STATE=0 … T_UP=15` 与数据来源见
@@ -143,11 +144,11 @@ UR-06 已实施：
 | 结果表盖住选项区 / 标题看不见 | `Grid` 行高与 `Border` 分区是否正确；Avalonia 没有 `Dock=Fill` 或浮动 Label 抢 z 序 |
 | 按钮行被切掉一半 | 顶栏 `RowDefinition.Height` 是否够放下按钮（`Auto` 通常自适应） |
 | 进度条/瓷砖宽度是 0 | 检查 `MetricBar` 的 `StyledProperty` 是否用 `AvaloniaProperty.Register`（普通 CLR 属性 XAML 绑定不认，AVLN3000） |
-| 监控窗进度条整条看不见 | `Fraction` 是否误传 `null`（无上限项应隐藏，不是画空槽读成「0%」）；`Series` 里 `null` 是否被当断点而非 0 |
+| 监控页进度条整条看不见 | `Fraction` 是否误传 `null`（无上限项应隐藏，不是画空槽读成「0%」）；`Series` 里 `null` 是否被当断点而非 0 |
 | 曲线不显示 | `ChartPoints` 是否至少 2 个点；`ChartSeries.ValueBinding` 是否指向正确属性 |
 | 缩放窗口后留下残影 | Avalonia 由布局系统处理；若仍出现，先查自绘逻辑是否漏了重画，不要套 WinForms 的 `Invalidate(true)` |
 | 环境变量保存后变少 | 是否有一行缺 `=`（`Parse` 会整体返回 `null`，等于没保存） |
-| 测速窗报错后窗已释放 | 后台回调是否走了 `Dispatcher.UIThread.Post` 并吞 `ObjectDisposedException` / `InvalidOperationException` |
+| 测速页报错后控件已释放 | 后台回调是否走了 `Dispatcher.UIThread.Post` 并吞 `ObjectDisposedException` / `InvalidOperationException`；VM 是否已被主窗 `Dispose` |
 | 测速结果里引擎/模型列记错 | `BenchViewModel.RunId` 与 `ActiveRun.RunId` 是否一致；`BenchViewModel.cs:OnRunChanged` 是否触发 |
 
 > AI生成

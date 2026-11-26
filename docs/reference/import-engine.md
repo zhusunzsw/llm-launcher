@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`
-> 校对：9b11864（AR-09 后复校：包装脚本支持引擎版本标识）
+> 校对：857af13（EM-01..04 后复校：测速/监控改为主窗页）
 
 ## 0. 一句话
 
@@ -49,17 +49,17 @@ cd /d "%~dp0"
 
 ## 2. 功能矩阵：你的引擎能拿到哪些功能
 
-这张表决定「加完之后哪些窗能用」。**不是 HTTP 服务的引擎，测速窗一定不可用** ——
-测速窗发的是 OpenAI 请求（`BenchmarkService.RunOnce` → `POST /v1/chat/completions`）：
+这张表决定「加完之后哪些窗能用」。**不是 HTTP 服务的引擎，测速页一定不可用** ——
+测速页发的是 OpenAI 请求（`BenchmarkService.RunOnce` → `POST /v1/chat/completions`）：
 
 | 引擎具备 | 依据 | 因此得到 |
 |---|---|---|
 | 参数里有 `--host` + `--port` | `LaunchProbe.FindHostPort` | 启动前端口占用检查、换空闲端口启动、WebUI 按钮 |
-| `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速窗**（三级基准、速度曲线、历史 CSV） |
+| `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速页**（三级基准、速度曲线、历史 CSV） |
 | 响应里有 `usage` / `timings` | 同上 | 测速读数与「来源」标注（没有就是空读数，不是失败） |
-| stdout 吐下面任一族格式 | `LiveGenParser` + `日志族` 能力 | **监控窗实时 tok/s**、prefill、首 token 延迟与 draft；不匹配时显式 none |
+| stdout 吐下面任一族格式 | `LiveGenParser` + `日志族` 能力 | **监控页实时 tok/s**、prefill、首 token 延迟与 draft；不匹配时显式 none |
 
-监控窗认识的四类 stdout 行（由 `日志族` **单选**，未知格式落 none）：
+监控页认识的四类 stdout 行（由 `日志族` **单选**，未知格式落 none）：
 
 ```
 n_gen = 128, tg = 42.5 t/s, tg_3s = 40.1 t/s
@@ -100,7 +100,7 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 4. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LaunchPlan`，
    不可能不一致）。对照 §1 的结论检查模型参数的位置与 flag 对不对。
 5. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>{网页对话路径}`；
-   再开监控窗看实时 tok/s 有没有数（依据 §2）。
+   再开监控页看实时 tok/s 有没有数（依据 §2）。
 
 > 改完 `config.json` 记得同步 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example) ——
 > `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher.App/` 筛选时**只认模板**。

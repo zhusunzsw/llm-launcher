@@ -1,6 +1,6 @@
 > 读者：要决定或实施「测速与性能监控并入主窗体」的人。
 > 覆盖源码：（无对应源码；方案文档）
-> 校对：4bd2781
+> 校对：857af13（EM-01..05 实施完成）
 
 # 测速 / 性能监控并入主窗体（方案）
 
@@ -125,13 +125,18 @@
 
 ## 9. 实施顺序与估算
 
+> **实施状态（2026-11-26）**：EM-01..04 已实施并提交 `857af13`；EM-05 文档同日提交。
+> 实际落地：`Views/BenchPanel.axaml(.cs)`、`Views/MonitorPanel.axaml(.cs)`、`Views/MonitorWindow.axaml(.cs)`（面板直接放在 `Views/` 下，未再套 `Panels/` 子目录）；
+> `MonitorViewModel` 用 `AttachView`/`DetachView` 引用计数驱动 1 秒表；`BenchViewModel` 删掉 `CloseForRecreate`/`CloseRequested`，改由主窗直接 `Dispose`；
+> 关闭确认走主窗 `Closing` 与 `StopAsync` 两条路径。D1 未做（不记上次页），D2 未做（档位旁无圆点），D3 取切页，D4 按用户裁决不做。
+
 | 工作包 | 内容 | 估算 |
 |---|---|---|
-| EM-01 面板化 | BenchView→BenchPanel、MonitorView→MonitorPanel+壳；行为不变，build 0/0 | ~2h |
-| EM-02 生命周期 | VM 所有权上移 + 可见性驱动采样；仍是独立窗形态，便于单独验证 | ~2h |
-| EM-03 四档模式条 | 主窗加两页 + 三处入口改命令 + 删测速窗（功能切换点，可整体回归） | ~2h |
-| EM-04 关闭确认 | 主窗 Closing / StopAsync 走 ConfirmCloseAsync + Dispose 路径 | ~1h |
-| EM-05 文档 | main-form / aux-forms / ui-redesign 修订 / CHANGELOG / 校对行 | ~1h |
+| EM-01 面板化（已实施） | BenchView→BenchPanel、MonitorView→MonitorPanel+壳；行为不变，build 0/0 | ~2h |
+| EM-02 生命周期（已实施） | VM 所有权上移 + 可见性驱动采样；仍是独立窗形态，便于单独验证 | ~2h |
+| EM-03 四档模式条（已实施） | 主窗加两页 + 三处入口改命令 + 删测速窗（功能切换点，可整体回归） | ~2h |
+| EM-04 关闭确认（已实施） | 主窗 Closing / StopAsync 走 ConfirmCloseAsync + Dispose 路径 | ~1h |
+| EM-05 文档（已实施） | main-form / aux-forms / ui-redesign 修订 / CHANGELOG / 校对行 | ~1h |
 
 合计约 1 个工作日，无新增依赖；每个工作包一次独立 commit（AGENTS 硬规 1）。
 

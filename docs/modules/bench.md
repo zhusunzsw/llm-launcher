@@ -1,19 +1,19 @@
-# 模块：测速窗与三级基准矩阵
+# 模块：测速页与三级基准矩阵
 
 > 读者：要跑基准、读结果、改测速口径的人。
-> 覆盖源码：`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/Views/BenchView.axaml`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
-> 校对：a1b7d40（BO-03 引擎侧 /metrics 第④读数源：前后差分、Prometheus 文本解析）
+> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
+> 校对：857af13（EM-01..04 之后复校：测速改为主窗内一级页）
 
 ## 0. 一句话
 
-独立非模态窗，一次点选档（快测/标准测/全面测），跑完给中位/最优/p95 与逐段速度曲线，汇总行追加到
+主窗「测速」档下的一级页（不再弹独立窗），一次点选档（快测/标准测/全面测），跑完给中位/最优/p95 与逐段速度曲线，汇总行追加到
 `bench-history.csv` 供换版本后回归对比。
 
 **分层**：
 - `BenchmarkService` = 单请求引擎（发一条流式 chat + 从 Hub 查询对应控制台行 + 收齐读数）；
 - `BenchmarkRunner` = 场景编排（预热 / 多轮统计 / 并发 / 复用 / 换页 / 历史 CSV）；
 - `CorpusGen` = 三语料生成；
-- `BenchView` / `BenchViewModel` = 独立测速窗（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
+- `BenchPanel` / `BenchViewModel` = 主窗内的测速页；VM 由 `MainViewModel` 按 `RunId` 持有，换会话即 Dispose（见 [`../ui/aux-forms.md`](../ui/aux-forms.md)）。
 
 ## 1. 单轮口径
 
@@ -43,7 +43,7 @@ public sealed class BenchmarkService
 ```
 
 > `ParseKvCapacity` 由 `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
-> 测速窗打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
+> 测速页打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
 
 **开跑前先探测就绪**：`BenchViewModel` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
 200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
@@ -130,7 +130,7 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 > 另：**TTFT ≥1s 时单位是 s 不是 ms**（`TTFT 1.6s`），需按单位归一到 ms。
 
 **会话数据源**：`BenchViewModel` 只把自己的 `RunId` 和 Hub 交给 `BenchmarkService`。
-查询时会剥掉 `[stderr] ` 前缀，并只读该 `RunId` 的原始环形缓冲；不存在测速窗自己的第二份日志列表。
+查询时会剥掉 `[stderr] ` 前缀，并只读该 `RunId` 的原始环形缓冲；不存在测速页自己的第二份日志列表。
 若 `watermark + 1 < FirstSeq`，说明水位后的第一行已被环形缓冲淘汰；`req#` 等待会放弃而不是猜测错配。
 `CountSelectLines` 只统计当前仍存活的 SELECT 行，不做越界补偿。
 
@@ -170,7 +170,7 @@ RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 结论**只写进备注字段**（`Notes`）—— 曾有的一轮专用结构化字段（第二轮 TTFT / cache% / 命中布尔）已删：
 一行的结论塞一行备注就够，结果表与 CSV 不为单场景加列。
 
-**测速窗不采 GPU 数**：要看显存/温度/功耗/利用率，用并行的性能监控窗 —— 它走 `SystemSampler`
+**测速页不采 GPU 数**：要看显存/温度/功耗/利用率，用并行的性能监控页 —— 它走 `SystemSampler`
 进程内传感器，见 [`monitor.md`](monitor.md)。热降频会让后几轮变慢，没监控会误判成引擎问题，
 这条建议依然成立。
 
@@ -208,7 +208,7 @@ public static class CorpusGen
 时间,引擎,模型,场景,题面tok,出tok,并发,轮数,TTFT中位ms,prefill中位tok/s,decode中位,decode最优,decodep95,投机接受,cache%,语料种子,备注,参数档,运行指纹,读数来源,decode均值,decode标准差,冷/热,ITL中位ms,ITL p95ms,TPOT中位ms,E2E中位ms,矩阵快照
 ```
 
-> **CSV schema 只在 `BenchHistoryStore`**：测速窗的「历史趋势」通过 `BenchHistoryStore.ReadTrend` 读取
+> **CSV schema 只在 `BenchHistoryStore`**：测速页的「历史趋势」通过 `BenchHistoryStore.ReadTrend` 读取
 > （第 0 列时间、第 1–3 列引擎/模型/场景过滤、第 10 列 decode 中位、第 18 列运行指纹、第 19 列读数来源）——
 > 写侧与读侧改列必须同步，表头串与读侧都只认位置不认列名。
 
@@ -258,7 +258,7 @@ public static class CorpusGen
 **长稳**：固定「数数字 pp≈1100 出 256」短请求循环 N 分钟（1–30，默认 5），每 30s 成一个窗口；
 末窗/首窗 < 0.9 判掉速，备注写两个窗口的均值与百分比（判据也写进去）。场景硬上限 = 时长 + 120s，
 单请求超时仍是「超时秒」——长稳跑的是短请求循环，不会被它截断；用户中止时只统计已跑完的轮。
-温/功耗由宿主接监控窗快照；监控窗没开就记「监控窗未开，温/功耗未采」（测速窗不自己开 LHM，
+温/功耗由宿主接监控页快照；监控页没在采样就记「监控页未开，温/功耗未采」（测速页不自己开 LHM，
 同一个 `Computer` 归 `SystemSampler` 独占）。长稳时长进运行指纹（`long-run` 键），改时长不会混进旧趋势。
 
 **跨行对比（最小版）**：选中一条结果时，表下详情多一行「对比上次 ……」。取同引擎/模型/场景、
@@ -286,15 +286,15 @@ public static class CorpusGen
 
 ### 6.7 引擎侧 /metrics（第④读数源）
 
-llama.cpp 家族带 `--metrics` 启动时，`GET /metrics` 是一份 Prometheus 文本；测速窗开跑前探一次，
+llama.cpp 家族带 `--metrics` 启动时，`GET /metrics` 是一份 Prometheus 文本；测速页开跑前探一次，
 可读就每个场景**请求前后各抓一帧做差分**，只写进备注，**不覆盖** ①req# 控制台行 / ②响应 timings / ③客户端估算
 的优先级。累计 counter 不是速率——`tokens_predicted_total / tokens_predicted_seconds_total` 与
 `spec_decode_num_accepted_tokens_total / spec_decode_num_draft_tokens_total` 都必须差分。
 备注里同时给引擎自报的 `predicted_tokens_seconds` / `prompt_tokens_seconds` 作对照。
 
 - 不可读（没带 `--metrics`、引擎不提供、401）时：只在运行日志写一次原因与「把 --metrics 加进启动参数」的指引，
-  场景备注不多一行——测速窗是运行中的旁窗，**不改**用户的启动参数。
-- `MetricsSchema` 增 `Prometheus`：`metrics格式` 显式写 `prometheus` 才让监控窗按文本端点解析
+  场景备注不多一行——测速页只是运行中的旁页，**不改**用户的启动参数。
+- `MetricsSchema` 增 `Prometheus`：`metrics格式` 显式写 `prometheus` 才让监控页按文本端点解析
   （只填瞬时速率与 KV 占用，其余项照旧「—」）；`auto` 对 llama_cpp 家族仍是 `none`（默认不开 `--metrics`，
   不假装有读数）。
 - 验收口径：`/metrics` 关闭时零异常、①②③ 读数与改前逐位一致；差分值与 `/slots` / 引擎自报值同量级才算对上。
@@ -311,7 +311,7 @@ llama.cpp 家族带 `--metrics` 启动时，`GET /metrics` 是一份 Prometheus 
 | 历史趋势跳过旧数据 | 正常：旧行没有完整运行指纹/来源，不与新配置混画 |
 | Excel 占用 CSV 导致本轮没落盘 | 写盘失败会 250ms 重试一次；仍失败时本轮不标记已写，日志保留原因 |
 | 换页测试恒为 0 个 SELECT | 题面是否真超过 KV 池；`ParseKvCapacity` 是否解析到池大小 |
-| 长稳备注写「监控窗未开，温/功耗未采」 | 正常：测速窗不自己开 LHM；要看温度就同时开监控窗再跑 |
+| 长稳备注写「监控页未开，温/功耗未采」 | 正常：测速页不自己开 LHM；要看温度就同时切到监控页再跑 |
 | 长稳没判掉速 | 看备注里的首窗/末窗与轮数；样本不足 30s 分窗时会退化成三段并注明 |
 | 「对比上次」写没有上一次运行 | 同场景历史是否被裁剪（`historyRuns`）；旧 20 列行没有矩阵快照 |
 | 题集场景一个都没出现 | 是否勾了「加挂 12 题小集」且档位不是快测；日志是否写「题集已勾选但未加载」 |

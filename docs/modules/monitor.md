@@ -1,12 +1,12 @@
-# 模块：性能监控采样与实时读数
+# 模块：性能监控页采样与实时读数
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
-> 覆盖源码：`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/Views/MonitorView.axaml`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：9b11864（AR-09 后复校：Hub 启动计划携带运行元信息；监测逻辑不变）
+> 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
+> 校对：857af13（EM-01..04 之后复校：监控改为主窗内一级页 + 可选独立壳）
 
 ## 0. 一句话
 
-三条独立数据源，在 `MonitorViewModel` 的 `DispatcherTimer`（1 秒）里合成显示：
+三条独立数据源，在 `MonitorViewModel` 的 `DispatcherTimer`（1 秒，**只有页面或独立壳附着时才走**）里合成显示：
 
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
@@ -89,7 +89,7 @@ LHM 的 `Total Memory` 节点给 `Memory Used` 与 `Memory Available` 两个 `Da
 `SystemSampler.ProbeVram()` 是**静态**方法，与采样线程无关：它复用一个**进程内单例**的 GPU 专用 LHM
 `Computer`（`_probe`，只开一次、**绝不** `Close()`——原因见本页开头的 ⚠️ 框），读
 `GPU Memory Total/Used`（SmallData，MiB），返回 `(FreeMib, TotalMib)?`。
-不复用采样线程，因为那条线程归监控窗 —— 用户没开过监控窗时它压根不存在，而启动前的检查必须永远可用。
+不复用采样线程，因为那条线程归监控页 —— 监控页没在采样时它压根不存在，而启动前的检查必须永远可用。
 
 耗时实测约 **250 ms**，所以只放在「确认启动」这种本来就停下来的路口（见
 [`../ui/main-form.md`](../ui/main-form.md) §5.1）。读不到一律返回 `null`（无显卡 / 驱动不给 SmallData /
@@ -98,7 +98,7 @@ LHM 打不开）→ 调用方不显示那一行，**绝不让预算检查挡住�
 ## 2. `LiveGenParser` —— 实时 tok/s / prefill / draft
 
 数据源是**引擎控制台行**（`LauncherService` 写入 `EngineOutputHub`），不额外开 HTTP 轮询。
-每个 `RunId` 只有一份 `LiveGenParser`；主窗指标条和监控窗都读同一份字段快照，不各喂一份。
+每个 `RunId` 只有一份 `LiveGenParser`；主窗指标条和监控页都读同一份字段快照，不各喂一份。
 parser 按冻结能力 `EngineCapabilities.LogParser` 严格选择
 `None/Llama/NInfer/Strata/Basalt` 五族之一；不再从一个 bool 或格式名临时猜。
 
@@ -202,10 +202,10 @@ public readonly record struct Snapshot(
 在请求结束前不更新，不能做实时读数」—— 那说的是**计数器类**指标；`live` 块是引擎每帧现填的状态，
 `s.engine == generating` 时 `tok_s` 就是实时值，可以用。
 
-## 4. `MonitorView` 显示
+## 4. `MonitorPanel` 显示
 
 `Grid` **4 列 × 5 行**（Avalonia 迁移后几何，容纳 16 个数据瓷砖 + 磁盘/PCIe 两个跨 2 列宽格），
-尺寸由 `WindowGeometry` 持久化到 `ui-state.json` 的「监控窗」键；位置取物理像素，
+主窗内的页不存几何；只有独立壳 `MonitorWindow` 的尺寸由 `WindowGeometry` 持久化到 `ui-state.json` 的「监控窗」键；位置取物理像素，
 `Width` / `Height` 取 DIP，屏幕信息用 `Avalonia.Platform.Screen`。16 个瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
 
 | 行 | 左列 | 中列 | 右列 |
@@ -241,7 +241,7 @@ public readonly record struct Snapshot(
 | 峰值 note | CPU 温度 / GPU 温度 / GPU 功耗 / 显存 / **实时 tok/s** 的小字行填**开窗以来最大值**（`Peak()` + `_peak[16]`），如 `余 14.6 GB · 峰 13.2 GB`、`上限 180 W · 峰 123 W`、`峰 72.2 tok/s`。瞬时值答不了「这一轮冲到多少」—— 显存峰值决定下一轮会不会 OOM，tok/s 峰值同时是那条自适应曲线的刻度上限（曲线不标刻度，「看形状」看不出是 30 还是 70） |
 | 内存 note | `余 X GB` 优先取 LHM 的 `Memory Available`（Windows 的可用内存，含 standby），拿不到才 `总量 − 已用` |
 
-**瓷砖结构**（`MonitorView.axaml` 的 `Border.tile` + 标题/数值/小字 `TextBlock`）：数值与备注同排，
+**瓷砖结构**（`MonitorPanel.axaml` 的 `Border.tile` + 标题/数值/小字 `TextBlock`）：数值与备注同排，
 整条下沿让给曲线。曲线由 `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘 —— 同时画
 fraction 填充与 60 点 sparkline，并**保留 `double?[]` 的 `null` = 断点语义**；不能用 Arc
 `ChartSeries`，其 `Values` 缺值按 0 处理会把断点拉到 0（已知坑 8）。
@@ -268,7 +268,7 @@ fraction 填充与 60 点 sparkline，并**保留 `double?[]` 的 `null` = 断�
 > `Resize` / `Invalidate` 手动全量重绘；相关截图取证条目见「排查清单」的历史注记。
 
 ### 4.1 线程模型（与 `BenchViewModel` 同规矩）
-- `EngineOutputHub` 在引擎读线程内更新该会话唯一的 `LiveGenParser`；每条新记录给监控窗一次
+- `EngineOutputHub` 在引擎读线程内更新该会话唯一的 `LiveGenParser`；每条新记录给监控页一次
   轻量回调，只把 `_liveSinceOpen` 置真，不投递 UI、**不碰控件**；
 - `DispatcherTimer`（1 秒）里 `MonitorViewModel.cs:Refresh`：读 `_sampler.Read()`、`Engine()?.Read()` 与
   `EngineOutputHub.Snapshot()` → 更新数值 / 曲线 / 小字；
@@ -316,27 +316,30 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 `" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`；第三路不可用时再追加
 `" · 该引擎不提供 /metrics，模型状态等引擎读数不可用"`（磁盘/PCIe 已由本机采样，不再算在这里面）。
 
-### 4.3 窗口状态（置顶 / 位置记忆）
+### 4.3 窗口状态（置顶 / 位置记忆，只属于独立壳）
 
-监控窗是「开着看」的常驻面板，所以三个开关放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
-经 `TrayIconService`，或 `MonitorView` 的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、
+监控页是「开着看」的常驻面板，主窗内不再有窗口开关；独立壳 `MonitorWindow` 保留三个开关，放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
+经 `TrayIconService`，或壳的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、
 `重置窗口位置`（回默认尺寸并居中于父窗）与 `峰值清零`（`Array.Clear(_peak)` 后立刻 `Refresh()`，
 **从此刻重新累积**；峰值原先只能靠关窗重开重置）。不再加一排按钮 —— 会挤掉曲线高度。
 
-位置/大小/置顶存 `ui-state.json`（`UiState` 的「监控窗」键 + `MonitorTopMost`），由
+独立壳的位置/大小/置顶存 `ui-state.json`（`UiState` 的「监控窗」键 + `MonitorTopMost`），由
 `LlmLauncher.App/Services/WindowGeometry.cs` 在 `Closed` 里写、ctor 里还原：**只有矩形与某块屏幕的
 `WorkingArea` 相交才沿用**，否则（改了分辨率、拔了副屏）老老实实回居中 —— 否则窗口会跑到看不见的地方，
 且用户无法自愈。注意 `Position` 是物理像素、`Width`/`Height` 是 DIP，屏幕信息用 `Avalonia.Platform.Screen`。
 
-`MonitorViewModel` 接收**全进程唯一一份共享 `UiState`**（由 `App.axaml.cs` 只 `Load` 一次并注入主窗与监控窗，
-避免整文件覆写互相覆盖）与 `appRoot`，由 `MainViewModel.cs:OpenMonitorCommand` 打开；引擎会话与解析快照分别从
+`MonitorViewModel` 是**全进程唯一一份**（主窗持有，页面与独立壳共用，`SystemSampler`/LHM `Computer` 也随之只有一份），
+接收**全进程唯一一份共享 `UiState`**（由 `App.axaml.cs` 只 `Load` 一次并注入主窗，避免整文件覆写互相覆盖）与 `appRoot`；
+引擎会话与解析快照分别从
 `LauncherService.CurrentRun` / `RunChanged` 和 `EngineOutputHub.Snapshot` 动态读取。
 
 ## 5. 主窗接线
 
-`MainViewModel.cs:OpenMonitorCommand`：非模态单实例（窗口已打开则只置前，不重复 new）；
-**不加 `IsRunning` 前置判据**（与「测速」不同）。
-主窗不再传日志数组；窗口常驻并订阅 `RunChanged`，解析数据始终查同一个
+`MainViewModel.cs:ShowMonitorPageCommand` 切页、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+VM 单实例懒建、**不加 `IsRunning` 前置判据**（与「测速」不同）。
+**采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
+最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
+主窗不再传日志数组；VM 常驻并订阅 `RunChanged`，解析数据始终查同一个
 `EngineOutputHub.Snapshot()`。新 `RunId` 到达时只更新 UI 一次：清峰值/曲线、
 丢弃旧 `EngineMetrics` 并重建新会话目标、刷新标题与状态。
 同一 `RunId` 的状态变化只更新 Starting/Running/Stopping/Stopped/Failed 文案。
@@ -344,11 +347,11 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 端点、API key、引擎族和存活时间全部来自同一个 `ActiveRun.Plan` 快照；`EngineMetrics` 目标带 `RunId`，
 所以同一端口快速重启也不会误复用旧轮询线程。metrics 线程释放放后台，避免切会话时 UI 等待 `Join`。
 
-底栏按钮顺序（右起）：`启动` / `停止` / `性能监控` / `测速`，宽度由 XAML 网格列宽给定，
+底栏按钮顺序（右起）：`启动` / `停止` / `性能监控` / `测速`（后两个都只切页），宽度由 XAML 网格列宽给定，
 状态文字占余下宽度（无 WinForms 的固定像素值）。
 
-**主窗指标条**（日志区上方那行 6 格读数，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）与监控窗共用
-`EngineOutputHub` 的同一份 `EngineLiveSnapshot`；关闭监控窗不会影响 Hub 中的解析。
+**主窗指标条**（日志区上方那行 6 格读数，见 [`../ui/main-form.md`](../ui/main-form.md) §3.2）与监控页共用
+`EngineOutputHub` 的同一份 `EngineLiveSnapshot`；离开监控页只停采样表，不影响 Hub 中的解析。
 主窗每秒只把 解码 / prefill / draft 命中 三格刷新到日志区顶上那条小条上，
 没有实时读数就 `—`，不把上一趟的值冒充实时。
 

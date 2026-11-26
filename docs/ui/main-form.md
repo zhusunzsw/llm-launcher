@@ -2,11 +2,11 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：0beee93（AO-03 后基线，AO-04 清理时复校）
+> 校对：857af13（EM-01..04 之后复校：测速/监控并入主窗）
 
 ## 0. 一句话
 
-Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志。关窗缩到托盘，引擎继续跑。
+Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志；测速与性能监控是同一窗体内的两个页，不再各弹独立窗。关窗缩到托盘，引擎继续跑。
 
 ## 1. 窗体属性
 
@@ -34,7 +34,7 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
 当前已实施到 **UR-03**：
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
-- 内容区五段：Arc 标题栏、命令头、准备/运行模式条、内容、状态栏。
+- 内容区五段：Arc 标题栏、命令头、四档模式条（准备 / 运行 / 测速 / 监控）、内容、状态栏。
 - 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量、参数文件与配置文件入口。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
@@ -44,7 +44,7 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
-- 运行中准备页选择控件只读；停止后保持运行页并显示“已停止”，可切回准备页修改下一轮。
+- 模式条四档：准备 / 运行 / 测速 / 监控。测速档要求当前会话有网络端点（`CanOpenBench`），否则禁用；切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
 以下旧四区说明保留为后续排查历史：
@@ -87,10 +87,10 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
 | ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
-| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 测速 / 监控 / 网页对话 |
+| ④ | `StartBtn` `StopBtn` `BenchBtn` `MonitorBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 测速（切页）/ 监控（切页）/ 网页对话 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（动态「启动模型 / 停止模型」与「打开网页对话」） |
-| 测速窗 | `BenchView` | `LlmLauncher.App/Views/BenchView.axaml` + `BenchViewModel.cs` | 非模态独立窗（单实例；**引擎重启后重建**） |
-| 监控窗 | `MonitorView` | `LlmLauncher.App/Views/MonitorView.axaml` + `MonitorViewModel.cs` | 非模态独立窗（单实例；**不依赖服务**） |
+| 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建 |
+| 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；页头另有「独立窗口」开 `MonitorWindow` |
 
 底栏按钮顺序（右起）：启动 / 停止 / 性能监控 / 测速 / 网页对话，宽度由 XAML 的列宽给定，
 状态文字占余下宽度。**「网页对话」在最左**：它对应的是已跑起来的服务，与「测速」同属运行期功能，
@@ -116,13 +116,13 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
 用 `UniformGrid` + `TextBlock`/`Run` 摆出「小字标签 + 大字读数」；**6 格全是 `string`**
 （Arc `MetricCard.Value` 是 `double`，无法表达陈旧态的 `—`，所以这里不用 `MetricCard`）。
 数据源是 `EngineOutputHub.Snapshot().Live`：每个 `RunId` 只有一份 `LiveGenParser`，
-主窗指标条与监控窗读同一份字段快照（解析正则与新鲜度定义见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
+主窗指标条与监控页读同一份字段快照（解析正则与新鲜度定义见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
 
 - **每秒刷一次**（`DispatcherTimer`，1s）：取一次 Hub 快照 → 写 `TextBlock.Text`；文本与上次相同就直接返回（短路）。
 - **没有实时读数一律写 `—`**：`_launch.IsRunning` 为假、新鲜度不是 `Live`、**或者这条读数已经超过 6 秒没更新**
   （`MetricStaleAfter`），三者占一个就写 `—` 转 `TextMuted`；全通过才写 `{v:0.0} tok/s` / `{v:0} %` 转绿。
   **绝不把上一趟的值留在屏幕上冒充实时** —— 新鲜度只说明「最后是从哪种行读到的」（实时行 / 请求末行），
-  **不说明「多久以前」**：生成一停，tok/s 几秒后照样是 `Live` 但早已过期。窗口取 6s，与监控窗的 `StaleAfter` 同口径。
+  **不说明「多久以前」**：生成一停，tok/s 几秒后照样是 `Live` 但早已过期。窗口取 6s，与监控页的 `StaleAfter` 同口径。
   draft 与 prefill 同一行到达，共用 `PrefillAt`（解析器只有这一个时刻）。
 - **会话隔离**：Hub 在新 `RunId` 时新建解析器；主窗不再持有 `_live` 或 `_liveGate`。
 
@@ -161,7 +161,7 @@ Arc 操作台使用准备/运行双视图：选引擎/模型 → 核对启动摘
    状态转「正在启动…」（黄）。
 5. `_launch.Start(plan, ...)`：
    - Hub 在第一条 `[env]`/`[cmd]` 前建立新会话，原文与解析器一起从空开始。
-   - 成功 → 按新 `RunId` 从 Hub 回放启动期日志并绑定落盘 → 立即失效旧测速窗 → 状态「运行中」（绿）
+   - 成功 → 按新 `RunId` 从 Hub 回放启动期日志并绑定落盘 → 主窗先 `Dispose` 旧测速 VM（换 `RunId`）→ 状态「运行中」（绿）
      → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败但已建立新 `RunId` → 同样回放已产生的错误日志；状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
@@ -203,22 +203,26 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 并把错误显示给用户，允许再次停止。
 
 **停止后的状态灯**（`OnEngineExited(long runId, int code, bool userRequested)`）：先校验 `runId` 仍是
-`LauncherService.CurrentRunId`，旧会话退出直接丢弃；同时失效对应测速窗。引擎被 taskkill 杀掉时退出代码
+`LauncherService.CurrentRunId`，旧会话退出直接丢弃；同时失效对应测速页的 VM（换 `RunId` 时已 Dispose）。引擎被 taskkill 杀掉时退出代码
 同样是 **1**，所以「主动停止」**不能**靠 `code != 0` 判定 —— 否则每次按「停止」都以红点 + 失败文案收场。
 判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
-### 5.3 测速（`OnBenchClick`）
+### 5.3 测速（`ShowBenchPageCommand`）
 1. 服务未运行 → 提示；`ActiveRun.Plan.Endpoint == null` → 提示「启动参数里没有 --host/--port」。
-2. 已有窗且 `_benchVm?.RunId == ActiveRun.RunId` → `_benchView.Activate()` 只置前。
-3. 新运行启动时主窗立即调用旧窗 `_benchVm?.CloseForRecreate()`：取消 readiness、停止 Runner、
-   并重建窗口（Avalonia 里没有 WinForms 的 `InvalidateRun` 原地失效，改为重建 `BenchView`）。
-4. 新建窗只接收 `RunId + LaunchPlan`；`BenchmarkService` 按该 `RunId` 直接查询
-   `EngineOutputHub`，不再由主窗传日志数组。
+2. `EnsureBenchVm()`：已有 VM 且 `RunId` 与当前会话一致就复用；否则先 `Dispose` 旧的再按
+   `RunId + LaunchPlan + 监控传感器探针` 新建，并把主窗注册为弹层 owner。
+3. 然后 `MainViewMode = "bench"` 切到测速页。切页本身不启动、不停止任何测速任务，
+   运行中的测速在切走期间照常跑。
+4. 新 `RunId`（重启动/停止/引擎退出）由 `OnRunChanged` 立即 `Dispose` 旧 VM 并置空，
+   旧会话的日志与迟到结果不会污染新页。
 
-### 5.4 监控（`OnMonitorClick`）
-非模态单实例；**不加 `IsRunning` 前置判据**。窗口常驻并跟随 `LauncherService.RunChanged`：
-新 `RunId` 时重建 metrics 目标、标题和曲线历史；实时解析单元始终读 Hub 的会话快照。
+### 5.4 监控（`ShowMonitorPageCommand` / `OpenMonitorWindowCommand`）
+VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**。切到监控档时 `AttachView()`，
+离开时 `DetachView()`——第一个附着者才起 1 秒采样表，最后一个离开就停表。
+VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
+实时解析单元始终读 Hub 的会话快照。页头「独立窗口」开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
+可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）
@@ -269,7 +273,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
    [`../modules/launch.md`](../modules/launch.md) §5.1。
 
 > `capacity`、`tok/s` 等派生数据由 Hub 的会话摘要/解析器维护；主窗不再从 `LogBox.Lines` 回头找，
-> 因而过滤、清空和 2000 行裁切都不会破坏测速窗或监控窗的数据。
+> 因而过滤、清空和 2000 行裁切都不会破坏测速窗或监控页的数据。
 
 着色等级**只有一份**，在 `LlmLauncher.Core/Launch/LogClassify.cs:ClassifyLevel`，
 主窗与测速窗共用。分两级：
@@ -336,13 +340,13 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 在后台 `await StopAsync()`；成功才真正 `Close()`，失败则恢复窗口并显示错误。
 
 `LlmLauncher.App/Services/NotificationService.cs`：双通道通知 —— 主窗可见时走窗口内 Toast，
-主窗隐藏/最小化时才走托盘气泡，避免噪音；供测速窗的本窗状态播报用；托盘被关了（真退出路径）就跳过。
+主窗隐藏/最小化时才走托盘气泡，避免噪音；供测速页的页内状态播报用；托盘被关了（真退出路径）就跳过。
 
 ### 7.2 托盘菜单
 
 | 项 | 行为 |
 |---|---|
-| 性能监控 | 直接开监控窗（复用 `OnMonitorClick`），**不**先把主窗拉出来 |
+| 性能监控 | 切到主窗「监控」档（需要时把主窗拉出来）；要独立壳用页头的「独立窗口」 |
 | 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
 | 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；要求运行、endpoint、WebUI 能力三者都有 |
 | 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
@@ -350,10 +354,10 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 | 显示主窗口 | `ShowFromTray()` |
 | 退出 | `ExitFromTray()`（`_trayExit = true` → 真退出） |
 
-「性能监控」**不需要**先 `ShowFromTray()`：主窗 `Hide()` 或最小化时，子窗
-`Show(owner)` 仍可见且在前台（见下表），所以从托盘开面板不会把主窗一起弹出来。
+「性能监控」现在切的是主窗自己的页，因此会先把主窗从托盘/最小化恢复；只有页头「独立窗口」
+开的 `MonitorWindow` 是真正独立的窗口（见下表）。
 
-| 主窗状态 | 子窗显示方式 | 结果 |
+| 主窗状态 | `MonitorWindow` 显示方式 | 结果 |
 |---|---|---|
 | `Hide()` | `Show()` 不抢焦点 | 可见、在前台 |
 | 最小化 | `Show()` + `Activate()` | 可见、在前台 |
@@ -409,7 +413,7 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 
 ## 9. UI 状态记忆（`UiState`）
 
-- **`UiState` 全进程只 `Load` 一次**（`App.axaml.cs` 加载后注入主窗、监控窗共用同一实例，避免整文件覆写互相覆盖，
+- **`UiState` 全进程只 `Load` 一次**（`App.axaml.cs` 加载后注入主窗与独立监控壳共用同一实例，避免整文件覆写互相覆盖，
   见已知坑 9）；构造时用它恢复上次选的引擎/模型。
 - 选择变化时 `_ui.Save()`，**只在真的选中模型时才写**
   （重扫/清空下拉会途经 `_selModel == null`，那时写盘等于把记忆擦掉）。
@@ -431,11 +435,13 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 日志空态提示不显示 | 叠在 `ListBox` 上的空态 `TextBlock.IsVisible` 绑定是否正确；不要试图自绘（Avalonia 叠层用 Panel） |
 | 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `Dispatcher.UIThread.Post`；应只置脏标记并由 80ms `DispatcherTimer` 批量取 |
 | 切过滤后行少了 / 清空后旧行又冒回来 | 是否从 `_displayStartSeq` 之后的 Hub 记录重建；清空边界是否只前进不后退 |
-| 主窗指标条与监控窗不一致 | 两处是否都读 `EngineOutputHub.Snapshot().Live` |
+| 主窗指标条与监控页不一致 | 两处是否都读 `EngineOutputHub.Snapshot().Live` |
 | 「下一条错误」跳过第一条错误 | 起点是否从**当前选区行**算起（第一行错误之前就已经在看它时，自然从下一条找） |
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
 | 切回「最近」某一组后参数档不对 | 档名不在当前 `Model.Presets`（越界回默认档）或记档时还没选档 |
-| 测速结果里引擎/模型列记错 | `BenchViewModel.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否触发 `BenchViewModel.cs:OnRunChanged` |
+| 测速结果里引擎/模型列记错 | `BenchViewModel.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否触发 `BenchViewModel.cs:OnRunChanged`，主窗 `OnRunChanged` 是否先 `Dispose` 旧 VM |
+| 切到测速/监控档没有内容 | 模式条档位与 `BenchVm` / `MonitorVm` 是否为 null；面板 `DataContext` 是否绑到这两个属性 |
+| 监控页没在看时还在采样 | 是否漏了 `DetachView()`；附着计数归零必须停 1 秒表 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 参数档下拉不出现 | 同目录档文件是否被上次 `CatalogSnapshot` 扫到；新建/删除后点「重新扫描」 |
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |

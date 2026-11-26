@@ -28,7 +28,7 @@
 | [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 20 列/运行指纹与历史裁剪 | `LlmLauncher.Core/Bench/{BenchmarkService,BenchmarkRunner,CorpusGen}.cs` |
 | [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `LlmLauncher.Core/Monitor/{SystemSampler,LiveGenParser}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
 | [`ui/main-form.md`](ui/main-form.md) | 准备/运行双视图、Hub 日志游标、控件表、事件与线程约定 | `LlmLauncher.App/Views/MainView.axaml(.cs)`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Services/{TrayIconService,NotificationService,DialogService}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
-| [`ui/aux-forms.md`](ui/aux-forms.md) | 附属窗口的建窗约定与各自职责 | `LlmLauncher.App/Views/{BenchView,MonitorView}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
+| [`ui/aux-forms.md`](ui/aux-forms.md) | 测速页/监控页与独立监控壳的约定与各自职责 | `LlmLauncher.App/Views/{BenchPanel,MonitorPanel,MonitorWindow}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
 | [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
 | [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
 | [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |

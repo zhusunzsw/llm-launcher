@@ -875,28 +875,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     // ---------- 扫描 / 选择 ----------
 
-    private async void RefreshAll()
+    private void RefreshAll() => _ = RefreshAllAsync();
+
+    // IR-06：async void 会把异常抛进同步上下文；返回 Task 后失败有落点（catch 在方法内），
+    // 且 try 覆盖全部可能抛的语句（取消旧 CTS 走 CancelRefresh，新建 CTS 失败也只是扫描失败）。
+    private async Task RefreshAllAsync()
     {
         if (_closing) return;
+
         var gen = ++_scanGeneration;
-        _refreshCts?.Cancel();
-        var cts = new CancellationTokenSource();
-        _refreshCts = cts;
-
-        var prevEngine = _selEngine?.Name ?? _ui.Engine;
-        var prevModel = _selModel is not null
-            ? ConfigService.ModelKey(CatalogModelDir, _selModel.Path)
-            : _ui.Model;
-
+        CancellationTokenSource? cts = null;
         try
         {
+            CancelRefresh();
+            cts = new CancellationTokenSource();
+            _refreshCts = cts;
+            var token = cts.Token;
+
             var result = await Task.Run(() =>
             {
-                cts.Token.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
                 var snapshot = _cfg.LoadSnapshot();
-                var catalog = _catalogService.Scan(snapshot.Config, gen, snapshot.Diagnostics, cts.Token);
+                var catalog = _catalogService.Scan(snapshot.Config, gen, snapshot.Diagnostics, token);
                 return (snapshot, catalog);
-            }, cts.Token).ConfigureAwait(true);
+            }, token).ConfigureAwait(true);
 
             if (_closing || gen != _scanGeneration) return;
             var apply = _cfg.ApplySnapshot(result.snapshot);
@@ -914,9 +916,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         finally
         {
-            cts.Dispose();
+            cts?.Dispose();
             if (ReferenceEquals(_refreshCts, cts)) _refreshCts = null;
         }
+    }
+
+    /// <summary>取消上一轮扫描；CTS 可能已被 BeginDispose 释放，超时后取消属于正常退出路径。</summary>
+    private void CancelRefresh()
+    {
+        try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     private void ApplyCatalog(CatalogSnapshot snapshot)
@@ -2072,7 +2080,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (_disposed) return false;
         _closing = true;
         _disposed = true;
-        try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
+        CancelRefresh();
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
         try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
         // EM-01：VM 归主窗所有，退出时直接 Dispose；独立监控壳只 Detach（它的 Closed 负责存几何）。

@@ -35,7 +35,7 @@ public sealed class BenchmarkService
 {
     public BenchmarkService(EngineOutputHub output, long runId);
     public SingleBenchResult RunOnce(BenchRequest rq);     // 一条流式请求的完整读数（阻塞，约定后台线程调用）
-    public Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel);
+    public Task<BenchProbeResult> ProbeReadyAsync(EngineEndpoint endpoint, string? apiKey, CancellationToken cancel);
     public long CurrentSeq();                              // Hub 当前会话序号（做水位）
     public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
 }
@@ -45,7 +45,7 @@ public sealed class BenchmarkService
 > `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
 > 测速页打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
 
-**开跑前先探测就绪**：`BenchViewModel` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），
+**开跑前先探测就绪**：`BenchViewModel` 调 `ProbeReadyAsync`（实现在 `ReadyProbe`，主窗同用同一口径）轮询 `GET /v1/models`（最多 120s），
 200 才建 runner；401/403/404 判永久失败，连接拒绝/5xx 继续等。连接类失败与永久失败都不再跑六场景，
 只弹一次原因；`BenchmarkRunner` 把这条失败标 Fatal 后立即收尾，CSV 备注写 `失败：<原因>`。
 

@@ -126,8 +126,6 @@ public sealed class BenchmarkService
     })
     { Timeout = Timeout.InfiniteTimeSpan };
 
-    private const int ProbeTimeoutSeconds = 3;
-
     private readonly EngineOutputHub _output;
     private readonly long _runId;
 
@@ -137,105 +135,10 @@ public sealed class BenchmarkService
         _runId = runId;
     }
 
-    /// <summary>轻量就绪探测：GET /v1/models（有 key 就带 Bearer）。不跑生成请求，不占模型算力。
-    /// 调用方每秒调一次、最多等 120 秒 —— 引擎加载模型期间端口可能还没开始监听。</summary>
-    public async Task<BenchProbeResult> ProbeReadyAsync(EngineEndpoint endpoint, string? apiKey, CancellationToken cancel)
-    {
-        var url = endpoint.ModelsUri.AbsoluteUri;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-        cts.CancelAfter(TimeSpan.FromSeconds(ProbeTimeoutSeconds));
-        try
-        {
-            using var reqMsg = new HttpRequestMessage(HttpMethod.Get, url);
-            if (!string.IsNullOrEmpty(apiKey))
-                reqMsg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-            using var resp = await Http.SendAsync(reqMsg, HttpCompletionOption.ResponseHeadersRead, cts.Token)
-                                      .ConfigureAwait(false);
-            var code = (int)resp.StatusCode;
-            if (resp.IsSuccessStatusCode)
-            {
-                var modelsJson = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-                string? modelId = null;
-                try
-                {
-                    using var doc = JsonDocument.Parse(modelsJson);
-                    if (doc.RootElement.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array)
-                        foreach (var item in data.EnumerateArray())
-                            if (item.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String)
-                            {
-                                modelId = id.GetString();
-                                break;
-                            }
-                }
-                catch (JsonException)
-                {
-                    // 不是标准 /v1/models JSON 也算服务就绪；model 留空，由调用方按原配置处理。
-                }
-                return new BenchProbeResult { Ready = true, StatusCode = code, Reason = "服务已就绪", ModelId = modelId };
-            }
-
-            var body = Truncate((await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false)).Trim(), 200);
-            if (code is 401 or 403)
-                return new BenchProbeResult
-                {
-                    StatusCode = code,
-                    Permanent = true,
-                    Reason = $"服务要求鉴权（HTTP {code}）：引擎启动参数 --api-key 与测速窗不一致"
-                           + (string.IsNullOrEmpty(apiKey) ? "（测速请求没有带 key）" : "（带了 key，但引擎不认）") + "。",
-                };
-            if (code == 404)
-                return new BenchProbeResult
-                {
-                    StatusCode = code,
-                    Permanent = true,
-                    Reason = $"探测端点 {url} 返回 404：这个端口不是 OpenAI 兼容服务，或引擎不提供 /v1/models。",
-                };
-            if (code >= 500)
-                return new BenchProbeResult
-                {
-                    StatusCode = code,
-                    Reason = $"服务端错误（HTTP {code}）：{body}",
-                };
-            return new BenchProbeResult
-            {
-                StatusCode = code,
-                Permanent = true,
-                Reason = $"探测请求被拒（HTTP {code}）：{body}",
-            };
-        }
-        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
-        {
-            throw;                                    // 用户取消：原样抛给调用方
-        }
-        catch (OperationCanceledException)
-        {
-            return new BenchProbeResult { Reason = $"探测超时（>{ProbeTimeoutSeconds}s 无响应）：{url}" };
-        }
-        catch (HttpRequestException ex) when (IsConnectionRefused(ex))
-        {
-            return new BenchProbeResult
-            {
-                Reason = $"连接被拒（{url} 没有服务监听）：服务没启动，或引擎还在加载模型。",
-            };
-        }
-        catch (HttpRequestException ex)
-        {
-            return new BenchProbeResult { Reason = $"无法连接 {url}：{ex.Message}" };
-        }
-        catch (Exception ex)
-        {
-            return new BenchProbeResult { Permanent = true, Reason = $"就绪探测失败：{ex.Message}" };
-        }
-    }
-
-    /// <summary>连接被拒判定：SocketException 最准；文案兜底（不同 .NET / 语言环境的 message 不同）。</summary>
-    private static bool IsConnectionRefused(Exception ex)
-    {
-        for (Exception? e = ex; e != null; e = e.InnerException)
-            if (e is SocketException { SocketErrorCode: SocketError.ConnectionRefused }) return true;
-        return ex.Message.Contains("refused", StringComparison.OrdinalIgnoreCase)
-            || ex.Message.Contains("拒绝", StringComparison.Ordinal);
-    }
+    /// <summary>轻量就绪探测：GET /v1/models（有 key 就带 Bearer）。实现在 <see cref="ReadyProbe"/>，
+    /// 主窗与测速窗共用同一口径（IR-02）；本方法保留给测速调用点。</summary>
+    public Task<BenchProbeResult> ProbeReadyAsync(EngineEndpoint endpoint, string? apiKey, CancellationToken cancel)
+        => ReadyProbe.ProbeAsync(endpoint, apiKey, cancel);
 
     /// <summary>非 2xx 响应：带状态码，便于把 401/404 这类「换场景也不会好」的失败单独标出来。</summary>
     private sealed class BenchHttpException : Exception
@@ -418,7 +321,7 @@ public sealed class BenchmarkService
                 MaxTokens = rq.MaxTokens,
             };
         }
-        catch (HttpRequestException ex) when (IsConnectionRefused(ex))
+        catch (HttpRequestException ex) when (ReadyProbe.IsConnectionRefused(ex))
         {
             return new SingleBenchResult
             {

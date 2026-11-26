@@ -73,6 +73,7 @@ static class Program
         {
             RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
             Core.LaunchPlanBuilder.RunSelfTest();
+            Core.ReadyProbe.RunSelfTest();
             Core.ConfigService.RunSelfTest();
             Core.CatalogService.RunSelfTest();
             Core.CatalogDirectoryWalker.RunSelfTest();
@@ -83,7 +84,7 @@ static class Program
             Core.BenchmarkRunner.RunSelfTest();
             Core.EngineOutputHub.RunSelfTest();
             Core.LauncherService.RunSelfTest();
-            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、测速统计与历史 CSV、输出 Hub 与运行会话断言全部通过");
+            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、输出 Hub 与运行会话断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)

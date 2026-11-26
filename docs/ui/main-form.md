@@ -169,7 +169,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 5. `_launch.Start(plan, ...)`：
    - Hub 在第一条 `[env]`/`[cmd]` 前建立新会话，原文与解析器一起从空开始。
    - 成功 → 按新 `RunId` 从 Hub 回放启动期日志并绑定落盘 → 主窗先 `Dispose` 旧测速 VM（换 `RunId`）→ 状态「运行中」（绿）
-     → `ProbeReadyAsync`（若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
+     → `ReadyProbe.WaitAsync`（HTTP GET /v1/models，最多 30 秒，停止即取消；若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败但已建立新 `RunId` → 同样回放已产生的错误日志；状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
 **运行口径定格在启动这一瞬**：`ActiveRun.Plan` 同时包含模型、host/port、API key、引擎族和显示名。
@@ -390,7 +390,7 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 | 时机 | 气泡 | 备注 |
 |---|---|---|
 | 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时窗口不在眼前，这是唯一反馈 |
-| 服务就绪（`ProbeReadyAsync`） | 「服务已就绪 · host:port 已可连接」 | 是上一条的收尾 |
+| 服务就绪（`ReadyProbe.WaitAsync`） | 「服务已就绪 · host:port」 | 是上一条的收尾；401/403/404 立即判失败并显示原因 |
 | 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
 | 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（错误级） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
 

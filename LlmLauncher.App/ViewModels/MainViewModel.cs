@@ -189,6 +189,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private long _scanGeneration;
     private CancellationTokenSource? _refreshCts;
+    private CancellationTokenSource? _probeCts;
     private int _logPending;
     private long _displayCursor;
     private long _displayStartSeq;
@@ -1300,7 +1301,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
             SetStatus("运行中");
             RequestTray(TrayState.Running);
             Announce("已启动", $"「{_selModel.Display}」正在加载…");
-            _ = ProbeReadyAsync(runId);
+            StartProbe(runId);
         }
         else
         {
@@ -1352,44 +1353,57 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
         }
     }
 
-    private async Task ProbeReadyAsync(long runId)
+    private void StartProbe(long runId)
     {
-        // 每轮都做 RunId guard：旧运行的探测结果绝不能写进新 UI。
-        await Task.Run(async () =>
+        StopProbe();
+        _probeCts = new CancellationTokenSource();
+        _ = ProbeReadyAsync(runId, _probeCts.Token);
+    }
+
+    /// <summary>IR-02：与测速窗同一套 HTTP 就绪口径（HTTP GET /v1/models）；引擎停了就取消，探测任务 1 秒内归零。</summary>
+    private async Task ProbeReadyAsync(long runId, CancellationToken cancel)
+    {
+        var plan = _launch.CurrentRun?.Plan;
+        if (plan?.Endpoint is not { } endpoint) return;
+
+        BenchProbeResult result;
+        try
         {
-            for (var i = 0; i < 30; i++)
+            result = await ReadyProbe.WaitAsync(endpoint, plan.ApiKey, TimeSpan.FromSeconds(30), cancel)
+                                     .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            result = new BenchProbeResult { Reason = "就绪探测失败：" + ex.Message };
+        }
+        if (cancel.IsCancellationRequested) return;
+
+        UiPost(() =>
+        {
+            if (_launch.CurrentRunId != runId) return;
+            if (result.Ready)
             {
-                await Task.Delay(1000).ConfigureAwait(false);
-                if (_launch.CurrentRunId != runId || !_launch.IsRunning) return;
-                var endpoint = _launch.CurrentRun?.Plan?.Endpoint;
-                if (endpoint is null) return;
-                var readyHost = endpoint.Value.ConnectHost;
-                var readyPort = endpoint.Value.Port;
-                try
-                {
-                    using var client = new System.Net.Sockets.TcpClient();
-                    var connect = client.ConnectAsync(readyHost, readyPort);
-                    if (await Task.WhenAny(connect, Task.Delay(400)) == connect && connect.IsCompletedSuccessfully)
-                    {
-                        UiPost(() =>
-                        {
-                            if (_launch.CurrentRunId != runId) return;
-                            SetStatus("服务已就绪");
-                            RequestTray(TrayState.Running);
-                            Announce("服务已就绪", $"{readyHost}:{readyPort} 已可连接");
-                        });
-                        return;
-                    }
-                }
-                catch { /* 还没起来，下一轮 */ }
+                SetStatus("服务已就绪 · " + endpoint.Display);
+                RequestTray(TrayState.Running);
+                Announce("服务已就绪", endpoint.Display + " 的 /v1/models 已应答");
             }
-            UiPost(() =>
+            else
             {
-                if (_launch.CurrentRunId != runId) return;
-                SetStatus("30 秒未响应", true);
+                SetStatus(result.Reason, true);
                 RequestTray(TrayState.Warning);
-            });
+            }
         });
+    }
+
+    private void StopProbe()
+    {
+        try { _probeCts?.Cancel(); } catch (Exception) { }
+        _probeCts?.Dispose();
+        _probeCts = null;
     }
 
     private static string VramBudgetNote((double FreeMib, double NeedMib)? budget)
@@ -1609,6 +1623,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
             }
             // 电费按「启动以来」积分：会话一开就让监控 VM 起表，用户没打开监控页也要有读数。
             if (run.State is RunState.Starting or RunState.Running) EnsureMonitorVm();
+            else StopProbe();
             UpdateRunState();
         });
 
@@ -2092,6 +2107,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
         _closing = true;
         _disposed = true;
         CancelRefresh();
+        StopProbe();
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
         try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
         // EM-01：VM 归主窗所有，退出时直接 Dispose；独立监控壳只 Detach（它的 Closed 负责存几何）。

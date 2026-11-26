@@ -50,12 +50,14 @@
 - [`docs/plan/architecture-optimization.md`](docs/plan/architecture-optimization.md) — 架构与资源优化基线、AO-00..08 实施结果与 AO-09 冻结项
 - [`docs/plan/bench-optimization.md`](docs/plan/bench-optimization.md) — 测速优化方案（调研结论 + 12 项差距 + BO-00..07 + 题集规格）
 - [`docs/plan/ui-review-2026-11-26.md`](docs/plan/ui-review-2026-11-26.md) — UI 复核报告（带日期快照，冻结）：15 条问题 + 专家裁决 + 实施顺序
+- [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md) — 实现复核报告（带日期快照，冻结）：12 张票 IR-01..12 + 实施顺序
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
 ## 当前状态
 - AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..10 全部完成。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
+- 实现复核（2026-11-26）已出报告：12 张票、无 P0，IR-01..06 为待修项，见 [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md)。
 - 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；历史验收矩阵见 `docs/plan/ui-framework-migration.md` §8/§10。
 - UI 重构 UR-01..07 已完成；现行主窗/附属窗契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准，设计基线冻结在 `docs/plan/ui-redesign.md`。
 - 架构与资源优化 AO-00..08 已完成；AO-09（Trim/AOT）保持冻结，结果见 `docs/plan/architecture-optimization.md`。

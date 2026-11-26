@@ -57,7 +57,7 @@
 ## 当前状态
 - AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..10 全部完成。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 实现复核（2026-11-26）已出报告：12 张票、无 P0，见 [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md)；IR-03/04/05/06 已实施（188f96d / b6cc5f1 / 1b51bbd / 53e564e），IR-07 只做了 `EntriesAfter`（cee6267），其余待办。
+- 实现复核（2026-11-26）已出报告：12 张票、无 P0，见 [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md)；IR-01/02/03/04/05/06 已实施（304301e / 4e40ccc / 188f96d / b6cc5f1 / 1b51bbd / 53e564e），IR-07 已做 `EntriesAfter` 与 Hub 侧裁行计数（cee6267 / 1f7ecab），其余待办。
 - 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；历史验收矩阵见 `docs/plan/ui-framework-migration.md` §8/§10。
 - UI 重构 UR-01..07 已完成；现行主窗/附属窗契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准，设计基线冻结在 `docs/plan/ui-redesign.md`。
 - 架构与资源优化 AO-00..08 已完成；AO-09（Trim/AOT）保持冻结，结果见 `docs/plan/architecture-optimization.md`。

@@ -187,10 +187,12 @@
                                        FontSize="12" />
                         </StackPanel>
                     </arc:Button>
+                    <!-- 启动/停止合成一个位次：会话活着时只留「停止服务」，不再并排两个按钮。 -->
                     <arc:Button x:Name="StartButton"
                             Classes="primary-action"
                             Variant="Primary"
                             Size="Small"
+                            IsVisible="{Binding !IsSessionActive}"
                             Command="{Binding StartCommand}"
                             ToolTip.Tip="{Binding StartHint}">
                         <StackPanel Orientation="Horizontal" Spacing="7">

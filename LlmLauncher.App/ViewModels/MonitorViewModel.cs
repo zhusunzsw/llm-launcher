@@ -90,8 +90,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private readonly double?[] _peak = new double?[TileCount];
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
     private readonly EnergyMeter _meter = new();
-    /// <summary>当前读数来自 ui-state 的上次会话（还没开始新会话）。</summary>
+    /// <summary>当前读数来自 ui-state 的上次计量（还没开始新的计量）。</summary>
     private bool _energyFromLastSession;
+    /// <summary>本次累计确实由启动中的会话贡献过（决定显示「启动以来」还是「累计」）。</summary>
+    private bool _meterStartedWithSession;
 
     private EngineMetrics? _engine;
     private EngineTarget? _engineTarget;
@@ -261,6 +263,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             PersistEnergy();             // 旧会话的读数先落盘，再按新会话归零
             _meter.Reset();              // 「启动以来」按会话算：换会话从 0 起
             _energyFromLastSession = false;
+            _meterStartedWithSession = false;
         }
         _sessionLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
         UpdateSampling();
@@ -363,6 +366,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         if (live)
         {
             _meter.Sample(gpuW, cpuW, now);
+            if (_sessionLive) _meterStartedWithSession = true;
             _energyFromLastSession = false;
         }
         if (!_meter.HasReading)
@@ -377,7 +381,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var price = rate?.PricePerKwh ?? 0;
         var total = _meter.TotalWh;
         var energy = WhText(total);
-        var prefix = _energyFromLastSession ? "上次会话" : "启动以来";
+        var prefix = _energyFromLastSession ? "上次计量" : _meterStartedWithSession ? "启动以来" : "累计";
         EnergyText = price > 0
             ? $"{prefix} {energy} · {Money(total / 1000 * price, rate?.Currency)}"
             : $"{prefix} {energy}";
@@ -608,7 +612,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
 
         // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
-        UpdateEnergy(gpuPower, s.CpuPowerW, isLive, now);
+        // 没启动模型也要能看电费：监控页开着就按本机功率积分（「累计」），有会话时才是「启动以来」。
+        UpdateEnergy(gpuPower, s.CpuPowerW, isLive || _viewCount > 0, now);
 
         // ── 9 磁盘 I/O（宽格，读写平级）──
         double? dr = s.DiskReadMbs ?? e.DiskReadMbs, dw = s.DiskWriteMbs ?? e.DiskWriteMbs;

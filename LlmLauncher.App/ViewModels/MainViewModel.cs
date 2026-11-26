@@ -517,6 +517,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     }
 
     private bool _hasLogLines;
+    // IR-07：可见行计数增量维护，避免每次 flush 都全表 Count 两遍。
+    private int _visibleWarn;
+    private int _visibleError;
     public bool HasLogLines
     {
         get => _hasLogLines;
@@ -1649,6 +1652,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
         if (snapshot.RunId <= 0) return;
         var entries = _launch.Output.EntriesAfter(snapshot.RunId, _displayCursor);
         var appended = false;
+        var trimmed = false;
         foreach (var entry in entries)
         {
             _displayCursor = entry.Seq;
@@ -1662,11 +1666,13 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
             var n = Math.Min(LogTrimChunk, LogLines.Count - MaxUiLogLines);
             for (var i = 0; i < n; i++)
             {
-                if (LogLines[0].Level == EngineLogLevel.Error) _trimmedErrors = true;
+                var first = LogLines[0];
+                if (first.Level == EngineLogLevel.Warn) _visibleWarn--;
+                else if (first.Level == EngineLogLevel.Error) { _visibleError--; _trimmedErrors = true; }
                 LogLines.RemoveAt(0);
             }
         }
-        RefreshLogProjection();
+        if (appended || trimmed) UpdateLogSummary();
         if (appended) ScrollRequested?.Invoke();
     }
 
@@ -1679,6 +1685,8 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
 
     private void AppendVisible(EngineLogEntry entry)
     {
+        if (entry.Level == EngineLogLevel.Warn) _visibleWarn++;
+        else if (entry.Level == EngineLogLevel.Error) _visibleError++;
         LogLines.Add(new LogLineVm(entry.Text, SemanticBrushes.Log(entry.Level), entry.Level));
     }
 
@@ -1714,11 +1722,24 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
         RefreshLogProjection();
     }
 
+    /// <summary>整表重算（清空 / 换过滤档 / 重建历史时用）；flush 热路径只走 UpdateLogSummary。</summary>
     private void RefreshLogProjection()
     {
-        SessionWarningCount = LogLines.Count(line => line.Level == EngineLogLevel.Warn);
-        SessionErrorCount = LogLines.Count(line => line.Level == EngineLogLevel.Error);
-        SessionLogSummary = $"{SessionWarningCount} 警告 · {SessionErrorCount} 错误";
+        _visibleWarn = 0;
+        _visibleError = 0;
+        foreach (var line in LogLines)
+        {
+            if (line.Level == EngineLogLevel.Warn) _visibleWarn++;
+            else if (line.Level == EngineLogLevel.Error) _visibleError++;
+        }
+        UpdateLogSummary();
+    }
+
+    private void UpdateLogSummary()
+    {
+        SessionWarningCount = _visibleWarn;
+        SessionErrorCount = _visibleError;
+        SessionLogSummary = $"{_visibleWarn} 警告 · {_visibleError} 错误";
         HasLogLines = LogLines.Count > 0;
     }
 

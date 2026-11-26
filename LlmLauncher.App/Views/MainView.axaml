@@ -245,7 +245,17 @@
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="11">
                             <StackPanel MinWidth="220"
                                         IsEnabled="{Binding CanSelectConfiguration}">
-                                <TextBlock Text="推理引擎" Classes="field-label" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="推理引擎" Classes="field-label" />
+                                    <arc:Button Grid.Column="1"
+                                                Variant="Ghost"
+                                                Size="Small"
+                                                Command="{Binding OpenEngineDirCommand}"
+                                                ToolTip.Tip="打开引擎目录"
+                                                AutomationProperties.Name="打开引擎目录">
+                                        <lucide:LucideIcon Kind="FolderOpen" Size="13" />
+                                    </arc:Button>
+                                </Grid>
                                 <arc:Select ItemsSource="{Binding EngineChoices}"
                                             SelectedIndex="{Binding SelectedEngineIndex, Mode=TwoWay}"
                                             DisplayMemberBinding="{Binding Display}"
@@ -274,6 +284,29 @@
                                 <TextBlock Text="{Binding ModelCountText}"
                                            Classes="meta"
                                            Margin="0,0,0,7" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        Spacing="2"
+                                        VerticalAlignment="Bottom"
+                                        Margin="0,0,0,6">
+                                <arc:Button Variant="Ghost"
+                                            Size="Small"
+                                            Command="{Binding OpenModelDirCommand}"
+                                            ToolTip.Tip="打开模型目录"
+                                            AutomationProperties.Name="打开模型目录">
+                                    <lucide:LucideIcon Kind="FolderOpen" Size="13" />
+                                </arc:Button>
+                                <arc:Button Variant="Ghost"
+                                            Size="Small"
+                                            Command="{Binding EditDirectoriesCommand}"
+                                            ToolTip.Tip="更换引擎 / 模型目录"
+                                            AutomationProperties.Name="目录设置">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <lucide:LucideIcon Kind="Settings" Size="13" />
+                                        <TextBlock Text="目录…" FontSize="11" />
+                                    </StackPanel>
+                                </arc:Button>
                             </StackPanel>
                         </Grid>
 
@@ -949,10 +982,6 @@
                     </arc:DropdownMenu.Trigger>
                     <arc:MenuEntry Header="目录设置…"
                                    Command="{Binding EditDirectoriesCommand}" />
-                    <arc:MenuEntry Header="打开引擎目录"
-                                   Command="{Binding OpenEngineDirCommand}" />
-                    <arc:MenuEntry Header="打开模型目录"
-                                   Command="{Binding OpenModelDirCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
                     <arc:MenuEntry Header="打开日志目录"

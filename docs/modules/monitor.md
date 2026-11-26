@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：2b7c42e（导航栏通高后复校）
+> 校对：adea01b（工具按钮只在独立壳显示后复校）
 
 ## 0. 一句话
 
@@ -317,6 +317,9 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 `" · 该引擎不提供 /metrics，模型状态等引擎读数不可用"`（磁盘/PCIe 已由本机采样，不再算在这里面）。
 
 ### 4.3 窗口状态（置顶 / 位置记忆，只属于独立壳）
+
+面板头部的「置顶 / 清峰值 / 复位」三个按钮只在独立壳出现（`MonitorPanel.ShowWindowActions`，`MonitorWindow` 置 `True`；主窗内嵌时 `IsVisible=False`），
+否则内嵌页会出现点了没有对应窗口的按钮。
 
 监控页是「开着看」的常驻面板，主窗内不再有窗口开关；独立壳 `MonitorWindow` 保留三个开关，放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
 经 `TrayIconService`，或壳的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、

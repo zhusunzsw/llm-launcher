@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：2b7c42e（导航栏通高后复校）
+> 校对：adea01b（工具按钮只在独立壳显示后复校）
 
 ## 0. 一句话
 
@@ -94,7 +94,7 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 
 UR-04 已实施为 Arc 操作台：
 
-- 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
+- 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；面板头部的「置顶 / 清峰值 / 复位」只对独立壳有意义，由 `MonitorPanel.ShowWindowActions` 控制——`MonitorWindow.axaml` 置 `True`，主窗内嵌保持默认 `False`（`IsVisible=False`）。独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
 - 首行优先显示模型状态、decode、prefill、draft 四个主读数；硬件占用随后进入自适应 `TilePanel`。
 - 温度、功耗、磁盘、PCIe 和存活时间保留紧凑次级区；传感器读不到仍显示 `—`，不写 0。
 - 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。

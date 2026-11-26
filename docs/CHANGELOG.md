@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-11-26 — 监控工具按钮只在独立壳显示（adea01b）
+
+- **改动**：`MonitorPanel.axaml` 把「置顶 / 清峰值 / 复位」包进 `x:Name="WindowActions"` 且默认 `IsVisible="False"`；新增 `MonitorPanel.ShowWindowActionsProperty`（`StyledProperty<bool>`），`OnPropertyChanged` 里同步这组按钮的可见性；`MonitorWindow.axaml` 的 `<views:MonitorPanel ShowWindowActions="True" />` 打开。
+- **理由**：嵌在主窗时没有「本窗口」可置顶或复位，三个按钮纯属噪声；峰值清零对两种宿主都有意义，但按用户要求一并收到独立壳。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；截图确认主窗监控页无这三个按钮、独立壳内仍在（`C:/Temp/mon-embed.png`）。
+
 ## 2026-11-26 — 导航栏通高，顶到窗口最上方（2b7c42e）
 
 - **结构**：外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`；导航栏 `RowSpan=3` 跨满三行，命令头 / 内容 / 状态栏移到 `Grid.Column="1"`。内容区的两列改回单列，四个页面根去掉 `Grid.Column="1"`；`EnvDialog` 改 `ColumnSpan=2 RowSpan=3`。

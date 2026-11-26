@@ -199,7 +199,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private string _warnText = string.Empty;
     private RunSnapshot? _runSnapshot;
     private bool _syncingModelKey;
-    private bool _applyingRecent;
 
     public MainViewModel(
         ConfigService cfg,
@@ -237,6 +236,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
         OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
+        OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
@@ -336,26 +336,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 if (!string.Equals(Cards[i].Key, value, StringComparison.OrdinalIgnoreCase)) continue;
                 SelectedModelIndex = i;
                 break;
-            }
-        }
-    }
-
-    private RecentChoice? _selectedRecentChoice;
-    public RecentChoice? SelectedRecentChoice
-    {
-        get => _selectedRecentChoice;
-        set
-        {
-            if (!SetProperty(ref _selectedRecentChoice, value) || value is null || _applyingRecent) return;
-            _applyingRecent = true;
-            try
-            {
-                if (value.Command.CanExecute(null)) value.Command.Execute(null);
-            }
-            finally
-            {
-                _applyingRecent = false;
-                SetProperty(ref _selectedRecentChoice, null);
             }
         }
     }
@@ -472,6 +452,28 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public bool CanOpenWeb => IsRunning &&
                               _launch.CurrentRun?.Plan is { Endpoint: not null, Capabilities.WebUiEnabled: true };
 
+    /// <summary>P0-2：启动按钮不再消失，禁用原因写进按钮 ToolTip 与命令头副行。</summary>
+    public string StartHint
+    {
+        get
+        {
+            if (_stopping) return "正在停止…";
+            if (IsRunning || IsStarting) return "会话已启动";
+            if (_engines.Count == 0) return "引擎目录为空 · 检查 config.json";
+            if (_selEngine is null) return "先选一个引擎";
+            if (_selModel is null) return _models.Count == 0 ? "该引擎下没有可用模型" : "先选一个模型";
+            return "用当前选择启动服务";
+        }
+    }
+
+    private double _metricsOpacity = 0.55;
+    /// <summary>P2-14：颜色只留给状态；无读数 / 陈旧用整格透明度表达。</summary>
+    public double MetricsOpacity
+    {
+        get => _metricsOpacity;
+        private set => SetProperty(ref _metricsOpacity, value);
+    }
+
     private string _mainViewMode = "prepare";
     public string MainViewMode
     {
@@ -514,6 +516,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _hasLogLines, value);
     }
 
+    /// <summary>P1-9：日志计数徽章只在有告警时出现，有错误才转 Danger。</summary>
+    public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
+    public bool HasLogErrors => SessionErrorCount > 0;
+
+    /// <summary>P0-3：最近为空时整块隐藏。</summary>
+    public bool HasRecents => Recents.Count > 0;
+
     private string _sessionLogSummary = "0 警告 · 0 错误";
     public string SessionLogSummary
     {
@@ -525,14 +534,23 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public int SessionWarningCount
     {
         get => _sessionWarningCount;
-        private set => SetProperty(ref _sessionWarningCount, value);
+        private set
+        {
+            SetProperty(ref _sessionWarningCount, value);
+            Raise(nameof(HasLogIssues));
+        }
     }
 
     private int _sessionErrorCount;
     public int SessionErrorCount
     {
         get => _sessionErrorCount;
-        private set => SetProperty(ref _sessionErrorCount, value);
+        private set
+        {
+            SetProperty(ref _sessionErrorCount, value);
+            Raise(nameof(HasLogIssues));
+            Raise(nameof(HasLogErrors));
+        }
     }
 
     private string _runStatusLabel = "未运行";
@@ -542,32 +560,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _runStatusLabel, value);
     }
 
-    private string _commandTitle = "准备新的本地会话";
-    public string CommandTitle
-    {
-        get => _commandTitle;
-        private set => SetProperty(ref _commandTitle, value);
-    }
-
     private string _commandMeta = "选择引擎与模型";
     public string CommandMeta
     {
         get => _commandMeta;
         private set => SetProperty(ref _commandMeta, value);
-    }
-
-    private string _runSessionTitle = "尚未启动";
-    public string RunSessionTitle
-    {
-        get => _runSessionTitle;
-        private set => SetProperty(ref _runSessionTitle, value);
-    }
-
-    private string _runSessionState = "等待启动";
-    public string RunSessionState
-    {
-        get => _runSessionState;
-        private set => SetProperty(ref _runSessionState, value);
     }
 
     private string _activeEndpointValue = "—";
@@ -584,18 +581,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _activePresetValue, value);
     }
 
-    private string _activeVramValue = "—";
-    public string ActiveVramValue
+    private string _vramToolTip = "还没有读到显存余量。";
+    /// <summary>P1-6：显存结论只在不足时挂横幅，细节走摘要行与这个 ToolTip。</summary>
+    public string VramToolTip
     {
-        get => _activeVramValue;
-        private set => SetProperty(ref _activeVramValue, value);
-    }
-
-    private string _activeUptimeValue = "—";
-    public string ActiveUptimeValue
-    {
-        get => _activeUptimeValue;
-        private set => SetProperty(ref _activeUptimeValue, value);
+        get => _vramToolTip;
+        private set => SetProperty(ref _vramToolTip, value);
     }
 
     private string _sessionRunIdText = string.Empty;
@@ -636,6 +627,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand OpenConfigFileCommand { get; }
     public ICommand OpenWebCommand { get; }
     public ICommand OpenLogsCommand { get; }
+    /// <summary>模型空态里的出口：直接打开模型目录（路径来自 catalog / config）。</summary>
+    public ICommand OpenModelDirCommand { get; }
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
@@ -767,13 +760,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _environmentCountText, value);
     }
 
-    private string _vramFreeText = "—";
-    public string VramFreeText
-    {
-        get => _vramFreeText;
-        private set => SetProperty(ref _vramFreeText, value);
-    }
-
     private bool _showVramAlert;
     public bool ShowVramAlert
     {
@@ -855,6 +841,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         Raise(nameof(CanSelectConfiguration));
         Raise(nameof(CanOpenBench));
         Raise(nameof(CanOpenWeb));
+        Raise(nameof(StartHint));
     }
 
     internal void MarkClosing() => _closing = true;
@@ -957,6 +944,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             ? $"未加载到引擎 · 配置根 {_cfg.AppRoot}"
             : _warnCount > 0 ? $"配置已加载（{_warnCount} 项警告）" : "配置已加载",
             _engines.Count == 0);
+        // 配置加载完就刷新「最近」：引擎显示名来自本次快照，启动时再补一次。
+        RefreshRecents();
         UpdateRunState();
     }
 
@@ -1244,9 +1233,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             if (useAlt && alt is int port) plan = BuildCurrentPlan(port) ?? plan;
         }
 
-        var description = BuildLaunchDescription(plan);
-        if (!await _dialogs.ConfirmAsync("确认启动", description, "启动", "取消")) return;
-
         HasRunSession = true;
         MainViewMode = "run";
         ClearLog();
@@ -1377,19 +1363,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         if (budget is not { } value) return string.Empty;
         var (freeMib, needMib) = value;
+        // P1-6：充足时结论就在这一行（✓），不足保留 ⚠ 前缀；细节进 VramToolTip。
         return freeMib >= needMib
-            ? $"显存余量 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB"
-            : $"⚠ 显存余量仅 {freeMib / 1024:0.0} GB，模型权重约 {needMib / 1024:0.00} GB，可能不足";
-    }
-
-    private string BuildLaunchDescription(LaunchPlan plan)
-    {
-        var command = plan.DisplayCommand.Length > 400
-            ? plan.DisplayCommand[..400] + "…"
-            : plan.DisplayCommand;
-        var vram = VramBudgetNote(VramBudget());
-        return "将执行:\n" + command +
-               (string.IsNullOrEmpty(vram) ? string.Empty : "\n\n" + vram);
+            ? $"{freeMib / 1024:0.0} / {needMib / 1024:0.00} GB 可用 ✓"
+            : $"⚠ {freeMib / 1024:0.0} / {needMib / 1024:0.00} GB 可用";
     }
 
     private (double FreeMib, double NeedMib)? VramBudget()
@@ -1437,14 +1414,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         };
 
         var plan = active?.Plan ?? BuildCurrentPlan();
-        CommandTitle = IsRunning || IsStarting
-            ? active?.Plan?.ModelDisplay ?? SelectedModelTitle
-            : HasRunSession && _runSnapshot is not null
-                ? _runSnapshot.Model
-                : "准备新的本地会话";
+        // P1-5：模型名只留标题栏；命令头讲当前态 —— 状态在药丸，这里只给时长 / 不能启动的原因。
         CommandMeta = IsRunning || IsStarting
-            ? $"{EndpointValue} · {FormatUptime(_launch.Uptime)}"
-            : $"{CurrentEngineDisplay} · {(_selModel is null ? "未选择模型" : SelectedModelTitle)}";
+            ? "已运行 " + FormatUptime(_launch.Uptime)
+            : StartHint;
 
         // 运行中显示启动那刻的快照；未运行显示当前选择（INV 3）。
         BottomEngine = "引擎: " + (_runSnapshot is not null && IsRunning ? _runSnapshot.Engine : CurrentEngineDisplay);
@@ -1462,18 +1435,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
         var vramBudget = VramBudget();
         var vram = VramBudgetNote(vramBudget);
-        VramText = string.IsNullOrEmpty(vram) ? "显存: —" : vram;
+        VramText = string.IsNullOrEmpty(vram) ? "—" : vram;
         UpdateVramSummary(vramBudget);
 
-        RunSessionTitle = active?.Plan?.ModelDisplay ?? _runSnapshot?.Model ?? "尚未启动";
-        RunSessionState = RunStatusLabel;
         ActiveEndpointValue = EndpointValue;
         ActivePresetValue = active?.Plan?.ParameterTier ?? _runSnapshot?.Preset ?? CurrentParamTier();
         ActiveContextValue = active?.Plan is { } activePlan
             ? ContextTextFromArgs(activePlan.Arguments)
             : _runSnapshot?.Context ?? "—";
-        ActiveVramValue = VramFreeText;
-        ActiveUptimeValue = FormatUptime(_launch.Uptime);
         SessionRunIdText = active is { RunId: > 0 } ? $"#{active.RunId}" : string.Empty;
         if (!string.IsNullOrEmpty(_logFile.Path))
             LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
@@ -1484,7 +1453,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         if (budget is not { } value)
         {
-            VramFreeText = "—";
+            VramToolTip = "还没有读到显存余量：本机没报 GPU 预算，或模型大小未知。";
             ShowVramAlert = false;
             return;
         }
@@ -1492,20 +1461,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         var (freeMib, needMib) = value;
         var freeGb = freeMib / 1024;
         var needGb = needMib / 1024;
-        VramFreeText = $"{freeGb:0.0} GB 可用";
-        ShowVramAlert = true;
-        if (freeMib >= needMib)
+        // P1-6：告警的信息量来自稀缺 —— 只有不足 / 未知才挂横幅，充足时结论留在摘要行。
+        ShowVramAlert = freeMib < needMib;
+        if (!ShowVramAlert)
         {
-            VramAlertTone = AlertTone.Success;
-            VramAlertTitle = "显存预算充足";
-            VramAlertDescription = $"模型权重约 {needGb:0.00} GB，当前余量可覆盖。";
+            VramToolTip = $"模型权重约 {needGb:0.00} GB，当前余量 {freeGb:0.0} GB 可覆盖。";
+            return;
         }
-        else
-        {
-            VramAlertTone = AlertTone.Warning;
-            VramAlertTitle = "显存可能不足";
-            VramAlertDescription = $"模型权重约 {needGb:0.00} GB，可用显存少 {needGb - freeGb:0.0} GB。";
-        }
+
+        VramAlertTone = AlertTone.Warning;
+        VramAlertTitle = "显存可能不足";
+        VramAlertDescription = $"模型权重约 {needGb:0.00} GB，可用显存少 {needGb - freeGb:0.0} GB。";
+        VramToolTip = VramAlertDescription;
     }
 
     private static string FormatUptime(TimeSpan? uptime)
@@ -1537,8 +1504,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         var uptime = running ? _launch.Uptime : null;
         SetMetric(nameof(MetricUptime),
             uptime is { } u ? $"{(int)u.TotalMinutes:00}:{u.Seconds:00}" : Dash);
-        ActiveUptimeValue = FormatUptime(uptime);
-        if (running) CommandMeta = $"{ActiveEndpointValue} · {ActiveUptimeValue}";
+        MetricsOpacity = tpsOk || pfOk || draftOk ? 1.0 : 0.55;
+        if (running) CommandMeta = "已运行 " + FormatUptime(uptime);
     }
 
     private void SetMetric(string name, string value)
@@ -1723,6 +1690,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             Recents.Add(new RecentChoice($"{engine} · {model} · {r.Preset}",
                 new RelayCommand(_ => ApplyRecent(r))));
         }
+        Raise(nameof(HasRecents));
     }
 
     private void ApplyRecent(UiState.Recent recent)

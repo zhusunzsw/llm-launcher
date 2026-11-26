@@ -153,31 +153,6 @@
                             Orientation="Horizontal"
                             Spacing="7"
                             VerticalAlignment="Center">
-                    <arc:Button x:Name="MonitorAction"
-                                Variant="Secondary"
-                                Size="Small"
-                                Command="{Binding ShowMonitorPageCommand}"
-                                ToolTip.Tip="打开独立性能监控窗">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Gauge" Size="14" />
-                            <TextBlock x:Name="MonitorActionLabel"
-                                       Text="性能监控"
-                                       FontSize="12" />
-                        </StackPanel>
-                    </arc:Button>
-                    <arc:Button x:Name="BenchAction"
-                                Variant="Secondary"
-                                Size="Small"
-                                IsEnabled="{Binding CanOpenBench}"
-                                Command="{Binding ShowBenchPageCommand}"
-                                ToolTip.Tip="对当前运行会话测速">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Activity" Size="14" />
-                            <TextBlock x:Name="BenchActionLabel"
-                                       Text="测速"
-                                       FontSize="12" />
-                        </StackPanel>
-                    </arc:Button>
                     <arc:Button x:Name="WebAction"
                                 Variant="Secondary"
                                 Size="Small"
@@ -243,7 +218,7 @@
             </Grid>
         </Border>
 
-        <!-- 模式条：准备 / 运行 -->
+        <!-- 模式条：准备 / 运行 / 测速 / 监控（四档随时可进；测速页开测才需要会话） -->
         <Border Grid.Row="1"
                 Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
@@ -254,10 +229,8 @@
                                       AutomationProperties.Name="主视图"
                                       SelectedValue="{Binding MainViewMode, Mode=TwoWay}">
                     <arc:SegmentedOption Value="prepare" Label="准备" />
-                    <arc:SegmentedOption Value="run" Label="运行"
-                                         IsEnabled="{Binding CanSwitchToRun}" />
-                    <arc:SegmentedOption Value="bench" Label="测速"
-                                         IsEnabled="{Binding CanOpenBench}" />
+                    <arc:SegmentedOption Value="run" Label="运行" />
+                    <arc:SegmentedOption Value="bench" Label="测速" />
                     <arc:SegmentedOption Value="monitor" Label="监控" />
                 </arc:SegmentedControl>
                 <StackPanel x:Name="ModeMeta"
@@ -852,7 +825,7 @@
                             BorderBrush="{arc:ArcDesignTokenResource Border}"
                             BorderThickness="1"
                             CornerRadius="8">
-                        <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                             <StackPanel VerticalAlignment="Center" Spacing="1">
                                 <TextBlock Text="{Binding RunSessionTitle}"
                                            FontSize="11"
@@ -862,23 +835,6 @@
                                            Classes="meta" />
                             </StackPanel>
                             <arc:Button Grid.Column="1"
-                                        Variant="Ghost"
-                                        Size="Small"
-                                        Command="{Binding ShowMonitorPageCommand}"
-                                        ToolTip.Tip="性能监控"
-                                        AutomationProperties.Name="性能监控">
-                                <lucide:LucideIcon Kind="Gauge" Size="14" />
-                            </arc:Button>
-                            <arc:Button Grid.Column="2"
-                                        Variant="Ghost"
-                                        Size="Small"
-                                        IsEnabled="{Binding CanOpenBench}"
-                                        Command="{Binding ShowBenchPageCommand}"
-                                        ToolTip.Tip="测速"
-                                        AutomationProperties.Name="测速">
-                                <lucide:LucideIcon Kind="Activity" Size="14" />
-                            </arc:Button>
-                            <arc:Button Grid.Column="3"
                                         Variant="Ghost"
                                         Size="Small"
                                         IsEnabled="{Binding CanOpenWeb}"
@@ -928,33 +884,6 @@
                                 <Border Height="1"
                                         Background="{arc:ArcDesignTokenResource BorderSubtle}" />
                                 <StackPanel x:Name="SessionToolActions" Spacing="3">
-                                    <arc:Button Classes="session-tool"
-                                                Variant="Ghost"
-                                                Size="Small"
-                                                Command="{Binding ShowMonitorPageCommand}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <lucide:LucideIcon Kind="Gauge" Size="14" />
-                                            <StackPanel Spacing="1">
-                                                <TextBlock Text="性能监控" FontSize="11" />
-                                                <TextBlock Text="CPU · GPU · 显存 · tok/s"
-                                                           Classes="meta" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </arc:Button>
-                                    <arc:Button Classes="session-tool"
-                                                Variant="Ghost"
-                                                Size="Small"
-                                                IsEnabled="{Binding CanOpenBench}"
-                                                Command="{Binding ShowBenchPageCommand}">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <lucide:LucideIcon Kind="Activity" Size="14" />
-                                            <StackPanel Spacing="1">
-                                                <TextBlock Text="测速基准" FontSize="11" />
-                                                <TextBlock Text="快测 · 标准测 · 全面测"
-                                                           Classes="meta" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </arc:Button>
                                     <arc:Button Classes="session-tool"
                                                 Variant="Ghost"
                                                 Size="Small"
@@ -1035,7 +964,24 @@
                  IsVisible 必须绑在外层（主窗 VM）：在同一个控件上同时设 DataContext 与 IsVisible 时，
                  IsVisible 会按新 DataContext（BenchVm）解析而永远为 true，两个页面就会叠在一起。 -->
             <Grid IsVisible="{Binding IsBenchView}">
-                <views:BenchPanel DataContext="{Binding BenchVm}" />
+                <!-- IsVisible 也不能和 DataContext 落在同一元素上（同一个绑定解析陷阱），故再包一层。 -->
+                <Grid IsVisible="{Binding BenchVm, Converter={x:Static ObjectConverters.IsNotNull}}">
+                    <views:BenchPanel DataContext="{Binding BenchVm}" />
+                </Grid>
+                <Border IsVisible="{Binding BenchVm, Converter={x:Static ObjectConverters.IsNull}}"
+                        Padding="24,56"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Top">
+                    <StackPanel Spacing="6" HorizontalAlignment="Center">
+                        <TextBlock Text="还没有可测的会话"
+                                   FontSize="15"
+                                   FontWeight="SemiBold"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="先回「准备」页启动服务；启动后这里会显示档位、选项与结果。"
+                                   Classes="meta"
+                                   HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Border>
             </Grid>
 
             <!-- 监控页：采样由可见性驱动；独立壳是可选入口 -->

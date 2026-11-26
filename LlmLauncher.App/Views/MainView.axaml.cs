@@ -70,15 +70,9 @@ public partial class MainView : UserControl
         if (_compactHeader != compactHeader)
         {
             _compactHeader = compactHeader;
-            MonitorActionLabel.IsVisible = !compactHeader;
-            BenchActionLabel.IsVisible = !compactHeader;
             WebActionLabel.IsVisible = !compactHeader;
             ModeMeta.IsVisible = !compactHeader;
-            MonitorAction.Width = compactHeader ? 34 : double.NaN;
-            BenchAction.Width = compactHeader ? 34 : double.NaN;
             WebAction.Width = compactHeader ? 34 : double.NaN;
-            MonitorAction.Padding = compactHeader ? new Thickness(8) : new Thickness(12, 0);
-            BenchAction.Padding = compactHeader ? new Thickness(8) : new Thickness(12, 0);
             WebAction.Padding = compactHeader ? new Thickness(8) : new Thickness(12, 0);
         }
 

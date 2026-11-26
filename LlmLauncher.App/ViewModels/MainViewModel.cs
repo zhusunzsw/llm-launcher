@@ -240,9 +240,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
-        ShowBenchPageCommand = new RelayCommand(_ => ShowBenchPage());
-        ShowMonitorPageCommand = new RelayCommand(_ => ShowMonitorPage());
-        OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
+                OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -474,8 +472,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         get => _mainViewMode;
         set
         {
-            if (value == "run" && !HasRunSession) return;
-            if (value == "bench" && !CanOpenBench) return;
             if (value == _mainViewMode) return;
             if (value == "bench") EnsureBenchVm();
             var leavingMonitor = _mainViewMode == "monitor";
@@ -501,12 +497,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         get => _hasRunSession;
         private set
         {
-            if (!SetProperty(ref _hasRunSession, value)) return;
-            Raise(nameof(CanSwitchToRun));
+            SetProperty(ref _hasRunSession, value);
         }
     }
-
-    public bool CanSwitchToRun => HasRunSession;
 
     private bool _hasLogLines;
     public bool HasLogLines
@@ -640,9 +633,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
-    public ICommand ShowBenchPageCommand { get; }
-    public ICommand ShowMonitorPageCommand { get; }
-    public ICommand OpenMonitorWindowCommand { get; }
+        public ICommand OpenMonitorWindowCommand { get; }
 
     /// <summary>测速页 / 监控页的 VM；页面容器与独立监控壳都绑这两个属性。</summary>
     public BenchViewModel? BenchVm
@@ -1470,9 +1461,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (!string.IsNullOrEmpty(_logFile.Path))
             LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
         RefreshCanExecute();
-
-        // 引擎没了或没有可用端点时测速页没有意义 —— 退回准备页。
-        if (_mainViewMode == "bench" && !CanOpenBench) MainViewMode = "prepare";
     }
 
     private void UpdateVramSummary((double FreeMib, double NeedMib)? budget)
@@ -1815,17 +1803,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", true); }
     }
 
-    /// <summary>EM-01：测速页 = 主窗第四个模式。同 RunId 复用同一份 VM，换会话先 Dispose。</summary>
-    private void ShowBenchPage()
-    {
-        if (EnsureBenchVm() is null)
-        {
-            SetStatus("尚无带网络端点的引擎会话，无法开始测速", true);
-            return;
-        }
-        MainViewMode = "bench";
-    }
-
+    /// <summary>EM-01：测速页 = 主窗第四个模式。进页时按会话懒建；无会话只显示空态，页面本身随时可进。</summary>
     private BenchViewModel? EnsureBenchVm()
     {
         var run = _launch.CurrentRun;
@@ -1844,12 +1822,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     }
 
     /// <summary>EM-01：监控页与独立壳共用单实例 VM；没有引擎会话也能看。</summary>
-    private void ShowMonitorPage()
-    {
-        EnsureMonitorVm();
-        MainViewMode = "monitor";
-    }
-
     private MonitorViewModel EnsureMonitorVm()
     {
         if (_monitorVm is not null) return _monitorVm;

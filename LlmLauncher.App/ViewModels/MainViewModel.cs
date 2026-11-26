@@ -150,6 +150,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 {
     private const int MaxUiLogLines = 2000;
     private const int LogTrimChunk = 200;
+    private bool _trimmedErrors;
     private const string Dash = "—";
     private static readonly TimeSpan MetricStaleAfter = TimeSpan.FromSeconds(6);
 
@@ -522,7 +523,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     }
 
     /// <summary>P1-9：日志计数徽章只在有告警时出现，有错误才转 Danger。</summary>
-    public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
+    /// <summary>本会话的错误是否曾因超过 2000 行窗口被裁掉（IR-04：跳错要能区分「没有」与「已滚出」）。</summary>
+public bool HasTrimmedErrors => _trimmedErrors;
+
+public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     public bool HasLogErrors => SessionErrorCount > 0;
 
     /// <summary>P0-3：最近为空时整块隐藏。</summary>
@@ -1641,7 +1645,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         while (LogLines.Count > MaxUiLogLines)
         {
             var n = Math.Min(LogTrimChunk, LogLines.Count - MaxUiLogLines);
-            for (var i = 0; i < n; i++) LogLines.RemoveAt(0);
+            for (var i = 0; i < n; i++)
+            {
+                if (LogLines[0].Level == EngineLogLevel.Error) _trimmedErrors = true;
+                LogLines.RemoveAt(0);
+            }
         }
         RefreshLogProjection();
         if (appended) ScrollRequested?.Invoke();
@@ -1662,6 +1670,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private void RebuildLogFromHistory()
     {
         LogLines.Clear();
+        _trimmedErrors = false;
         RefreshLogProjection();
         var snap = _launch.Output.Snapshot();
         if (snap.RunId <= 0) return;
@@ -1672,6 +1681,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private void ResetLogView()
     {
         LogLines.Clear();
+        _trimmedErrors = false;
         RefreshLogProjection();
         var snap = _launch.Output.Snapshot();
         _displayStartSeq = snap.FirstSeq;
@@ -1685,6 +1695,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         _displayStartSeq = snap.LastSeq;
         _displayCursor = snap.LastSeq;
         LogLines.Clear();
+        _trimmedErrors = false;
         RefreshLogProjection();
     }
 

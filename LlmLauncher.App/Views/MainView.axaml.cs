@@ -150,7 +150,9 @@ public partial class MainView : UserControl
             _vm.SetStatus("已定位下一条错误");
             return;
         }
-        _vm.SetStatus("当前日志中没有错误");
+        _vm.SetStatus(_vm.HasTrimmedErrors
+            ? "更早的错误已滚出窗口（界面只保留最近 2000 行）"
+            : "当前日志中没有错误");
     }
 
     /// <summary>日志向上滚动 → 自动暂停自动滚动；用户再次打开开关才恢复。</summary>

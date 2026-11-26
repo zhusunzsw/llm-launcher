@@ -27,7 +27,8 @@ public partial class MonitorPanel : UserControl
     /// <summary>TilePanel 的格子默认按正方形测量；显式给行数与卡片高度，避免硬件区留下大块空高。</summary>
     private void ApplyLayout(double width)
     {
-        var contentWidth = Math.Min(1000, width - ContentHorizontalMargin);
+        // 与页面/独立壳的实际内容宽度一致（StackPanel 左右各 12 DIP）；不再压到 1000，否则宽窗里整块内容居中缩成一条。
+        var contentWidth = width - ContentHorizontalMargin;
         if (contentWidth <= 0) return;
 
         HardwareTilePanel.Width = contentWidth;

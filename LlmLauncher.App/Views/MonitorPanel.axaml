@@ -133,7 +133,6 @@
                       VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="12,12,12,14"
                         Spacing="12"
-                        MaxWidth="1000"
                         HorizontalAlignment="Stretch">
 
                 <!-- 主指标：运行状态、解码、Prefill、Draft -->

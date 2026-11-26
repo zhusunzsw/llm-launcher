@@ -58,7 +58,8 @@ public sealed record EngineOutputSnapshot(
     long FirstSeq,
     long LastSeq,
     int? KvCapacity,
-    EngineLiveSnapshot Live)
+    EngineLiveSnapshot Live,
+    int TrimmedErrors = 0)
 {
     public static EngineOutputSnapshot Empty { get; } = new(0, 0, 0, null, EngineLiveSnapshot.Empty);
 }
@@ -118,7 +119,12 @@ public sealed class EngineOutputHub
                                            LogClassify.ClassifyLevel(line));
                 session.Lines.Add(entry);
                 if (session.Lines.Count > _capacity)
-                    session.Lines.RemoveRange(0, Math.Min(TrimChunk, session.Lines.Count - _capacity));
+                {
+                    var drop = Math.Min(TrimChunk, session.Lines.Count - _capacity);
+                    for (var i = 0; i < drop; i++)
+                        if (session.Lines[i].Level == EngineLogLevel.Error) session.TrimmedErrors++;
+                    session.Lines.RemoveRange(0, drop);
+                }
             }
             RaiseLineAdded(entry);
         }
@@ -140,7 +146,7 @@ public sealed class EngineOutputHub
                     live.PrefillTokens, live.PrefillMs,
                     live.DraftPct, live.DraftAccepted, live.DraftGenerated, live.DraftFreshness,
                     live.LoadPercent, live.LoadGib, live.PromptRead, live.PromptTotal,
-                    live.Generated, live.ExpertCacheHitPct));
+                    live.Generated, live.ExpertCacheHitPct), session.TrimmedErrors);
         }
     }
 
@@ -154,8 +160,10 @@ public sealed class EngineOutputHub
 
             // IR-07：Seq 连续自增、裁剪只从头部丢，首行 Seq 就是保单 —— 不必从头 FindIndex。
             var first = session.Lines[0].Seq;
-            var start = (int)Math.Max(0, Math.Min(seq + 1 - first, session.Lines.Count));
-            if (start >= session.Lines.Count) return Array.Empty<EngineLogEntry>();
+            if (seq < first) return session.Lines.GetRange(0, session.Lines.Count);
+            var delta = seq - first;                 // seq ≥ first，差值非负，不会溢出
+            if (delta >= session.Lines.Count - 1) return Array.Empty<EngineLogEntry>();
+            var start = (int)delta + 1;
             return session.Lines.GetRange(start, session.Lines.Count - start);
         }
     }
@@ -225,6 +233,13 @@ public sealed class EngineOutputHub
         var bounded = hub.EntriesAfter(1, 0);
         Check(bounded.Count == 3 && bounded[0].Seq == 2 && hub.Snapshot().FirstSeq == 2,
               "ring buffer bounded");
+
+        var trimmer = new EngineOutputHub(2);
+        trimmer.BeginRun(first with { RunId = 4 });
+        trimmer.Append(4, "error");
+        trimmer.Append(4, "info");
+        trimmer.Append(4, "info");
+        Check(trimmer.Snapshot().TrimmedErrors == 1, "trimmed errors counted");
         Check(delivered == 4, "one subscriber failure isolated");
 
         hub.Append(9, "stale");
@@ -265,5 +280,6 @@ public sealed class EngineOutputHub
         internal List<EngineLogEntry> Lines { get; } = new();
         internal long LastSeq { get; set; }
         internal int? KvCapacity { get; set; }
+        internal int TrimmedErrors { get; set; }
     }
 }

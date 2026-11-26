@@ -73,6 +73,7 @@
 
 **环境变量注入**：`UseShellExecute = false` 时子进程继承本进程环境，逐条写 `psi.Environment[kv.Key] = kv.Value`，
 等效于终端里先 `set 变量名=值` 再启动引擎。每条同时 `Append("[env] {key}={value}")` 进日志。
+键名含 key / token / secret / password 的（如 `HF_TOKEN`）值写 `***`，避免凭据落盘。
 
 **启动竞态**：启动前先在锁内分配 `RunId`、创建 `ActiveRun(Starting)` 并置 `_proc = p`，事件处理器捕获该
 `RunId`，之后才 `p.Start()`。启动完成后只有当前会话仍为 `Starting` 时才转 `Running`；

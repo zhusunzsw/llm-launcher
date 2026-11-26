@@ -524,7 +524,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     /// <summary>P1-9：日志计数徽章只在有告警时出现，有错误才转 Danger。</summary>
     /// <summary>本会话的错误是否曾因超过 2000 行窗口被裁掉（IR-04：跳错要能区分「没有」与「已滚出」）。</summary>
-public bool HasTrimmedErrors => _trimmedErrors;
+public bool HasTrimmedErrors => _trimmedErrors || _launch.Output.Snapshot().TrimmedErrors > 0;
 
 public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     public bool HasLogErrors => SessionErrorCount > 0;
@@ -925,10 +925,10 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
         }
     }
 
-    /// <summary>取消上一轮扫描；CTS 可能已被 BeginDispose 释放，超时后取消属于正常退出路径。</summary>
+    /// <summary>取消上一轮扫描；CTS 可能已被释放、取消回调也可能抛 —— 取消失败不该阻断本轮扫描。</summary>
     private void CancelRefresh()
     {
-        try { _refreshCts?.Cancel(); } catch (ObjectDisposedException) { }
+        try { _refreshCts?.Cancel(); } catch (Exception) { }
     }
 
     private void ApplyCatalog(CatalogSnapshot snapshot)

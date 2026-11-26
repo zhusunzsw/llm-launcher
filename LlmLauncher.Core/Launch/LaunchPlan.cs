@@ -223,17 +223,31 @@ public static class LaunchPlanBuilder
         return new ReadOnlyDictionary<string, string>(copy);
     }
 
-    /// <summary>IR-05：日志与预览不许带 --api-key 的值（--api-key x 与 --api-key=x 两种写法都覆盖）。</summary>
+    /// <summary>IR-05：日志与预览不许带凭据 flag 的值（分离与 = 两种写法都覆盖，flag 名大小写不敏感）。</summary>
+    private static readonly string[] SecretFlags =
+    {
+        "--api-key", "-api-key", "--apikey", "--api_key",
+        "--token", "--hf-token", "--password", "--secret",
+    };
+
     private static IEnumerable<string> RedactArgs(IEnumerable<string> quotedArgs)
     {
         var hideNext = false;
         foreach (var a in quotedArgs)
         {
             if (hideNext) { hideNext = false; yield return "***"; continue; }
-            if (a == "--api-key" || a == "\"--api-key\"") { hideNext = true; yield return a; continue; }
-            if (a.StartsWith("--api-key=", StringComparison.Ordinal)) { yield return "--api-key=***"; continue; }
-            if (a.StartsWith("\"--api-key=", StringComparison.Ordinal)) { yield return "\"--api-key=***\""; continue; }
-            yield return a;
+
+            var bare = a.Trim('"');
+            var eq = bare.IndexOf('=');
+            var flag = eq >= 0 ? bare[..eq] : bare;
+            if (!SecretFlags.Any(f => string.Equals(f, flag, StringComparison.OrdinalIgnoreCase)))
+            {
+                yield return a;
+                continue;
+            }
+
+            if (eq >= 0) yield return bare[..eq] + "=***";
+            else { hideNext = true; yield return a; }
         }
     }
 
@@ -243,6 +257,10 @@ public static class LaunchPlanBuilder
         || key.Contains("token", StringComparison.OrdinalIgnoreCase)
         || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
         || key.Contains("password", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>IR-05：[env] 日志行里的值，凭据类键名打码。</summary>
+    internal static string LogEnvValue(string key, string value) =>
+        IsSecretEnvKey(key) ? "***" : value;
 
     private static string Quote(string a) =>
         a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
@@ -311,6 +329,29 @@ public static class LaunchPlanBuilder
         Check(!inline.LogCommand.Contains("inline-key", StringComparison.Ordinal), "launch plan log command hides key");
         Check(inline.LogCommand.Contains("--api-key=***", StringComparison.Ordinal), "launch plan log command redacts");
         Check(IsSecretEnvKey("HF_TOKEN") && !IsSecretEnvKey("TEST_ENV"), "launch plan secret env key");
+
+        var upperParam = new Param
+        {
+            SourceFile = @"C:\selftest\upper.txt",
+            Args = { "--API-KEY=upper-key" },
+        };
+        Check(!Build(engine, model, upperParam, null, 9091).LogCommand.Contains("upper-key", StringComparison.Ordinal),
+              "launch plan log command hides upper-case key");
+
+        var separateParam = new Param
+        {
+            SourceFile = @"C:\selftest\separate.txt",
+            Args = { "--api-key", "separate-key" },
+        };
+        var separate = Build(engine, model, separateParam, null, 9091);
+        Check(!separate.LogCommand.Contains("separate-key", StringComparison.Ordinal),
+              "launch plan log command hides separated key");
+        Check(separate.LogCommand.Contains("--api-key ***", StringComparison.Ordinal),
+              "launch plan log command keeps separated flag");
+        Check(separate.DisplayCommand.Contains("separate-key", StringComparison.Ordinal),
+              "launch plan copy keeps separated key");
+        Check(LogEnvValue("HF_TOKEN", "secret") == "***" && LogEnvValue("TEST_ENV", "1") == "1",
+              "launch plan env log value");
         Check(!inline.Arguments.Contains("--port"), "launch plan inline port not appended");
 
         var positionalEngine = new Engine

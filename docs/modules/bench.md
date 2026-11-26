@@ -116,7 +116,6 @@ RxDonePrefill= \| prefill ([\d,.]+) tok/s
 RxDoneDecode = \| decode ([\d,.]+) tok/s
 RxDoneAccept = accepted ([\d,]+)/([\d,]+)(?: \(([\d.]+)%\))?
 RxSelect     = kvmem_score:\s*SELECT
-RxCapacity   = capacity\s*\|\s*KV ([\d,]+) tokens
 ```
 
 真实行样例：

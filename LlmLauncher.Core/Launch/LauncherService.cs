@@ -141,7 +141,7 @@ public sealed class LauncherService : IDisposable
         try
         {
             foreach (var kv in plan.Environment)
-                Append(runId, $"[env] {kv.Key}={(LaunchPlanBuilder.IsSecretEnvKey(kv.Key) ? "***" : kv.Value)}");
+                Append(runId, $"[env] {kv.Key}={LaunchPlanBuilder.LogEnvValue(kv.Key, kv.Value)}");
             Append(runId, $"[cmd] {plan.LogCommand}");
             if (!p.Start())
             {

@@ -221,7 +221,7 @@ public readonly record struct Snapshot(
 VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Program.cs` 注册 Arc token 用的同一张表），
 否则监控页迟早长出一套自己的调色板（这一轮就是这么长出来的）。
 
-**页头不属于面板**：主窗监控页的页头（eyebrow「性能监控」+ 模型名大标题 + 摘要行 + 电量行 + 会话状态药丸 + 独立窗口按钮）
+**页头不属于面板**：主窗监控页的页头（eyebrow「性能监控」+ 模型名大标题 + 摘要行 + 会话状态药丸 + 独立窗口按钮）
 由 `Views/MainView.axaml` 的画布承担；摘要行 = `引擎 · 格式 · 档位 · 上下文 used / max`（`MonitorViewModel.UpdateSessionSummary`），
 `max_context` 缺失但有 `/metrics` 的 `kv_cache_tokens` 时退化成 `KV x.xK tok`。独立壳仍用 `TitleBar` 显示
 `性能监控 — 引擎` 与 `SessionContextText`。
@@ -347,7 +347,7 @@ VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随
 **唯一例外是会话在跑**：`MonitorViewModel.UpdateSampling` 在有运行会话时保持 1 秒表（没人看也采），
 因为电量与电费按「启动以来」积分，停表就等于那段钱凭空消失。
 
-**电量与电费**（`Core/Monitor/EnergyMeter.cs`）：逐次采样把功率按「瓦 × 秒 ÷ 3600」累进 Wh，
+**电量与电费**（`Core/Monitor/EnergyMeter.cs`，行本身在 `MonitorPanel` 顶部 —— 主窗页与独立壳共用，放页头独立壳就看不到）：逐次采样把功率按「瓦 × 秒 ÷ 3600」累进 Wh，
 显卡与 CPU 分开积分。哪一路这一秒没有读数就不计那一路（CPU 功耗要管理员，读不到是常态），
 所以金额是「有读数的时段」的下限；间隔超 30 s 视为断档（切走、休眠），整段不计并在悬停里说明。
 单价与币种存 `ui-state.json` 的「电费」，单价 0 = 关闭金额显示。口径与 Strata 一致：只算显卡与 CPU 的**实测功耗**，不推算整机与电源损耗。

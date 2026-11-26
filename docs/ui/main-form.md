@@ -13,8 +13,8 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | 属性 | 值 |
 |---|---|
 | `Title` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
-| `Width` / `Height` | `MainWindow.axaml` 给定（约 `1020×720`）；**无 WinForms 的固定分区像素**（选择区/命令卡/底栏的高度由 Grid 行定义决定） |
-| `MinWidth` / `MinHeight` | `820×600` |
+| `Width` / `Height` | `MainWindow.axaml` 给定（`1360×860`）；**无 WinForms 的固定分区像素**（选择区/命令卡/底栏的高度由 Grid 行定义决定） |
+| `MinWidth` / `MinHeight` | `860×700` |
 | `WindowStartupLocation` | `CenterScreen` |
 | DPI | Avalonia 默认 **per-monitor DPI aware**；布局用 **DIP**，不要 `Px()`，也不要放相互冲突的 `app.manifest` |
 | 主题 | `ArcTheme.Appearance(Dark).Accent(Green)`（`App.axaml.cs` 启动时设置一次） |
@@ -35,20 +35,21 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
-- 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量、参数文件与配置文件入口。
+- 准备页为两列：左侧是引擎 / 参数档（`Grid ColumnDefinitions="*,Auto"`，引擎列吃余量、档位列固定下限）/ 模型 `RadioCards` / 下方一行「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件 / 配置文件三个入口。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在右侧导航栏，不再有独立按钮）。
-- 运行页包含会话快照、六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。
+- 运行页页头只有页内标题「运行」（与导航同名，不再重复状态徽章）；下面是六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。侧栏**只读**（当前会话 / 模型 / 状态 / 参数档 / 上下文 / 端点），要改配置回准备页。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
+- 页内标题与导航同名（准备 / 运行 / 测速 / 监控），四个词固定；测速页也有页标题，面板自己的档位条在它下面一行。
 - 右侧导航栏四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
 - **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
   四档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标）；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`），栏底 `ModeMeta` 竖排「保存上次配置」与端点。
-  **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标；`ModeMeta` 由 `MainView.axaml.cs:UpdateModeMeta` 一并隐藏（52 DIP 里会折成竖排单字）。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）；四个按钮显式设 `KeyboardNavigation.TabIndex` 0–3，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底**不放任何东西**：原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
+  **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
@@ -83,13 +84,13 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ③ | `LaunchCommandText` | `TextBlock` / 折叠区 | 启动摘要中的完整命令来源；未绑定的 `ParamPreview` 旧文本投影已删除。模型、参数文件、环境变量和诊断不再维护第二份隐藏字符串 |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
 | ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
-| ③ | `RecentBtn` | Button | **最近使用**（「最近」按钮，标题行 `PresetCb` 右侧、左锚，**常显**）：点开现建菜单，列最近 5 组「引擎 + 模型 + 参数档」，一键切回。只在启动成功后记账（`RememberRecent`）；引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**（要让用户知道那条为什么点了没反应）。见 §9 |
+| ③ | `RecentChips`（`ItemsControl`） | Button chips | **最近**：模型卡下方一行 chips，每组 = 「引擎 + 模型 + 参数档」，一键切回；标题行**不再有「最近使用」下拉**（同一功能两个控件）。只在启动成功后记账（`RememberRecent`）；没有记录时整块隐藏（`HasRecents`），引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**。见 §9 |
 | ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | `LogTitleLbl` `LogDirBtn` `ExportBtn` `ClearLogBtn` | Label + Button | 日志标题 + 日志目录 / 导出 / 清空（`ClearLog()` 只推进本窗游标并恢复 `LogHintLbl`） |
+| ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；导出 / 清空 / 打开日志目录 / 配置诊断都收进命令头「更多」菜单，清空仍只推进本窗游标 |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
-| ④ | `LogFilterCb` `ErrNavBtn` | ComboBox + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
-| ④ | `LogHintLbl` | Label | 日志空态提示（「还没启动引擎 —— 点「启动服务」后日志会实时显示在这里」）：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
+| ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
+| ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
@@ -97,7 +98,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；页头另有「独立窗口」开 `MonitorWindow` |
 
-底栏按钮顺序（右起）：启动 / 停止 / 网页对话，宽度由 XAML 的列宽给定，状态文字占余下宽度。
+命令头按钮顺序（右起）：启动 / 停止 / 网页对话 / 更多。「启动服务」**常显**，不可用时禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
 测速与监控**只由右侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
 **启动与停止互斥**（网页对话：服务未运行或能力不足时灰字；测速页可随时进、页内开测才判会话；**监控不依赖服务**，始终可点）。
 
@@ -111,7 +112,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | 卡上内容 | 标题 = 模型文件名；副标题 = 相对模型目录的子目录；底行 = 格式徽章 + 量化（可空）+ 大小 + 参数档摘要 |
 | 数据来源 | `Model.SizeBytes` / `ParamPath` / `Presets` 来自 `CatalogSnapshot`，卡片构建不额外访问磁盘 |
 | 推荐标记 | **不显示**。不再从第一张卡生成 `★ 推荐`，也不保留隐藏字段 |
-| 空态 | 未选引擎或没有匹配格式时显示「为什么空 —— 怎么办」，并禁用模型组 |
+| 空态 | 未选引擎或没有匹配格式时只显示「没有匹配模型」+ 两个按钮（打开模型目录 / 重新扫描），并禁用模型组 |
 | 交互 | 点选、方向键、Home/End；选中环由 Arc 绘制，ToolTip 显示完整模型路径与档位摘要 |
 
 ### 3.2 运行指标条（`MetricsBar`）
@@ -141,10 +142,10 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 切回来还是上次那档，重启后回默认档。
 
 > 为什么启动前要重读：在记事本里改完 `.txt` 直接点「启动」是最常见的用法，**不会重选模型**。
-> 若只在选中模型时读一次，改完的参数既不会进确认框、也不会进真正执行的命令 ——
+> 若只在选中模型时读一次，改完的参数既不会进摘要区的预览、也不会进真正执行的命令 ——
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
 
-**启动摘要**：`UpdateParamCard` 只更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要，不再拼接无人绑定的 `ParamPreview` 字符串。完整命令由确认框和折叠区从同一个 `LaunchPlan` 读取。
+**服务参数**：`UpdateParamCard` 只更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要，不再拼接无人绑定的 `ParamPreview` 字符串。完整命令只由摘要区的折叠块展示，与命令头「启动服务」实际执行的是同一个 `LaunchPlan`。
 
 ## 5. 事件
 
@@ -158,10 +159,10 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 ### 5.1 启动（`OnStartClick`）
 1. 未选引擎或模型 → 提示返回。
-2. **`ReloadParam()`** —— 重读 `.txt`，让确认框与真正执行的命令都用改后的参数（见 §4）。
-3. 拼确认框内容：`LaunchPlan.DisplayCommand` + `Environment` + **参数来源**（`ParamSourceFile` 或「无同名 .txt → 引擎默认参数」）
-   + **显存预检** + **端口占用警告**。
-4. 确认后：`ClearLog()` 只推进本窗游标 → 在同一落盘锁内解除旧 `RunId` 并开新文件 →
+2. **`ReloadParam()`** —— 重读 `.txt`，让摘要区预览与真正执行的命令都用改后的参数（见 §4）。
+3. **没有「确认启动」模态**：完整命令行常驻在摘要区的折叠块里，模态只是把同一段字再念一遍；
+   唯一还会停下来问的路口是端口被占用（见下）。
+4. `ClearLog()` 只推进本窗游标 → 在同一落盘锁内解除旧 `RunId` 并开新文件 →
    状态转「正在启动…」（黄）。
 5. `_launch.Start(plan, ...)`：
    - Hub 在第一条 `[env]`/`[cmd]` 前建立新会话，原文与解析器一起从空开始。
@@ -178,7 +179,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 > `LlmLauncher.Core/Launch/LaunchProbe.cs:FindEndpoint` 与 `EngineEndpoint` 等，不占 `MainViewModel` 行数。
 
 **端口占用预检**（`IsPortFree`）：`TcpListener{ExclusiveAddressUse=true}` 做一次 try-listen 再立刻释放，
-不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进确认框
+不干扰真正要 bind 的子进程（时序上先于 `Start`）。**占用时给出可执行动作**，而不是只把结论写进摘要区的一行灰字
 让用户自己从引擎日志的 bind 失败里反推（端口撞车时引擎毫秒级即 `couldn't bind HTTP server socket` 退出）：
 
 1. `FindFreePort(host, port)` 从 `port+1` 起试到 `+50`，找到一个**确实空闲**的端口（找不到返回 null）。
@@ -188,14 +189,14 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
    `LaunchPlan`；**否** → 仍按原端口启动（用户可能故意要先起来）。
    只改这一次，**不写回 `.txt`**（参数文件只读）。
 
-**显存预检**（`VramBudgetNote` → `SystemSampler.ProbeVram()`）：确认框里一行
-`显存预检：模型 12.40 GB ｜ 显存 14.74 GB 余 / 15.93 GB 共 — <结论>`。
-比的是**权重文件大小**与当前显存余量，三种结论：权重放得下（附「不含 KV 缓存与计算缓冲」）、
-超出余量多半要分层 offload、比整张卡还大必须 offload。
+**显存预算**（`VramBudgetNote` → `SystemSampler.ProbeVram()`）：摘要区常驻一行
+`显存预算 12.4 / 14.7 GB 可用 ✓`（余量 / 权重），比的是**权重文件大小**与当前显存余量。
+**充足时不挂横幅**（同一组数字说两遍，成功色的信息量等于零）；只有不足才亮 Warning Alert
+「显存可能不足 · 模型权重约 N GB，可用显存少 X GB」，未知（读不到显卡 / `SizeBytes` 为 -1）把原因写进这一行的 ToolTip，两者都**只提示不拦截**。
 **只提示不拦截**：KV 缓存与计算缓冲没有可靠的本地估算来源（层数/头数/GQA 在引擎里，参数文件也不保证写全），
 所以措辞只说权重；读不到显卡（`ProbeVram()` 返回 null）时这一行整段消失，绝不挡住启动。
-探测是**同步一次性**的（自开自关一个只含 GPU 的 LHM `Computer`，实测约 250 ms），
-放在「确认启动」这个本来就停下来的路口 —— 别挪到高频路径上。最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
+探测是**同步一次性**的（进程内复用同一只 GPU `Computer`，见已知坑 6），只在 `MainViewModel.cs:UpdateRunState`
+里跟着状态刷新走 —— 别挪到每秒刷新的指标路径上。最多 30×1s TCP 连接，**只改状态行、探活失败不算启动失败**
 （两个引擎的健康端点未实测，进程可能只是还在加载权重）。`RunId` 比对保证期间又启动了一代/已停止时，
 晚到的结论直接丢弃。
 
@@ -310,7 +311,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.2 等级过滤与跳错误
 
-- **过滤**（`LogFilterCb` → `PassFilter(EngineLogLevel)`）：三档 —— 全部等级 / 警告+错误 / 仅错误。
+- **过滤**（过滤控件 → `PassFilter(EngineLogLevel)`）：三档 —— 全部等级 / 警告+错误 / 仅错误。
   判据是 Hub 已算好的 `EngineLogLevel`，不是再匹配一遍关键词。
 - **切过滤 = 从 Hub 重建本窗投影**（`RebuildLog()`）：以 `_displayStartSeq` 为下限取现存记录，
   通过过滤的行进入 `_visibleLog` 并绘制；同时把 `_displayCursor` 推到实际读取的最后一条 `Seq`。
@@ -384,7 +385,7 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 
 | 时机 | 气泡 | 备注 |
 |---|---|---|
-| 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时确认框点完就没了，这是唯一反馈 |
+| 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时窗口不在眼前，这是唯一反馈 |
 | 服务就绪（`ProbeReadyAsync`） | 「服务已就绪 · host:port 已可连接」 | 是上一条的收尾 |
 | 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
 | 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（错误级） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
@@ -430,7 +431,7 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
   最多 5 条。写入只在**启动成功后**（`RememberRecent()`）—— 只是选来选去不算「用过」；
   同组合先 `RemoveAll` 再 `Insert(0)`（去重 + 置顶），超长截断。读回时 `ApplyRecent` 先 `RestoreSelection`
   再把参数档选回去，与手工选一遍走**同一条路径**（所以档名已消失 / 模型已删时也只会退回默认档，不会报错）。
-  菜单条目按可用性**置灰**：引擎不在 `_engines`，或模型相对键不在当前 `CatalogSnapshot` →
+  chips 按可用性**置灰**：引擎不在 `_engines`，或模型相对键不在当前 `CatalogSnapshot` →
   「（模型文件已不在）」。不再用 `File.Exists` 现查磁盘。
 
 ## 10. 排查清单
@@ -452,10 +453,10 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 右侧栏文字发黑 / 看不清 | `rail-tab` 的 `TextBlock` 与 `lucide|LucideIcon` 是否仍带显式 `Foreground` 样式（Arc 按钮 Foreground 跟变体走，深底上会压成近黑） |
 | 右侧栏点了没反应 | `SwitchModeCommand` 的参数是否写成了档位显示名（必须 `prepare` / `run` / `bench` / `monitor`） |
 | 监控页没在看时还在采样 | 是否漏了 `DetachView()`；附着计数归零必须停 1 秒表 |
-| 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
+| 摘要区预览命令与实际执行不一致 | 预览是否仍走 `BuildCurrentPlan()`（而不是另拼一份）；「确认启动」模态已删除，别再加回来 |
 | 参数档下拉不出现 | 同目录档文件是否被上次 `CatalogSnapshot` 扫到；新建/删除后点「重新扫描」 |
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
-| 确认框里没有显存预检那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null；预检只提示、不拦启动 |
+| 摘要区没有显存预算那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null —— 两者都只让这一行与 ToolTip 写「未知」，不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
 | 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里 `NativeMenuItem.IsEnabled` 的更新 |
 | 托盘里「打开网页对话」点不动 | 未运行、无 endpoint，或 `EngineCapabilities.WebUiEnabled=false` |

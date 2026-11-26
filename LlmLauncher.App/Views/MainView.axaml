@@ -886,13 +886,6 @@
                                        Classes="secondary"
                                        HorizontalAlignment="Left"
                                        TextTrimming="CharacterEllipsis" />
-                            <!-- 电费：启动以来的电量与金额；只算显卡/CPU 的实际功耗读数，断档见悬停。 -->
-                            <TextBlock Text="{Binding MonitorVm.EnergyText}"
-                                       Classes="meta"
-                                       IsVisible="{Binding MonitorVm.HasEnergy}"
-                                       ToolTip.Tip="{Binding MonitorVm.EnergyNote}"
-                                       HorizontalAlignment="Left"
-                                       AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                         <StackPanel Grid.Column="1"
                                     Orientation="Horizontal"

@@ -49,6 +49,15 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
+    <!-- 会话级电量与电费：面板带、主窗页与独立壳都在这里看；没采到功率读数时不占位。 -->
+    <TextBlock Grid.Row="0"
+               Margin="12,12,12,0"
+               HorizontalAlignment="Left"
+               Classes="meta"
+               Text="{Binding EnergyText}"
+               IsVisible="{Binding HasEnergy}"
+               ToolTip.Tip="{Binding EnergyNote}"
+               AutomationProperties.LiveSetting="Polite" />
     <!-- 置顶 / 清峰值 / 复位只对独立壳有意义：嵌在主窗时没有窗可置顶或复位，由 MonitorWindow 置 ShowWindowActions 打开。 -->
     <StackPanel x:Name="WindowActions"
                 Grid.Row="0"

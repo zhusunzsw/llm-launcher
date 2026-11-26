@@ -273,14 +273,16 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ## 6. 日志流
 
-1. `EngineOutputHub.LineAdded` 在后台线程只做两件事：按 `RunId + Seq` 写本次落盘副本、把
-   `_logPending` 置 1。**不再为每条日志 `Dispatcher.UIThread.Post`**。
+1. `EngineOutputHub.LineAdded` 在后台线程只做两件事：按 `RunId + Seq` 写本次落盘副本、调用
+   `LogFeed.MarkPending` 置脏。**不再为每条日志 `Dispatcher.UIThread.Post`**。
 2. `DispatcherTimer`（80ms，`MainViewModel.cs` 的 `_logTimer`）取一次
-   `EngineOutputHub.EntriesAfter(runId, _displayCursor)`；处理完本批后游标推到最后一条 `Seq`，
-   因此一次 UI 投递可吸收任意多条引擎输出。
+   `EngineOutputHub.EntriesAfter(runId, LogFeed.Cursor)`，交给 `LlmLauncher.Core/Logging/LogFeed.cs:Append`；
+   游标推进、等级过滤、2000 行窗口（一次裁 200）与告警/错误计数都在 Core，UI 只把返回的
+   `LogAppendResult.Added` 映射成 `LogLineVm`、按 `Trimmed` 删头 —— 一次 UI 投递可吸收任意多条引擎输出。
 3. 等级已经由 Hub 在收行时计算一次；主窗只调用 `LogClassify.ColorFor(level)` 取颜色，
-   不重复跑关键词/正则。过滤不通过的行也推进游标，但只把通过的行放进 `_visibleLog` 并绘到 `LogBox`。
-4. `LogBox` 没有内建行数上限。`_visibleLog`/绘制文本超过 2000 行时一次裁掉最旧一段并整体重画；
+   不重复跑关键词/正则。过滤不通过的行也推进游标，但不进 `LogLines`（`LogFeed.PassesFilter`）。
+4. `LogBox` 没有内建行数上限，上限由 `LogFeed.MaxVisibleLines` 管；清空/切档/换会话分别走
+   `LogFeed.Clear` / `Restart` / `Start`；
    Hub 的会话原文缓冲不随主窗裁切或清空变化，容量与淘汰规则见
    [`../modules/launch.md`](../modules/launch.md) §5.1。
 

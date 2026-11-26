@@ -148,9 +148,6 @@ public sealed class LogLineVm
 /// </summary>
 public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposable
 {
-    private const int MaxUiLogLines = 2000;
-    private const int LogTrimChunk = 200;
-    private bool _trimmedErrors;
     private const string Dash = "—";
     private static readonly TimeSpan MetricStaleAfter = TimeSpan.FromSeconds(6);
 
@@ -190,9 +187,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private long _scanGeneration;
     private CancellationTokenSource? _refreshCts;
     private CancellationTokenSource? _probeCts;
-    private int _logPending;
-    private long _displayCursor;
-    private long _displayStartSeq;
+    private readonly LogFeed _logFeed = new();
     private long _logFileRunId;
     private readonly object _logFileGate = new();
     private bool _stopping;
@@ -517,20 +512,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     }
 
     private bool _hasLogLines;
-    // IR-07：可见行计数增量维护，避免每次 flush 都全表 Count 两遍。
-    private int _visibleWarn;
-    private int _visibleError;
     public bool HasLogLines
     {
         get => _hasLogLines;
         private set => SetProperty(ref _hasLogLines, value);
     }
 
-    /// <summary>P1-9：日志计数徽章只在有告警时出现，有错误才转 Danger。</summary>
     /// <summary>本会话的错误是否曾因超过 2000 行窗口被裁掉（IR-04：跳错要能区分「没有」与「已滚出」）。</summary>
-public bool HasTrimmedErrors => _trimmedErrors || _launch.Output.Snapshot().TrimmedErrors > 0;
+    public bool HasTrimmedErrors => _logFeed.TrimmedErrors || _launch.Output.Snapshot().TrimmedErrors > 0;
 
-public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
+    /// <summary>P1-9：日志计数徽章只在有告警时出现，有错误才转 Danger。</summary>
+    public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     public bool HasLogErrors => SessionErrorCount > 0;
 
     /// <summary>P0-3：最近为空时整块隐藏。</summary>
@@ -626,7 +618,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     public int LogFilter
     {
         get => _logFilter;
-        set { if (SetProperty(ref _logFilter, value)) RebuildLogFromHistory(); }
+        set { if (SetProperty(ref _logFilter, value)) { _logFeed.Filter = value; RebuildLogFromHistory(); } }
     }
 
     public ICommand RefreshCommand { get; }
@@ -876,7 +868,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
 
         if (!_logTimer.IsEnabled) _logTimer.Start();
         if (!_metricsTimer.IsEnabled) _metricsTimer.Start();
-        Interlocked.Exchange(ref _logPending, 1);
+        _logFeed.MarkPending();
         UpdateRunState();
         UpdateMetrics();
     }
@@ -1129,35 +1121,16 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     }
 
     // INV 1：预览与执行同源。选模型/切档（上面两处）与启动前（StartAsync）各调一次。
+    // IR-10：读参数、读环境变量、出计划合成一次 Core 调用——计划用的是本次读到的环境变量。
     private void ReloadParam()
     {
-        if (_selEngine is not null && _selModel is not null)
-        {
-            var result = _ps.Read(CurrentParamPath(), CatalogModelDir, CatalogTemplateDir, _selEngine,
-                _catalog?.ModelFormats.ToList() ?? new List<string>());
-            _selParam = result.Param;
-        }
-        else
-        {
-            _selParam = null;
-        }
-        UpdateParamCard();
-    }
-
-    private void UpdateParamCard()
-    {
-        var plan = BuildCurrentPlan();
-        LaunchCommandText = plan?.LogCommand ?? string.Empty;
-        if (_selModel is not null)
-        {
-            var envRead = _cfg.ReadModelEnv(_selModel.Path);
-            _selectedEnv = envRead.Environment;
-        }
-        else
-        {
-            _selectedEnv = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        }
-        UpdateSelectionSummary(plan);
+        var read = ParamSelectionReader.Read(_ps, _cfg, _selEngine, _selModel, CurrentParamPath(),
+            CatalogModelDir, CatalogTemplateDir, _catalog?.ModelFormats ?? Array.Empty<string>(),
+            CurrentParamTier());
+        _selParam = read.Param;
+        _selectedEnv = read.Environment;
+        LaunchCommandText = read.Plan?.LogCommand ?? string.Empty;
+        UpdateSelectionSummary(read.Plan);
     }
 
     private void UpdateSelectionSummary(LaunchPlan? plan)
@@ -1580,7 +1553,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
             if (_logFileRunId == entry.RunId) _logFile.Write(entry.Text);
         }
         if (_closing || _disposed) return;
-        Interlocked.Exchange(ref _logPending, 1);
+        _logFeed.MarkPending();
     }
 
     private void OnOutputSessionChanged(long runId)
@@ -1632,8 +1605,8 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
 
     private void OnLogTimerTick(object? sender, EventArgs e)
     {
-        // INV 4：dirty flag + 80ms 批量刷新 + 2000 行上限每次裁 200 行。
-        if (Interlocked.Exchange(ref _logPending, 0) == 0) return;
+        // INV 4：dirty flag + 80ms 批量刷新 + 2000 行上限每次裁 200 行（簿记在 Core LogFeed）。
+        if (!_logFeed.ConsumePending()) return;
         try { FlushOutput(); }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
@@ -1650,96 +1623,45 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     {
         var snapshot = _launch.Output.Snapshot();
         if (snapshot.RunId <= 0) return;
-        var entries = _launch.Output.EntriesAfter(snapshot.RunId, _displayCursor);
-        var appended = false;
-        var trimmed = false;
-        foreach (var entry in entries)
-        {
-            _displayCursor = entry.Seq;
-            if (!PassFilter(entry.Level)) continue;
-            AppendVisible(entry);
-            appended = true;
-        }
-
-        while (LogLines.Count > MaxUiLogLines)
-        {
-            var n = Math.Min(LogTrimChunk, LogLines.Count - MaxUiLogLines);
-            for (var i = 0; i < n; i++)
-            {
-                var first = LogLines[0];
-                if (first.Level == EngineLogLevel.Warn) _visibleWarn--;
-                else if (first.Level == EngineLogLevel.Error) { _visibleError--; _trimmedErrors = true; }
-                LogLines.RemoveAt(0);
-            }
-        }
-        if (appended || trimmed) UpdateLogSummary();
-        if (appended) ScrollRequested?.Invoke();
-    }
-
-    private bool PassFilter(EngineLogLevel level) => LogFilter switch
-    {
-        1 => level is EngineLogLevel.Warn or EngineLogLevel.Error,
-        2 => level == EngineLogLevel.Error,
-        _ => true,
-    };
-
-    private void AppendVisible(EngineLogEntry entry)
-    {
-        if (entry.Level == EngineLogLevel.Warn) _visibleWarn++;
-        else if (entry.Level == EngineLogLevel.Error) _visibleError++;
-        LogLines.Add(new LogLineVm(entry.Text, SemanticBrushes.Log(entry.Level), entry.Level));
+        // IR-10：游标/过滤/裁剪/计数都委托 Core.LogFeed；这里只做 ObservableCollection 映射。
+        var batch = _logFeed.Append(_launch.Output.EntriesAfter(snapshot.RunId, _logFeed.Cursor));
+        foreach (var entry in batch.Added)
+            LogLines.Add(new LogLineVm(entry.Text, SemanticBrushes.Log(entry.Level), entry.Level));
+        for (var i = 0; i < batch.Trimmed && LogLines.Count > 0; i++) LogLines.RemoveAt(0);
+        if (batch.Added.Count == 0) return;
+        UpdateLogSummary();
+        ScrollRequested?.Invoke();
     }
 
     private void RebuildLogFromHistory()
     {
         LogLines.Clear();
-        _trimmedErrors = false;
-        RefreshLogProjection();
-        var snap = _launch.Output.Snapshot();
-        if (snap.RunId <= 0) return;
-        _displayCursor = Math.Max(0, _displayStartSeq - 1);
-        Interlocked.Exchange(ref _logPending, 1);
+        _logFeed.Restart();
+        UpdateLogSummary();
+        if (_launch.Output.Snapshot().RunId <= 0) return;
+        _logFeed.MarkPending();
     }
 
     private void ResetLogView()
     {
         LogLines.Clear();
-        _trimmedErrors = false;
-        RefreshLogProjection();
-        var snap = _launch.Output.Snapshot();
-        _displayStartSeq = snap.FirstSeq;
-        _displayCursor = Math.Max(0, _displayStartSeq - 1);
-        Interlocked.Exchange(ref _logPending, 1);
+        _logFeed.Start(_launch.Output.Snapshot().FirstSeq);
+        UpdateLogSummary();
+        _logFeed.MarkPending();
     }
 
     private void ClearLog()
     {
-        var snap = _launch.Output.Snapshot();
-        _displayStartSeq = snap.LastSeq;
-        _displayCursor = snap.LastSeq;
+        _logFeed.Clear(_launch.Output.Snapshot().LastSeq);
         LogLines.Clear();
-        _trimmedErrors = false;
-        RefreshLogProjection();
-    }
-
-    /// <summary>整表重算（清空 / 换过滤档 / 重建历史时用）；flush 热路径只走 UpdateLogSummary。</summary>
-    private void RefreshLogProjection()
-    {
-        _visibleWarn = 0;
-        _visibleError = 0;
-        foreach (var line in LogLines)
-        {
-            if (line.Level == EngineLogLevel.Warn) _visibleWarn++;
-            else if (line.Level == EngineLogLevel.Error) _visibleError++;
-        }
         UpdateLogSummary();
     }
 
     private void UpdateLogSummary()
     {
-        SessionWarningCount = _visibleWarn;
-        SessionErrorCount = _visibleError;
-        SessionLogSummary = $"{_visibleWarn} 警告 · {_visibleError} 错误";
+        SessionWarningCount = _logFeed.WarningCount;
+        SessionErrorCount = _logFeed.ErrorCount;
+        SessionLogSummary = $"{_logFeed.WarningCount} 警告 · {_logFeed.ErrorCount} 错误";
         HasLogLines = LogLines.Count > 0;
     }
 
@@ -1808,7 +1730,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
             return;
         }
-        UpdateParamCard();
+        ReloadParam();
         SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
         if (saved.MigrationNotice is { } notice)
             await _dialogs.ShowAsync("环境变量已迁移", notice.Message,

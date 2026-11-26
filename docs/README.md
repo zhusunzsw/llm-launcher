@@ -38,6 +38,7 @@
 | [`plan/ui-redesign.md`](plan/ui-redesign.md) | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |
 | [`plan/architecture-optimization.md`](plan/architecture-optimization.md) | **架构与资源优化方案（已实施）**：体积/内存基线、AO-00..08 结果、AO-09 冻结项与验收矩阵 | （无对应源码；优化基线与实施记录） |
 | [`plan/bench-optimization.md`](plan/bench-optimization.md) | **测速优化方案**：三路调研结论、12 项差距、BO-00..07 工作包、三级题集规格 | （无对应源码；方案文档） |
+| [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | **测速/监控并入主窗方案（待实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 

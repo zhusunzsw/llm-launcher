@@ -43,8 +43,9 @@
 **NInfer 不加 `--model-id`**：引擎读 `.ninfer` 内置 `model_id`；仅当 `.txt` 显式写了才覆盖。
 （`--help` 原文：`--model-id overrides the artifact identity.model_id reported by the server`。）
 
-**确认框与实际启动共用同一份 `LaunchPlan`**：`DisplayCommand`、`Arguments`、`Environment`、`Endpoint`
+**确认框与实际启动共用同一份 `LaunchPlan`**：`DisplayCommand`、`LogCommand`、`Arguments`、`Environment`、`Endpoint`
 、`ApiKey` 与冻结的 `EngineCapabilities` 都由同一个对象提供。`DisplayCommand` 只为 UI 展示，用 `Quote()` 转义；
+`LogCommand` 是它的脱敏版（`--api-key` 的值、键名含 key/token/secret 的环境变量值替换成 `***`），日志与界面预览只用它；复制命令仍给 `DisplayCommand`；
 **真正启动走 `psi.ArgumentList`**，路径带空格不用自己加引号。
 计划同时保存 `ParameterTier` 与 `LaunchFingerprint`，供测速历史区分参数档/参数/环境/模型/二进制变化。
 `Endpoint` 是 `EngineEndpoint`：声明值用于 UI 显示，`BindHost` 用于端口预检，`ConnectHost` 用于 TCP/HTTP，
@@ -80,7 +81,7 @@
 `RunChanged(Starting)` 在第一条 `[env]`/`[cmd]` 日志和 `p.Start()` 之前发布，
 让监控等订阅者先切换解析器与 metrics 目标，再接收新会话输出。
 
-**启动前先记一行 `[cmd]`**（`LaunchPlan.DisplayCommand`）进日志。
+**启动前先记一行 `[cmd]`**（`LaunchPlan.LogCommand`，脱敏）进日志。
 
 ## 4. 停止语义（`StopAsync`）
 

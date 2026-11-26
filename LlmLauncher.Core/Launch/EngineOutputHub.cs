@@ -178,6 +178,7 @@ public sealed class EngineOutputHub
             Arguments = Array.Empty<string>(),
             Environment = new Dictionary<string, string>(),
             DisplayCommand = "engine model",
+            LogCommand = "engine model",
             LaunchFingerprint = "selftest",
             Capabilities = EngineCapabilities.Create(
                 "bin", string.Empty, string.Empty, null, string.Empty, null, "/", null, null),

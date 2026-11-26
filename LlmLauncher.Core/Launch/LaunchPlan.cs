@@ -44,6 +44,8 @@ public sealed class LaunchPlan
     public required IReadOnlyList<string> Arguments { get; init; }
     public required IReadOnlyDictionary<string, string> Environment { get; init; }
     public required string DisplayCommand { get; init; }
+    /// <summary>脱敏后的命令行：只给日志与界面预览；复制命令仍用 <see cref="DisplayCommand"/>。</summary>
+    public required string LogCommand { get; init; }
     public string ParamSourceFile { get; init; } = string.Empty;
     public string ParameterTier { get; init; } = string.Empty;
     public required string LaunchFingerprint { get; init; }
@@ -82,6 +84,7 @@ public static class LaunchPlanBuilder
             Arguments = frozenArgs,
             Environment = frozenEnv,
             DisplayCommand = engine.BinaryPath + " " + string.Join(" ", frozenArgs.Select(Quote)),
+            LogCommand = engine.BinaryPath + " " + string.Join(" ", RedactArgs(frozenArgs.Select(Quote))),
             ParamSourceFile = paramSource,
             ParameterTier = parameterTier,
             LaunchFingerprint = Fingerprint(engine, model, capabilities, frozenArgs, frozenEnv,
@@ -220,6 +223,27 @@ public static class LaunchPlanBuilder
         return new ReadOnlyDictionary<string, string>(copy);
     }
 
+    /// <summary>IR-05：日志与预览不许带 --api-key 的值（--api-key x 与 --api-key=x 两种写法都覆盖）。</summary>
+    private static IEnumerable<string> RedactArgs(IEnumerable<string> quotedArgs)
+    {
+        var hideNext = false;
+        foreach (var a in quotedArgs)
+        {
+            if (hideNext) { hideNext = false; yield return "***"; continue; }
+            if (a == "--api-key" || a == "\"--api-key\"") { hideNext = true; yield return a; continue; }
+            if (a.StartsWith("--api-key=", StringComparison.Ordinal)) { yield return "--api-key=***"; continue; }
+            if (a.StartsWith("\"--api-key=", StringComparison.Ordinal)) { yield return "\"--api-key=***\""; continue; }
+            yield return a;
+        }
+    }
+
+    /// <summary>环境变量名像凭据（KEY / TOKEN / SECRET / PASSWORD）时，日志里也不写值。</summary>
+    internal static bool IsSecretEnvKey(string key) =>
+        key.Contains("key", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("token", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("secret", StringComparison.OrdinalIgnoreCase)
+        || key.Contains("password", StringComparison.OrdinalIgnoreCase);
+
     private static string Quote(string a) =>
         a.Length > 0 && !a.Any(char.IsWhiteSpace) && a.IndexOf('"') < 0
             ? a
@@ -283,6 +307,10 @@ public static class LaunchPlanBuilder
         Check(inline.Endpoint is { DeclaredHost: "127.0.0.1", Port: 9091 }, "launch plan inline endpoint override");
         Check(inline.ApiKey == "inline-key", "launch plan inline api key");
         Check(inline.Arguments.Any(a => a == "--port=9091"), "launch plan inline port rewritten");
+        Check(inline.DisplayCommand.Contains("inline-key", StringComparison.Ordinal), "launch plan copy keeps key");
+        Check(!inline.LogCommand.Contains("inline-key", StringComparison.Ordinal), "launch plan log command hides key");
+        Check(inline.LogCommand.Contains("--api-key=***", StringComparison.Ordinal), "launch plan log command redacts");
+        Check(IsSecretEnvKey("HF_TOKEN") && !IsSecretEnvKey("TEST_ENV"), "launch plan secret env key");
         Check(!inline.Arguments.Contains("--port"), "launch plan inline port not appended");
 
         var positionalEngine = new Engine

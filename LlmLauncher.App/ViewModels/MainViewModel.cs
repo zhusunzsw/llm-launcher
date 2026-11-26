@@ -1143,7 +1143,7 @@ public bool HasLogIssues => SessionWarningCount + SessionErrorCount > 0;
     private void UpdateParamCard()
     {
         var plan = BuildCurrentPlan();
-        LaunchCommandText = plan?.DisplayCommand ?? string.Empty;
+        LaunchCommandText = plan?.LogCommand ?? string.Empty;
         if (_selModel is not null)
         {
             var envRead = _cfg.ReadModelEnv(_selModel.Path);

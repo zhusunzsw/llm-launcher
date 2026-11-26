@@ -2,12 +2,12 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
-> 校对：857af13（EM-01..04 之后复校：测速改为主窗内一级页）
+> 校对：7e4ba7d（页可随时进、无会话显示空态之后复校）
 
 ## 0. 一句话
 
 主窗「测速」档下的一级页（不再弹独立窗），一次点选档（快测/标准测/全面测），跑完给中位/最优/p95 与逐段速度曲线，汇总行追加到
-`bench-history.csv` 供换版本后回归对比。
+`bench-history.csv` 供换版本后回归对比。页面随时可进：没有运行会话时显示空态，只有页内「开始测速」要求会话带网络端点。
 
 **分层**：
 - `BenchmarkService` = 单请求引擎（发一条流式 chat + 从 Hub 查询对应控制台行 + 收齐读数）；

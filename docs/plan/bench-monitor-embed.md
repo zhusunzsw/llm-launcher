@@ -128,7 +128,8 @@
 > **实施状态（2026-11-26）**：EM-01..04 已实施并提交 `857af13`；EM-05 文档同日提交。
 > 实际落地：`Views/BenchPanel.axaml(.cs)`、`Views/MonitorPanel.axaml(.cs)`、`Views/MonitorWindow.axaml(.cs)`（面板直接放在 `Views/` 下，未再套 `Panels/` 子目录）；
 > `MonitorViewModel` 用 `AttachView`/`DetachView` 引用计数驱动 1 秒表；`BenchViewModel` 删掉 `CloseForRecreate`/`CloseRequested`，改由主窗直接 `Dispose`；
-> 关闭确认走主窗 `Closing` 与 `StopAsync` 两条路径。D1 未做（不记上次页），D2 未做（档位旁无圆点），D3 取切页，D4 按用户裁决不做。
+> 关闭确认走主窗 `Closing` 与 `StopAsync` 两条路径。D1 未做（不记上次页），D2 未做（档位旁无圆点），D4 按用户裁决不做。
+> 后续修订（`7e4ba7d`）：命令头 / 紧凑会话条 / 会话侧栏的监控与测速按钮与模式条重复，已全部删除，D3 只剩「模式条切页」一条入口；四档不再按会话禁用，测速页无会话显示空态。
 
 | 工作包 | 内容 | 估算 |
 |---|---|---|

@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-26 — 入口去重与页签解锁（7e4ba7d）
+
+- **入口只留模式条**：命令头「性能监控 / 测速」、紧凑会话条两个图标按钮、会话侧栏「性能监控 / 测速基准」共 6 处入口与模式条重复，已全部删除；监控与测速只从模式条进入。紧凑会话条列定义改为 `*,Auto`，响应式收缩逻辑只保留「网页对话」。
+- **四档随时可进**：`MainViewMode` setter 去掉「运行需已有会话」「测速需 `CanOpenBench`」两个前置 `return`；删 `CanSwitchToRun` 与 `ShowBenchPageCommand` / `ShowMonitorPageCommand`（XAML 已无引用）；`UpdateRunState` 不再把测速档自动踢回准备页。
+- **测速页空态**：无运行会话时 `BenchVm` 为 `null`，页面显示「还没有可测的会话」；「开始测速」仍由 `CanOpenBench` 把关。`BenchPanel.IsVisible` 另包一层 `Grid`——与 `DataContext` 同元素会按 `BenchVm` 解析而恒真。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误（bin 被旧实例占用时用 `-p:BaseOutputPath=C:/Temp/llm-verify/` 旁路）；`--selftest` 全部通过。
+
 ## 2026-11-26 — 测速 / 性能监控并入主窗实施（EM-01..04，857af13）
 
 - **形态**：主窗模式条从准备/运行两档扩为四档（准备 / 运行 / 测速 / 监控）；测速与性能监控成为主窗内的一级页，不再各弹独立窗。

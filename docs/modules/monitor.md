@@ -335,8 +335,8 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ## 5. 主窗接线
 
-`MainViewModel.cs:ShowMonitorPageCommand` 切页、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
-VM 单实例懒建、**不加 `IsRunning` 前置判据**（与「测速」不同）。
+主窗模式条「监控」档切页（`MainViewMode = "monitor"`）、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
 最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
 主窗不再传日志数组；VM 常驻并订阅 `RunChanged`，解析数据始终查同一个

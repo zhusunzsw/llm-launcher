@@ -42,7 +42,8 @@ public sealed partial class DirectoryDialog : UserControl
         _modelOrigin = request.ModelDir;
         EngineBox.Text = request.EngineDir;
         ModelBox.Text = request.ModelDir;
-        OverrideHint.Text = BuildHint(request);
+        OverrideHint.Text = BuildHint(request) ?? string.Empty;
+        OverrideHint.IsVisible = OverrideHint.Text.Length > 0;
         ClearValidation();
         _result = null;
         _pending = new TaskCompletionSource<DirectoryEditResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -50,16 +51,13 @@ public sealed partial class DirectoryDialog : UserControl
         return await _pending.Task.ConfigureAwait(true);
     }
 
-    private static string BuildHint(DirectoryEditRequest request)
+    /// <summary>只在已有运行覆盖时给一行状态，别把「怎么存」讲成说明文字。</summary>
+    private static string? BuildHint(DirectoryEditRequest request)
     {
         var overridden = new System.Collections.Generic.List<string>();
         if (request.EngineOverridden) overridden.Add("引擎目录");
         if (request.ModelOverridden) overridden.Add("模型目录");
-        var head = overridden.Count == 0
-            ? "三项当前都取自 config.json；只有改动过的项才会写进运行覆盖。"
-            : "覆盖中的项：" + string.Join("、", overridden)
-              + "。点「恢复配置值」删除覆盖，全部回到 config.json。";
-        return head;
+        return overridden.Count == 0 ? null : "覆盖中的项：" + string.Join("、", overridden);
     }
 
     private void OnPathTextChanged(object? sender, TextChangedEventArgs e)

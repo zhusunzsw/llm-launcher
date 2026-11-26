@@ -3,16 +3,13 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="LlmLauncher.Dialogs.DirectoryDialog">
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
-    <arc:Dialog x:Name="Dlg" Width="720" Height="440"
+    <arc:Dialog x:Name="Dlg" Size="Large"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
-            <TextBlock Grid.Row="0" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                       Text="改动写进 runtime-overrides.json 的「目录」节点，覆盖 config.json 的同名键；config.json 本身不改。" />
-            <arc:Alert x:Name="ValidationAlert" Grid.Row="1"
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+            <arc:Alert x:Name="ValidationAlert" Grid.Row="0"
                        Tone="Danger" Title="无法应用"
                        IsOpen="False" />
-            <Grid Grid.Row="2" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+            <Grid Grid.Row="1" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
                 <TextBlock Text="引擎目录" VerticalAlignment="Center" FontSize="12" />
                 <arc:Input x:Name="EngineBox" Grid.Column="1"
                            AutomationProperties.Name="引擎目录"
@@ -22,7 +19,7 @@
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseEngine" />
                 <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenEngine" />
             </Grid>
-            <Grid Grid.Row="3" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+            <Grid Grid.Row="2" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
                 <TextBlock Text="模型目录" VerticalAlignment="Center" FontSize="12" />
                 <arc:Input x:Name="ModelBox" Grid.Column="1"
                            AutomationProperties.Name="模型目录"
@@ -32,7 +29,8 @@
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseModel" />
                 <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenModel" />
             </Grid>
-            <TextBlock x:Name="OverrideHint" Grid.Row="4" FontSize="11" TextWrapping="Wrap"
+            <TextBlock x:Name="OverrideHint" Grid.Row="3" FontSize="11" TextWrapping="Wrap"
+                       IsVisible="False"
                        Foreground="{arc:ArcDesignTokenResource TextMuted}" />
         </Grid>
         <arc:Dialog.Actions>

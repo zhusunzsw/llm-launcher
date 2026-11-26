@@ -165,7 +165,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public const string EmptyMessage = "尚未运行 · 点「开始」后每个场景一行结果";
     public const string CurveEmptyLabel = "选择结果行查看逐段速度";
     public const string CurveTitlePrefix = "decode 逐段速度 — ";
-    public const string CurveTitleSuffix = "（每 50 token 一段，能看出换页塌陷/收尾掉速）";
+    public const string CurveHintSuffix = "每 50 token 一段，能看出换页塌陷/收尾掉速";
 
     private static readonly IBrush StatusNormal = SemanticBrushes.FromRgb(LogClassify.Info);
     private static readonly IBrush StatusWarnBrush = SemanticBrushes.FromRgb(LogClassify.Warn);
@@ -355,6 +355,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     private string _curveTitle = "逐段 decode 速度";
     public string CurveTitle { get => _curveTitle; private set => SetProperty(ref _curveTitle, value); }
+    private string _curveTitleTooltip = "选中结果行后显示逐段 decode 读数；" + CurveHintSuffix;
+    public string CurveTitleTooltip { get => _curveTitleTooltip; private set => SetProperty(ref _curveTitleTooltip, value); }
     private string _curveEmptyLabel = CurveEmptyLabel;
     public string CurveEmptyLabelText { get => _curveEmptyLabel; private set => SetProperty(ref _curveEmptyLabel, value); }
     private string _legendText = "";
@@ -388,10 +390,22 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public bool HasLogs { get => _hasLogs; private set => SetProperty(ref _hasLogs, value); }
     private string _logCountText = "0 条";
     public string LogCountText { get => _logCountText; private set => SetProperty(ref _logCountText, value); }
-    private bool _hasSelectedRow;
-    public bool HasSelectedRow { get => _hasSelectedRow; private set => SetProperty(ref _hasSelectedRow, value); }
     private string _selectedRowDetails = "选中一条结果后显示完整指标";
     public string SelectedRowDetails { get => _selectedRowDetails; private set => SetProperty(ref _selectedRowDetails, value); }
+
+    public string EmptyMessageText => EmptyMessage;
+
+    /// <summary>头条数字：本轮最佳 decode 中位与最低首字中位（失败/取消行不计）。</summary>
+    private double _bestDecode = -1;
+    private double _minTtft = -1;
+    private string _headlineDecodeValue = "—";
+    private string _headlineDecodeScene = "跑完一个场景后显示";
+    private string _headlineTtftValue = "—";
+    private string _headlineTtftScene = "跑完一个场景后显示";
+    public string HeadlineDecodeValue { get => _headlineDecodeValue; private set => SetProperty(ref _headlineDecodeValue, value); }
+    public string HeadlineDecodeScene { get => _headlineDecodeScene; private set => SetProperty(ref _headlineDecodeScene, value); }
+    public string HeadlineTtftValue { get => _headlineTtftValue; private set => SetProperty(ref _headlineTtftValue, value); }
+    public string HeadlineTtftScene { get => _headlineTtftScene; private set => SetProperty(ref _headlineTtftScene, value); }
 
     public bool CanStart => !IsRunning && !IsInvalid;
     public bool CanStop => IsRunning;
@@ -543,11 +557,17 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             _logLineCount = 0;
             RefreshLogState();
             _selected = null;
-            HasSelectedRow = false;
             SelectedRowDetails = "选中一条结果后显示完整指标";
+            _bestDecode = -1;
+            _minTtft = -1;
+            HeadlineDecodeValue = "—";
+            HeadlineDecodeScene = "跑完一个场景后显示";
+            HeadlineTtftValue = "—";
+            HeadlineTtftScene = "跑完一个场景后显示";
             _trendRaw = null;
             IsTrend = false;
             CurveTitle = "逐段 decode 速度";
+            CurveTitleTooltip = "选中结果行后显示逐段 decode 读数；" + CurveHintSuffix;
             LegendText = "";
             CurveEmptyLabelText = CurveEmptyLabel;
             IsRunning = true;
@@ -671,6 +691,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             if (_closing) return;
             Rows.Add(BenchRow.FromResult(result));
+            TrackHeadline(result);
             RefreshResultState();
         });
 
@@ -786,7 +807,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     {
         if (_closing || selected.Count == 0 || selected[0] is not BenchRow row) return;
         _selected = row;
-        HasSelectedRow = true;
         SelectedRowDetails = $"完整指标 · 首字 {row.TtftMed} ms · prefill {row.PrefillMed} tok/s" +
                              $" · decode 中位 {row.DecodeMed} / 最优 {row.DecodeBest} / P95 {row.DecodeP95} / 均值±σ {row.DecodeMean}±{row.DecodeStd} tok/s" +
                              $" · ITL {row.ItlP50}/{row.ItlP95} ms · TPOT {row.Tpot} ms · E2E {row.E2e} ms" +
@@ -796,6 +816,23 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         IsTrend = false;
         TrendButtonTextChanged();
         BuildCurve(row);
+    }
+
+    private void TrackHeadline(BenchScenarioResult r)
+    {
+        if (r.Failed || r.Cancelled) return;
+        if (r.DecodeMed >= 0 && r.DecodeMed > _bestDecode)
+        {
+            _bestDecode = r.DecodeMed;
+            HeadlineDecodeValue = r.DecodeMed.ToString("N0", CultureInfo.InvariantCulture);
+            HeadlineDecodeScene = r.Name;
+        }
+        if (r.TtftMed >= 0 && (_minTtft < 0 || r.TtftMed < _minTtft))
+        {
+            _minTtft = r.TtftMed;
+            HeadlineTtftValue = r.TtftMed.ToString("N0", CultureInfo.InvariantCulture);
+            HeadlineTtftScene = r.Name;
+        }
     }
 
     /// <summary>BO-05 最小版：本行与历史里同场景的上一次运行逐字段对比（矩阵快照列）；
@@ -819,7 +856,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         var curve = row.Curve;
         if (curve is null || curve.Count == 0)
         {
-            CurveTitle = CurveTitlePrefix + row.Scene + CurveTitleSuffix;
+            CurveTitle = CurveTitlePrefix + row.Scene;
+            CurveTitleTooltip = CurveTitle + "（" + CurveHintSuffix + "）";
             CurveEmptyLabelText = "该场景没有足够的逐段样本（完成不足 50 token 或样本 < 4）";
             LegendText = "";
             return;
@@ -827,7 +865,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         var average = curve.Average(p => p.TokS);
         foreach (var p in curve)
             CurvePoints.Add(new BenchChartPoint($"{p.AtTok:N0} tok", p.TokS, average));
-        CurveTitle = CurveTitlePrefix + row.Scene + CurveTitleSuffix;
+        CurveTitle = CurveTitlePrefix + row.Scene;
+        CurveTitleTooltip = CurveTitle + "（" + CurveHintSuffix + "）";
         CurveEmptyLabelText = CurveEmptyLabel;
         LegendText = $"均值 {average:N0}";
         LegendBrush = StatusNormal;
@@ -874,7 +913,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         var sign = diff >= 0 ? "+" : "";
         IsTrend = true;
         TrendButtonTextChanged();
-        CurveTitle = $"历史趋势 — {row.Scene}（{pts.Count} 次 · {row.HistoryFingerprint} · {row.Source} · decode 中位 tok/s）";
+        CurveTitle = $"历史趋势 — {row.Scene}（{pts.Count} 次）";
+        CurveTitleTooltip = CurveTitle + $"（{row.HistoryFingerprint} · {row.Source} · decode 中位 tok/s，x 轴为第几次运行）";
         CurveEmptyLabelText = "历史趋势没有可画的读数";
         LegendText = $"均值 {avg:N0} · 最新 {last:N0} tok/s（较上次 {sign}{diff:N0} / {sign}{pct:N1}%）";
         LegendBrush = diff >= 0 ? StatusOk : StatusError;

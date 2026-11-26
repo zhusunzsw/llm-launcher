@@ -10,15 +10,24 @@
                WindowDecorations="Full">
     <arc:ArcWindow.Styles>
         <Style Selector="TextBlock.field-label">
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-            <Setter Property="Margin" Value="0,0,0,5" />
+            <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
         <Style Selector="TextBlock.hint">
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.metric-label">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+        <Style Selector="TextBlock.metric-value">
+            <Setter Property="FontSize" Value="20" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
         <Style Selector="Border.panel">
             <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
@@ -37,8 +46,8 @@
         </Style>
         <Style Selector="TextBox.number">
             <Setter Property="Height" Value="30" />
-            <Setter Property="Padding" Value="7,0" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
@@ -53,7 +62,7 @@
         </arc:TitleBar>
     </arc:ArcWindow.TitleBar>
 
-    <Grid RowDefinitions="Auto,Auto,Auto,*,30"
+    <Grid RowDefinitions="Auto,Auto,*,30"
           Background="{arc:ArcDesignTokenResource Background}">
         <!-- 档位、状态与动作 -->
         <Border Grid.Row="0"
@@ -62,414 +71,436 @@
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                <arc:SegmentedControl x:Name="BenchLevelControl"
-                                      Grid.Column="0"
+                <arc:SegmentedControl Grid.Column="0"
                                       SelectedIndex="{Binding LevelIndex, Mode=TwoWay}"
                                       AutomationProperties.Name="测速档位">
                     <arc:SegmentedOption Value="0" Label="快测" />
                     <arc:SegmentedOption Value="1" Label="标准测" />
                     <arc:SegmentedOption Value="2" Label="全面测" />
                 </arc:SegmentedControl>
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            Spacing="12"
-                            VerticalAlignment="Center">
-                    <TextBlock x:Name="StatusText"
-                               Text="{Binding StatusText}"
-                               FontSize="11"
-                               Foreground="{Binding StatusBrush}"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="360" />
-                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding StatusText}"
+                           FontSize="11"
+                           Foreground="{Binding StatusBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="420"
+                           VerticalAlignment="Center"
+                           ToolTip.Tip="{Binding StatusText}"
+                           AutomationProperties.Name="测速状态"
+                           AutomationProperties.LiveSetting="Polite" />
                 <StackPanel Grid.Column="2"
                             Orientation="Horizontal"
                             Spacing="6"
                             VerticalAlignment="Center">
-                    <arc:Button x:Name="HistoryButton"
-                                Variant="Secondary"
+                    <arc:Button Variant="Ghost"
                                 Size="Small"
-                                Command="{Binding OpenHistoryCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                Command="{Binding OpenHistoryCommand}"
+                                ToolTip.Tip="打开 AppRoot 下的 bench-history.csv"
+                                AutomationProperties.Name="打开历史 CSV">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="FolderOpen" Size="13" />
-                            <TextBlock Text="历史 CSV" FontSize="10" />
+                            <TextBlock Text="历史 CSV" FontSize="11" />
                         </StackPanel>
                     </arc:Button>
-                    <arc:Button x:Name="TrendButton"
-                                Variant="Secondary"
+                    <arc:Button Variant="Ghost"
                                 Size="Small"
                                 Command="{Binding ToggleTrendCommand}"
-                                Content="{Binding TrendButtonText}" />
-                    <arc:Button x:Name="StopButton"
-                                Variant="Danger"
-                                Size="Small"
+                                Content="{Binding TrendButtonText}"
+                                ToolTip.Tip="在逐段 decode 曲线与历史趋势之间切换"
+                                AutomationProperties.Name="切换逐段曲线与历史趋势" />
+                    <arc:Button Variant="Danger"
+                                Size="Medium"
+                                MinWidth="112"
                                 IsVisible="{Binding CanStop}"
-                                Command="{Binding StopCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                Command="{Binding StopCommand}"
+                                AutomationProperties.Name="停止测速">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="SquareStop" Size="13" />
-                            <TextBlock Text="停止" FontSize="10" />
+                            <TextBlock Text="停止" FontSize="11" />
                         </StackPanel>
                     </arc:Button>
-                    <arc:Button x:Name="StartButton"
-                                Classes="primary-action"
+                    <arc:Button Classes="primary-action"
                                 Variant="Primary"
-                                Size="Small"
+                                Size="Medium"
+                                MinWidth="112"
                                 IsVisible="{Binding CanStart}"
-                                Command="{Binding StartCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                Command="{Binding StartCommand}"
+                                AutomationProperties.Name="开始测速">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="Play" Size="13" />
-                            <TextBlock Text="开始测速" FontSize="10" />
+                            <TextBlock Text="开始测速" FontSize="11" />
                         </StackPanel>
                     </arc:Button>
                 </StackPanel>
             </Grid>
         </Border>
 
-        <!-- 基础选项常显 -->
+        <!-- 选项带：基础选项常显，低频项折叠在同一分区内 -->
         <Border Grid.Row="1"
-                Padding="12,8"
+                Padding="12,10"
                 Background="{arc:ArcDesignTokenResource Surface}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,0,0,1">
-            <StackPanel Spacing="7">
+            <StackPanel Spacing="8">
                 <arc:Alert IsOpen="{Binding IsInvalid}"
                            Tone="Danger"
                            Title="测速会话已失效"
                            Content="{Binding InvalidReason}" />
                 <WrapPanel Orientation="Horizontal">
-                    <StackPanel Width="214" Margin="0,0,18,8">
+                    <StackPanel MinWidth="190" Margin="0,0,12,8"
+                                ToolTip.Tip="快测不跑语料；切到标准测后可编辑">
                         <TextBlock Text="语料（标准测起）" Classes="field-label" />
                         <WrapPanel Orientation="Horizontal">
                             <arc:Checkbox Content="数数字"
                                           IsChecked="{Binding UseCount}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,8,4" />
                             <arc:Checkbox Content="随机四位数"
                                           IsChecked="{Binding UseRandom}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,8,4" />
                             <arc:Checkbox Content="散文"
                                           IsChecked="{Binding UseProse}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,8,4" />
                         </WrapPanel>
                     </StackPanel>
-                    <StackPanel Width="214" Margin="0,0,18,8">
+                    <StackPanel MinWidth="190" Margin="0,0,12,8"
+                                ToolTip.Tip="快测不跑长度阶梯；切到标准测后可编辑">
                         <TextBlock Text="长度阶梯（标准测起）" Classes="field-label" />
                         <WrapPanel Orientation="Horizontal">
                             <arc:Checkbox Content="128"
                                           IsChecked="{Binding Use128}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,6,4" />
                             <arc:Checkbox Content="4K"
                                           IsChecked="{Binding Use4K}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,6,4" />
                             <arc:Checkbox Content="16K"
                                           IsChecked="{Binding Use16K}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,6,4" />
                             <arc:Checkbox Content="64K"
                                           IsChecked="{Binding Use64K}"
                                           IsEnabled="{Binding CanEditStd}"
-                                          Margin="0,0,10,4" />
+                                          Margin="0,0,6,4" />
                         </WrapPanel>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal"
-                                Spacing="8"
-                                Margin="0,0,0,8"
-                                VerticalAlignment="Bottom">
-                        <StackPanel>
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <StackPanel Margin="0,0,8,0">
                             <TextBlock Text="轮数" Classes="field-label" />
-                            <TextBox x:Name="RoundsBox"
-                                     Classes="number"
-                                     Width="62"
-                                     Text="{Binding RoundsText}" />
+                            <TextBox Classes="number"
+                                     Width="72"
+                                     Text="{Binding RoundsText}"
+                                     AutomationProperties.Name="轮数（1-10）" />
                         </StackPanel>
-                        <StackPanel>
+                        <StackPanel Margin="0,0,8,0">
                             <TextBlock Text="最大出 token" Classes="field-label" />
-                            <TextBox x:Name="MaxTokensBox"
-                                     Classes="number"
-                                     Width="92"
-                                     Text="{Binding MaxTokensText}" />
+                            <TextBox Classes="number"
+                                     Width="96"
+                                     Text="{Binding MaxTokensText}"
+                                     AutomationProperties.Name="最大输出 token" />
                         </StackPanel>
                         <StackPanel>
                             <TextBlock Text="超时秒" Classes="field-label" />
-                            <TextBox x:Name="TimeoutBox"
-                                     Classes="number"
-                                     Width="70"
-                                     Text="{Binding TimeoutText}" />
+                            <TextBox Classes="number"
+                                     Width="72"
+                                     Text="{Binding TimeoutText}"
+                                     AutomationProperties.Name="单场景超时秒" />
                         </StackPanel>
-                    </StackPanel>
+                    </WrapPanel>
                 </WrapPanel>
                 <TextBlock x:Name="LevelHintText"
                            Classes="hint"
                            Text="快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）" />
+                <arc:Accordion ExpandedIndex="-1"
+                               Size="Medium"
+                               Margin="0,2,0,0">
+                    <arc:AccordionItem>
+                        <arc:AccordionItem.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <lucide:LucideIcon Kind="Settings" Size="14" />
+                                <TextBlock Text="高级选项" FontSize="12" FontWeight="SemiBold" />
+                                <TextBlock Text="专项 · 长稳 · 题集 · 并发" Classes="hint" />
+                            </StackPanel>
+                        </arc:AccordionItem.Header>
+                        <StackPanel Spacing="8" Margin="4,4,4,8">
+                            <WrapPanel Orientation="Horizontal">
+                                <StackPanel MinWidth="190" Margin="0,0,12,8">
+                                    <TextBlock Text="专项" Classes="field-label" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <arc:Checkbox Content="短出 128"
+                                                      IsChecked="{Binding UseShort}"
+                                                      IsEnabled="{Binding CanEditStd}"
+                                                      Margin="0,0,8,4" />
+                                        <arc:Checkbox Content="第二轮复用"
+                                                      IsChecked="{Binding UseReuse}"
+                                                      IsEnabled="{Binding CanEditFull}"
+                                                      Margin="0,0,8,4" />
+                                        <arc:Checkbox Content="超窗换页"
+                                                      IsChecked="{Binding UsePaging}"
+                                                      IsEnabled="{Binding CanEditFull}"
+                                                      Margin="0,0,8,4" />
+                                    </WrapPanel>
+                                </StackPanel>
+                                <StackPanel MinWidth="190" Margin="0,0,12,8">
+                                    <TextBlock Text="长稳（opt-in）" Classes="field-label" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <arc:Checkbox Content="跑一段长稳"
+                                                      IsChecked="{Binding UseLongRun}"
+                                                      IsEnabled="{Binding CanEditStd}"
+                                                      Margin="0,0,8,4"
+                                                      ToolTip.Tip="固定短请求循环测热衰减；不进默认三档，会额外跑很久" />
+                                        <TextBox Classes="number"
+                                                 Width="52"
+                                                 Text="{Binding LongRunMinutesText}"
+                                                 IsEnabled="{Binding CanEditStd}"
+                                                 AutomationProperties.Name="长稳分钟数" />
+                                        <TextBlock Text="分钟"
+                                                   Classes="hint"
+                                                   VerticalAlignment="Center"
+                                                   Margin="6,0,0,0" />
+                                    </WrapPanel>
+                                </StackPanel>
+                                <StackPanel MinWidth="190" Margin="0,0,12,8">
+                                    <TextBlock Text="题集（opt-in）" Classes="field-label" />
+                                    <arc:Checkbox Content="加挂 12 题小集"
+                                                  IsChecked="{Binding UseSuite}"
+                                                  IsEnabled="{Binding CanEditStd}"
+                                                  ToolTip.Tip="内置 12 题单遍加挂，不进默认三档；AppRoot/bench-suite/*.jsonl 存在时覆盖内置（坏行跳过并报行号）" />
+                                </StackPanel>
+                                <StackPanel MinWidth="190" Margin="0,0,12,8">
+                                    <TextBlock Text="自定义语料" Classes="field-label" />
+                                    <arc:Checkbox Content="使用配置中的 prompt"
+                                                  IsChecked="{Binding UseCustom}"
+                                                  IsEnabled="{Binding CanEditCustom}" />
+                                </StackPanel>
+                                <StackPanel MinWidth="190" Margin="0,0,0,8">
+                                    <TextBlock Text="并发（仅全面测）" Classes="field-label" />
+                                    <WrapPanel Orientation="Horizontal">
+                                        <arc:Checkbox Content="×2"
+                                                      IsChecked="{Binding UseCc2}"
+                                                      IsEnabled="{Binding CanEditFull}"
+                                                      Margin="0,0,8,4" />
+                                        <arc:Checkbox Content="×4"
+                                                      IsChecked="{Binding UseCc4}"
+                                                      IsEnabled="{Binding CanEditFull}"
+                                                      Margin="0,0,8,4" />
+                                        <arc:Checkbox Content="×8"
+                                                      IsChecked="{Binding UseCc8}"
+                                                      IsEnabled="{Binding CanEditFull}"
+                                                      Margin="0,0,8,4" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock x:Name="ConcurrencyHintText"
+                                       Classes="hint"
+                                       Text="仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队" />
+                        </StackPanel>
+                    </arc:AccordionItem>
+                </arc:Accordion>
             </StackPanel>
         </Border>
 
-        <!-- 低频选项折叠 -->
-        <arc:Accordion Grid.Row="2"
-                       ExpandedIndex="-1"
-                       Size="Medium"
-                       Margin="12,4,12,0">
-            <arc:AccordionItem>
-                <arc:AccordionItem.Header>
-                    <StackPanel Orientation="Horizontal" Spacing="7">
-                        <lucide:LucideIcon Kind="Settings" Size="14" />
-                        <TextBlock Text="高级选项" FontSize="11" FontWeight="SemiBold" />
-                    </StackPanel>
-                </arc:AccordionItem.Header>
-                <StackPanel Spacing="8" Margin="4,4,4,8">
-                    <WrapPanel Orientation="Horizontal">
-                        <StackPanel Width="220" Margin="0,0,18,8">
-                            <TextBlock Text="专项" Classes="field-label" />
-                            <WrapPanel Orientation="Horizontal">
-                                <arc:Checkbox Content="短出 128"
-                                              IsChecked="{Binding UseShort}"
-                                              IsEnabled="{Binding CanEditStd}"
-                                              Margin="0,0,10,4" />
-                                <arc:Checkbox Content="第二轮复用"
-                                              IsChecked="{Binding UseReuse}"
-                                              IsEnabled="{Binding CanEditFull}"
-                                              Margin="0,0,10,4" />
-                                <arc:Checkbox Content="超窗换页"
-                                              IsChecked="{Binding UsePaging}"
-                                              IsEnabled="{Binding CanEditFull}"
-                                              Margin="0,0,10,4" />
-                            </WrapPanel>
-                        </StackPanel>
-                        <StackPanel Width="220" Margin="0,0,18,8">
-                            <TextBlock Text="长稳（opt-in）" Classes="field-label" />
-                            <WrapPanel Orientation="Horizontal">
-                                <arc:Checkbox Content="跑一段长稳"
-                                              IsChecked="{Binding UseLongRun}"
-                                              IsEnabled="{Binding CanEditStd}"
-                                              Margin="0,0,10,4"
-                                              ToolTip.Tip="固定短请求循环测热衰减；不进默认三档，会额外跑很久" />
-                                <TextBox Classes="number"
-                                         Width="46"
-                                         Text="{Binding LongRunMinutesText}"
-                                         IsEnabled="{Binding CanEditStd}" />
-                                <TextBlock Text="分钟"
-                                           Classes="hint"
-                                           VerticalAlignment="Center"
-                                           Margin="6,0,0,0" />
-                            </WrapPanel>
-                        </StackPanel>
-                        <StackPanel Width="220" Margin="0,0,18,8">
-                            <TextBlock Text="题集（opt-in）" Classes="field-label" />
-                            <arc:Checkbox Content="加挂 12 题小集"
-                                          IsChecked="{Binding UseSuite}"
-                                          IsEnabled="{Binding CanEditStd}"
-                                          ToolTip.Tip="内置 12 题单遍加挂，不进默认三档；AppRoot/bench-suite/*.jsonl 存在时覆盖内置（坏行跳过并报行号）" />
-                        </StackPanel>
-                        <StackPanel Width="220" Margin="0,0,18,8">
-                            <TextBlock Text="自定义语料" Classes="field-label" />
-                            <arc:Checkbox Content="使用配置中的 prompt"
-                                          IsChecked="{Binding UseCustom}"
-                                          IsEnabled="{Binding CanEditCustom}" />
-                        </StackPanel>
-                        <StackPanel Width="220" Margin="0,0,0,8">
-                            <TextBlock Text="并发（仅全面测）" Classes="field-label" />
-                            <WrapPanel Orientation="Horizontal">
-                                <arc:Checkbox Content="×2"
-                                              IsChecked="{Binding UseCc2}"
-                                              IsEnabled="{Binding CanEditFull}"
-                                              Margin="0,0,10,4" />
-                                <arc:Checkbox Content="×4"
-                                              IsChecked="{Binding UseCc4}"
-                                              IsEnabled="{Binding CanEditFull}"
-                                              Margin="0,0,10,4" />
-                                <arc:Checkbox Content="×8"
-                                              IsChecked="{Binding UseCc8}"
-                                              IsEnabled="{Binding CanEditFull}"
-                                              Margin="0,0,10,4" />
-                            </WrapPanel>
-                        </StackPanel>
-                    </WrapPanel>
-                    <TextBlock x:Name="ConcurrencyHintText"
-                               Classes="hint"
-                               Text="仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队" />
-                </StackPanel>
-            </arc:AccordionItem>
-        </arc:Accordion>
-
-        <!-- 结果、曲线、日志 -->
-        <ScrollViewer Grid.Row="3"
-                      VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled"
-                      HorizontalContentAlignment="Stretch"
-                      Margin="12,8,12,8">
-            <Grid x:Name="BenchWorkspace"
-                  ColumnDefinitions="*,300"
-                  RowDefinitions="*,Auto"
-                  ColumnSpacing="10"
-                  RowSpacing="8"
-                  MinHeight="440">
-                <Border x:Name="ResultsPanel"
-                        Grid.Column="0"
-                        Classes="panel"
-                        Padding="0"
-                        ClipToBounds="True">
-                    <Grid RowDefinitions="Auto,*,Auto">
-                        <Grid Grid.Row="0"
-                              ColumnDefinitions="*,Auto"
-                              Margin="11,8">
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <TextBlock Text="测速结果"
-                                           FontSize="12"
-                                           FontWeight="SemiBold"
-                                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
-                                <TextBlock Text="{Binding ResultCountText}" Classes="hint" />
-                            </StackPanel>
-                            <TextBlock Grid.Column="1"
-                                       Text="选择行查看详情与曲线"
-                                       Classes="hint" />
-                        </Grid>
-                        <arc:Table x:Name="ResultsTable"
-                                   Grid.Row="1"
-                                   ItemsSource="{Binding Rows}"
-                                   FontSize="11"
-                                   Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、decode 中位速度与备注"
-                                   EmptyMessage="尚未运行 · 点「开始测速」后每个场景一行结果"
-                                   IsStriped="True"
-                                   SelectionChanged="OnTableSelectionChanged">
-                            <arc:DataTableColumn Header="场景"
-                                                 Width="200"
-                                                 Binding="{Binding Scene}"
-                                                 IsSortable="False"
-                                                 TextWrapping="Wrap"
-                                                 MaxLines="2">
-                                <arc:DataTableColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Scene}"
-                                                   ToolTip.Tip="{Binding Scene}"
-                                                   FontSize="11"
-                                                   TextWrapping="Wrap"
-                                                   MaxLines="2" />
-                                    </DataTemplate>
-                                </arc:DataTableColumn.CellTemplate>
-                            </arc:DataTableColumn>
-                            <arc:DataTableColumn Header="输入" Width="88" Binding="{Binding PromptTok}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="输出" Width="88" Binding="{Binding OutTok}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="并发" Width="76" Binding="{Binding Concurrency}" IsSortable="False" />
-                            <arc:DataTableColumn Header="轮" Width="56" Binding="{Binding Rounds}" IsSortable="False" />
-                            <arc:DataTableColumn Header="首字ms" Width="88" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="Decode" Width="94" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
-                            <arc:DataTableColumn Header="备注" Width="180" Binding="{Binding NoteText}" IsSortable="False" TextWrapping="Wrap">
-                                <arc:DataTableColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding NoteText}"
-                                                   ToolTip.Tip="{Binding NoteTooltip}"
-                                                   Foreground="{Binding NoteBrush}"
-                                                   TextWrapping="Wrap"
-                                                   MaxLines="2"
-                                                   FontSize="11" />
-                                    </DataTemplate>
-                                </arc:DataTableColumn.CellTemplate>
-                            </arc:DataTableColumn>
-                        </arc:Table>
-                        <Border Grid.Row="2"
-                                IsVisible="{Binding HasSelectedRow}"
-                                Padding="10,7"
-                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                                BorderThickness="0,1,0,0">
-                            <TextBlock Text="{Binding SelectedRowDetails}"
+        <!-- 结果（表 + 通栏曲线）、日志 -->
+        <Grid Grid.Row="2"
+              RowDefinitions="*,Auto,Auto"
+              RowSpacing="8"
+              Margin="12,10,12,10">
+            <Border Grid.Row="0"
+                    Classes="panel"
+                    Padding="0"
+                    ClipToBounds="True">
+                <Grid RowDefinitions="Auto,Auto,*,Auto">
+                    <Grid Grid.Row="0"
+                          ColumnDefinitions="*,Auto"
+                          Margin="12,8">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="测速结果"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                            <TextBlock Text="{Binding ResultCountText}"
                                        Classes="hint"
-                                       TextWrapping="Wrap" />
-                        </Border>
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1"
+                                   Text="数值列悬停可看完整备注"
+                                   Classes="hint"
+                                   VerticalAlignment="Center" />
                     </Grid>
-                </Border>
-
-                <Border x:Name="ChartPanel"
-                        Grid.Column="1"
-                        Classes="panel"
-                        Padding="10">
-                    <Grid RowDefinitions="Auto,Auto,*">
-                        <TextBlock x:Name="CurveTitle"
-                                   Grid.Row="0"
-                                   Text="{Binding CurveTitle}"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   Foreground="{arc:ArcDesignTokenResource Foreground}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock x:Name="Legend"
-                                   Grid.Row="1"
-                                   Text="{Binding LegendText}"
-                                   Foreground="{Binding LegendBrush}"
-                                   FontSize="10"
-                                   Margin="0,3,0,4" />
-                        <arc:LineChart x:Name="CurveChart"
-                                       Grid.Row="2"
-                                       ItemsSource="{Binding ChartPoints}"
-                                       XBinding="{Binding Label}"
-                                       EmptyLabel="{Binding CurveEmptyLabelText}"
-                                       Label="逐段速度"
-                                       Unit="tok/s"
-                                       ShowLegend="False"
-                                       ShowGrid="True"
-                                       ShowXAxis="True"
-                                       PlotHeight="190"
-                                       YMinimum="0"
-                                       ValueFormat="N0">
-                            <arc:ChartSeries Name="decode 读数" ValueBinding="{Binding Value}" />
-                            <arc:ChartSeries Name="均值" ValueBinding="{Binding Mean}" IsDashed="True" />
-                        </arc:LineChart>
-                    </Grid>
-                </Border>
-
-                <arc:Accordion x:Name="LogAccordion"
-                               Grid.Row="1"
-                               Grid.ColumnSpan="2"
-                               ExpandedIndex="-1"
-                               Size="Medium">
-                    <arc:AccordionItem>
-                        <arc:AccordionItem.Header>
-                            <StackPanel Orientation="Horizontal" Spacing="7">
-                                <lucide:LucideIcon Kind="Terminal" Size="14" />
-                                <TextBlock Text="执行日志" FontSize="11" FontWeight="SemiBold" />
-                                <TextBlock Text="{Binding LogCountText}" Classes="hint" />
+                    <!-- 头条数字：本轮最佳 decode 与最低首字 -->
+                    <Border Grid.Row="1"
+                            Padding="12,10"
+                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                            BorderThickness="0,1,0,1">
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="16">
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="最佳 decode（中位 tok/s）" Classes="metric-label" />
+                                <TextBlock Text="{Binding HeadlineDecodeValue}" Classes="metric-value" />
+                                <TextBlock Text="{Binding HeadlineDecodeScene}"
+                                           Classes="hint"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="1" />
                             </StackPanel>
-                        </arc:AccordionItem.Header>
-                        <Border Height="170"
-                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                                BorderThickness="1"
-                                CornerRadius="6">
-                            <ListBox x:Name="LogList"
-                                     ItemsSource="{Binding Logs}"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     FontSize="10"
-                                     Foreground="{arc:ArcDesignTokenResource TextSecondary}">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding Text}"
-                                                   Foreground="{Binding Brush}"
-                                                   FontFamily="Consolas,monospace" />
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Border>
-                    </arc:AccordionItem>
-                </arc:Accordion>
-            </Grid>
-        </ScrollViewer>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Text="最低首字（中位 ms）" Classes="metric-label" />
+                                <TextBlock Text="{Binding HeadlineTtftValue}" Classes="metric-value" />
+                                <TextBlock Text="{Binding HeadlineTtftScene}"
+                                           Classes="hint"
+                                           TextTrimming="CharacterEllipsis"
+                                           MaxLines="1" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="2">
+                                <TextBlock Text="本轮场景" Classes="metric-label" />
+                                <TextBlock Text="{Binding ResultCountText}" Classes="metric-value" />
+                                <TextBlock Text="失败/取消行在备注列标出" Classes="hint" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <arc:Table x:Name="ResultsTable"
+                               Grid.Row="2"
+                               ItemsSource="{Binding Rows}"
+                               FontSize="12"
+                               Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、decode 中位速度与备注"
+                               EmptyMessage="{Binding EmptyMessageText}"
+                               IsStriped="True"
+                               SelectionChanged="OnTableSelectionChanged">
+                        <arc:DataTableColumn Header="场景"
+                                             Width="150"
+                                             Binding="{Binding Scene}"
+                                             IsSortable="False"
+                                             TextWrapping="Wrap"
+                                             MaxLines="2">
+                            <arc:DataTableColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Scene}"
+                                               ToolTip.Tip="{Binding Scene}"
+                                               FontSize="12"
+                                               TextWrapping="Wrap"
+                                               MaxLines="2" />
+                                </DataTemplate>
+                            </arc:DataTableColumn.CellTemplate>
+                        </arc:DataTableColumn>
+                        <arc:DataTableColumn Header="输入" Width="70" Binding="{Binding PromptTok}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="输出" Width="70" Binding="{Binding OutTok}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="并发" Width="64" Binding="{Binding Concurrency}" IsSortable="False" />
+                        <arc:DataTableColumn Header="轮" Width="50" Binding="{Binding Rounds}" IsSortable="False" />
+                        <arc:DataTableColumn Header="首字ms" Width="76" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="Decode" Width="80" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="备注" Width="180" Binding="{Binding NoteText}" IsSortable="False" TextWrapping="Wrap">
+                            <arc:DataTableColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding NoteText}"
+                                               ToolTip.Tip="{Binding NoteTooltip}"
+                                               Foreground="{Binding NoteBrush}"
+                                               TextWrapping="Wrap"
+                                               MaxLines="2"
+                                               FontSize="12" />
+                                </DataTemplate>
+                            </arc:DataTableColumn.CellTemplate>
+                        </arc:DataTableColumn>
+                    </arc:Table>
+                    <Border Grid.Row="3"
+                            Padding="12,7"
+                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                            BorderThickness="0,1,0,0">
+                        <TextBlock Text="{Binding SelectedRowDetails}"
+                                   Classes="hint"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.Name="选中行完整指标" />
+                    </Border>
+                </Grid>
+            </Border>
 
-        <Border Grid.Row="4"
-                Padding="11,0"
+            <Border Grid.Row="1"
+                    Classes="panel"
+                    Padding="12,10">
+                <Grid RowDefinitions="Auto,Auto,Auto">
+                    <TextBlock Text="{Binding CurveTitle}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{arc:ArcDesignTokenResource Foreground}"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding CurveTitleTooltip}" />
+                    <TextBlock Grid.Row="1"
+                               Text="{Binding LegendText}"
+                               Foreground="{Binding LegendBrush}"
+                               FontSize="11"
+                               Margin="0,4,0,4"
+                               TextTrimming="CharacterEllipsis"
+                               ToolTip.Tip="{Binding LegendText}" />
+                    <arc:LineChart x:Name="CurveChart"
+                                   Grid.Row="2"
+                                   ItemsSource="{Binding ChartPoints}"
+                                   XBinding="{Binding Label}"
+                                   EmptyLabel="{Binding CurveEmptyLabelText}"
+                                   Label="逐段速度"
+                                   Unit="tok/s"
+                                   ShowLegend="False"
+                                   ShowGrid="True"
+                                   ShowXAxis="True"
+                                   PlotHeight="150"
+                                   YMinimum="0"
+                                   ValueFormat="N0">
+                        <arc:ChartSeries Name="decode 读数" ValueBinding="{Binding Value}" />
+                        <arc:ChartSeries Name="均值" ValueBinding="{Binding Mean}" IsDashed="True" />
+                    </arc:LineChart>
+                </Grid>
+            </Border>
+
+            <arc:Accordion Grid.Row="2"
+                           ExpandedIndex="-1"
+                           Size="Medium">
+                <arc:AccordionItem>
+                    <arc:AccordionItem.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <lucide:LucideIcon Kind="Terminal" Size="14" />
+                            <TextBlock Text="执行日志" FontSize="12" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding LogCountText}" Classes="hint" />
+                        </StackPanel>
+                    </arc:AccordionItem.Header>
+                    <Border MinHeight="150"
+                            MaxHeight="240"
+                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                            BorderThickness="1"
+                            CornerRadius="6">
+                        <ListBox ItemsSource="{Binding Logs}"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 FontSize="11"
+                                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                 AutomationProperties.Name="执行日志">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Text}"
+                                               Foreground="{Binding Brush}"
+                                               FontFamily="Consolas,monospace" />
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </arc:AccordionItem>
+            </arc:Accordion>
+        </Grid>
+
+        <Border Grid.Row="3"
+                Padding="12,0"
                 Background="{arc:ArcDesignTokenResource Background}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="*,Auto">
-                <TextBlock x:Name="FooterText"
-                           Text="{Binding StatusText}"
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock Text="{Binding RunInfoText}"
                            Classes="hint"
                            VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip.Tip="{Binding RunInfoText}" />
                 <TextBlock Grid.Column="1"
-                           Text="运行指纹已锁定"
+                           Text="快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）"
                            Classes="hint"
                            VerticalAlignment="Center" />
             </Grid>

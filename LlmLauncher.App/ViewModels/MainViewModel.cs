@@ -240,7 +240,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
-                OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
+        OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
+        // 右侧栏的四个页签：统一一个带参数的切换命令，避免为每档各写一条。
+        SwitchModeCommand = new RelayCommand(p =>
+        {
+            if (p is string mode) MainViewMode = mode;
+        });
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -634,6 +639,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
         public ICommand OpenMonitorWindowCommand { get; }
+    /// <summary>右侧栏页签：参数为 prepare / run / bench / monitor。</summary>
+    public ICommand SwitchModeCommand { get; }
 
     /// <summary>测速页 / 监控页的 VM；页面容器与独立监控壳都绑这两个属性。</summary>
     public BenchViewModel? BenchVm

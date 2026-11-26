@@ -102,9 +102,39 @@
             <Setter Property="HorizontalContentAlignment" Value="Left" />
             <Setter Property="Padding" Value="8,7" />
         </Style>
+        <!-- 右侧导航栏条目：竖排图标 + 文字，激活档用浅底 + 强调色 -->
+        <Style Selector="arc|Button.rail-tab">
+            <Setter Property="Width" Value="76" />
+            <Setter Property="Height" Value="60" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="arc|Button.rail-tab:pointerover">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        </Style>
+        <Style Selector="arc|Button.rail-tab.active">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        </Style>
+        <!-- 图标与文字自己上色：Arc 按钮的 Foreground 跟变体走，竖排小字在深底上会被压成近黑 -->
+        <Style Selector="arc|Button.rail-tab TextBlock">
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        </Style>
+        <Style Selector="arc|Button.rail-tab.active TextBlock">
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        </Style>
+        <Style Selector="arc|Button.rail-tab lucide|LucideIcon">
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        </Style>
+        <Style Selector="arc|Button.rail-tab.active lucide|LucideIcon">
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        </Style>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="64,52,*,30"
+    <Grid RowDefinitions="64,*,30"
           Background="{arc:ArcDesignTokenResource Background}">
         <!-- 命令头：应用唯一主操作 -->
         <Border Grid.Row="0"
@@ -218,36 +248,8 @@
             </Grid>
         </Border>
 
-        <!-- 模式条：准备 / 运行 / 测速 / 监控（四档随时可进；测速页开测才需要会话） -->
-        <Border Grid.Row="1"
-                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                BorderThickness="0,0,0,1"
-                Padding="16,5">
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
-                <arc:SegmentedControl Grid.Column="0"
-                                      AutomationProperties.Name="主视图"
-                                      SelectedValue="{Binding MainViewMode, Mode=TwoWay}">
-                    <arc:SegmentedOption Value="prepare" Label="准备" />
-                    <arc:SegmentedOption Value="run" Label="运行" />
-                    <arc:SegmentedOption Value="bench" Label="测速" />
-                    <arc:SegmentedOption Value="monitor" Label="监控" />
-                </arc:SegmentedControl>
-                <StackPanel x:Name="ModeMeta"
-                            Grid.Column="2"
-                            Orientation="Horizontal"
-                            Spacing="16"
-                            VerticalAlignment="Center">
-                    <TextBlock Text="保存上次配置"
-                               Classes="meta" />
-                    <TextBlock Text="{Binding EndpointValue}"
-                               Classes="meta" />
-                </StackPanel>
-            </Grid>
-        </Border>
-
-        <!-- 内容 -->
-        <Grid Grid.Row="2" ClipToBounds="True">
+        <!-- 内容 + 右侧导航栏（准备 / 运行 / 测速 / 监控） -->
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ClipToBounds="True">
             <!-- 准备页 -->
             <ScrollViewer IsVisible="{Binding IsPrepareView}"
                           HorizontalScrollBarVisibility="Disabled"
@@ -1013,10 +1015,80 @@
                 <views:MonitorPanel Grid.Row="1"
                                     DataContext="{Binding MonitorVm}" />
             </Grid>
+
+            <!-- 右侧导航栏：四个模式页签。Arc 没有 NavigationRail，SegmentedControl 只有水平排布；
+                 竖排按钮直接复用主题、能放图标与激活态，也不用为垂直 TabStrip 另写模板。 -->
+            <Border Grid.Column="1"
+                    Width="88"
+                    Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1,0,0,0">
+                <Grid RowDefinitions="*,Auto">
+                    <StackPanel Grid.Row="0" Spacing="4" Margin="6,10,6,0">
+                        <arc:Button Classes="rail-tab"
+                                    Classes.active="{Binding IsPrepareView}"
+                                    Command="{Binding SwitchModeCommand}"
+                                    CommandParameter="prepare"
+                                    AutomationProperties.Name="准备"
+                                    ToolTip.Tip="准备：选择引擎、模型与参数档">
+                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                <lucide:LucideIcon Kind="SlidersHorizontal" Size="18" />
+                                <TextBlock Text="准备" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </arc:Button>
+                        <arc:Button Classes="rail-tab"
+                                    Classes.active="{Binding IsRunView}"
+                                    Command="{Binding SwitchModeCommand}"
+                                    CommandParameter="run"
+                                    AutomationProperties.Name="运行"
+                                    ToolTip.Tip="运行：会话状态、指标与流式日志">
+                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                <lucide:LucideIcon Kind="Terminal" Size="18" />
+                                <TextBlock Text="运行" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </arc:Button>
+                        <arc:Button Classes="rail-tab"
+                                    Classes.active="{Binding IsBenchView}"
+                                    Command="{Binding SwitchModeCommand}"
+                                    CommandParameter="bench"
+                                    AutomationProperties.Name="测速"
+                                    ToolTip.Tip="测速：三级基准矩阵与历史对比">
+                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                <lucide:LucideIcon Kind="Activity" Size="18" />
+                                <TextBlock Text="测速" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </arc:Button>
+                        <arc:Button Classes="rail-tab"
+                                    Classes.active="{Binding IsMonitorView}"
+                                    Command="{Binding SwitchModeCommand}"
+                                    CommandParameter="monitor"
+                                    AutomationProperties.Name="监控"
+                                    ToolTip.Tip="监控：CPU / GPU / 显存与实时读数">
+                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                <lucide:LucideIcon Kind="Gauge" Size="18" />
+                                <TextBlock Text="监控" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </arc:Button>
+                    </StackPanel>
+                    <StackPanel x:Name="ModeMeta"
+                                Grid.Row="1"
+                                Spacing="3"
+                                Margin="6,0,6,10">
+                        <TextBlock Text="保存上次配置"
+                                   Classes="meta"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding EndpointValue}"
+                                   Classes="meta"
+                                   TextAlignment="Center"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
 
         <!-- 状态栏 -->
-        <Border Grid.Row="3"
+        <Border Grid.Row="2"
                 Background="{arc:ArcDesignTokenResource Background}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,1,0,0"
@@ -1056,6 +1128,6 @@
         <!-- 环境变量编辑弹层：常驻视觉树，IsOpen=false 时不显示。 -->
         <dialogs:EnvDialog x:Name="EnvDialogHost"
                            Grid.Row="0"
-                           Grid.RowSpan="4" />
+                           Grid.RowSpan="3" />
     </Grid>
 </UserControl>

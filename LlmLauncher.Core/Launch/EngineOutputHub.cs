@@ -149,11 +149,14 @@ public sealed class EngineOutputHub
         lock (_gate)
         {
             var session = _session;
-            if (session == null || session.RunId != runId) return Array.Empty<EngineLogEntry>();
+            if (session == null || session.RunId != runId || session.Lines.Count == 0)
+                return Array.Empty<EngineLogEntry>();
 
-            var start = session.Lines.FindIndex(x => x.Seq > seq);
-            if (start < 0) return Array.Empty<EngineLogEntry>();
-            return session.Lines.GetRange(start, session.Lines.Count - start).ToArray();
+            // IR-07：Seq 连续自增、裁剪只从头部丢，首行 Seq 就是保单 —— 不必从头 FindIndex。
+            var first = session.Lines[0].Seq;
+            var start = (int)Math.Max(0, Math.Min(seq + 1 - first, session.Lines.Count));
+            if (start >= session.Lines.Count) return Array.Empty<EngineLogEntry>();
+            return session.Lines.GetRange(start, session.Lines.Count - start);
         }
     }
 
@@ -215,6 +218,8 @@ public sealed class EngineOutputHub
         Check(snapshot.KvCapacity == 17920, "capacity parsed once");
         Check(hub.EntriesAfter(1, 0).Count == 3, "entries replayed");
         Check(hub.EntriesAfter(1, 0)[1].Level == EngineLogLevel.Warn, "level classified once");
+        Check(hub.EntriesAfter(1, 1).Count == 2 && hub.EntriesAfter(1, 1)[0].Seq == 2, "entries after seq arithmetic");
+        Check(hub.EntriesAfter(1, 99).Count == 0, "entries after last seq");
 
         hub.Append(1, "error");
         var bounded = hub.EntriesAfter(1, 0);

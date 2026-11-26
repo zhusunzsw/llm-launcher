@@ -1,4 +1,5 @@
 using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using TKCode.Arc;
@@ -13,11 +14,28 @@ public partial class MonitorPanel : UserControl
     private const double HardwareSpacing = 8;
     private const double ContentHorizontalMargin = 24;
 
+    /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
+    public static readonly StyledProperty<bool> ShowWindowActionsProperty =
+        AvaloniaProperty.Register<MonitorPanel, bool>(nameof(ShowWindowActions));
+
+    public bool ShowWindowActions
+    {
+        get => GetValue(ShowWindowActionsProperty);
+        set => SetValue(ShowWindowActionsProperty, value);
+    }
+
     public MonitorPanel()
     {
         InitializeComponent();
         SizeChanged += OnSizeChanged;
         Loaded += OnLoaded;
+    }
+
+    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == ShowWindowActionsProperty)
+            WindowActions.IsVisible = change.GetNewValue<bool>();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e) => ApplyLayout(Bounds.Width);

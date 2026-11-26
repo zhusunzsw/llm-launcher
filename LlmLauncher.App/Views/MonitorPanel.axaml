@@ -91,7 +91,10 @@
                                AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
 
-                <StackPanel Grid.Column="1"
+                <!-- 置顶 / 清峰值 / 复位只对独立窗有意义：嵌在主窗时没有窗可置顶或复位，由 MonitorWindow 置 ShowWindowActions 打开。 -->
+                <StackPanel x:Name="WindowActions"
+                            Grid.Column="1"
+                            IsVisible="False"
                             Orientation="Horizontal"
                             Spacing="6"
                             VerticalAlignment="Center">

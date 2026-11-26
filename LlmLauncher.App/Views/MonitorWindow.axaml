@@ -36,5 +36,5 @@
         </Style>
     </arc:ArcWindow.Styles>
 
-    <views:MonitorPanel />
+    <views:MonitorPanel ShowWindowActions="True" />
 </arc:ArcWindow>

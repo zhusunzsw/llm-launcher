@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：1932884（页签改右侧导航栏之后复校）
+> 校对：e71a00e（导航栏移到左侧并支持收起后复校）
 
 ## 0. 一句话
 
@@ -335,7 +335,7 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ## 5. 主窗接线
 
-主窗右侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
 VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
 最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。

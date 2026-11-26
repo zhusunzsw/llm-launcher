@@ -12,7 +12,7 @@
 
 当前实施状态：**UR-00..07 全部完成**。本页已冻结为设计基线与实施历史；现行控件行为以 `docs/ui/*` 和源码为准。
 
-> **修订记录（2026-11-26，`1932884`）**：四档切换已从「顶部水平模式条」改为**右侧竖向导航栏**（88 DIP，四档竖排图标 + 文字，激活态 `AccentSubtle` / `AccentStrong`，栏底放「保存上次配置」与端点）。下文 §4.1「模式条」与 §7 的可访问性条目按此修订；其余视觉基线不变。
+> **修订记录（2026-11-26，`e71a00e`）**：四档切换为**左侧竖向导航栏**（88 DIP，展开时图标 + 文字；栏顶按钮可收起到 52 DIP 图标态；激活态 `AccentSubtle` / `AccentStrong`，栏底放「保存上次配置」与端点，收起时隐藏）。下文 §4.1 与 §7 的可访问性条目按此修订；其余视觉基线不变。
 >
 > **修订记录（2026-11-26，EM-01..04）**：测速与性能监控已从独立非模态窗改为**主窗内的两个模式页**（模式条扩为准备/运行/测速/监控），性能监控另保留一个可选的独立壳 `MonitorWindow`。本页 §0 第 9 行、§5「独立窗口规格」与 §6 表格中的独立窗尺寸/列数保留为 UR 期规格，现行契约见 [`../ui/aux-forms.md`](../ui/aux-forms.md) 与 [`../ui/main-form.md`](../ui/main-form.md)。
 
@@ -62,7 +62,7 @@ HTML 交互原型属于临时验收材料，验收完成后已清理；正式验
 |---|---:|---|---|
 | Arc 标题栏 | 40 DIP | 品牌、当前引擎 + 模型、系统最小化/最大化/关闭 | 用 `ArcWindow` + `TitleBar`，不伪造系统按钮 |
 | 命令头 | 64 至 68 DIP | 运行状态、当前运行快照、监控/测速/启动或停止/更多 | 主操作全域唯一；运行中显示危险色停止 |
-| 右侧导航栏 | 88 DIP 宽 | 四个 `arc:Button`（竖排图标 + 文字）：准备 / 运行 / 测速 / 监控；栏底端点与保存状态 | 四档随时可进（2026-11-26 由顶部 `SegmentedControl` 改此形态） |
+| 左侧导航栏 | 88 DIP（收起 52） | 四个 `arc:Button`（竖排图标 + 文字，收起后只剩图标）：准备 / 运行 / 测速 / 监控；栏顶收起按钮，栏底端点与保存状态 | 四档随时可进；收起状态不持久（2026-11-26 由顶部 `SegmentedControl` 改此形态） |
 | 内容区 | `*` | 准备页或运行页 | 只有内容区随模式切换 |
 | 状态栏 | 28 至 32 DIP | 健康状态、当前模型摘要、日志路径 | 不长篇堆诊断；完整诊断走弹窗 |
 
@@ -168,7 +168,7 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 - 图标统一 Lucide；图标按钮必须有 `AutomationProperties.Name` 和 Tooltip。
 - 一个表面只保留一个 Primary 按钮。
 - 主操作、停止、危险、Ghost、Text 分别使用 `arc:Button Variant`。
-- 下拉使用 Arc `Select`，模型选择使用 `RadioCards`，模式切换使用右侧导航栏（`arc:Button Classes="rail-tab"` + `SwitchModeCommand`；2026-11-26 起不再用 `SegmentedControl`）。
+- 下拉使用 Arc `Select`，模型选择使用 `RadioCards`，模式切换使用左侧导航栏（`arc:Button Classes="rail-tab"` + `SwitchModeCommand`，`ToggleRailCommand` 收起；2026-11-26 起不再用 `SegmentedControl`）。
 - 禁止用文字符号、自绘 SVG 或 CSS 图形替代图标。
 
 ## 4. 控件与数据契约
@@ -178,7 +178,7 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 | 自定义标题栏 | `ArcWindow` + `TitleBar` | 系统 caption buttons；双屏/贴靠/最大化由 Arc 管 |
 | 顶部状态胶囊 | `Border` + 圆点 + `TextBlock` | Idle / Starting / Running / Failed |
 | 当前运行标题 | 独立快照 VM | 读取 `ActiveRun.Plan`，不读当前下拉 |
-| 准备 / 运行 / 测速 / 监控 | 右侧导航栏按钮 | `SwitchModeCommand` + `Classes.active` 绑 `IsPrepareView`…；启动成功自动切运行 |
+| 准备 / 运行 / 测速 / 监控 | 左侧导航栏按钮 | `SwitchModeCommand` + `Classes.active` 绑 `IsPrepareView`…；启动成功自动切运行 |
 | 引擎 | `arc:Select` + `SelectItem` | 现有 `EngineChoices`；显示名称 + 格式 |
 | 模型 | `arc:RadioCards` + 自定义 `ItemTemplate` | `SelectedValueBinding` 绑定稳定模型 key；保留键盘单选语义 |
 | 参数档 / 最近 | `Select` / `DropdownMenu` | 现有 `Presets`、`Recents`；无效最近项仍置灰 |
@@ -257,7 +257,7 @@ HTML 为演示自动启动；正式程序仍必须先弹启动确认。确认框
 ## 7. 可访问性规则
 
 - `RadioCards` 负责模型组的单 Tab、方向键和选中环；不能保留只暴露文本的自绘卡片。
-- 右侧导航栏四个档位按钮必须各有 `AutomationProperties.Name`（准备/运行/测速/监控）、可键盘聚焦、Enter/Space 可激活，并用 `Classes.active` 表达当前档。
+- 左侧导航栏四个档位按钮必须各有 `AutomationProperties.Name`（准备/运行/测速/监控）、可键盘聚焦、Enter/Space 可激活，并用 `Classes.active` 表达当前档。
 - 所有图标按钮提供可读名称和 Tooltip。
 - 焦点环不得被 Border 裁切；主按钮、停止按钮、对话框动作保持标准 Tab 顺序。
 - 空态和错误同时提供文字，不仅靠颜色。

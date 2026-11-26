@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-11-26 — 导航栏移到左侧并支持收起（e71a00e）
+
+- **位置**：内容区 `Grid ColumnDefinitions="Auto,*"`，88 DIP 导航栏移到最左，右侧 1 DIP 描边；四个页面根各自 `Grid.Column="1"`。
+- **收起**：栏顶 34 DIP 按钮（`PanelLeftClose` ↔ `PanelLeftOpen`，`MainViewModel.cs:ToggleRailCommand` → `IsRailExpanded`）。`Border.rail.collapsed` 把栏宽 88 → 52、`rail-tab` 按钮 76×60 → 40×44，并隐藏 `TextBlock.rail-label`；`MainView.axaml.cs:UpdateModeMeta` 让栏底「保存上次配置 / 端点」跟随收起与窄窗一起隐藏。状态只在内存里，默认展开，不写 `ui-state`。
+- **踩坑**：收起态最初只靠样式隐藏 `ModeMeta` 无效——代码后置在窄窗判断里写了 `ModeMeta.IsVisible` 这个本地值，样式被本地值压掉；改为把 `IsRailExpanded` 并进 `UpdateModeMeta` 并订阅 `PropertyChanged`。另外 `arc:Button` 的内容只能有一个子元素，收起图标必须放进 `Grid`。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；UIA 点「收起侧栏」实测栏宽收窄、文字与端点消失，再点回展开（截图 `C:/Temp/rail-collapsed.png`、`C:/Temp/rail-expanded.png`）。
+- **文档**：`docs/ui/main-form.md`（左侧栏 + 收起契约）、`docs/ui/aux-forms.md`、`docs/modules/bench.md`、`docs/modules/monitor.md`、`docs/plan/ui-redesign.md`（修订记录 / 控件表 / §7）、`docs/plan/bench-monitor-embed.md`。
+
 ## 2026-11-26 — 页签切换改为右侧竖向导航栏（1932884）
 
 - **形态**：顶部水平模式条删除，内容区改为 `Grid ColumnDefinitions="*,Auto"`；右列 88 DIP 竖向窄栏，四档（准备 / 运行 / 测速 / 监控）各一个 `arc:Button Classes="rail-tab"`（76×60，18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView`，激活态用 `AccentSubtle` 底 + `AccentStrong` 字与图标。栏底 `ModeMeta` 竖排「保存上次配置」与端点。

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：1932884（页签改为右侧竖向导航栏后复校）
+> 校对：e71a00e（导航栏移到左侧、支持收起后复校）
 
 ## 0. 一句话
 
@@ -34,7 +34,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 当前已实施到 **UR-03**：
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
-- 内容区四段：Arc 标题栏、命令头、内容 + 右侧导航栏、状态栏。外层 `Grid RowDefinitions="64,*,30"`。
+- 内容区四段：Arc 标题栏、命令头、左侧导航栏 + 内容、状态栏。外层 `Grid RowDefinitions="64,*,30"`。
 - 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量、参数文件与配置文件入口。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
@@ -45,9 +45,10 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
 - 右侧导航栏四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
-- **右侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：内容区改为 `Grid ColumnDefinitions="*,Auto"`，右列 88 DIP 竖向窄栏，左侧 1 DIP 描边、`SurfaceMuted` 底。
+- **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：内容区为 `Grid ColumnDefinitions="Auto,*"`，左列 88 DIP 竖向窄栏，右侧 1 DIP 描边、`SurfaceMuted` 底。
   四档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标）；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）。栏底 `ModeMeta` 竖排「保存上次配置」与端点。
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`），栏底 `ModeMeta` 竖排「保存上次配置」与端点。
+  **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标；`ModeMeta` 由 `MainView.axaml.cs:UpdateModeMeta` 一并隐藏（52 DIP 里会折成竖排单字）。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 

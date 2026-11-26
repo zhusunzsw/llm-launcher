@@ -234,7 +234,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。
 页头三段：eyebrow「性能监控」+ 模型名大标题（`MonitorVm.ModelTitle`）+ 摘要行（`MonitorVm.SessionSummaryText`：引擎 · 格式 · 档位 · 上下文 used / max），
 右侧是会话状态药丸（`SessionStatusText` / `SessionStatusBrush`）与「独立窗口」按钮；没有运行会话时用准备页当前选择当预览计划。
-面板顶部一行电量：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放页头就只有主窗看得到。
+面板顶部一枚高亮胶囊（`Border.status-pill running` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放页头就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）

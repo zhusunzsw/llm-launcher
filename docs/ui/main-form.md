@@ -35,8 +35,9 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
-- 准备页为两列：左侧是引擎 / 参数档（`Grid ColumnDefinitions="*,Auto"`，引擎列吃余量、档位列固定下限）/ 模型 `RadioCards` / 下方一行「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与日志类操作在左侧导航栏「设置」菜单里）。
-- 目录就近：**引擎**行标签右端一个文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行右端一个文件夹图标 + 「目录…」（`OpenModelDirCommand` / `EditDirectoriesCommand`，后者开目录设置弹层）—— 改/看目录与选择引擎、模型在同一视觉块，不必先绕到导航栏；空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
+- 准备页为两列：左侧自上而下是页标题（右端「目录…」+「重新扫描」）→ 推理引擎 → 模型（匹配数 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 → 「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与日志类操作在左侧导航栏「设置」菜单里）。
+- 目录就近：**推理引擎**标签右边一个 18 DIP 文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行的匹配数右边一个同样的图标（`OpenModelDirCommand`）；「目录…」是改路径入口，放在页标题行右端（`EditDirectoriesCommand` 开目录设置弹层）—— 图标紧贴标签而不是被 `*` 列推到行尾，改/看目录与选引擎、选模型在同一视觉块。空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
+- **参数档跟着模型走**：换模型就换一整套档位，所以它排在模型卡网格下方（单选下拉，220–320 DIP），不再和引擎挤在首行。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在右侧导航栏，不再有独立按钮）。
@@ -61,7 +62,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | Grid 行 | 高度 | 内容 |
 |---|---|---|
 | 0 | `Auto` | ① 引擎下拉 + ② `RadioCards` 模型网格 |
-| 1 | `Auto` | ③ 参数档 / 最近使用 + 启动摘要 |
+| 1 | `Auto` | ③ 模型卡下方的参数档 / 最近 + 启动摘要 |
 | 2 | `Auto` | ③ 运行指标条（6 格读数）+ 日志标题 / 过滤 / 跟随 / 清空 |
 | 3 | `*` | ④ 日志列表（`ListBox`） |
 | 4 | `Auto` | ④ 操作按钮 + 状态 |
@@ -84,7 +85,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
 | ③ | `LaunchCommandText` | `TextBlock` / 折叠区 | 启动摘要中的完整命令来源；未绑定的 `ParamPreview` 旧文本投影已删除。模型、参数文件、环境变量和诊断不再维护第二份隐藏字符串 |
 | ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
-| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
+| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（在模型卡网格下方）：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
 | ③ | `RecentChips`（`ItemsControl`） | Button chips | **最近**：模型卡下方一行 chips，每组 = 「引擎 + 模型 + 参数档」，一键切回；标题行**不再有「最近使用」下拉**（同一功能两个控件）。只在启动成功后记账（`RememberRecent`）；没有记录时整块隐藏（`HasRecents`），引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**。见 §9 |
 | ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |

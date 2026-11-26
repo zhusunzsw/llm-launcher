@@ -973,11 +973,11 @@
                         HorizontalAlignment="Center"
                         VerticalAlignment="Top">
                     <StackPanel Spacing="6" HorizontalAlignment="Center">
-                        <TextBlock Text="还没有可测的会话"
+                        <TextBlock Text="先在「准备」页选择引擎与模型"
                                    FontSize="15"
                                    FontWeight="SemiBold"
                                    HorizontalAlignment="Center" />
-                        <TextBlock Text="先回「准备」页启动服务；启动后这里会显示档位、选项与结果。"
+                        <TextBlock Text="选好之后这里会显示档位、选项与结果；启动服务后「开始测速」才可用。"
                                    Classes="meta"
                                    HorizontalAlignment="Center" />
                     </StackPanel>

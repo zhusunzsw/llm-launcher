@@ -379,7 +379,12 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     /// <summary>曲线/趋势共用一个 LineChart：两条序列共用同一份 ItemsSource，X 分类天然对齐。</summary>
     public System.Collections.IEnumerable ChartPoints => IsTrend ? TrendPoints : CurvePoints;
-    public string RunInfoText => $"引擎会话 #{_runId} · {_plan.EngineDisplay} · {Path.GetFileNameWithoutExtension(_plan.ModelPath)}";
+    public string RunInfoText => _runId > 0
+        ? $"引擎会话 #{_runId} · {_plan.EngineDisplay} · {Path.GetFileNameWithoutExtension(_plan.ModelPath)}"
+        : $"未启动 · {_plan.EngineDisplay} · {Path.GetFileNameWithoutExtension(_plan.ModelPath)}";
+
+    /// <summary>预览 VM（无会话）用同一把尺子判是否还是同一份配置：换个模型就要重建。</summary>
+    public string PlanKey => _runId + "|" + _plan.LaunchFingerprint;
 
     private bool _hasRows;
     public bool HasRows { get => _hasRows; private set => SetProperty(ref _hasRows, value); }
@@ -406,7 +411,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public string HeadlineTtftValue { get => _headlineTtftValue; private set => SetProperty(ref _headlineTtftValue, value); }
     public string HeadlineTtftScene { get => _headlineTtftScene; private set => SetProperty(ref _headlineTtftScene, value); }
 
-    public bool CanStart => !IsRunning && !IsInvalid;
+    /// <summary>没有会话时 VM 仍可建（展示完整面板），但「开始测速」不可用 —— 先启动模型。</summary>
+    public bool CanStart => _runId > 0 && !IsRunning && !IsInvalid;
     public bool CanStop => IsRunning;
     public string WindowTitle => "测速 — " + _plan.EngineDisplay + " · " + Path.GetFileNameWithoutExtension(_plan.ModelPath)
         + (IsInvalid ? "（会话已失效）" : "");
@@ -509,6 +515,11 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
                 reason = _invalidReason;
                 return false;
             }
+        }
+        if (_runId <= 0)
+        {
+            reason = "还没有运行中的引擎会话，先启动服务再测速";
+            return false;
         }
         var current = _launch.CurrentRunId;
         if (current != _runId)

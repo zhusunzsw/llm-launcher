@@ -1587,6 +1587,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             {
                 try { _benchVm.Dispose(); } catch { }
                 BenchVm = null;
+                // 测速页正开着时立刻换成新会话（或会话结束后换回预览）的 VM，别让页面空白。
+                if (_mainViewMode == "bench") EnsureBenchVm();
             }
             UpdateRunState();
         });
@@ -1803,19 +1805,30 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         catch (Exception ex) { SetStatus($"打不开浏览器：{ex.Message}", true); }
     }
 
-    /// <summary>EM-01：测速页 = 主窗第四个模式。进页时按会话懒建；无会话只显示空态，页面本身随时可进。</summary>
+    /// <summary>
+    /// 测速页的 VM：有会话就绑那个会话；没有会话也按当前选择的引擎/模型建一份「预览」VM，
+    /// 让档位、选项、结果面板都画出来 —— 只有页内「开始测速」不可用（<c>BenchViewModel.CanStart</c> 判 RunId）。
+    /// </summary>
     private BenchViewModel? EnsureBenchVm()
     {
         var run = _launch.CurrentRun;
-        if (run is null || run.Plan is not { } plan || plan.Endpoint is null) return null;
-        if (_benchVm is not null && _benchVm.RunId == run.RunId) return _benchVm;
+        var plan = run?.Plan;
+        if (plan is null || plan.Endpoint is null)
+        {
+            // 没在跑：拿准备页那份「启动命令预览」的同一份计划，未启动也带 Endpoint 与指纹。
+            plan = BuildCurrentPlan();
+            if (plan is null) return null;   // 连引擎/模型都没选，页面保留兜底文案
+        }
+        var runId = run?.RunId ?? 0;
+        var key = runId + "|" + plan.LaunchFingerprint;
+        if (_benchVm is not null && _benchVm.PlanKey == key) return _benchVm;
 
         if (_benchVm is not null)
         {
             try { _benchVm.Dispose(); } catch { }
         }
         var vm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
-            run.RunId, plan, () => _monitorVm?.SensorSnapshot());
+            runId, plan, () => _monitorVm?.SensorSnapshot());
         if (Owner is Visual owner) vm.Attach(owner);
         BenchVm = vm;
         return vm;

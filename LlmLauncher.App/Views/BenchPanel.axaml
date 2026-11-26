@@ -110,8 +110,9 @@
                                 Variant="Primary"
                                 Size="Medium"
                                 MinWidth="112"
-                                IsVisible="{Binding CanStart}"
+                                IsEnabled="{Binding CanStart}"
                                 Command="{Binding StartCommand}"
+                                ToolTip.Tip="先启动服务，再在这里开始测速"
                                 AutomationProperties.Name="开始测速">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <lucide:LucideIcon Kind="Play" Size="13" />

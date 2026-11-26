@@ -116,10 +116,13 @@ public partial class App : Application
         _notifications?.Flush();   // 隐藏期间排队的通知此时才弹（回显仍留在状态栏）
     }
 
-    private async void OnExit(object? sender, EventArgs e)
-    {
-        await ExitAsync();
-    }
+    // IR-01：退出流程不能是 async void —— 异常会从 ExitAsync 逃出去，跳过 finally 里的 Shutdown，
+    // 留下还在跑的引擎进程。事件只负责启动流程，所有异常在 ExitAsync 内部吞掉。
+    private void OnExit(object? sender, EventArgs e) => _ = ExitAsync();
+
+    // 停止引擎本身已有 taskkill/Kill/WaitForExit 各段超时，但失败后会同步重试一轮；
+    // 退出再等 10 秒还没收尾就放弃等待，先关进程，别让窗口卡成「未响应」。
+    private static readonly TimeSpan ShutdownGrace = TimeSpan.FromSeconds(10);
 
     private async Task ExitAsync()
     {
@@ -136,15 +139,25 @@ public partial class App : Application
             }
             if (_vm is not null)
             {
-                try { await _vm.DisposeAsync(); }
-                catch { }
+                var dispose = _vm.DisposeAsync().AsTask();
+                var done = await Task.WhenAny(dispose, Task.Delay(ShutdownGrace));
+                if (done != dispose)
+                {
+                    _ = dispose.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                    CrashLog.Note("退出超时", $"停止引擎在 {ShutdownGrace.TotalSeconds:0} 秒内未完成，先结束进程（引擎可能残留，详见 logs/ 里的 shutdown 记录）。");
+                }
+                else
+                {
+                    try { await dispose; } catch { }
+                }
             }
         }
+        catch { }
         finally
         {
             // 保存几何和退出进程都不能被停止引擎失败挡住。
             try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
-            _desk?.Shutdown();
+            try { _desk?.Shutdown(); } catch { }
         }
     }
 }

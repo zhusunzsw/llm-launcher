@@ -43,6 +43,7 @@
 | 弹窗从后台线程发起 | `DialogService` 统一 `OnUiAsync`：Arc 的 `Dialog` / `Alert` 只能 UI 线程建控件，跨线程会走 `ModalSurface.get_Title` 的线程校验抛 `InvalidOperationException` 直接带走进程（2026-11-26 测速闪退） |
 | `ui-state.json` 读写失败 | 读失败 → 全空（等于没记忆）；写失败静默。丢了无害 |
 | 关闭窗口时引擎仍在跑 | 普通关窗 = 缩到托盘（引擎继续跑）；托盘「退出」才真退出 |
+| 退出时停止引擎超过 10 秒 | 不为退出无限等待：`App.ExitAsync` 最多等 10 秒，超时在 `AppRoot\logs\crash-*.log` 落一条（来源「退出超时」）后照样保存几何并 `Shutdown`；停止失败细节仍由 VM 写 `# shutdown stop failed` 进引擎日志 |
 
 ## 2. 风险与对策
 

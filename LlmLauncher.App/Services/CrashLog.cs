@@ -57,6 +57,21 @@ internal static class CrashLog
 
     private static void Write(string source, Exception? ex)
     {
+        var body = new StringBuilder();
+        body.AppendLine(ex?.ToString() ?? "(没有异常对象)");
+        WriteRaw(source, body);
+    }
+
+    /// <summary>非异常但需要事后对账的事件（如退出超时），同样落到 logs\。</summary>
+    public static void Note(string source, string message)
+    {
+        var body = new StringBuilder();
+        body.AppendLine(message);
+        WriteRaw(source, body);
+    }
+
+    private static void WriteRaw(string source, StringBuilder body)
+    {
         try
         {
             if (_dir is null) return;
@@ -69,7 +84,7 @@ internal static class CrashLog
             sb.AppendLine($"进程    {Environment.ProcessPath}");
             sb.AppendLine($"运行库  {Environment.Version} / {Environment.OSVersion}");
             sb.AppendLine();
-            sb.AppendLine(ex?.ToString() ?? "(没有异常对象)");
+            sb.Append(body.ToString());
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
             Prune();
         }

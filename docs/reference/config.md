@@ -149,7 +149,11 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 **默认参数来源 = 本机真实 bat**，不是凭感觉写的：
 - llama.cpp 官方版（`llama_cpp_CUDA` / `llama_cpp_CPU`）：
-  `--host 127.0.0.1 --port 8093|8094 --metrics -ngl 99 -c 4096 -t 8`（CPU 那条不带 `-ngl`；开 `--metrics` 后监控窗能读 `/metrics`）；
+  `--host 127.0.0.1 --port 8093|8094 --metrics -np 1 -c 16384`（CUDA 那条再加 `-ngl 99 -fa on`）。三条取舍：
+  `-np 1` —— 不写时 b12359 自动开 **4 个 slot**（日志 `n_slots = 4`），单机单人用不到，多出来的 slot 白占 KV；
+  `-c 16384` —— 不写（0）取模型训练上下文，长上下文模型会一次性吃满显存，本地聊天 16K 够用；
+  **不写 `-t`** —— llama.cpp 默认取**物理核**（本机 6C/12T 实测 `n_threads = 6`），手写 8 会超线程争用。
+  开 `--metrics` 后监控窗能读 `/metrics`；`-fa on` 只给 CUDA 版（本机实测 189→204 tok/s）；
 - llama-kvmem 版（`llama-kvmem_cpp`）：`--host 127.0.0.1 --port 24548 -ngl 99 -c 4096 -t 8`；
 - NInfer 系（`Kvmem_NInfer_SSS` / `Kvmem_NInfer`）：
   `--host 127.0.0.1 --port 8080 --host-kv-mib 2048 --host-state-slots 2 --max-context 195000

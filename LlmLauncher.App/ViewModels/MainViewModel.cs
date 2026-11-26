@@ -1945,7 +1945,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (path is null) { SetStatus("导出失败：无法写入该位置", true); return; }
         try
         {
-            File.WriteAllText(path, string.Join(Environment.NewLine, lines), new UTF8Encoding(false));
+            File.WriteAllLines(path, lines, new UTF8Encoding(false));
             SetStatus("已导出日志：" + path);
         }
         catch (Exception ex) { SetStatus("导出失败：" + ex.Message, true); }

@@ -17,6 +17,8 @@ public sealed class LogFile : IDisposable
 {
     private const int KeepFiles = 10;
     private const int QueueCapacity = 16384;
+    private const int FileBufferBytes = 64 * 1024;
+    private const int FlushIntervalMs = 1000;
 
     private readonly object _gate = new();
     private Session? _session;
@@ -71,17 +73,31 @@ public sealed class LogFile : IDisposable
         try
         {
             Directory.CreateDirectory(session.Directory);
-            writer = new StreamWriter(session.Path, append: false, new UTF8Encoding(false))
-            {
-                AutoFlush = true,
-            };
+            // IR-08：64 KB 文件缓冲 + 每秒 flush —— 不再每行一次系统调用；
+            // 停止/退出时 Dispose 兜底，掉行计数照旧。
+            var stream = new FileStream(session.Path, FileMode.Create, FileAccess.Write,
+                                        FileShare.Read, FileBufferBytes);
+            writer = new StreamWriter(stream, new UTF8Encoding(false));
             writer.WriteLine($"# {DateTime.Now:yyyy-MM-dd HH:mm:ss} · {session.EngineDisplay}");
             TrimOld(session.Directory);
 
-            foreach (var line in session.Queue.GetConsumingEnumerable())
+            var lastFlush = Environment.TickCount64;
+            while (true)
             {
-                try { writer.WriteLine(line); }
-                catch { /* 磁盘满/被占用：继续排空，绝不回压生产者 */ }
+                if (session.Queue.TryTake(out var line, FlushIntervalMs / 2))
+                {
+                    try { writer.WriteLine(line); }
+                    catch { /* 磁盘满/被占用：继续排空，绝不回压生产者 */ }
+                }
+                else if (session.Queue.IsCompleted)
+                {
+                    break;
+                }
+                if (Environment.TickCount64 - lastFlush >= FlushIntervalMs)
+                {
+                    try { writer.Flush(); } catch { }
+                    lastFlush = Environment.TickCount64;
+                }
             }
             if (session.Dropped > 0)
             {

@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：e71a00e（导航栏移到左侧并支持收起后复校）
+> 校对：2b7c42e（导航栏通高后复校）
 
 ## 0. 一句话
 

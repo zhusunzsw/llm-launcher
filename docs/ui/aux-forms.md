@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：e71a00e（导航栏移到左侧并支持收起后复校）
+> 校对：2b7c42e（导航栏通高后复校）
 
 ## 0. 一句话
 

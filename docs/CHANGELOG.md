@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-11-26 — 导航栏通高，顶到窗口最上方（2b7c42e）
+
+- **结构**：外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`；导航栏 `RowSpan=3` 跨满三行，命令头 / 内容 / 状态栏移到 `Grid.Column="1"`。内容区的两列改回单列，四个页面根去掉 `Grid.Column="1"`；`EnvDialog` 改 `ColumnSpan=2 RowSpan=3`。
+- **调研依据**：[VS Code 活动栏](https://code.visualstudio.com/api/ux-guidelines/activity-bar)、JetBrains 工具窗条都是「通高竖条 + 主区自带标题行」；[Marigold App Frame](https://github.com/marigold-ui/marigold/blob/main/docs/content/patterns/layout/app-frame/index.mdx) 则是另一种常见形态（顶栏通宽、栏在顶栏之下）。本项目取前者，因为它让导航栏的四档从窗口顶部一路到底，视觉上是一条独立轨道。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；截图确认栏从标题栏下方一直到底、命令头与状态栏都从栏右侧开始（`C:/Temp/rail-prepare.png`）。
+- **文档**：`docs/ui/main-form.md`（两列通高结构）、`docs/plan/ui-redesign.md`（修订记录）、`aux-forms` / `bench` / `monitor` 校对行。
+
 ## 2026-11-26 — 导航栏移到左侧并支持收起（e71a00e）
 
 - **位置**：内容区 `Grid ColumnDefinitions="Auto,*"`，88 DIP 导航栏移到最左，右侧 1 DIP 描边；四个页面根各自 `Grid.Column="1"`。

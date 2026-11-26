@@ -234,6 +234,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。
 页头三段：eyebrow「性能监控」+ 模型名大标题（`MonitorVm.ModelTitle`）+ 摘要行（`MonitorVm.SessionSummaryText`：引擎 · 格式 · 档位 · 上下文 used / max），
 右侧是会话状态药丸（`SessionStatusText` / `SessionStatusBrush`）与「独立窗口」按钮；没有运行会话时用准备页当前选择当预览计划。
+页头左侧摘要行下方一行电量：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）
@@ -300,7 +301,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.1 导出 / 日志目录
 
-- 入口：**运行页日志工具条右端「日志操作」下拉**（打开日志目录 / 导出日志 / 清空界面日志）；导航栏「设置」菜单只剩 打开配置文件 / 配置诊断，改目录与打开引擎/模型目录都在准备页就近给出——同一件日志操作只有运行页一处入口。
+- 入口：**运行页日志工具条右端「日志操作」下拉**（打开日志目录 / 导出日志 / 清空界面日志）；导航栏「设置」菜单只剩 电费设置… / 打开配置文件 / 配置诊断，改目录与打开引擎/模型目录都在准备页就近给出——同一件日志操作只有运行页一处入口。
 - **日志查找已移除**：主窗不再显示查找框，也不注册 `Ctrl+F` / `F3`；日志筛选只保留左侧的等级过滤。
 - **导出**（`OnExportClick`）：`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` 用
   `TopLevel.StorageProvider.SaveFilePickerAsync` 选路径，写出 UTF-8 无 BOM 的日志文本；默认文件名带时间戳、

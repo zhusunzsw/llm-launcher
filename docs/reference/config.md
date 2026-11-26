@@ -272,7 +272,7 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 ## 6. 只读 vs 可写
 
 - `config.json` 全文件：**只读**，程序不改写。
-- `runtime-overrides.json`：唯一由 `EnvDialog` 与「目录设置」保存的运行覆盖文件（模型环境变量 + 三个目录），原子写并保留单份 `.bak`。
+- `runtime-overrides.json`：唯一由 `EnvDialog` 与「目录设置」保存的运行覆盖文件（模型环境变量 + 引擎 / 模型两个目录），原子写并保留单份 `.bak`。
 - `ui-state.json`：界面状态，读失败等于无记忆，写失败静默。
 
 > AI生成

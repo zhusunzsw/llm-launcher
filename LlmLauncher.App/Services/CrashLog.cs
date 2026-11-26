@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -53,6 +54,24 @@ internal static class CrashLog
             ObjectDisposedException or OperationCanceledException => true,
             _ => false
         };
+    }
+
+    /// <summary>IR-11：噪声分类表 —— 关闭阶段的连接中止/释放不算崩溃，真异常才算。</summary>
+    internal static void RunSelfTest()
+    {
+        Check(IsShutdownNoise(null), "crash log null noise");
+        Check(IsShutdownNoise(new SocketException((int)SocketError.OperationAborted)), "crash log socket aborted");
+        Check(IsShutdownNoise(new SocketException((int)SocketError.Shutdown)), "crash log socket shutdown");
+        Check(!IsShutdownNoise(new SocketException((int)SocketError.ConnectionRefused)), "crash log socket refused is real");
+        Check(IsShutdownNoise(new AggregateException(new ObjectDisposedException("x"))), "crash log aggregate noise");
+        Check(!IsShutdownNoise(new AggregateException(new InvalidOperationException("x"))), "crash log aggregate real");
+        Check(IsShutdownNoise(new OperationCanceledException()), "crash log canceled");
+        Check(!IsShutdownNoise(new InvalidOperationException("x")), "crash log real exception");
+    }
+
+    private static void Check(bool ok, string name)
+    {
+        if (!ok) throw new InvalidOperationException("selftest: " + name);
     }
 
     private static void Write(string source, Exception? ex)

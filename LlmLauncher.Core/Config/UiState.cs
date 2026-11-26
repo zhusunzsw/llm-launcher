@@ -90,4 +90,46 @@ public sealed class UiState
         try { File.WriteAllText(Path.Combine(appRoot, "ui-state.json"), JsonSerializer.Serialize(this, Options)); }
         catch { }
     }
+
+    /// <summary>IR-11：序列化往返 + 中文不转义 + 坏文件回落空状态。</summary>
+    public static void RunSelfTest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "llm-launcher-selftest-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var state = new UiState
+            {
+                Engine = "引擎甲",
+                Model = "模型/乙.gguf",
+                MonitorTopMost = true,
+                MotionLevel = "Reduced",
+                MainWindow = new Rect { X = 1, Y = 2, Width = 800, Height = 600 },
+            };
+            state.Electricity.PricePerKwh = 0.55;
+            state.Electricity.Currency = "CNY";
+            state.Recents.Add(new Recent { Engine = "e", Model = "m", Preset = "档一" });
+            state.Save(root);
+
+            var loaded = Load(root);
+            Check(loaded.Engine == state.Engine && loaded.Model == state.Model, "ui state round trip");
+            Check(loaded.MonitorTopMost, "ui state bool");
+            Check(loaded.MainWindow is { Width: 800, Height: 600 }, "ui state rect");
+            Check(loaded.Electricity.PricePerKwh == 0.55 && loaded.Electricity.Currency == "CNY", "ui state electricity");
+            Check(loaded.Recents.Count == 1 && loaded.Recents[0].Preset == "档一", "ui state recents");
+            Check(File.ReadAllText(Path.Combine(root, "ui-state.json")).Contains("引擎"), "ui state keeps unicode");
+
+            File.WriteAllText(Path.Combine(root, "ui-state.json"), "{ not json");
+            Check(Load(root).Engine == string.Empty, "ui state corrupt falls back empty");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    private static void Check(bool ok, string name)
+    {
+        if (!ok) throw new InvalidOperationException("selftest: " + name);
+    }
 }

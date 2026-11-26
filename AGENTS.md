@@ -41,6 +41,7 @@
 - [`docs/ui/main-form.md`](docs/ui/main-form.md) — 主窗布局与事件
 - [`docs/ui/aux-forms.md`](docs/ui/aux-forms.md) — 附属窗口（测速/监控/环境变量）
 - [`docs/decisions.md`](docs/decisions.md) — 错误处理、风险与对策、已定项
+- [`docs/plan/manual-check.md`](docs/plan/manual-check.md) — 交付手工清单（自动化门禁跑不到的 UI/托盘/进程树路径）
 - [`docs/plan/review-standard.md`](docs/plan/review-standard.md) — 评审标准（七维尺子 + 评审节奏）
 - [`docs/plan/review-modules.md`](docs/plan/review-modules.md) — 评审模块清单、判据与基线快照
 - [`docs/plan/review-2026-10-30.md`](docs/plan/review-2026-10-30.md) — 首轮全量评审评分卡（带日期快照，不随源码更新）

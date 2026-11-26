@@ -305,7 +305,7 @@
                     ClipToBounds="True">
                 <Grid RowDefinitions="Auto,Auto,*,Auto">
                     <Grid Grid.Row="0"
-                          ColumnDefinitions="*,Auto"
+                          ColumnDefinitions="*"
                           Margin="12,8">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="测速结果"
@@ -316,10 +316,6 @@
                                        Classes="hint"
                                        VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock Grid.Column="1"
-                                   Text="数值列悬停可看完整备注"
-                                   Classes="hint"
-                                   VerticalAlignment="Center" />
                     </Grid>
                     <!-- 头条数字：本轮最佳 decode 与最低首字 -->
                     <Border Grid.Row="1"
@@ -347,7 +343,6 @@
                             <StackPanel Grid.Column="2" Spacing="2">
                                 <TextBlock Text="本轮场景" Classes="metric-label" />
                                 <TextBlock Text="{Binding ResultCountText}" Classes="metric-value" />
-                                <TextBlock Text="失败/取消行在备注列标出" Classes="hint" />
                             </StackPanel>
                         </Grid>
                     </Border>
@@ -485,16 +480,12 @@
                 Background="{arc:ArcDesignTokenResource Background}"
                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                 BorderThickness="0,1,0,0">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+            <Grid ColumnDefinitions="*" ColumnSpacing="12">
                 <TextBlock Text="{Binding RunInfoText}"
                            Classes="hint"
                            VerticalAlignment="Center"
                            TextTrimming="CharacterEllipsis"
                            ToolTip.Tip="{Binding RunInfoText}" />
-                <TextBlock Grid.Column="1"
-                           Text="快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）"
-                           Classes="hint"
-                           VerticalAlignment="Center" />
             </Grid>
         </Border>
     </Grid>

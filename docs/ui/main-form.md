@@ -35,7 +35,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
-- 准备页为两列：左侧是引擎 / 参数档（`Grid ColumnDefinitions="*,Auto"`，引擎列吃余量、档位列固定下限）/ 模型 `RadioCards` / 下方一行「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件 / 配置文件三个入口。
+- 准备页为两列：左侧是引擎 / 参数档（`Grid ColumnDefinitions="*,Auto"`，引擎列吃余量、档位列固定下限）/ 模型 `RadioCards` / 下方一行「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与日志类操作在左侧导航栏「设置」菜单里）。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在右侧导航栏，不再有独立按钮）。
@@ -48,7 +48,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 - 右侧导航栏四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
 - **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
   四档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标）；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）；四个按钮显式设 `KeyboardNavigation.TabIndex` 0–3，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底**不放任何东西**：原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）；四个按钮显式设 `KeyboardNavigation.TabIndex` 0–3，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 4），菜单向上弹出，五项：打开配置文件 / 打开日志目录 / 导出日志 / 清空界面日志 / 配置诊断 —— 这些低频的文件与日志操作不再占命令头或摘要区的按钮位。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
   **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
@@ -87,7 +87,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ③ | `RecentChips`（`ItemsControl`） | Button chips | **最近**：模型卡下方一行 chips，每组 = 「引擎 + 模型 + 参数档」，一键切回；标题行**不再有「最近使用」下拉**（同一功能两个控件）。只在启动成功后记账（`RememberRecent`）；没有记录时整块隐藏（`HasRecents`），引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**。见 §9 |
 | ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
-| ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；导出 / 清空 / 打开日志目录 / 配置诊断都收进命令头「更多」菜单，清空仍只推进本窗游标 |
+| ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；导出 / 清空 / 打开日志目录 / 配置诊断都收进左侧导航栏「设置」菜单，清空仍只推进本窗游标 |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
 | ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
@@ -98,7 +98,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；页头另有「独立窗口」开 `MonitorWindow` |
 
-命令头按钮顺序（右起）：启动 / 停止 / 网页对话 / 更多。「启动服务」**常显**，不可用时禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
+命令头按钮顺序（右起）：启动 / 停止 / 网页对话 —— 原「更多」菜单已整体移入左侧导航栏「设置」。「启动服务」**常显**，不可用时禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
 测速与监控**只由右侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
 **启动与停止互斥**（网页对话：服务未运行或能力不足时灰字；测速页可随时进、页内开测才判会话；**监控不依赖服务**，始终可点）。
 
@@ -298,6 +298,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.1 导出 / 日志目录
 
+- 入口统一在**左侧导航栏「设置」菜单**（打开配置文件 / 打开日志目录 / 导出日志 / 清空界面日志 / 配置诊断），命令头与摘要区不再各留一份入口。
 - **日志查找已移除**：主窗不再显示查找框，也不注册 `Ctrl+F` / `F3`；日志筛选只保留左侧的等级过滤。
 - **导出**（`OnExportClick`）：`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` 用
   `TopLevel.StorageProvider.SaveFilePickerAsync` 选路径，写出 UTF-8 无 BOM 的日志文本；默认文件名带时间戳、

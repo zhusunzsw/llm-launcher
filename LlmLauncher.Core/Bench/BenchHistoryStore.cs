@@ -26,22 +26,35 @@ internal static class BenchHistoryStore
     {
         try
         {
-            var lines = File.ReadAllLines(path);
-            if (lines.Length == 0 || lines.All(string.IsNullOrWhiteSpace))
+            var first = ReadFirstLine(path);
+            if (first == HistoryHeader) return true;
+            if (string.IsNullOrWhiteSpace(first))
             {
-                File.WriteAllLines(path, new[] { HistoryHeader }, new UTF8Encoding(true));
-                return true;
+                var lines = File.ReadAllLines(path);
+                if (lines.Length == 0 || lines.All(string.IsNullOrWhiteSpace))
+                {
+                    File.WriteAllLines(path, new[] { HistoryHeader }, new UTF8Encoding(true));
+                    return true;
+                }
+                return false;
             }
-            if (lines[0] == HistoryHeader) return true;
-            if (lines[0] != Legacy17Header && lines[0] != Legacy19Header && lines[0] != Legacy20Header) return false;
-            lines[0] = HistoryHeader;
-            File.WriteAllLines(path, lines, new UTF8Encoding(true));
+            if (first != Legacy17Header && first != Legacy19Header && first != Legacy20Header) return false;
+            var all = File.ReadAllLines(path);
+            all[0] = HistoryHeader;
+            File.WriteAllLines(path, all, new UTF8Encoding(true));
             return true;
         }
         catch
         {
             return false;
         }
+    }
+
+    /// <summary>只读首行（自动识别 BOM；空文件返回 null）——表头判断不该整读历史文件。</summary>
+    private static string? ReadFirstLine(string path)
+    {
+        using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadLine();
     }
 
     internal static bool Append(

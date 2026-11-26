@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -122,7 +123,8 @@ public sealed class EngineMetrics : IDisposable
     /// <summary>llama.cpp Prometheus 文本：只填有对应指标的项（瞬时速率、KV 占用），其余留 null，不编 0。</summary>
     private static Snapshot PrometheusSnapshot(string text)
     {
-        var v = PrometheusProbe.Parse(text);
+        var v = new Dictionary<string, double>(StringComparer.Ordinal);
+        PrometheusProbe.ParseInto(text, v);
         double? M2(string name) => v.TryGetValue(name, out var x) ? x : null;
         long? L2(string name) => v.TryGetValue(name, out var x) ? (long)Math.Round(x) : null;
         return new Snapshot(

@@ -38,12 +38,37 @@ public static class PrometheusProbe
     public static Dictionary<string, double> Parse(string text)
     {
         var values = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var raw in text.Split('\n'))
+        ParseInto(text, values);
+        return values;
+    }
+
+    /// <summary>与 <see cref="Parse(string)"/> 同语义，但按 <see cref="ReadOnlySpan{T}"/> 单遍扫描写入调用方字典：
+    /// 不切整段、不建行字符串。重复 name 先到先得；调用方字典的 comparer 决定同名判定。</summary>
+    public static void ParseInto(string text, Dictionary<string, double> values)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(values);
+        var remaining = text.AsSpan();
+        while (!remaining.IsEmpty)
         {
+            var newline = remaining.IndexOf('\n');
+            ReadOnlySpan<char> raw;
+            if (newline < 0)
+            {
+                raw = remaining;
+                remaining = default;
+            }
+            else
+            {
+                raw = remaining[..newline];
+                remaining = remaining[(newline + 1)..];
+            }
+
             var line = raw.Trim();
-            if (line.Length == 0 || line[0] == '#') continue;
-            string name;
-            string rest;
+            if (line.IsEmpty || line[0] == '#') continue;
+
+            ReadOnlySpan<char> name;
+            ReadOnlySpan<char> rest;
             var brace = line.IndexOf('{');
             var close = line.LastIndexOf('}');
             if (brace >= 0 && close > brace)
@@ -58,13 +83,15 @@ public static class PrometheusProbe
                 name = line[..sp].Trim();
                 rest = line[(sp + 1)..].Trim();
             }
-            var valueToken = rest.Split(' ')[0];
-            if (name.Length == 0) continue;
+
+            var valueToken = rest;
+            var space = valueToken.IndexOf(' ');
+            if (space >= 0) valueToken = valueToken[..space];
+            if (name.IsEmpty) continue;
             if (!double.TryParse(valueToken, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) continue;
             if (double.IsNaN(v) || double.IsInfinity(v)) continue;
-            values.TryAdd(name, v);
+            values.TryAdd(name.ToString(), v);
         }
-        return values;
     }
 
     /// <summary>抓一帧；不可达/未开启返回 null 并写明原因（调用方只记日志，不当失败）。</summary>
@@ -155,6 +182,27 @@ public static class PrometheusProbe
         Check(d.Value.DraftTokens == 20 && d.Value.AcceptedTokens == 15, "prometheus spec decode diffs");
         Check(Diff(parsed, parsed) is null, "prometheus diff is null when counters stand still");
         Check(Parse("") .Count == 0, "prometheus parse tolerates empty body");
+
+        const string edgeText =
+            "# comment\r\n" +
+            "\r\n" +
+            "labeled_metric{slot=\"0\"} 7.5\r\n" +
+            "labeled_metric{slot=\"1\"} 8.5\r\n" +
+            "plain_metric 2\r\n" +
+            "plain_metric 999\r\n" +
+            "nan_metric NaN\r\n" +
+            "multi_token{a=\"b\"} 5 6\r\n";
+        var into = new Dictionary<string, double>(StringComparer.Ordinal);
+        ParseInto(edgeText, into);
+        Check(into.Count == 3, "prometheus parseinto skips comments, blanks and NaN");
+        Check(into["labeled_metric"] == 7.5, "prometheus parseinto strips labels and keeps first duplicate");
+        Check(into["plain_metric"] == 2, "prometheus parseinto keeps first duplicate with no labels");
+        Check(into["multi_token"] == 5, "prometheus parseinto takes first token after labels");
+        Check(!into.ContainsKey("nan_metric"), "prometheus parseinto rejects NaN");
+        var legacy = Parse(edgeText);
+        var agree = legacy.Count == into.Count;
+        foreach (var kv in into) agree &= legacy.TryGetValue(kv.Key, out var value) && value == kv.Value;
+        Check(agree, "prometheus parseinto matches parse");
     }
 
     private static void Check(bool condition, string name)

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text.RegularExpressions;
 using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
@@ -10,6 +11,20 @@ public sealed record EngineLogEntry(
     DateTimeOffset At,
     string Text,
     EngineLogLevel Level);
+
+/// <summary>引擎控制台行的解析（IR-03：KV 容量属于启动日志，不属于测速模块）。</summary>
+public static class EngineLogLines
+{
+    // 早期版本 ^ 锚定会被时间戳前缀打空，这里同样不锚定。
+    private static readonly Regex RxCapacity = new(@"capacity\s*\|\s*KV ([\d,]+) tokens", RegexOptions.Compiled);
+
+    /// <summary>NInfer 启动行 `capacity | KV 17,920 tokens, …` → 17920；其它行返回 null。</summary>
+    public static int? ParseKvCapacity(string line)
+    {
+        var m = RxCapacity.Match(line);
+        return m.Success && int.TryParse(m.Groups[1].Value.Replace(",", ""), out var kv) ? kv : null;
+    }
+}
 
 public sealed record EngineLiveSnapshot(
     double? TokSPerSec,
@@ -97,7 +112,7 @@ public sealed class EngineOutputHub
                 if (session == null || session.RunId != runId) return;
 
                 session.Live.Feed(line);
-                session.KvCapacity ??= BenchmarkService.ParseKvCapacity(new[] { line });
+                session.KvCapacity ??= EngineLogLines.ParseKvCapacity(line);
                 var seq = ++session.LastSeq;
                 entry = new EngineLogEntry(runId, seq, DateTimeOffset.Now, line,
                                            LogClassify.ClassifyLevel(line));

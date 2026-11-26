@@ -38,11 +38,11 @@ public sealed class BenchmarkService
     public Task<BenchProbeResult> ProbeReadyAsync(string host, int port, string? apiKey, CancellationToken cancel);
     public long CurrentSeq();                              // Hub 当前会话序号（做水位）
     public int CountSelectLines(long sinceSeq);            // kvmem_score: SELECT 行数（换页判据）
-    public static int? ParseKvCapacity(IEnumerable<string> lines);   // capacity | KV N tokens
 }
 ```
 
-> `ParseKvCapacity` 由 `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
+> KV 池容量由 `EngineLogLines.ParseKvCapacity` 解析（`LlmLauncher.Core/Launch/EngineOutputHub.cs`），
+> `EngineOutputHub` 在收行时调用一次并把结果保存在会话摘要里；
 > 测速页打开时直接读摘要，不受主窗过滤、清空或 2000 行裁切影响。
 
 **开跑前先探测就绪**：`BenchViewModel` 调 `ProbeReadyAsync` 轮询 `GET /v1/models`（最多 120s），

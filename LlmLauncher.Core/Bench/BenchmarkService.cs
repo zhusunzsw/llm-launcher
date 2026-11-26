@@ -485,18 +485,6 @@ public sealed class BenchmarkService
     /// 题面小于窗口时本来就没有，不是故障）。</summary>
     public int CountSelectLines(long sinceSeq) => LinesAfter(sinceSeq).Count(RxSelect.IsMatch);
 
-    /// <summary>从引擎行里解析 KV 池容量（NInfer 启动行 `capacity | KV 17,920 tokens, …`）；
-    /// 找不到（llama.cpp / 日志已滚掉）返回 null。</summary>
-    public static int? ParseKvCapacity(IEnumerable<string> lines)
-    {
-        foreach (var l in lines)
-        {
-            var m = RxCapacity.Match(l);
-            if (m.Success && int.TryParse(m.Groups[1].Value.Replace(",", ""), out var kv))
-                return kv;
-        }
-        return null;
-    }
 
     private List<string> LinesAfter(long seq)
     {
@@ -622,7 +610,6 @@ public sealed class BenchmarkService
     private static readonly Regex RxReqHead   = new(@"req#\d+ (?:done|started)", RegexOptions.Compiled);
     private static readonly Regex RxTailHint  = new(@"tok/s|accepted|cache", RegexOptions.Compiled);
     private static readonly Regex RxSelect    = new(@"kvmem_score:\s*SELECT", RegexOptions.Compiled);
-    private static readonly Regex RxCapacity  = new(@"capacity\s*\|\s*KV ([\d,]+) tokens", RegexOptions.Compiled);
     private static readonly Regex RxDoneReason  = new(@"done \| [^|]+ \| ([^|]+) \|", RegexOptions.Compiled);
     private static readonly Regex RxDonePrompt  = new(@"\| prompt ([\d,]+)", RegexOptions.Compiled);
     private static readonly Regex RxDoneOutput  = new(@"\| output ([\d,]+)", RegexOptions.Compiled);

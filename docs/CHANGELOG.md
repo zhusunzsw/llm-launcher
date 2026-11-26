@@ -8,6 +8,29 @@
 
 ---
 
+## 2026-11-26 — 监控页版式对齐主窗（风格统一 + 页头承接模型身份）
+
+- **为什么改**：监控页自建了一套视觉体系 —— VM 里硬编码一套 GitHub 深色调色板（`0x3fb950` 等），
+  面板本地把 `section-title` 压成 12px（全局 15）、`metric-value` 抬到 22px（全局 20），
+  一页出现四种卡片体例与四个字号档；布局上模型与上下文被塞进 12px 页脚，硬件却占满首屏。
+- **颜色单一入口**：新增 `LlmLauncher.App/Theme/Palette.cs`，`Program.cs` 用它注册 Arc token，
+  `MonitorViewModel` 也从它取色（`Green`/`Red`/`Warn`/`TextColor`/`DimColor`/`InfoColor`），页面里不再出现 RGB。
+- **样式上提**：`Border.status-pill`（含 `.running/.starting/.failed`）、`TextBlock.eyebrow`、`Border.metric-cell`、
+  `TextBlock.metric-label` 从 `MainView.axaml` 的本地样式移入 `Styles/Foundation.axaml`，两页共用一份。
+- **面板重排**（`MonitorPanel.axaml`）：删掉本地字号覆盖与「服务运行中」状态带；根节点改成
+  `Grid Auto,*` —— 第 0 行是只属于独立壳的「置顶 / 清峰值 / 复位」，第 1 行是唯一 `ScrollViewer`，
+  内容为「主读数四格（`1.5*,*,*,*`，分隔由 `metric-cell` 自带）/ 硬件 `TilePanel` / 紧凑带 7 格 / 页脚」。
+  上下文不再占格，PCIe 从页脚移进紧凑带；紧凑带取值允许折两行；AutomationId 只留在数值上。
+- **页头接手模型身份**（`MainView.axaml`）：eyebrow「性能监控」+ 模型名大标题 + 摘要行
+  （引擎 · 格式 · 档位 · 上下文 used / max）+ 会话状态药丸 + 独立窗口按钮。`max_context` 缺失但有
+  `/metrics` 的 `kv_cache_tokens` 时摘要退化成 `KV x.xK tok`（此前上下文格恒 `—`）。
+- **没有会话也有身份**：`MonitorViewModel` 新增可选 `previewPlan`，`MainViewModel.EnsureMonitorVm` 传
+  `BuildCurrentPlan()`，页头显示准备页当前选中的引擎与模型，而不是只剩「性能监控」四个字。
+- **列数阶梯补 3 列**：`MonitorPanel.axaml.cs:ApplyLayout` 改为按 `MinCellSize × 列数 + Spacing` 推导阈值，
+  默认窗（内容宽 916）不再贴着 4 列阈值抖动。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；`--selftest` 通过；UIA + 窗口抓图确认
+  主窗监控页无工具按钮、独立壳有；两页标题/字号/分隔体例一致。
+
 ## 2026-11-26 — 监控工具按钮只在独立壳显示（adea01b）
 
 - **改动**：`MonitorPanel.axaml` 把「置顶 / 清峰值 / 复位」包进 `x:Name="WindowActions"` 且默认 `IsVisible="False"`；新增 `MonitorPanel.ShowWindowActionsProperty`（`StyledProperty<bool>`），`OnPropertyChanged` 里同步这组按钮的可见性；`MonitorWindow.axaml` 的 `<views:MonitorPanel ShowWindowActions="True" />` 打开。

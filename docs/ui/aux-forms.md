@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：adea01b（工具按钮只在独立壳显示后复校）
+> 校对：ed9b711（监控页版式对齐后复校）
 
 ## 0. 一句话
 
@@ -95,12 +95,13 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 UR-04 已实施为 Arc 操作台：
 
 - 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；面板头部的「置顶 / 清峰值 / 复位」只对独立壳有意义，由 `MonitorPanel.ShowWindowActions` 控制——`MonitorWindow.axaml` 置 `True`，主窗内嵌保持默认 `False`（`IsVisible=False`）。独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
-- 首行优先显示模型状态、decode、prefill、draft 四个主读数；硬件占用随后进入自适应 `TilePanel`。
+- 面板内容四条带：主读数（模型状态 / decode / prefill / draft，四格一张卡、`metric-cell` 自带分隔）/ 硬件占用（自适应 `TilePanel`）/ 紧凑带（温度、功耗、磁盘、PCIe、存活时间）/ 页脚状态。
+- 模型身份与上下文摘要**不在面板里**，由主窗监控页页头显示（`MonitorVm.ModelTitle` / `SessionSummaryText`）；独立壳只用 `TitleBar` 显示「性能监控 — 引擎」。
 - 温度、功耗、磁盘、PCIe 和存活时间保留紧凑次级区；传感器读不到仍显示 `—`，不写 0。
 - 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
 - 窄窗自然减少列数并允许纵向滚动；16 个稳定 `tile-00`..`tile-15` AutomationId 保留。
 
-**构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`
+**构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify, LaunchPlan? previewPlan = null)`（`previewPlan` 是没有运行会话时的预览身份，`MainViewModel.EnsureMonitorVm` 传入 `BuildCurrentPlan()`）
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
 新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；**全进程只有一个 VM 与一个 `SystemSampler`**（主窗持有，页面与独立壳共用），不因换运行关闭重建；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
@@ -110,7 +111,7 @@ UR-04 已实施为 Arc 操作台：
 位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
-布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
+布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取，阈值由 `MinCellSize × 列数 + Spacing` 推导）；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
 **瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。
 没有 `SizeChanged` / `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
 

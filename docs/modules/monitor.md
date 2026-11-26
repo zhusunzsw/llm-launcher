@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：adea01b（工具按钮只在独立壳显示后复校）
+> 校对：ed9b711（监控页版式对齐后复校）
 
 ## 0. 一句话
 
@@ -204,26 +204,27 @@ public readonly record struct Snapshot(
 
 ## 4. `MonitorPanel` 显示
 
-`Grid` **4 列 × 5 行**（Avalonia 迁移后几何，容纳 16 个数据瓷砖 + 磁盘/PCIe 两个跨 2 列宽格），
-主窗内的页不存几何；只有独立壳 `MonitorWindow` 的尺寸由 `WindowGeometry` 持久化到 `ui-state.json` 的「监控窗」键；位置取物理像素，
-`Width` / `Height` 取 DIP，屏幕信息用 `Avalonia.Platform.Screen`。16 个瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
+面板是**主窗监控页与独立壳共用的 `UserControl`**：最外一层 `Grid RowDefinitions="Auto,*"` —— 第 0 行是
+「置顶 / 清峰值 / 复位」三个工具按钮（`x:Name="WindowActions"`，只有独立壳用 `ShowWindowActions="True"` 打开，
+主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下四条带。几何只属于独立壳
+（`WindowGeometry` 写 `ui-state.json` 的「监控窗」键），主窗页不存几何；瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
 
-| 行 | 左列 | 中列 | 右列 |
-|---|---|---|---|
-| 0 | 模型状态（跨三列：状态 + 进度条 + 阶段文字） | | |
-| 1 | CPU 占用 | CPU 温度 | CPU 功耗 |
-| 2 | GPU 利用率 | GPU 温度 | GPU 功耗 |
-| 3 | 显存 | 内存 | 磁盘 |
-| 4 | 实时生成速度 | prefill 速度 | PCIe |
-| 5 | draft 命中 | 上下文填充 | 模型存活时间 |
-| 6 | 状态行（跨三列） | | |
-| 7 | 副标题（跨三列） | | |
+| 带 | 内容 |
+|---|---|
+| 主读数 | `Grid ColumnDefinitions="1.5*,*,*,*"` 四格包在一张 `Border`（Surface + 圆角 8）里，格间分隔由 `Border.metric-cell` 自带的右侧 1px 提供：模型状态（状态文字与进度条分两行）/ 解码速度 / Prefill 速度 / Draft 命中 |
+| 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 4 张卡（CPU 占用 / GPU 利用率 / 内存 / 显存），列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取（阈值按 `MinCellSize × 列数 + Spacing` 推导） |
+| 紧凑带 | 7 格单行：CPU 温度 / CPU 功耗 / GPU 温度 / GPU 功耗 / 磁盘 I/O / PCIe / 模型存活时间；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
+| 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 
-**按器件分行**（CPU 一行、GPU 一行、显存/内存/磁盘一行），同一行的量放一起才比得出来；
-`Add(root, 标题, 下标, 列, 行)` 是唯一决定位置的地方，瓷砖下标只用于取值、与位置无关 ——
-换顺序只动 .axaml 里的 `Grid` 行列分配，VM 一行都不用改（瓷砖下标只用于取值、与位置无关）。
+**字号与颜色不再本地覆盖**：`.section-title` / `.metric-value` / `.meta` / `.metric-label` /
+`Border.metric-cell` / `Border.status-pill` / `TextBlock.eyebrow` 都定义在 `Styles/Foundation.axaml`，面板只引用；
+VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Program.cs` 注册 Arc token 用的同一张表），
+否则监控页迟早长出一套自己的调色板（这一轮就是这么长出来的）。
 
-瓷砖下标是常量 `T_STATE=0, T_CPU=1 … T_UP=15`（`Add()` 与 `SetValue/SetBar/SetNote` 共用，
+**页头不属于面板**：主窗监控页的页头（eyebrow「性能监控」+ 模型名大标题 + 摘要行 + 会话状态药丸 + 独立窗口按钮）
+由 `Views/MainView.axaml` 的画布承担；摘要行 = `引擎 · 格式 · 档位 · 上下文 used / max`（`MonitorViewModel.UpdateSessionSummary`），
+`max_context` 缺失但有 `/metrics` 的 `kv_cache_tokens` 时退化成 `KV x.xK tok`。独立壳仍用 `TitleBar` 显示
+`性能监控 — 引擎` 与 `SessionContextText`。
 **不许裸数字**）。
 
 **新增瓷砖的数据来源**（其余 9 块仍是 `SystemSampler` / `LiveGenParser`）：
@@ -234,7 +235,7 @@ public readonly record struct Snapshot(
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；无专家缓存字段回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
-| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比 |
+| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比。**不再占瓷砖位**（页头摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
 | PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 无自报时只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
@@ -338,7 +339,8 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ## 5. 主窗接线
 
-主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、`OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、页头「独立窗口」按钮 `OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+页头的模型身份来自 `MonitorViewModel.ModelTitle` / `SessionSummaryText`；没有运行会话时用准备页当前选择（`BuildCurrentPlan()`）当预览计划传入 VM，避免页头只剩「性能监控」四个字；
 VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
 最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
@@ -386,6 +388,9 @@ Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓�
 | 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
 | PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
+| 页头摘要行写「选中引擎与模型后这里显示会话信息」 | 准备页还没选引擎/模型，`BuildCurrentPlan()` 返回 null；选好后重新进监控页即可 |
+| 字号比别的页小一档或大一档 | 面板里是否又加了本地 `TextBlock.metric-value` / `.section-title` 覆盖；这两条只在 `Styles/Foundation.axaml` 定义 |
+| 主窗监控页出现置顶/清峰值/复位 | `MonitorPanel.ShowWindowActions` 是否被误开；内嵌时必须留在默认 `False` |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
 | 首 token 延迟恒不显示 | llama.cpp 只在**请求结束行**打 `prompt eval time`；Strata 的 `request` 末行要 `STRATA_REQUEST_LINES=1` 才打（否则整族都拿不到）；NInfer 要同一行里既有 `prefill X tok/s` 又有 `(N tok)` |
 | 峰值小字行一直空 | 该格本窗口还没读到过值（`_peak` 只在拿到读数时增长），或温度/功耗本身就没读通 |

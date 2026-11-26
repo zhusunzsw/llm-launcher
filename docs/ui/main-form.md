@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：2b7c42e（导航栏通高到窗口顶部后复校）
+> 校对：ed9b711（监控页版式对齐后复校）
 
 ## 0. 一句话
 
@@ -229,7 +229,8 @@ VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
 实时解析单元始终读 Hub 的会话快照。页头「独立窗口」开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。
-详见 [`../modules/monitor.md`](../modules/monitor.md)。
+页头三段：eyebrow「性能监控」+ 模型名大标题（`MonitorVm.ModelTitle`）+ 摘要行（`MonitorVm.SessionSummaryText`：引擎 · 格式 · 档位 · 上下文 used / max），
+右侧是会话状态药丸（`SessionStatusText` / `SessionStatusBrush`）与「独立窗口」按钮；没有运行会话时用准备页当前选择当预览计划。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 网页对话（`OnWebClick`）

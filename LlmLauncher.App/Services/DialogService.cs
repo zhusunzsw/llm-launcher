@@ -31,6 +31,8 @@ public interface IDialogService
         IEnumerable<KeyValuePair<string, string>> current);
     void RegisterDirectoryDialog(DirectoryDialog dialog);
     Task<DirectoryEditResult?> EditDirectoriesAsync(DirectoryEditRequest request);
+    void RegisterElectricityDialog(ElectricityDialog dialog);
+    Task<ElectricityEditResult?> EditElectricityAsync(ElectricityEditRequest request);
 }
 
 /// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync 收在一处，
@@ -41,12 +43,15 @@ public sealed class DialogService : IDialogService
     private Visual? _owner;
     private EnvDialog? _envDialog;
     private DirectoryDialog? _directoryDialog;
+    private ElectricityDialog? _electricityDialog;
 
     public void Attach(Visual owner) => _owner = owner;
 
     public void RegisterEnvironmentDialog(EnvDialog dialog) => _envDialog = dialog;
 
     public void RegisterDirectoryDialog(DirectoryDialog dialog) => _directoryDialog = dialog;
+
+    public void RegisterElectricityDialog(ElectricityDialog dialog) => _electricityDialog = dialog;
 
     public async Task<bool> ConfirmAsync(string title, string description, string confirmText, string cancelText,
         bool isDanger = false)
@@ -120,6 +125,12 @@ public sealed class DialogService : IDialogService
     {
         if (_directoryDialog is null || _owner is null) return Task.FromResult<DirectoryEditResult?>(null);
         return OnUiAsync(async () => await _directoryDialog.EditAsync(_owner, request).ConfigureAwait(true));
+    }
+
+    public Task<ElectricityEditResult?> EditElectricityAsync(ElectricityEditRequest request)
+    {
+        if (_electricityDialog is null || _owner is null) return Task.FromResult<ElectricityEditResult?>(null);
+        return OnUiAsync(async () => await _electricityDialog.EditAsync(_owner, request).ConfigureAwait(true));
     }
 
     private static Control BuildConfirmationBody(string title, string description)

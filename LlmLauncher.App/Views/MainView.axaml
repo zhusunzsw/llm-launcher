@@ -886,6 +886,13 @@
                                        Classes="secondary"
                                        HorizontalAlignment="Left"
                                        TextTrimming="CharacterEllipsis" />
+                            <!-- 电费：启动以来的电量与金额；只算显卡/CPU 的实际功耗读数，断档见悬停。 -->
+                            <TextBlock Text="{Binding MonitorVm.EnergyText}"
+                                       Classes="meta"
+                                       IsVisible="{Binding MonitorVm.HasEnergy}"
+                                       ToolTip.Tip="{Binding MonitorVm.EnergyNote}"
+                                       HorizontalAlignment="Left"
+                                       AutomationProperties.LiveSetting="Polite" />
                         </StackPanel>
                         <StackPanel Grid.Column="1"
                                     Orientation="Horizontal"
@@ -1006,6 +1013,8 @@
                             </StackPanel>
                         </arc:Button>
                     </arc:DropdownMenu.Trigger>
+                    <arc:MenuEntry Header="电费设置…"
+                                   Command="{Binding EditElectricityCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
                     <arc:MenuEntry Header="配置诊断"
@@ -1063,5 +1072,12 @@
                                  Grid.Column="0"
                                  Grid.ColumnSpan="2"
                                  Grid.RowSpan="3" />
+
+        <!-- 电费设置弹层：常驻视觉树，IsOpen=false 时不显示。 -->
+        <dialogs:ElectricityDialog x:Name="ElectricityDialogHost"
+                                   Grid.Row="0"
+                                   Grid.Column="0"
+                                   Grid.ColumnSpan="2"
+                                   Grid.RowSpan="3" />
     </Grid>
 </UserControl>

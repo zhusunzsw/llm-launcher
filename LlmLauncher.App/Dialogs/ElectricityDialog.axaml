@@ -1,0 +1,36 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="LlmLauncher.Dialogs.ElectricityDialog">
+    <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
+    <arc:Dialog x:Name="Dlg" Size="Medium"
+                Closing="OnDialogClosing" Closed="OnDialogClosed">
+        <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
+            <arc:Alert x:Name="ValidationAlert" Grid.Row="0"
+                       Tone="Danger" Title="无法保存"
+                       IsOpen="False" />
+            <Grid Grid.Row="1" ColumnDefinitions="72,*" ColumnSpacing="8">
+                <TextBlock Text="每度电" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="PriceBox" Grid.Column="1"
+                           AutomationProperties.Name="每度电"
+                           Placeholder="0.6"
+                           FontSize="12"
+                           TextChanged="OnTextChanged" />
+            </Grid>
+            <Grid Grid.Row="2" ColumnDefinitions="72,*" ColumnSpacing="8">
+                <TextBlock Text="币种" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="CurrencyBox" Grid.Column="1"
+                           AutomationProperties.Name="币种"
+                           Placeholder="留空跟随系统（如 CNY）"
+                           FontSize="12"
+                           TextChanged="OnTextChanged" />
+            </Grid>
+        </Grid>
+        <arc:Dialog.Actions>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
+                <arc:Button Content="保存" Variant="Primary" arc:Dialog.Result="save" />
+            </StackPanel>
+        </arc:Dialog.Actions>
+    </arc:Dialog>
+</UserControl>

@@ -241,6 +241,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
         OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
+        EditElectricityCommand = new RelayCommand(_ => _ = EditElectricityAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
@@ -635,6 +636,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand OpenModelDirCommand { get; }
     public ICommand OpenEngineDirCommand { get; }
     public ICommand EditDirectoriesCommand { get; }
+
+    /// <summary>rail「设置」→「电费设置…」：每千瓦时单价与币种，存 ui-state.json。</summary>
+    public ICommand EditElectricityCommand { get; }
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
@@ -1591,6 +1595,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 // 测速页正开着时立刻换成新会话（或会话结束后换回预览）的 VM，别让页面空白。
                 if (_mainViewMode == "bench") EnsureBenchVm();
             }
+            // 电费按「启动以来」积分：会话一开就让监控 VM 起表，用户没打开监控页也要有读数。
+            if (run.State is RunState.Starting or RunState.Running) EnsureMonitorVm();
             UpdateRunState();
         });
 
@@ -1823,6 +1829,22 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
         SetStatus(result.ResetOverrides ? "已恢复 config.json 的目录，正在重新扫描" : "目录已更新，正在重新扫描");
         RefreshAll();
+    }
+
+    /// <summary>电费设置：单价与币种是用户偏好（ui-state.json），存盘后监控页下一帧就按新价算。</summary>
+    private async Task EditElectricityAsync()
+    {
+        var current = _ui.Electricity ??= new UiState.ElectricityRate();
+        var result = await _dialogs.EditElectricityAsync(
+            new ElectricityEditRequest(current.PricePerKwh, current.Currency));
+        if (result is null) return;
+
+        current.PricePerKwh = result.PricePerKwh;
+        current.Currency = result.Currency;
+        _ui.Save(_cfg.AppRoot);
+        SetStatus(result.PricePerKwh > 0
+            ? "电费单价已设为每度 " + result.PricePerKwh.ToString("0.####")
+            : "电费已关闭（单价为 0）");
     }
 
     /// <summary>没改的项保持原覆盖状态；改了才写成覆盖（清覆盖只走「恢复配置值」）。</summary>

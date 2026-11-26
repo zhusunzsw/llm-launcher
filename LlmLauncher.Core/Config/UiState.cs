@@ -31,9 +31,22 @@ public sealed class UiState
     /// Arc 不读系统偏好，必须自己持久化。字符串而非枚举：解析失败不阻断启动。</summary>
     [JsonPropertyName("动效级别")] public string MotionLevel { get; set; } = "Full";
 
+    /// <summary>电费口径：每千瓦时单价（0 = 不算钱、界面不显示金额）与币种（3 字母，空 = 跟随系统区域）。
+    /// 不是机器配置（config.json 只读），跟「动效级别」一样是用户偏好，丢了无害。</summary>
+    [JsonPropertyName("电费")] public ElectricityRate Electricity { get; set; } = new();
+
     /// <summary>最近用过的「引擎 + 模型 + 参数档」组合，最近一次在最前，最多 5 条。
     /// 只是快捷入口：某条用不了（引擎从 config 拿掉、模型文件删了）就在菜单里置灰，不清理不报错。</summary>
     [JsonPropertyName("最近使用")] public List<Recent> Recents { get; set; } = new();
+
+    public sealed class ElectricityRate
+    {
+        /// <summary>元/度（或其币种下的等价值）。0 或负数一律当「不算」，不显示费用。</summary>
+        [JsonPropertyName("单价")] public double PricePerKwh { get; set; }
+
+        /// <summary>ISO 4217 三字母代码；空 = 用当前区域设置里的货币符号。</summary>
+        [JsonPropertyName("币种")] public string Currency { get; set; } = string.Empty;
+    }
 
     public sealed class Recent
     {

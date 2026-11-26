@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Avalonia.Media;
@@ -87,12 +88,16 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _timer;
     private readonly History[] _hist;
     private readonly double?[] _peak = new double?[TileCount];
+    /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
+    private readonly EnergyMeter _meter = new();
 
     private EngineMetrics? _engine;
     private EngineTarget? _engineTarget;
     private ActiveRun? _activeRun;
     /// <summary>Hub 里开窗前已有的历史读数不算「本窗实时」；只有开窗后收到新行才置真。</summary>
     private volatile bool _liveSinceOpen;
+    /// <summary>当前会话是否在跑（决定「看不见页面也继续采样」，电费要按启动以来积分）。</summary>
+    private bool _sessionLive;
     private bool _closing;
     private bool _disposed;
 
@@ -141,6 +146,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _hist = History.Make(TileCount);
 
         _activeRun = _launch.CurrentRun;
+        _sessionLive = _activeRun?.State is RunState.Starting or RunState.Running or RunState.Stopping;
         WindowTitle = _activeRun?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
         SessionContextText = _activeRun?.Plan is { } initialPlan
             ? $"{initialPlan.ModelDisplay} · {initialPlan.EngineDisplay}"
@@ -156,7 +162,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _launch.Output.LineAdded += OnOutputLine;
         _launch.RunChanged += OnRunChanged;
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnTick);
-        Refresh();                       // 首帧先画上（否则头一秒是空白）；计时器等视图 Attach 再起
+        Refresh();                       // 首帧先画上（否则头一秒是空白）
+        UpdateSampling();                // 会话已在跑就直接起表（电费从会话开始积）
     }
 
     /// <summary>16 块瓦片，索引与旧 MonitorForm 的 T_* 常量一一对应。</summary>
@@ -186,6 +193,18 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     private bool _isTopMost;
     public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
+
+    private string _energyText = string.Empty;
+    /// <summary>页头一行：启动以来的电量与电费（只有采样到读数才出现）。</summary>
+    public string EnergyText { get => _energyText; set => SetProperty(ref _energyText, value); }
+
+    private string _energyNote = string.Empty;
+    /// <summary>电量的构成与覆盖时长（悬停显示）：显卡 / CPU 各多少、覆盖多久、断档几段。</summary>
+    public string EnergyNote { get => _energyNote; set => SetProperty(ref _energyNote, value); }
+
+    private bool _hasEnergy;
+    /// <summary>没有读数（传感器没通、引擎没自报）就整行不显示，不写 0。</summary>
+    public bool HasEnergy { get => _hasEnergy; set => SetProperty(ref _hasEnergy, value); }
 
     private string _statusText = string.Empty;
     public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
@@ -229,6 +248,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var switched = _activeRun?.RunId != run?.RunId;
         if (switched) _liveSinceOpen = false;
         _activeRun = run;
+        if (switched) _meter.Reset();   // 「启动以来」按会话算：换会话从 0 起
+        _sessionLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        UpdateSampling();
         if (switched)
         {
             DisposeMetricsAsync(_engine);
@@ -266,13 +288,23 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     {
         if (++_viewCount != 1 || _disposed) return;
         Refresh();
-        _timer.Start();
+        UpdateSampling();
     }
 
     internal void DetachView()
     {
         if (_viewCount == 0) return;
-        if (--_viewCount == 0) _timer.Stop();
+        --_viewCount;
+        UpdateSampling();
+    }
+
+    /// <summary>会话在跑就继续采样（电费按「启动以来」积分，看不见页面也不能停表）；没人看且没会话才停。</summary>
+    private void UpdateSampling()
+    {
+        if (_disposed) return;
+        var wanted = _viewCount > 0 || _sessionLive;
+        if (wanted && !_timer.IsEnabled) _timer.Start();
+        else if (!wanted && _timer.IsEnabled) _timer.Stop();
     }
 
     /// <summary>视图在 Closed 里调用；写入的是 App 注入的那一份 UiState，键与主窗互不覆盖。</summary>
@@ -302,6 +334,58 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         Array.Clear(_peak, 0, _peak.Length);
         Refresh();
         _notifications.Show("性能监控", "本轮峰值已清零");
+    }
+
+    // ---------- 电费（会话级积分，见 Core/EnergyMeter）----------
+
+    /// <summary>
+    /// 电费口径与 Strata 一致：只算显卡与 CPU 的**实际功耗读数**，不推算整机与电源损耗。
+    /// 某一路这一秒没读数就不计那一路 —— 所以金额是下限估计，覆盖时长与断档都写在悬停里。
+    /// </summary>
+    private void UpdateEnergy(double? gpuW, double? cpuW, bool live, DateTime now)
+    {
+        if (live) _meter.Sample(gpuW, cpuW, now);
+        if (!_meter.HasReading)
+        {
+            HasEnergy = false;
+            EnergyText = string.Empty;
+            EnergyNote = string.Empty;
+            return;
+        }
+
+        var rate = _ui.Electricity;
+        var price = rate?.PricePerKwh ?? 0;
+        var total = _meter.TotalWh;
+        var energy = WhText(total);
+        EnergyText = price > 0
+            ? $"启动以来 {energy} · {Money(total / 1000 * price, rate?.Currency)}"
+            : $"启动以来 {energy}";
+        var note = $"显卡 {WhText(_meter.GpuWh)} · CPU {WhText(_meter.CpuWh)} · 覆盖 {Fmt(TimeSpan.FromSeconds(_meter.CoveredSeconds))}";
+        if (_meter.Gaps > 0) note += $" · 有 {_meter.Gaps} 段没读数";
+        EnergyNote = note;
+        HasEnergy = true;
+    }
+
+    private static string WhText(double wh) => wh >= 1000 ? $"{wh / 1000:F2} kWh" : $"{wh:F1} Wh";
+
+    /// <summary>金额按量级给小数位：一元以上 2 位、一分以上 3 位，再小给 4 位（一次会话常常只有几厘）。</summary>
+    private static string Money(double amount, string? currency)
+    {
+        var code = (currency ?? string.Empty).Trim().ToUpperInvariant();
+        var prefix = code.Length == 0
+            ? CultureInfo.CurrentCulture.NumberFormat.CurrencySymbol
+            : code switch
+            {
+                "CNY" or "JPY" => "¥",
+                "USD" => "$",
+                "EUR" => "€",
+                "GBP" => "£",
+                "HKD" => "HK$",
+                "TWD" => "NT$",
+                _ => code + " ",
+            };
+        var decimals = amount >= 1 ? 2 : amount >= 0.01 ? 3 : 4;
+        return prefix + amount.ToString("F" + decimals, CultureInfo.InvariantCulture);
     }
 
     // ---------- 三路数据 → 16 瓦片 ----------
@@ -484,6 +568,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
             Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
             s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
+
+        // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
+        UpdateEnergy(gpuPower, s.CpuPowerW, isLive, now);
 
         // ── 9 磁盘 I/O（宽格，读写平级）──
         double? dr = s.DiskReadMbs ?? e.DiskReadMbs, dw = s.DiskWriteMbs ?? e.DiskWriteMbs;

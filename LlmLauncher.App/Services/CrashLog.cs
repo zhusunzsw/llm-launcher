@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,13 +28,30 @@ internal static class CrashLog
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Write("AppDomain", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) =>
         {
-            Write("TaskScheduler", e.Exception);
+            // 退出时被掐断的连接会留下未观察的 SocketException（995 操作中止）——
+            // 它不杀进程（.NET 默认只是忽略），记下来只会让每次正常退出都多一份「崩溃日志」。
+            if (!IsShutdownNoise(e.Exception)) Write("TaskScheduler", e.Exception);
             e.SetObserved();
         };
         Dispatcher.UIThread.UnhandledException += (_, e) =>
         {
             Write("Dispatcher", e.Exception);
             // 不设 Handled：界面状态已经不可信，交给进程退出，但日志先落地。
+        };
+    }
+
+    /// <summary>连接在退出时被中止 / 对象已释放：都是关闭阶段的正常副作用，不算崩溃。</summary>
+    private static bool IsShutdownNoise(Exception? ex)
+    {
+        return ex switch
+        {
+            null => true,
+            AggregateException aggregate => aggregate.InnerExceptions.Count > 0 &&
+                                           aggregate.InnerExceptions.All(IsShutdownNoise),
+            System.Net.Sockets.SocketException socket => socket.SocketErrorCode is
+                System.Net.Sockets.SocketError.OperationAborted or System.Net.Sockets.SocketError.Shutdown,
+            ObjectDisposedException or OperationCanceledException => true,
+            _ => false
         };
     }
 

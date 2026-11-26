@@ -1031,9 +1031,12 @@
                 </Grid>
             </Grid>
 
-            <!-- 测速页：面板自带档位条 / 选项带 / 结果 300 / 通栏曲线 / 日志折叠 -->
-            <views:BenchPanel IsVisible="{Binding IsBenchView}"
-                              DataContext="{Binding BenchVm}" />
+            <!-- 测速页：面板自带档位条 / 选项带 / 结果 300 / 通栏曲线 / 日志折叠。
+                 IsVisible 必须绑在外层（主窗 VM）：在同一个控件上同时设 DataContext 与 IsVisible 时，
+                 IsVisible 会按新 DataContext（BenchVm）解析而永远为 true，两个页面就会叠在一起。 -->
+            <Grid IsVisible="{Binding IsBenchView}">
+                <views:BenchPanel DataContext="{Binding BenchVm}" />
+            </Grid>
 
             <!-- 监控页：采样由可见性驱动；独立壳是可选入口 -->
             <Grid IsVisible="{Binding IsMonitorView}"

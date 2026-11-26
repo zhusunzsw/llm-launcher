@@ -46,36 +46,7 @@ static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    /// <summary>
-    /// Arc 操作台的唯一色值入口。XAML 只引用语义 token，不复制这些值。
-    /// </summary>
-    private static readonly (string Name, string Hex)[] Palette =
-    {
-        (nameof(ArcDesignTokenKind.Background),     "#0b0e12"),
-        (nameof(ArcDesignTokenKind.Surface),        "#151a20"),
-        (nameof(ArcDesignTokenKind.SurfaceRaised),  "#1a2028"),
-        (nameof(ArcDesignTokenKind.SurfaceMuted),   "#11161c"),
-        (nameof(ArcDesignTokenKind.BorderSubtle),   "#202730"),
-        (nameof(ArcDesignTokenKind.Border),         "#29313b"),
-        (nameof(ArcDesignTokenKind.BorderStrong),   "#3a4654"),
-        (nameof(ArcDesignTokenKind.Foreground),     "#e7ebf0"),
-        (nameof(ArcDesignTokenKind.TextSecondary),  "#a3adba"),
-        (nameof(ArcDesignTokenKind.TextMuted),      "#768191"),
-        (nameof(ArcDesignTokenKind.Accent),         "#4ed18a"),
-        (nameof(ArcDesignTokenKind.AccentStrong),   "#72e6a4"),
-        (nameof(ArcDesignTokenKind.AccentSubtle),   "#193427"),
-        (nameof(ArcDesignTokenKind.AccentForeground), "#07120c"),
-        (nameof(ArcDesignTokenKind.Success),        "#4ed18a"),
-        (nameof(ArcDesignTokenKind.SuccessSubtle),  "#183125"),
-        (nameof(ArcDesignTokenKind.Warning),        "#e8b04a"),
-        (nameof(ArcDesignTokenKind.WarningSubtle),  "#322a1b"),
-        (nameof(ArcDesignTokenKind.Danger),         "#ef7c74"),
-        (nameof(ArcDesignTokenKind.DangerSubtle),   "#352423"),
-        (nameof(ArcDesignTokenKind.Series1),        "#4ed18a"),
-        (nameof(ArcDesignTokenKind.Series2),        "#74a9ff"),
-        (nameof(ArcDesignTokenKind.ControlTrack),   "#232a35"),
-    };
-
+    /// <summary>Arc token 注册：色值只在 Theme/Palette.cs 里写一份，XAML 与 VM 都从语义 token 取。</summary>
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
                      .UseWin32()
@@ -87,7 +58,7 @@ static class Program
                                    .WithTheme(t =>
                                    {
                                        t.Appearance(ArcAppearance.Dark).Accent(ArcAccentPreset.Green);
-                                       foreach (var (name, hex) in Palette) t.Token(name, hex);
+                                       foreach (var (name, hex) in LlmLauncher.Theme.Palette.Tokens) t.Token(name, hex);
                                    }));
 
     /// <summary>

@@ -6,30 +6,6 @@
              xmlns:views="using:LlmLauncher.Views"
              x:Class="LlmLauncher.Views.MainView">
     <UserControl.Styles>
-        <Style Selector="Border.status-pill">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="Padding" Value="10,5" />
-        </Style>
-        <Style Selector="Border.status-pill.running">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
-        </Style>
-        <Style Selector="Border.status-pill.starting">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource WarningSubtle}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Warning}" />
-        </Style>
-        <Style Selector="Border.status-pill.failed">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource DangerSubtle}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
-        </Style>
-        <Style Selector="TextBlock.eyebrow">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-        </Style>
         <Style Selector="TextBlock.field-label">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -82,15 +58,6 @@
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
             <Setter Property="Padding" Value="9" />
-        </Style>
-        <Style Selector="Border.metric-cell">
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
-            <Setter Property="BorderThickness" Value="0,0,1,0" />
-            <Setter Property="Padding" Value="14,9" />
-        </Style>
-        <Style Selector="TextBlock.metric-label">
-            <Setter Property="FontSize" Value="10" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
         </Style>
         <Style Selector="TextBlock.metric-reading">
             <Setter Property="FontSize" Value="20" />
@@ -1004,26 +971,46 @@
             <Grid IsVisible="{Binding IsMonitorView}"
                   RowDefinitions="Auto,*">
                 <Border Grid.Row="0"
-                        Padding="20,12"
+                        Padding="20,14"
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="0,0,0,1">
+                    <!-- 页头承接面板原来的状态带：模型身份 + 上下文摘要 + 会话状态 + 独立窗口入口 -->
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
                         <StackPanel Spacing="3" VerticalAlignment="Center">
                             <TextBlock Text="性能监控" Classes="eyebrow" />
-                            <TextBlock Text="CPU / 内存 / GPU / 显存与实时读数；关掉本页即暂停采样"
-                                       Classes="meta" />
+                            <TextBlock Text="{Binding MonitorVm.ModelTitle}"
+                                       Classes="page-title"
+                                       HorizontalAlignment="Left" />
+                            <TextBlock Text="{Binding MonitorVm.SessionSummaryText}"
+                                       Classes="secondary"
+                                       HorizontalAlignment="Left" />
                         </StackPanel>
-                        <arc:Button Grid.Column="1"
-                                    Variant="Secondary"
-                                    Size="Small"
-                                    Command="{Binding OpenMonitorWindowCommand}"
-                                    ToolTip.Tip="在独立窗口中常驻监控"
-                                    AutomationProperties.Name="独立窗口">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <lucide:LucideIcon Kind="Gauge" Size="14" />
-                                <TextBlock Text="独立窗口" FontSize="12" />
-                            </StackPanel>
-                        </arc:Button>
+                        <StackPanel Grid.Column="1"
+                                    Orientation="Horizontal"
+                                    Spacing="10"
+                                    VerticalAlignment="Center">
+                            <Border Classes="status-pill"
+                                    ToolTip.Tip="关掉本页即暂停采样">
+                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                    <Ellipse Width="7" Height="7"
+                                             Fill="{Binding MonitorVm.SessionStatusBrush}" />
+                                    <TextBlock Text="{Binding MonitorVm.SessionStatusText}"
+                                               FontSize="12"
+                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                               AutomationProperties.LiveSetting="Polite" />
+                                </StackPanel>
+                            </Border>
+                            <arc:Button Variant="Secondary"
+                                        Size="Small"
+                                        Command="{Binding OpenMonitorWindowCommand}"
+                                        ToolTip.Tip="在独立窗口中常驻监控"
+                                        AutomationProperties.Name="独立窗口">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <lucide:LucideIcon Kind="Gauge" Size="14" />
+                                    <TextBlock Text="独立窗口" FontSize="12" />
+                                </StackPanel>
+                            </arc:Button>
+                        </StackPanel>
                     </Grid>
                 </Border>
                 <views:MonitorPanel Grid.Row="1"

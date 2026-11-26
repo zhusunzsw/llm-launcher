@@ -50,9 +50,10 @@ public partial class MonitorPanel : UserControl
         if (contentWidth <= 0) return;
 
         HardwareTilePanel.Width = contentWidth;
-        var columns = contentWidth >= HardwareMinCellWidth * 4 + HardwareSpacing * 3 ? 4
-                    : contentWidth >= HardwareMinCellWidth * 2 + HardwareSpacing ? 2
-                    : 1;
+        // 列数由「每列至少 HardwareMinCellWidth + 列间留白」推导，阈值不再写死：1→2→3→4 逐档试。
+        var columns = 1;
+        while (columns < 4 && contentWidth >= HardwareMinCellWidth * (columns + 1) + HardwareSpacing * columns)
+            columns++;
         var rows = (int)Math.Ceiling(4.0 / columns);
         HardwareTilePanel.Columns = columns;
         HardwareTilePanel.Rows = rows;

@@ -1855,7 +1855,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private MonitorViewModel EnsureMonitorVm()
     {
         if (_monitorVm is not null) return _monitorVm;
-        var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
+        var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications, BuildCurrentPlan());
         MonitorVm = vm;
         return vm;
     }

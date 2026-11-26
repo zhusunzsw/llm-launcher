@@ -5,35 +5,22 @@
              xmlns:controls="clr-namespace:LlmLauncher.Controls"
              x:Class="LlmLauncher.Views.MonitorPanel">
     <UserControl.Styles>
-        <Style Selector="TextBlock.meta">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-        </Style>
-        <Style Selector="TextBlock.section-title">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
+        <!-- 只留面板特有的小字号档位：section-title / meta / metric-value 一律用 Foundation 的全局样式。 -->
         <Style Selector="TextBlock.metric-label">
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-        </Style>
-        <Style Selector="TextBlock.metric-value">
-            <Setter Property="FontSize" Value="22" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
         </Style>
         <Style Selector="TextBlock.metric-note">
             <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="TextBlock.compact-label">
             <Setter Property="FontSize" Value="10" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
         </Style>
         <Style Selector="TextBlock.compact-value">
-            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
@@ -41,13 +28,6 @@
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
-        </Style>
-        <Style Selector="Border.hardware-tile">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="Padding" Value="14,11" />
         </Style>
         <Style Selector="ToggleButton.toolbar">
             <Setter Property="Background" Value="Transparent" />
@@ -69,67 +49,44 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0"
-                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                BorderThickness="0,0,0,1"
-                Padding="12,8">
-            <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Grid.Column="0"
-                            Orientation="Horizontal"
-                            Spacing="8"
-                            VerticalAlignment="Center">
-                    <Ellipse Width="7"
-                             Height="7"
-                             Fill="{Binding SessionStatusBrush}"
-                             VerticalAlignment="Center" />
-                    <TextBlock x:Name="SessionStatusText"
-                               Text="{Binding SessionStatusText}"
-                               Foreground="{Binding SessionStatusBrush}"
-                               FontSize="12"
-                               VerticalAlignment="Center"
-                               AutomationProperties.LiveSetting="Polite" />
-                </StackPanel>
-
-                <!-- 置顶 / 清峰值 / 复位只对独立窗有意义：嵌在主窗时没有窗可置顶或复位，由 MonitorWindow 置 ShowWindowActions 打开。 -->
-                <StackPanel x:Name="WindowActions"
-                            Grid.Column="1"
-                            IsVisible="False"
-                            Orientation="Horizontal"
-                            Spacing="6"
-                            VerticalAlignment="Center">
-                    <ToggleButton Classes="toolbar"
-                                  IsChecked="{Binding IsTopMost}"
-                                  AutomationProperties.Name="窗口置顶"
-                                  ToolTip.Tip="窗口置顶">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Pin" Size="14" />
-                            <TextBlock Text="置顶" FontSize="11" />
-                        </StackPanel>
-                    </ToggleButton>
-                    <arc:Button Variant="Text"
-                                Padding="9,5"
-                                Command="{Binding ClearPeaksCommand}"
-                                AutomationProperties.Name="清峰值"
-                                ToolTip.Tip="清空本轮峰值记录">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="RefreshCw" Size="14" />
-                            <TextBlock Text="清峰值" FontSize="11" />
-                        </StackPanel>
-                    </arc:Button>
-                    <arc:Button Variant="Text"
-                                Padding="9,5"
-                                Command="{Binding ResetBoundsCommand}"
-                                AutomationProperties.Name="重置窗口位置"
-                                ToolTip.Tip="重置窗口位置">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Target" Size="14" />
-                            <TextBlock Text="复位" FontSize="11" />
-                        </StackPanel>
-                    </arc:Button>
-                </StackPanel>
-            </Grid>
-        </Border>
+    <!-- 置顶 / 清峰值 / 复位只对独立壳有意义：嵌在主窗时没有窗可置顶或复位，由 MonitorWindow 置 ShowWindowActions 打开。 -->
+    <StackPanel x:Name="WindowActions"
+                Grid.Row="0"
+                Margin="12,10,12,0"
+                IsVisible="False"
+                Orientation="Horizontal"
+                Spacing="6"
+                HorizontalAlignment="Right">
+        <ToggleButton Classes="toolbar"
+                      IsChecked="{Binding IsTopMost}"
+                      AutomationProperties.Name="窗口置顶"
+                      ToolTip.Tip="窗口置顶">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <lucide:LucideIcon Kind="Pin" Size="14" />
+                <TextBlock Text="置顶" FontSize="11" />
+            </StackPanel>
+        </ToggleButton>
+                <arc:Button Variant="Text"
+                            Padding="9,5"
+                            Command="{Binding ClearPeaksCommand}"
+                            AutomationProperties.Name="清峰值"
+                            ToolTip.Tip="清空本轮峰值记录">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <lucide:LucideIcon Kind="RefreshCw" Size="14" />
+                        <TextBlock Text="清峰值" FontSize="11" />
+                    </StackPanel>
+                </arc:Button>
+                <arc:Button Variant="Text"
+                            Padding="9,5"
+                            Command="{Binding ResetBoundsCommand}"
+                            AutomationProperties.Name="重置窗口位置"
+                            ToolTip.Tip="重置窗口位置">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <lucide:LucideIcon Kind="Target" Size="14" />
+                        <TextBlock Text="复位" FontSize="11" />
+                    </StackPanel>
+                </arc:Button>
+        </StackPanel>
 
         <ScrollViewer Grid.Row="1"
                       HorizontalScrollBarVisibility="Disabled"
@@ -138,406 +95,386 @@
                         Spacing="12"
                         HorizontalAlignment="Stretch">
 
-                <!-- 主指标：运行状态、解码、Prefill、Draft -->
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                        BorderThickness="1"
-                        CornerRadius="8">
-                    <Grid ColumnDefinitions="*,1,*,1,*,1,*">
-                        <Border Grid.Column="0"
-                                Padding="14,12"
-                                AutomationProperties.AutomationId="{Binding Tiles[0].AutomationId}">
-                            <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Tiles[0].Title}" Classes="metric-label" />
-                                <TextBlock x:Name="Value00"
-                                           Text="{Binding Tiles[0].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[0].AutomationId}"
-                                           Foreground="{Binding Tiles[0].ValueBrush}"
-                                           Classes="metric-value"
-                                           MinHeight="31"
-                                           TextWrapping="Wrap" />
-                                <TextBlock x:Name="Note00"
-                                           Text="{Binding Tiles[0].Note}"
-                                           Classes="metric-note"
-                                           MinHeight="30" />
-                                <controls:MetricBar Height="12"
-                                    Fraction="{Binding Tiles[0].Fraction}"
-                                    Fill="{Binding Tiles[0].Fill}"
-                                    Series="{Binding Tiles[0].Series}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1"
-                                Margin="0,10"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+            <!-- 主读数：模型状态 / 解码 / Prefill / Draft。分隔由 Border.metric-cell 自带。 -->
+            <Border Background="{arc:ArcDesignTokenResource Surface}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                <Grid ColumnDefinitions="1.5*,*,*,*">
+                    <Border Grid.Column="0"
+                            Classes="metric-cell"
+                            AutomationProperties.Name="{Binding Tiles[0].Title}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Tiles[0].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value00"
+                                       Text="{Binding Tiles[0].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[0].AutomationId}"
+                                       Foreground="{Binding Tiles[0].ValueBrush}"
+                                       Classes="metric-value"
+                                       MinHeight="31"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="Note00"
+                                       Text="{Binding Tiles[0].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="30" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[0].Fraction}"
+                                                Fill="{Binding Tiles[0].Fill}"
+                                                Series="{Binding Tiles[0].Series}" />
+                        </StackPanel>
+                    </Border>
 
-                        <Border Grid.Column="2"
-                                Padding="14,12"
-                                AutomationProperties.AutomationId="{Binding Tiles[10].AutomationId}">
-                            <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Tiles[10].Title}" Classes="metric-label" />
-                                <TextBlock x:Name="Value10"
-                                           Text="{Binding Tiles[10].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[10].AutomationId}"
-                                           Foreground="{Binding Tiles[10].ValueBrush}"
-                                           Classes="metric-value"
-                                           MinHeight="31"
-                                           TextWrapping="Wrap" />
-                                <TextBlock x:Name="Note10"
-                                           Text="{Binding Tiles[10].Note}"
-                                           Classes="metric-note"
-                                           MinHeight="30" />
-                                <controls:MetricBar Height="12"
-                                    Fraction="{Binding Tiles[10].Fraction}"
-                                    Fill="{Binding Tiles[10].Fill}"
-                                    Series="{Binding Tiles[10].Series}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="3"
-                                Margin="0,10"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+                    <Border Grid.Column="1"
+                            Classes="metric-cell"
+                            AutomationProperties.Name="{Binding Tiles[10].Title}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Tiles[10].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value10"
+                                       Text="{Binding Tiles[10].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[10].AutomationId}"
+                                       Foreground="{Binding Tiles[10].ValueBrush}"
+                                       Classes="metric-value"
+                                       MinHeight="31"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="Note10"
+                                       Text="{Binding Tiles[10].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="30" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[10].Fraction}"
+                                                Fill="{Binding Tiles[10].Fill}"
+                                                Series="{Binding Tiles[10].Series}" />
+                        </StackPanel>
+                    </Border>
 
-                        <Border Grid.Column="4"
-                                Padding="14,12"
-                                AutomationProperties.AutomationId="{Binding Tiles[11].AutomationId}">
-                            <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Tiles[11].Title}" Classes="metric-label" />
-                                <TextBlock x:Name="Value11"
-                                           Text="{Binding Tiles[11].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[11].AutomationId}"
-                                           Foreground="{Binding Tiles[11].ValueBrush}"
-                                           Classes="metric-value"
-                                           MinHeight="31"
-                                           TextWrapping="Wrap" />
-                                <TextBlock x:Name="Note11"
-                                           Text="{Binding Tiles[11].Note}"
-                                           Classes="metric-note"
-                                           MinHeight="30" />
-                                <controls:MetricBar Height="12"
-                                    Fraction="{Binding Tiles[11].Fraction}"
-                                    Fill="{Binding Tiles[11].Fill}"
-                                    Series="{Binding Tiles[11].Series}" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="5"
-                                Margin="0,10"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+                    <Border Grid.Column="2"
+                            Classes="metric-cell"
+                            AutomationProperties.Name="{Binding Tiles[11].Title}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Tiles[11].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value11"
+                                       Text="{Binding Tiles[11].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[11].AutomationId}"
+                                       Foreground="{Binding Tiles[11].ValueBrush}"
+                                       Classes="metric-value"
+                                       MinHeight="31"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="Note11"
+                                       Text="{Binding Tiles[11].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="30" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[11].Fraction}"
+                                                Fill="{Binding Tiles[11].Fill}"
+                                                Series="{Binding Tiles[11].Series}" />
+                        </StackPanel>
+                    </Border>
 
-                        <Border Grid.Column="6"
-                                Padding="14,12"
-                                AutomationProperties.AutomationId="{Binding Tiles[12].AutomationId}">
-                            <StackPanel Spacing="3">
-                                <TextBlock Text="{Binding Tiles[12].Title}" Classes="metric-label" />
-                                <TextBlock x:Name="Value12"
-                                           Text="{Binding Tiles[12].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[12].AutomationId}"
-                                           Foreground="{Binding Tiles[12].ValueBrush}"
-                                           Classes="metric-value"
-                                           MinHeight="31"
-                                           TextWrapping="Wrap" />
-                                <TextBlock x:Name="Note12"
-                                           Text="{Binding Tiles[12].Note}"
-                                           Classes="metric-note"
-                                           MinHeight="30" />
-                                <controls:MetricBar Height="12"
-                                    Fraction="{Binding Tiles[12].Fraction}"
-                                    Fill="{Binding Tiles[12].Fill}"
-                                    Series="{Binding Tiles[12].Series}" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <!-- 硬件占用：TilePanel 按内容宽度自动选择列数 -->
-                <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
-                    <TextBlock Grid.Column="0" Text="硬件占用" Classes="section-title" />
-                    <TextBlock Grid.Column="1" Text="1 秒刷新" Classes="meta" />
+                    <Border Grid.Column="3"
+                            Classes="metric-cell"
+                            BorderThickness="0"
+                            AutomationProperties.Name="{Binding Tiles[12].Title}">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{Binding Tiles[12].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value12"
+                                       Text="{Binding Tiles[12].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[12].AutomationId}"
+                                       Foreground="{Binding Tiles[12].ValueBrush}"
+                                       Classes="metric-value"
+                                       MinHeight="31"
+                                       TextWrapping="Wrap" />
+                            <TextBlock x:Name="Note12"
+                                       Text="{Binding Tiles[12].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="30" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[12].Fraction}"
+                                                Fill="{Binding Tiles[12].Fill}"
+                                                Series="{Binding Tiles[12].Series}" />
+                        </StackPanel>
+                    </Border>
                 </Grid>
+            </Border>
 
-                <arc:TilePanel x:Name="HardwareTilePanel"
-                               Columns="0"
-                               Rows="1"
-                               Height="104"
-                               MinCellSize="220"
-                               Spacing="8"
-                               HorizontalAlignment="Stretch">
-                    <Border Classes="hardware-tile"
-                            AutomationProperties.AutomationId="{Binding Tiles[1].AutomationId}">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Tiles[1].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value01"
-                                       Text="{Binding Tiles[1].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[1].AutomationId}"
-                                       Foreground="{Binding Tiles[1].ValueBrush}"
-                                       FontSize="20"
-                                       FontWeight="SemiBold" />
-                            <TextBlock x:Name="Note01"
-                                       Text="{Binding Tiles[1].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="27" />
-                            <controls:MetricBar Height="12"
-                                Fraction="{Binding Tiles[1].Fraction}"
-                                Fill="{Binding Tiles[1].Fill}"
-                                Series="{Binding Tiles[1].Series}" />
-                        </StackPanel>
-                    </Border>
+            <!-- 硬件占用：TilePanel 按内容宽度自动选择列数 -->
+            <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
+                <TextBlock Grid.Column="0" Text="硬件占用" Classes="section-title" />
+                <TextBlock Grid.Column="1" Text="1 秒刷新" Classes="meta" />
+            </Grid>
 
-                    <Border Classes="hardware-tile"
-                            AutomationProperties.AutomationId="{Binding Tiles[3].AutomationId}">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Tiles[3].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value03"
-                                       Text="{Binding Tiles[3].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[3].AutomationId}"
-                                       Foreground="{Binding Tiles[3].ValueBrush}"
-                                       FontSize="20"
-                                       FontWeight="SemiBold" />
-                            <TextBlock x:Name="Note03"
-                                       Text="{Binding Tiles[3].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="27" />
-                            <controls:MetricBar Height="12"
-                                Fraction="{Binding Tiles[3].Fraction}"
-                                Fill="{Binding Tiles[3].Fill}"
-                                Series="{Binding Tiles[3].Series}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border Classes="hardware-tile"
-                            AutomationProperties.AutomationId="{Binding Tiles[2].AutomationId}">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Tiles[2].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value02"
-                                       Text="{Binding Tiles[2].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[2].AutomationId}"
-                                       Foreground="{Binding Tiles[2].ValueBrush}"
-                                       FontSize="20"
-                                       FontWeight="SemiBold" />
-                            <TextBlock x:Name="Note02"
-                                       Text="{Binding Tiles[2].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="27" />
-                            <controls:MetricBar Height="12"
-                                Fraction="{Binding Tiles[2].Fraction}"
-                                Fill="{Binding Tiles[2].Fill}"
-                                Series="{Binding Tiles[2].Series}" />
-                        </StackPanel>
-                    </Border>
-
-                    <Border x:Name="VramTile"
-                            Classes="hardware-tile"
-                            AutomationProperties.AutomationId="{Binding Tiles[7].AutomationId}">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="{Binding Tiles[7].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value07"
-                                       Text="{Binding Tiles[7].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[7].AutomationId}"
-                                       Foreground="{Binding Tiles[7].ValueBrush}"
-                                       FontSize="20"
-                                       FontWeight="SemiBold" />
-                            <TextBlock x:Name="Note07"
-                                       Text="{Binding Tiles[7].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="27" />
-                            <controls:MetricBar Height="12"
-                                Fraction="{Binding Tiles[7].Fraction}"
-                                Fill="{Binding Tiles[7].Fill}"
-                                Series="{Binding Tiles[7].Series}" />
-                        </StackPanel>
-                    </Border>
-                </arc:TilePanel>
-
-                <!-- 温度、功耗、磁盘和存活时间压成单行 -->
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                        BorderThickness="1"
-                        CornerRadius="8">
-                    <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*">
-                        <Border Grid.Column="0"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[4].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[4].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value04"
-                                           Text="{Binding Tiles[4].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[4].AutomationId}"
-                                           Foreground="{Binding Tiles[4].ValueBrush}"
-                                           Classes="compact-value" />
-                                <TextBlock x:Name="Note04"
-                                           Text="{Binding Tiles[4].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1"
-                                Margin="0,7"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-
-                        <Border Grid.Column="2"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[5].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[5].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value05"
-                                           Text="{Binding Tiles[5].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[5].AutomationId}"
-                                           Foreground="{Binding Tiles[5].ValueBrush}"
-                                           Classes="compact-value" />
-                                <TextBlock x:Name="Note05"
-                                           Text="{Binding Tiles[5].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="3"
-                                Margin="0,7"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-
-                        <Border Grid.Column="4"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[6].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[6].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value06"
-                                           Text="{Binding Tiles[6].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[6].AutomationId}"
-                                           Foreground="{Binding Tiles[6].ValueBrush}"
-                                           Classes="compact-value" />
-                                <TextBlock x:Name="Note06"
-                                           Text="{Binding Tiles[6].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="5"
-                                Margin="0,7"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-
-                        <Border Grid.Column="6"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[8].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[8].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value08"
-                                           Text="{Binding Tiles[8].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[8].AutomationId}"
-                                           Foreground="{Binding Tiles[8].ValueBrush}"
-                                           Classes="compact-value" />
-                                <TextBlock x:Name="Note08"
-                                           Text="{Binding Tiles[8].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="7"
-                                Margin="0,7"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-
-                        <Border Grid.Column="8"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[9].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[9].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value09"
-                                           Text="{Binding Tiles[9].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[9].AutomationId}"
-                                           Foreground="{Binding Tiles[9].ValueBrush}"
-                                           Classes="compact-value"
-                                           TextWrapping="Wrap" />
-                                <TextBlock x:Name="Note09"
-                                           Text="{Binding Tiles[9].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="9"
-                                Margin="0,7"
-                                Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-
-                        <Border Grid.Column="10"
-                                Padding="11,8"
-                                AutomationProperties.AutomationId="{Binding Tiles[15].AutomationId}">
-                            <StackPanel Spacing="1">
-                                <TextBlock Text="{Binding Tiles[15].Title}" Classes="compact-label" />
-                                <TextBlock x:Name="Value15"
-                                           Text="{Binding Tiles[15].Value}"
-                                           AutomationProperties.AutomationId="{Binding Tiles[15].AutomationId}"
-                                           Foreground="{Binding Tiles[15].ValueBrush}"
-                                           Classes="compact-value" />
-                                <TextBlock x:Name="Note15"
-                                           Text="{Binding Tiles[15].Note}"
-                                           Classes="compact-note"
-                                           MinHeight="24" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <!-- 底部：硬件归因 + 引擎诊断（上下文、PCIe） -->
-                <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+            <arc:TilePanel x:Name="HardwareTilePanel"
+                           Columns="0"
+                           Rows="1"
+                           Height="104"
+                           MinCellSize="220"
+                           Spacing="8"
+                           HorizontalAlignment="Stretch">
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <StackPanel Grid.Column="0"
-                                    Spacing="3"
-                                    VerticalAlignment="Center"
-                                    Margin="0,0,18,0">
-                            <TextBlock x:Name="StatusText"
-                                       Text="{Binding StatusText}"
-                                       Foreground="{Binding StatusBrush}"
-                                       FontSize="11"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="StatusSubText"
-                                       Text="{Binding StatusSubText}"
-                                       Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                       FontSize="10"
-                                       TextWrapping="Wrap" />
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="18"
-                                    VerticalAlignment="Center">
-                            <StackPanel Spacing="1"
-                                        AutomationProperties.AutomationId="{Binding Tiles[13].AutomationId}">
-                                <TextBlock Text="{Binding Tiles[13].Title}" Classes="compact-label" />
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <TextBlock x:Name="Value13"
-                                               Text="{Binding Tiles[13].Value}"
-                                               AutomationProperties.AutomationId="{Binding Tiles[13].AutomationId}"
-                                               Foreground="{Binding Tiles[13].ValueBrush}"
-                                               FontSize="12"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock x:Name="Note13"
-                                               Text="{Binding Tiles[13].Note}"
-                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                               FontSize="10"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-
-                            <StackPanel Spacing="1"
-                                        AutomationProperties.AutomationId="{Binding Tiles[14].AutomationId}">
-                                <TextBlock Text="{Binding Tiles[14].Title}" Classes="compact-label" />
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <TextBlock x:Name="Value14"
-                                               Text="{Binding Tiles[14].Value}"
-                                               AutomationProperties.AutomationId="{Binding Tiles[14].AutomationId}"
-                                               Foreground="{Binding Tiles[14].ValueBrush}"
-                                               FontSize="12"
-                                               FontWeight="SemiBold" />
-                                    <TextBlock x:Name="Note14"
-                                               Text="{Binding Tiles[14].Note}"
-                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                               FontSize="10"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </StackPanel>
-                        </StackPanel>
-                    </Grid>
+                        AutomationProperties.Name="{Binding Tiles[1].Title}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Tiles[1].Title}" Classes="metric-label" />
+                        <TextBlock x:Name="Value01"
+                                   Text="{Binding Tiles[1].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[1].AutomationId}"
+                                   Foreground="{Binding Tiles[1].ValueBrush}"
+                                   Classes="metric-value" />
+                        <TextBlock x:Name="Note01"
+                                   Text="{Binding Tiles[1].Note}"
+                                   Classes="metric-note"
+                                   MinHeight="27" />
+                        <controls:MetricBar Height="12"
+                                            Fraction="{Binding Tiles[1].Fraction}"
+                                            Fill="{Binding Tiles[1].Fill}"
+                                            Series="{Binding Tiles[1].Series}" />
+                    </StackPanel>
                 </Border>
-            </StackPanel>
+
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[3].Title}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Tiles[3].Title}" Classes="metric-label" />
+                        <TextBlock x:Name="Value03"
+                                   Text="{Binding Tiles[3].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[3].AutomationId}"
+                                   Foreground="{Binding Tiles[3].ValueBrush}"
+                                   Classes="metric-value" />
+                        <TextBlock x:Name="Note03"
+                                   Text="{Binding Tiles[3].Note}"
+                                   Classes="metric-note"
+                                   MinHeight="27" />
+                        <controls:MetricBar Height="12"
+                                            Fraction="{Binding Tiles[3].Fraction}"
+                                            Fill="{Binding Tiles[3].Fill}"
+                                            Series="{Binding Tiles[3].Series}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[2].Title}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Tiles[2].Title}" Classes="metric-label" />
+                        <TextBlock x:Name="Value02"
+                                   Text="{Binding Tiles[2].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[2].AutomationId}"
+                                   Foreground="{Binding Tiles[2].ValueBrush}"
+                                   Classes="metric-value" />
+                        <TextBlock x:Name="Note02"
+                                   Text="{Binding Tiles[2].Note}"
+                                   Classes="metric-note"
+                                   MinHeight="27" />
+                        <controls:MetricBar Height="12"
+                                            Fraction="{Binding Tiles[2].Fraction}"
+                                            Fill="{Binding Tiles[2].Fill}"
+                                            Series="{Binding Tiles[2].Series}" />
+                    </StackPanel>
+                </Border>
+
+                <Border x:Name="VramTile"
+                        Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[7].Title}">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="{Binding Tiles[7].Title}" Classes="metric-label" />
+                        <TextBlock x:Name="Value07"
+                                   Text="{Binding Tiles[7].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[7].AutomationId}"
+                                   Foreground="{Binding Tiles[7].ValueBrush}"
+                                   Classes="metric-value" />
+                        <TextBlock x:Name="Note07"
+                                   Text="{Binding Tiles[7].Note}"
+                                   Classes="metric-note"
+                                   MinHeight="27" />
+                        <controls:MetricBar Height="12"
+                                            Fraction="{Binding Tiles[7].Fraction}"
+                                            Fill="{Binding Tiles[7].Fill}"
+                                            Series="{Binding Tiles[7].Series}" />
+                    </StackPanel>
+                </Border>
+            </arc:TilePanel>
+
+            <!-- 温度、功耗、磁盘、PCIe 和存活时间压成单行 -->
+            <Border Background="{arc:ArcDesignTokenResource Surface}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*,1,*">
+                    <StackPanel Grid.Column="0"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[4].Title}">
+                        <TextBlock Text="{Binding Tiles[4].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value04"
+                                   Text="{Binding Tiles[4].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[4].AutomationId}"
+                                   Foreground="{Binding Tiles[4].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note04"
+                                   Text="{Binding Tiles[4].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="1"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="2"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[5].Title}">
+                        <TextBlock Text="{Binding Tiles[5].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value05"
+                                   Text="{Binding Tiles[5].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[5].AutomationId}"
+                                   Foreground="{Binding Tiles[5].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note05"
+                                   Text="{Binding Tiles[5].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="3"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="4"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[6].Title}">
+                        <TextBlock Text="{Binding Tiles[6].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value06"
+                                   Text="{Binding Tiles[6].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[6].AutomationId}"
+                                   Foreground="{Binding Tiles[6].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note06"
+                                   Text="{Binding Tiles[6].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="5"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="6"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[8].Title}">
+                        <TextBlock Text="{Binding Tiles[8].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value08"
+                                   Text="{Binding Tiles[8].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[8].AutomationId}"
+                                   Foreground="{Binding Tiles[8].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note08"
+                                   Text="{Binding Tiles[8].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="7"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="8"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[9].Title}">
+                        <TextBlock Text="{Binding Tiles[9].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value09"
+                                   Text="{Binding Tiles[9].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[9].AutomationId}"
+                                   Foreground="{Binding Tiles[9].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note09"
+                                   Text="{Binding Tiles[9].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="9"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="10"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[14].Title}">
+                        <TextBlock Text="{Binding Tiles[14].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value14"
+                                   Text="{Binding Tiles[14].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[14].AutomationId}"
+                                   Foreground="{Binding Tiles[14].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note14"
+                                   Text="{Binding Tiles[14].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                    <Border Grid.Column="11"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <StackPanel Grid.Column="12"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[15].Title}">
+                        <TextBlock Text="{Binding Tiles[15].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value15"
+                                   Text="{Binding Tiles[15].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[15].AutomationId}"
+                                   Foreground="{Binding Tiles[15].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note15"
+                                   Text="{Binding Tiles[15].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 页脚：硬件归因、GPU 名与管理员/权限提示。上下文填充已由主窗页头摘要行承接，面板不再显示。 -->
+            <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,9">
+                <StackPanel Spacing="3" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusText"
+                               Text="{Binding StatusText}"
+                               Foreground="{Binding StatusBrush}"
+                               FontSize="11"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="StatusSubText"
+                               Text="{Binding StatusSubText}"
+                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                               FontSize="10"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
         </ScrollViewer>
     </Grid>
 </UserControl>

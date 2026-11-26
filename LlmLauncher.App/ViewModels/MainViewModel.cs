@@ -241,7 +241,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
         OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
-        // 右侧栏的四个页签：统一一个带参数的切换命令，避免为每档各写一条。
+        ToggleRailCommand = new RelayCommand(_ => IsRailExpanded = !IsRailExpanded);
+        // 左侧栏的四个页签：统一一个带参数的切换命令，避免为每档各写一条。
         SwitchModeCommand = new RelayCommand(p =>
         {
             if (p is string mode) MainViewMode = mode;
@@ -639,8 +640,17 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
         public ICommand OpenMonitorWindowCommand { get; }
-    /// <summary>右侧栏页签：参数为 prepare / run / bench / monitor。</summary>
+    /// <summary>左侧栏页签：参数为 prepare / run / bench / monitor。</summary>
     public ICommand SwitchModeCommand { get; }
+    /// <summary>左侧栏收起 / 展开（收起后只剩图标；仅本次运行有效，不写 ui-state）。</summary>
+    public ICommand ToggleRailCommand { get; }
+
+    private bool _isRailExpanded = true;
+    public bool IsRailExpanded
+    {
+        get => _isRailExpanded;
+        set => SetProperty(ref _isRailExpanded, value);
+    }
 
     /// <summary>测速页 / 监控页的 VM；页面容器与独立监控壳都绑这两个属性。</summary>
     public BenchViewModel? BenchVm

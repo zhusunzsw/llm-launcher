@@ -27,6 +27,7 @@ public partial class MainView : UserControl
     internal void Initialize(MainViewModel vm)
     {
         _vm = vm;
+        vm.PropertyChanged += OnVmPropertyChanged;
         DataContext = vm;
         vm.Dialogs.Attach(this);
         vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
@@ -56,12 +57,22 @@ public partial class MainView : UserControl
         {
             _vm.ScrollRequested -= OnScrollRequested;
             _vm.NextErrorRequested -= OnNextErrorRequested;
+            _vm.PropertyChanged -= OnVmPropertyChanged;
         }
         LogBox.RemoveHandler(PointerWheelChangedEvent, OnLogWheel);
     }
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e)
         => UpdateResponsiveLayout(e.NewSize.Width);
+
+    /// <summary>栏底两行小字：窄窗收起，侧栏折叠时也收起（否则 52 DIP 里会折成竖排单字）。</summary>
+    private void UpdateModeMeta()
+        => ModeMeta.IsVisible = _compactHeader != true && (_vm?.IsRailExpanded ?? true);
+
+    private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsRailExpanded)) UpdateModeMeta();
+    }
 
     private void UpdateResponsiveLayout(double width)
     {
@@ -71,7 +82,7 @@ public partial class MainView : UserControl
         {
             _compactHeader = compactHeader;
             WebActionLabel.IsVisible = !compactHeader;
-            ModeMeta.IsVisible = !compactHeader;
+            UpdateModeMeta();
             WebAction.Width = compactHeader ? 34 : double.NaN;
             WebAction.Padding = compactHeader ? new Thickness(8) : new Thickness(12, 0);
         }

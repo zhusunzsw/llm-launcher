@@ -103,6 +103,19 @@
             <Setter Property="Padding" Value="8,7" />
         </Style>
         <!-- 右侧导航栏条目：竖排图标 + 文字，激活档用浅底 + 强调色 -->
+        <Style Selector="Border.rail">
+            <Setter Property="Width" Value="88" />
+        </Style>
+        <Style Selector="Border.rail.collapsed">
+            <Setter Property="Width" Value="52" />
+        </Style>
+        <Style Selector="Border.rail.collapsed TextBlock.rail-label">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
+            <Setter Property="Width" Value="40" />
+            <Setter Property="Height" Value="44" />
+        </Style>
         <Style Selector="arc|Button.rail-tab">
             <Setter Property="Width" Value="76" />
             <Setter Property="Height" Value="60" />
@@ -249,9 +262,10 @@
         </Border>
 
         <!-- 内容 + 右侧导航栏（准备 / 运行 / 测速 / 监控） -->
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ClipToBounds="True">
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ClipToBounds="True">
             <!-- 准备页 -->
-            <ScrollViewer IsVisible="{Binding IsPrepareView}"
+            <ScrollViewer Grid.Column="1"
+                          IsVisible="{Binding IsPrepareView}"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalContentAlignment="Stretch">
@@ -567,7 +581,8 @@
             </ScrollViewer>
 
             <!-- 运行工作区：会话快照 / 六指标 / 日志 + 工具 -->
-            <Grid IsVisible="{Binding IsRunView}"
+            <Grid Grid.Column="1"
+              IsVisible="{Binding IsRunView}"
                   RowDefinitions="Auto,Auto,*">
                 <Border Grid.Row="0"
                         Padding="20,14,20,12"
@@ -965,7 +980,8 @@
             <!-- 测速页：面板自带档位条 / 选项带 / 结果 300 / 通栏曲线 / 日志折叠。
                  IsVisible 必须绑在外层（主窗 VM）：在同一个控件上同时设 DataContext 与 IsVisible 时，
                  IsVisible 会按新 DataContext（BenchVm）解析而永远为 true，两个页面就会叠在一起。 -->
-            <Grid IsVisible="{Binding IsBenchView}">
+            <Grid Grid.Column="1"
+                  IsVisible="{Binding IsBenchView}">
                 <!-- IsVisible 也不能和 DataContext 落在同一元素上（同一个绑定解析陷阱），故再包一层。 -->
                 <Grid IsVisible="{Binding BenchVm, Converter={x:Static ObjectConverters.IsNotNull}}">
                     <views:BenchPanel DataContext="{Binding BenchVm}" />
@@ -987,7 +1003,8 @@
             </Grid>
 
             <!-- 监控页：采样由可见性驱动；独立壳是可选入口 -->
-            <Grid IsVisible="{Binding IsMonitorView}"
+            <Grid Grid.Column="1"
+                  IsVisible="{Binding IsMonitorView}"
                   RowDefinitions="Auto,*">
                 <Border Grid.Row="0"
                         Padding="20,12"
@@ -1018,13 +1035,26 @@
 
             <!-- 右侧导航栏：四个模式页签。Arc 没有 NavigationRail，SegmentedControl 只有水平排布；
                  竖排按钮直接复用主题、能放图标与激活态，也不用为垂直 TabStrip 另写模板。 -->
-            <Border Grid.Column="1"
-                    Width="88"
+            <Border Grid.Column="0"
+                    Classes="rail"
+                    Classes.collapsed="{Binding !IsRailExpanded}"
                     Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                    BorderThickness="1,0,0,0">
-                <Grid RowDefinitions="*,Auto">
-                    <StackPanel Grid.Row="0" Spacing="4" Margin="6,10,6,0">
+                    BorderThickness="0,0,1,0">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <arc:Button Grid.Row="0"
+                                Classes="rail-tab"
+                                Height="34"
+                                Margin="6,8,6,0"
+                                Command="{Binding ToggleRailCommand}"
+                                ToolTip.Tip="收起 / 展开侧栏"
+                                AutomationProperties.Name="收起侧栏">
+                        <Grid>
+                            <lucide:LucideIcon Kind="PanelLeftClose" Size="16" IsVisible="{Binding IsRailExpanded}" />
+                            <lucide:LucideIcon Kind="PanelLeftOpen" Size="16" IsVisible="{Binding !IsRailExpanded}" />
+                        </Grid>
+                    </arc:Button>
+                    <StackPanel Grid.Row="1" Spacing="4" Margin="6,8,6,0">
                         <arc:Button Classes="rail-tab"
                                     Classes.active="{Binding IsPrepareView}"
                                     Command="{Binding SwitchModeCommand}"
@@ -1033,7 +1063,7 @@
                                     ToolTip.Tip="准备：选择引擎、模型与参数档">
                             <StackPanel Spacing="4" HorizontalAlignment="Center">
                                 <lucide:LucideIcon Kind="SlidersHorizontal" Size="18" />
-                                <TextBlock Text="准备" FontSize="11" HorizontalAlignment="Center" />
+                                <TextBlock Text="准备" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
                             </StackPanel>
                         </arc:Button>
                         <arc:Button Classes="rail-tab"
@@ -1044,7 +1074,7 @@
                                     ToolTip.Tip="运行：会话状态、指标与流式日志">
                             <StackPanel Spacing="4" HorizontalAlignment="Center">
                                 <lucide:LucideIcon Kind="Terminal" Size="18" />
-                                <TextBlock Text="运行" FontSize="11" HorizontalAlignment="Center" />
+                                <TextBlock Text="运行" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
                             </StackPanel>
                         </arc:Button>
                         <arc:Button Classes="rail-tab"
@@ -1055,7 +1085,7 @@
                                     ToolTip.Tip="测速：三级基准矩阵与历史对比">
                             <StackPanel Spacing="4" HorizontalAlignment="Center">
                                 <lucide:LucideIcon Kind="Activity" Size="18" />
-                                <TextBlock Text="测速" FontSize="11" HorizontalAlignment="Center" />
+                                <TextBlock Text="测速" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
                             </StackPanel>
                         </arc:Button>
                         <arc:Button Classes="rail-tab"
@@ -1066,12 +1096,12 @@
                                     ToolTip.Tip="监控：CPU / GPU / 显存与实时读数">
                             <StackPanel Spacing="4" HorizontalAlignment="Center">
                                 <lucide:LucideIcon Kind="Gauge" Size="18" />
-                                <TextBlock Text="监控" FontSize="11" HorizontalAlignment="Center" />
+                                <TextBlock Text="监控" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
                             </StackPanel>
                         </arc:Button>
                     </StackPanel>
                     <StackPanel x:Name="ModeMeta"
-                                Grid.Row="1"
+                                Grid.Row="2"
                                 Spacing="3"
                                 Margin="6,0,6,10">
                         <TextBlock Text="保存上次配置"

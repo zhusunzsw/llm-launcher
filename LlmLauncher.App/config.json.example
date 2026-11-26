@@ -23,7 +23,7 @@
       "辅助模型前缀": "mmproj-",
       "日志族": "llama",
       "metrics格式": "prometheus",
-      "默认参数": ["--host", "127.0.0.1", "--port", "8093", "--metrics", "-ngl", "99", "-c", "4096", "-t", "8"]
+      "默认参数": ["--host", "127.0.0.1", "--port", "8093", "--metrics", "-ngl", "99", "-fa", "on", "-np", "1", "-c", "16384"]
     },
     "llama_cpp_CPU": {
       "显示名": "llama.cpp CPU",
@@ -34,7 +34,7 @@
       "辅助模型前缀": "mmproj-",
       "日志族": "llama",
       "metrics格式": "prometheus",
-      "默认参数": ["--host", "127.0.0.1", "--port", "8094", "--metrics", "-c", "4096", "-t", "8"]
+      "默认参数": ["--host", "127.0.0.1", "--port", "8094", "--metrics", "-np", "1", "-c", "16384"]
     },
     "llama-kvmem_cpp": {
       "显示名": "llama-kvmem.cpp",

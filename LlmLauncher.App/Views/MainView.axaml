@@ -644,7 +644,7 @@
                             ClipToBounds="True">
                         <Grid RowDefinitions="Auto,*">
                             <Grid Grid.Row="0"
-                                  ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto"
+                                  ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto"
                                   ColumnSpacing="7"
                                   Margin="12,9">
                                 <StackPanel Grid.Column="0"
@@ -694,6 +694,24 @@
                                             AutomationProperties.Name="{Binding AutoScrollActionText}">
                                     <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
                                 </arc:Button>
+                                <!-- 日志类动作只在运行页：目录 / 导出 / 清空合成一个入口，不占工具条宽度。 -->
+                                <arc:DropdownMenu Grid.Column="6"
+                                                  VerticalAlignment="Center">
+                                    <arc:DropdownMenu.Trigger>
+                                        <arc:Button Variant="Ghost"
+                                                    Size="Small"
+                                                    AutomationProperties.Name="日志操作"
+                                                    ToolTip.Tip="日志操作">
+                                            <lucide:LucideIcon Kind="FileText" Size="13" />
+                                        </arc:Button>
+                                    </arc:DropdownMenu.Trigger>
+                                    <arc:MenuEntry Header="打开日志目录"
+                                                   Command="{Binding OpenLogsCommand}" />
+                                    <arc:MenuEntry Header="导出日志"
+                                                   Command="{Binding ExportLogCommand}" />
+                                    <arc:MenuEntry Header="清空界面日志"
+                                                   Command="{Binding ClearLogCommand}" />
+                                </arc:DropdownMenu>
                             </Grid>
                             <Grid Grid.Row="1">
                                 <ListBox x:Name="LogBox"
@@ -992,12 +1010,6 @@
                                    Command="{Binding EditDirectoriesCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
-                    <arc:MenuEntry Header="打开日志目录"
-                                   Command="{Binding OpenLogsCommand}" />
-                    <arc:MenuEntry Header="导出日志"
-                                   Command="{Binding ExportLogCommand}" />
-                    <arc:MenuEntry Header="清空界面日志"
-                                   Command="{Binding ClearLogCommand}" />
                     <arc:MenuEntry Header="配置诊断"
                                    ToolTip.Tip="{Binding ConfigWarningsToolTip}"
                                    Command="{Binding ShowConfigWarningsCommand}" />

@@ -49,15 +49,27 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
-    <!-- 会话级电量与电费：面板带、主窗页与独立壳都在这里看；没采到功率读数时不占位。 -->
-    <TextBlock Grid.Row="0"
-               Margin="12,12,12,0"
-               HorizontalAlignment="Left"
-               Classes="meta"
-               Text="{Binding EnergyText}"
-               IsVisible="{Binding HasEnergy}"
-               ToolTip.Tip="{Binding EnergyNote}"
-               AutomationProperties.LiveSetting="Polite" />
+    <!-- 会话级电量与电费：面板在、主窗页与独立壳都在这里看；没采到功率读数时不占位。
+         做成高亮胶囊而不是一行小字 —— 本页唯一带钱的数字，混在 11 DIP 灰字里没人看见。 -->
+    <Border Grid.Row="0"
+            Margin="12,10,12,0"
+            Padding="10,5"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Center"
+            Classes="status-pill running"
+            IsVisible="{Binding HasEnergy}"
+            ToolTip.Tip="{Binding EnergyNote}">
+        <StackPanel Orientation="Horizontal" Spacing="7">
+            <lucide:LucideIcon Kind="Zap"
+                               Size="15"
+                               Foreground="{arc:ArcDesignTokenResource Accent}" />
+            <TextBlock Text="{Binding EnergyText}"
+                       FontSize="14"
+                       FontWeight="SemiBold"
+                       Foreground="{arc:ArcDesignTokenResource Foreground}"
+                       AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+    </Border>
     <!-- 置顶 / 清峰值 / 复位只对独立壳有意义：嵌在主窗时没有窗可置顶或复位，由 MonitorWindow 置 ShowWindowActions 打开。 -->
     <StackPanel x:Name="WindowActions"
                 Grid.Row="0"

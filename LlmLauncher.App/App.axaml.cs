@@ -32,6 +32,8 @@ public partial class App : Application
         // ArcTheme.Manager 在 UseArc 配置完成前访问会抛异常；BuildAvaloniaApp 已注册 Arc，
         // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
         var cfg = new Core.ConfigService();
+        // 先装崩溃落盘：之后任何未处理异常都会在 AppRoot\logs\crash-*.log 留堆栈。
+        CrashLog.Install(cfg.AppRoot);
         var ui = Core.UiState.Load(cfg.AppRoot);
         _ui = ui;                 // AV-08：监控窗几何最终落盘也用这一份
         _appRoot = cfg.AppRoot;

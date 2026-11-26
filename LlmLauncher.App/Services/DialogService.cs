@@ -5,6 +5,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
+using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Dialogs;
 
@@ -55,16 +56,29 @@ public sealed class DialogService : IDialogService
             .ConfigureAwait(true);
     }
 
-    public async Task<bool> ConfirmAsync(Visual owner, string title, string description, string confirmText,
+    public Task<bool> ConfirmAsync(Visual owner, string title, string description, string confirmText,
         string cancelText, bool isDanger = false)
+        => OnUiAsync(async () =>
+        {
+            var result = await Dialog.ShowAsync(owner, title, BuildConfirmationBody(title, description),
+                    string.Empty,
+                    new DialogAction(cancelText, "cancel", ButtonVariant.Secondary),
+                    new DialogAction(confirmText, ConfirmResult,
+                        isDanger ? ButtonVariant.Danger : ButtonVariant.Primary))
+                .ConfigureAwait(true);
+            return string.Equals(result as string, ConfirmResult, StringComparison.Ordinal);
+        });
+
+    /// <summary>
+    /// 所有弹窗都必须在 UI 线程上发起：Arc 的 Dialog / Alert 会把 Title 与模板绑定挂在控件上，
+    /// 从后台线程建控件/写属性会走到 <c>ModalSurface.get_Title</c> 的线程校验，
+    /// 抛 InvalidOperationException 直接把进程带走（2026-11-26 测速闪退即此路径）。
+    /// 这里兜底一次：调用方忘了回 UI 线程也不会崩。
+    /// </summary>
+    private static Task<T> OnUiAsync<T>(Func<Task<T>> body)
     {
-        var result = await Dialog.ShowAsync(owner, title, BuildConfirmationBody(title, description),
-                string.Empty,
-                new DialogAction(cancelText, "cancel", ButtonVariant.Secondary),
-                new DialogAction(confirmText, ConfirmResult,
-                    isDanger ? ButtonVariant.Danger : ButtonVariant.Primary))
-            .ConfigureAwait(true);
-        return string.Equals(result as string, ConfirmResult, StringComparison.Ordinal);
+        if (Dispatcher.UIThread.CheckAccess()) return body();
+        return Dispatcher.UIThread.InvokeAsync(body);
     }
 
     public async Task<object?> ShowAsync(string title, object content, string description,
@@ -74,11 +88,10 @@ public sealed class DialogService : IDialogService
         return await ShowAsync(_owner, title, content, description, actions).ConfigureAwait(true);
     }
 
-    public async Task<object?> ShowAsync(Visual owner, string title, object content, string description,
+    public Task<object?> ShowAsync(Visual owner, string title, object content, string description,
         params DialogAction[] actions)
-    {
-        return await Dialog.ShowAsync(owner, title, content, description, actions).ConfigureAwait(true);
-    }
+        => OnUiAsync(async () => await Dialog.ShowAsync(owner, title, content, description, actions)
+            .ConfigureAwait(true));
 
     /// <summary>关窗三按钮。Esc / 遮罩 / 关闭按钮都返回 null —— 与「取消」同一分支。</summary>
     public async Task<CloseChoice> ShowCloseAsync()
@@ -95,17 +108,18 @@ public sealed class DialogService : IDialogService
         };
     }
 
-    public async Task<Dictionary<string, string>?> EditEnvironmentAsync(string modelDisplay,
+    public Task<Dictionary<string, string>?> EditEnvironmentAsync(string modelDisplay,
         IEnumerable<KeyValuePair<string, string>> current)
     {
-        if (_envDialog is null || _owner is null) return null;
-        return await _envDialog.EditAsync(_owner, modelDisplay, current).ConfigureAwait(true);
+        if (_envDialog is null || _owner is null) return Task.FromResult<Dictionary<string, string>?>(null);
+        return OnUiAsync(async () => await _envDialog.EditAsync(_owner, modelDisplay, current)
+            .ConfigureAwait(true));
     }
 
-    public async Task<DirectoryEditResult?> EditDirectoriesAsync(DirectoryEditRequest request)
+    public Task<DirectoryEditResult?> EditDirectoriesAsync(DirectoryEditRequest request)
     {
-        if (_directoryDialog is null || _owner is null) return null;
-        return await _directoryDialog.EditAsync(_owner, request).ConfigureAwait(true);
+        if (_directoryDialog is null || _owner is null) return Task.FromResult<DirectoryEditResult?>(null);
+        return OnUiAsync(async () => await _directoryDialog.EditAsync(_owner, request).ConfigureAwait(true));
     }
 
     private static Control BuildConfirmationBody(string title, string description)

@@ -657,7 +657,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             BenchProbeResult probe;
             try
             {
-                probe = await _svc.ProbeReadyAsync(endpoint, apiKey, token).ConfigureAwait(false);
+                // 回 UI 线程：下面可能弹窗（Arc 弹窗只能在 UI 线程建）
+                probe = await _svc.ProbeReadyAsync(endpoint, apiKey, token).ConfigureAwait(true);
             }
             catch (OperationCanceledException) { return null; }
             if (probe.Ready) return probe;

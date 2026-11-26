@@ -90,6 +90,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private readonly double?[] _peak = new double?[TileCount];
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
     private readonly EnergyMeter _meter = new();
+    /// <summary>当前读数来自 ui-state 的上次会话（还没开始新会话）。</summary>
+    private bool _energyFromLastSession;
 
     private EngineMetrics? _engine;
     private EngineTarget? _engineTarget;
@@ -147,6 +149,12 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         _activeRun = _launch.CurrentRun;
         _sessionLive = _activeRun?.State is RunState.Starting or RunState.Running or RunState.Stopping;
+        // 上次会话的电量在停止/退出时写进 ui-state：重开程序仍显示「上次会话」，新会话开始再归零。
+        if (_activeRun is null && _ui.LastEnergy is { } last && last.CoveredSeconds > 0 && last.GpuWh + last.CpuWh > 0)
+        {
+            _meter.Restore(last.GpuWh, last.CpuWh, last.CoveredSeconds, last.Gaps);
+            _energyFromLastSession = true;
+        }
         WindowTitle = _activeRun?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
         SessionContextText = _activeRun?.Plan is { } initialPlan
             ? $"{initialPlan.ModelDisplay} · {initialPlan.EngineDisplay}"
@@ -248,7 +256,12 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var switched = _activeRun?.RunId != run?.RunId;
         if (switched) _liveSinceOpen = false;
         _activeRun = run;
-        if (switched) _meter.Reset();   // 「启动以来」按会话算：换会话从 0 起
+        if (switched)
+        {
+            PersistEnergy();             // 旧会话的读数先落盘，再按新会话归零
+            _meter.Reset();              // 「启动以来」按会话算：换会话从 0 起
+            _energyFromLastSession = false;
+        }
         _sessionLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
         UpdateSampling();
         if (switched)
@@ -264,6 +277,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             ? $"{currentPlan.ModelDisplay} · {currentPlan.EngineDisplay}"
             : "无运行会话 · 硬件指标仍可用";
         Refresh();
+        if (!_sessionLive) PersistEnergy();   // 停止后立即落盘，退出/重启都不再丢
     }
 
     private void UiPost(Action action)
@@ -322,6 +336,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _closing = true;
+        PersistEnergy();   // 退出前把最后读数落盘
         _timer.Stop();
         _launch.Output.LineAdded -= OnOutputLine;
         _launch.RunChanged -= OnRunChanged;
@@ -345,7 +360,11 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     /// </summary>
     private void UpdateEnergy(double? gpuW, double? cpuW, bool live, DateTime now)
     {
-        if (live) _meter.Sample(gpuW, cpuW, now);
+        if (live)
+        {
+            _meter.Sample(gpuW, cpuW, now);
+            _energyFromLastSession = false;
+        }
         if (!_meter.HasReading)
         {
             HasEnergy = false;
@@ -358,13 +377,31 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var price = rate?.PricePerKwh ?? 0;
         var total = _meter.TotalWh;
         var energy = WhText(total);
+        var prefix = _energyFromLastSession ? "上次会话" : "启动以来";
         EnergyText = price > 0
-            ? $"启动以来 {energy} · {Money(total / 1000 * price, rate?.Currency)}"
-            : $"启动以来 {energy}";
+            ? $"{prefix} {energy} · {Money(total / 1000 * price, rate?.Currency)}"
+            : $"{prefix} {energy}";
         var note = $"显卡 {WhText(_meter.GpuWh)} · CPU {WhText(_meter.CpuWh)} · 覆盖 {Fmt(TimeSpan.FromSeconds(_meter.CoveredSeconds))}";
         if (_meter.Gaps > 0) note += $" · 有 {_meter.Gaps} 段没读数";
+        if (_energyFromLastSession && _ui.LastEnergy is { } saved && saved.At != default(DateTime))
+            note += $" · 记于 {saved.At:MM-dd HH:mm}";
         EnergyNote = note;
         HasEnergy = true;
+    }
+
+    /// <summary>把当前累计写进 ui-state（会话结束或退出时调用）；来自 ui-state 的旧读数不重复写。</summary>
+    private void PersistEnergy()
+    {
+        if (_energyFromLastSession || !_meter.HasReading) return;
+        _ui.LastEnergy = new UiState.EnergyUsage
+        {
+            GpuWh = _meter.GpuWh,
+            CpuWh = _meter.CpuWh,
+            CoveredSeconds = _meter.CoveredSeconds,
+            Gaps = _meter.Gaps,
+            At = DateTime.Now,
+        };
+        _ui.Save(_appRoot);
     }
 
     private static string WhText(double wh) => wh >= 1000 ? $"{wh / 1000:F2} kWh" : $"{wh:F1} Wh";

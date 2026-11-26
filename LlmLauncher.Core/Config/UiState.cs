@@ -35,6 +35,9 @@ public sealed class UiState
     /// 不是机器配置（config.json 只读），跟「动效级别」一样是用户偏好，丢了无害。</summary>
     [JsonPropertyName("电费")] public ElectricityRate Electricity { get; set; } = new();
 
+    /// <summary>上次会话结束时的电量读数：跨重启保留，监控页显示为「上次会话」；新会话开始即清零。</summary>
+    [JsonPropertyName("上次电量")] public EnergyUsage? LastEnergy { get; set; }
+
     /// <summary>最近用过的「引擎 + 模型 + 参数档」组合，最近一次在最前，最多 5 条。
     /// 只是快捷入口：某条用不了（引擎从 config 拿掉、模型文件删了）就在菜单里置灰，不清理不报错。</summary>
     [JsonPropertyName("最近使用")] public List<Recent> Recents { get; set; } = new();
@@ -46,6 +49,15 @@ public sealed class UiState
 
         /// <summary>ISO 4217 三字母代码；空 = 用当前区域设置里的货币符号。</summary>
         [JsonPropertyName("币种")] public string Currency { get; set; } = string.Empty;
+    }
+
+    public sealed class EnergyUsage
+    {
+        [JsonPropertyName("显卡Wh")] public double GpuWh { get; set; }
+        [JsonPropertyName("CPUWh")] public double CpuWh { get; set; }
+        [JsonPropertyName("覆盖秒")] public double CoveredSeconds { get; set; }
+        [JsonPropertyName("断档")] public int Gaps { get; set; }
+        [JsonPropertyName("时间")] public DateTime At { get; set; }
     }
 
     public sealed class Recent
@@ -108,6 +120,7 @@ public sealed class UiState
             };
             state.Electricity.PricePerKwh = 0.55;
             state.Electricity.Currency = "CNY";
+            state.LastEnergy = new EnergyUsage { GpuWh = 12.5, CpuWh = 3.5, CoveredSeconds = 60, Gaps = 2, At = new DateTime(2026, 11, 26, 20, 0, 0) };
             state.Recents.Add(new Recent { Engine = "e", Model = "m", Preset = "档一" });
             state.Save(root);
 
@@ -116,6 +129,7 @@ public sealed class UiState
             Check(loaded.MonitorTopMost, "ui state bool");
             Check(loaded.MainWindow is { Width: 800, Height: 600 }, "ui state rect");
             Check(loaded.Electricity.PricePerKwh == 0.55 && loaded.Electricity.Currency == "CNY", "ui state electricity");
+            Check(loaded.LastEnergy is { GpuWh: 12.5, CoveredSeconds: 60, Gaps: 2 }, "ui state last energy");
             Check(loaded.Recents.Count == 1 && loaded.Recents[0].Preset == "档一", "ui state recents");
             Check(File.ReadAllText(Path.Combine(root, "ui-state.json")).Contains("引擎"), "ui state keeps unicode");
 

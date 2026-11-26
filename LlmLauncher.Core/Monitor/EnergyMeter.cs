@@ -37,6 +37,16 @@ public sealed class EnergyMeter
         Gaps = 0;
     }
 
+    /// <summary>恢复上次会话的累计读数（重启后仍能显示「上次会话」）。_last 置空：重启后的首帧只定新基线，不跨进程续积。</summary>
+    public void Restore(double gpuWh, double cpuWh, double coveredSeconds, int gaps)
+    {
+        GpuWh = Math.Max(0, gpuWh);
+        CpuWh = Math.Max(0, cpuWh);
+        CoveredSeconds = Math.Max(0, coveredSeconds);
+        Gaps = Math.Max(0, gaps);
+        _last = null;
+    }
+
     /// <param name="gpuW">显卡功耗（瓦）；null = 这次没读到。</param>
     /// <param name="cpuW">CPU 功耗（瓦）；null = 这次没读到（非管理员 + PawnIO 不通时恒 null）。</param>
     /// <param name="now">采样时刻（同一时基，调用方给 DateTime.Now）。</param>

@@ -617,6 +617,11 @@ public sealed class ConfigService
         meter.Sample(200, 100, t0.AddSeconds(4200));
         Check(meter.Gaps == 1 && Math.Abs(meter.GpuWh - (200 + 200 / 60.0)) < 0.001,
             "energy: sampling gap is not counted");
+        meter.Restore(12.5, 3.5, 60, 2);
+        Check(Math.Abs(meter.TotalWh - 16) < 0.001 && meter.HasReading && meter.Gaps == 2,
+            "energy: restore last session");
+        meter.Sample(200, 100, t0.AddSeconds(4240));   // 重启后首帧只定基线，不把停机期间算进去
+        Check(Math.Abs(meter.TotalWh - 16) < 0.001, "energy: restore does not continue gap");
         }
         finally
         {

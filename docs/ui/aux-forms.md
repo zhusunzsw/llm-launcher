@@ -123,7 +123,7 @@ UR-04 已实施为 Arc 操作台：
 **模态对话框**：`LlmLauncher.App/Dialogs/EnvDialog.axaml` 用 **`arc:Dialog`**（不是独立 `Window`，
 常驻主窗视觉树、未打开时不占空间），`Width=620` `Height=500`，`Dialog.Actions` 两个
 `arc:Button`：`取消`（`Variant=Ghost`、`arc:Dialog.Result="cancel"`）与
-`保存`（`Variant=Primary`、`arc:Dialog.Result="save"`）。编辑框是 Arc `Textarea`，保留多行、等宽、自动滚动与标签说明。
+`保存`（`Variant=Primary`、`arc:Dialog.Result="save"`）。编辑框是 Arc `Textarea`，保留多行、等宽、自动滚动与字段说明。
 
 UR-06 已实施：
 

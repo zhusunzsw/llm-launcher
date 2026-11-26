@@ -9,13 +9,13 @@
             <TextBlock Grid.Row="0" Margin="0,0,0,10" FontSize="12"
                        Foreground="{arc:ArcDesignTokenResource TextSecondary}"
                        TextWrapping="Wrap"
-                       Text="每行一条：变量名=值（等效于调起前 set）。空行与 # 开头行忽略。" />
+                       Text="每行一条：变量名=值，# 开头忽略" />
             <arc:Alert x:Name="ValidationAlert" Grid.Row="1" Margin="0,0,0,10"
                        Tone="Danger" Title="格式有误"
                        Content="存在缺少「=」或变量名为空的行，请修正后再保存。"
                        IsOpen="False" />
             <arc:Textarea x:Name="EnvBox" Grid.Row="2"
-                          Label="变量列表"
+                          AutomationProperties.Name="环境变量列表"
                           Description="后出现的同名变量会覆盖前面的值。"
                           Placeholder="CUDA_VISIBLE_DEVICES=0"
                           AcceptsReturn="True" IsResizable="False"

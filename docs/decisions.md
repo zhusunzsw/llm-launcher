@@ -39,6 +39,8 @@
 | 传感器读不到 | 一律 `null`（**绝不用 0 顶替**）；CPU 温度/功耗额外加 `>0` 守卫（PawnIO 不通时 LHM 返回 0 而非 null） |
 | 硬件监控打开失败 | 面板显示错误文案，5s 后重试，不抛给 UI |
 | 日志文件写失败 | 吞掉；副本失败绝不影响引擎启动或界面 |
+| 进程级未处理异常（UI 线程 / 后台线程 / 未观察的 Task） | `Services/CrashLog.cs` 落 `AppRoot\logs\crash-*.log`（时间、来源、进程、堆栈，留最近 5 份）—— 否则闪退只剩 WER，用户与我们都没有现场 |
+| 弹窗从后台线程发起 | `DialogService` 统一 `OnUiAsync`：Arc 的 `Dialog` / `Alert` 只能 UI 线程建控件，跨线程会走 `ModalSurface.get_Title` 的线程校验抛 `InvalidOperationException` 直接带走进程（2026-11-26 测速闪退） |
 | `ui-state.json` 读写失败 | 读失败 → 全空（等于没记忆）；写失败静默。丢了无害 |
 | 关闭窗口时引擎仍在跑 | 普通关窗 = 缩到托盘（引擎继续跑）；托盘「退出」才真退出 |
 

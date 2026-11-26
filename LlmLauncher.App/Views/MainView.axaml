@@ -209,27 +209,6 @@
                             <TextBlock Text="停止服务" FontSize="12" />
                         </StackPanel>
                     </arc:Button>
-                    <arc:DropdownMenu Label="更多">
-                        <arc:DropdownMenu.Trigger>
-                            <arc:Button Variant="Ghost"
-                                        Width="34"
-                                        Height="34"
-                                        ToolTip.Tip="更多操作"
-                                        AutomationProperties.Name="更多操作">
-                                <lucide:LucideIcon Kind="MoreHorizontal" Size="17" />
-                            </arc:Button>
-                        </arc:DropdownMenu.Trigger>
-                        <arc:MenuEntry Header="导出日志"
-                                       Command="{Binding ExportLogCommand}" />
-                        <arc:MenuEntry Header="清空界面日志"
-                                       Command="{Binding ClearLogCommand}" />
-                        <arc:MenuEntry Header="打开日志目录"
-                                       Command="{Binding OpenLogsCommand}" />
-                        <arc:MenuEntry x:Name="ConfigWarningsButton"
-                                       Header="配置诊断"
-                                       ToolTip.Tip="{Binding ConfigWarningsToolTip}"
-                                       Command="{Binding ShowConfigWarningsCommand}" />
-                    </arc:DropdownMenu>
                 </StackPanel>
             </Grid>
         </Border>
@@ -500,9 +479,7 @@
                                 </arc:Accordion>
 
                                 <Grid ColumnDefinitions="*,*"
-                                      RowDefinitions="Auto,Auto"
-                                      ColumnSpacing="8"
-                                      RowSpacing="8">
+                                      ColumnSpacing="8">
                                     <arc:Button Variant="Secondary"
                                                 Size="Small"
                                                 HorizontalAlignment="Stretch"
@@ -522,18 +499,6 @@
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <lucide:LucideIcon Kind="FileText" Size="14" />
                                             <TextBlock Text="参数文件" FontSize="12" />
-                                        </StackPanel>
-                                    </arc:Button>
-                                    <arc:Button Grid.Row="1"
-                                                Grid.ColumnSpan="2"
-                                                Variant="Secondary"
-                                                Size="Small"
-                                                HorizontalAlignment="Stretch"
-                                                HorizontalContentAlignment="Center"
-                                                Command="{Binding OpenConfigFileCommand}">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <lucide:LucideIcon Kind="FileText" Size="14" />
-                                            <TextBlock Text="打开配置文件" FontSize="12" />
                                         </StackPanel>
                                     </arc:Button>
                                 </Grid>
@@ -968,6 +933,32 @@
                         </StackPanel>
                     </arc:Button>
                 </StackPanel>
+                <!-- 设置：低频的文件/日志入口原来散在命令头「更多」与摘要区，收进导航栏底部一个常驻出口。 -->
+                <arc:DropdownMenu Grid.Row="2"
+                                  Margin="6,0,6,10">
+                    <arc:DropdownMenu.Trigger>
+                        <arc:Button Classes="rail-tab"
+                                    AutomationProperties.Name="设置"
+                                    KeyboardNavigation.TabIndex="4"
+                                    ToolTip.Tip="设置与文件">
+                            <StackPanel Spacing="4" HorizontalAlignment="Center">
+                                <lucide:LucideIcon Kind="Settings" Size="18" />
+                                <TextBlock Text="设置" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
+                            </StackPanel>
+                        </arc:Button>
+                    </arc:DropdownMenu.Trigger>
+                    <arc:MenuEntry Header="打开配置文件"
+                                   Command="{Binding OpenConfigFileCommand}" />
+                    <arc:MenuEntry Header="打开日志目录"
+                                   Command="{Binding OpenLogsCommand}" />
+                    <arc:MenuEntry Header="导出日志"
+                                   Command="{Binding ExportLogCommand}" />
+                    <arc:MenuEntry Header="清空界面日志"
+                                   Command="{Binding ClearLogCommand}" />
+                    <arc:MenuEntry Header="配置诊断"
+                                   ToolTip.Tip="{Binding ConfigWarningsToolTip}"
+                                   Command="{Binding ShowConfigWarningsCommand}" />
+                </arc:DropdownMenu>
             </Grid>
         </Border>
 

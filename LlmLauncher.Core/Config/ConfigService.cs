@@ -313,7 +313,6 @@ public sealed class ConfigService
         if (overrides == null || overrides.IsEmpty) return;
         ApplyDirectoryOverride("引擎目录", overrides.EngineDir, v => cfg.EngineDir = v, diagnostics);
         ApplyDirectoryOverride("模型目录", overrides.ModelDir, v => cfg.ModelDir = v, diagnostics);
-        ApplyDirectoryOverride("模板目录", overrides.TemplateDir, v => cfg.TemplateDir = v, diagnostics);
     }
 
     private void ApplyDirectoryOverride(

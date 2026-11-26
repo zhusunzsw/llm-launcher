@@ -161,7 +161,6 @@ internal sealed class RuntimeOverrideStore
                 {
                     EngineDir = Clean(directories.EngineDir),
                     ModelDir = Clean(directories.ModelDir),
-                    TemplateDir = Clean(directories.TemplateDir),
                 };
                 document.Directories = normalized.IsEmpty ? null : normalized;
 
@@ -333,18 +332,14 @@ public sealed class DirectoryOverrides
 {
     [JsonPropertyName("引擎目录")] public string? EngineDir { get; set; }
     [JsonPropertyName("模型目录")] public string? ModelDir { get; set; }
-    [JsonPropertyName("模板目录")] public string? TemplateDir { get; set; }
 
     [JsonIgnore] public bool IsEmpty =>
-        string.IsNullOrWhiteSpace(EngineDir) &&
-        string.IsNullOrWhiteSpace(ModelDir) &&
-        string.IsNullOrWhiteSpace(TemplateDir);
+        string.IsNullOrWhiteSpace(EngineDir) && string.IsNullOrWhiteSpace(ModelDir);
 
     public DirectoryOverrides Clone() => new()
     {
         EngineDir = EngineDir,
         ModelDir = ModelDir,
-        TemplateDir = TemplateDir,
     };
 }
 

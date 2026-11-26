@@ -1791,9 +1791,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
         var applied = _cfg.GetDirectoryOverrides();
         var result = await _dialogs.EditDirectoriesAsync(new DirectoryEditRequest(
-            CatalogEngineDir, CatalogModelDir, CatalogTemplateDir,
-            applied.EngineDir is not null, applied.ModelDir is not null,
-            applied.TemplateDir is not null));
+            CatalogEngineDir, CatalogModelDir,
+            applied.EngineDir is not null, applied.ModelDir is not null));
         if (result is null) return;
 
         var next = applied.Clone();
@@ -1805,7 +1804,6 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         {
             next.EngineDir = KeepOrOverride(applied.EngineDir, result.EngineDir, CatalogEngineDir);
             next.ModelDir = KeepOrOverride(applied.ModelDir, result.ModelDir, CatalogModelDir);
-            next.TemplateDir = KeepOrOverride(applied.TemplateDir, result.TemplateDir, CatalogTemplateDir);
         }
 
         if (!_cfg.SaveDirectoryOverrides(next, out var error))

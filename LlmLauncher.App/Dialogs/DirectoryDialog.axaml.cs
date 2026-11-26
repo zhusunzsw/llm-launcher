@@ -14,16 +14,13 @@ namespace LlmLauncher.Dialogs;
 public sealed record DirectoryEditRequest(
     string EngineDir,
     string ModelDir,
-    string TemplateDir,
     bool EngineOverridden,
-    bool ModelOverridden,
-    bool TemplateOverridden);
+    bool ModelOverridden);
 
 /// <summary>应用的三个目录；<paramref name="ResetOverrides"/> 为 true 表示删掉「目录」覆盖、回到 config.json。</summary>
 public sealed record DirectoryEditResult(
     string EngineDir,
     string ModelDir,
-    string TemplateDir,
     bool ResetOverrides);
 
 /// <summary>目录设置：三行路径各带浏览/打开，保存前逐个校验存在性（内联提示，不另弹窗）。</summary>
@@ -33,7 +30,6 @@ public sealed partial class DirectoryDialog : UserControl
     private DirectoryEditResult? _result;
     private string _engineOrigin = string.Empty;
     private string _modelOrigin = string.Empty;
-    private string _templateOrigin = string.Empty;
 
     public DirectoryDialog() => InitializeComponent();
 
@@ -44,10 +40,8 @@ public sealed partial class DirectoryDialog : UserControl
         Dlg.Title = "目录设置";
         _engineOrigin = request.EngineDir;
         _modelOrigin = request.ModelDir;
-        _templateOrigin = request.TemplateDir;
         EngineBox.Text = request.EngineDir;
         ModelBox.Text = request.ModelDir;
-        TemplateBox.Text = request.TemplateDir;
         OverrideHint.Text = BuildHint(request);
         ClearValidation();
         _result = null;
@@ -61,12 +55,11 @@ public sealed partial class DirectoryDialog : UserControl
         var overridden = new System.Collections.Generic.List<string>();
         if (request.EngineOverridden) overridden.Add("引擎目录");
         if (request.ModelOverridden) overridden.Add("模型目录");
-        if (request.TemplateOverridden) overridden.Add("模板目录");
         var head = overridden.Count == 0
             ? "三项当前都取自 config.json；只有改动过的项才会写进运行覆盖。"
             : "覆盖中的项：" + string.Join("、", overridden)
               + "。点「恢复配置值」删除覆盖，全部回到 config.json。";
-        return head + " 模板目录可留空，表示沿用 config.json。";
+        return head;
     }
 
     private void OnPathTextChanged(object? sender, TextChangedEventArgs e)
@@ -80,14 +73,9 @@ public sealed partial class DirectoryDialog : UserControl
     private async void OnBrowseModel(object? sender, RoutedEventArgs e) =>
         await BrowseAsync(ModelBox).ConfigureAwait(true);
 
-    private async void OnBrowseTemplate(object? sender, RoutedEventArgs e) =>
-        await BrowseAsync(TemplateBox).ConfigureAwait(true);
-
     private void OnOpenEngine(object? sender, RoutedEventArgs e) => OpenPath(EngineBox);
 
     private void OnOpenModel(object? sender, RoutedEventArgs e) => OpenPath(ModelBox);
-
-    private void OnOpenTemplate(object? sender, RoutedEventArgs e) => OpenPath(TemplateBox);
 
     private async Task BrowseAsync(Input box)
     {
@@ -137,7 +125,7 @@ public sealed partial class DirectoryDialog : UserControl
 
         if (result == "reset")
         {
-            _result = new DirectoryEditResult(string.Empty, string.Empty, string.Empty, ResetOverrides: true);
+            _result = new DirectoryEditResult(string.Empty, string.Empty, ResetOverrides: true);
             return;
         }
 
@@ -145,16 +133,12 @@ public sealed partial class DirectoryDialog : UserControl
 
         var engine = EngineBox.Text?.Trim() ?? string.Empty;
         var model = ModelBox.Text?.Trim() ?? string.Empty;
-        var template = TemplateBox.Text?.Trim() ?? string.Empty;
         // 只校验改动过的项：config.json 里本来就不存在的路径不该拦住别的改动。
         var invalid = new System.Collections.Generic.List<string>();
         if (!SamePath(engine, _engineOrigin) && (engine.Length == 0 || !Directory.Exists(engine)))
             invalid.Add("引擎目录");
         if (!SamePath(model, _modelOrigin) && (model.Length == 0 || !Directory.Exists(model)))
             invalid.Add("模型目录");
-        // 模板目录可选：留空 = 沿用 config.json。
-        if (!SamePath(template, _templateOrigin) && template.Length > 0 && !Directory.Exists(template))
-            invalid.Add("模板目录");
         if (invalid.Count > 0)
         {
             e.Cancel = true;
@@ -162,7 +146,7 @@ public sealed partial class DirectoryDialog : UserControl
             return;
         }
 
-        _result = new DirectoryEditResult(engine, model, template, ResetOverrides: false);
+        _result = new DirectoryEditResult(engine, model, ResetOverrides: false);
     }
 
     private void OnDialogClosed(object? sender, OverlayClosedEventArgs e)
@@ -182,7 +166,6 @@ public sealed partial class DirectoryDialog : UserControl
         ValidationAlert.IsOpen = true;
         EngineBox.IsInvalid = false;
         ModelBox.IsInvalid = false;
-        TemplateBox.IsInvalid = false;
     }
 
     private void ClearValidation() => ValidationAlert.IsOpen = false;

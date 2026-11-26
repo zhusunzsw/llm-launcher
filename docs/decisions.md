@@ -18,6 +18,8 @@
 | `runtime-overrides.json` 读取/解析失败 | 返回候选快照诊断并忽略运行覆盖，旧 `config.json` 的「模型」节点继续生效；保留原文件，不用空快照覆盖 |
 | `runtime-overrides.json` 写入失败 | `ModelEnvSaveResult.Success = false` + 结构化诊断；原文件不变，不放宽为仅内存保存 |
 | `runtime-overrides.json` 并发保存 | 进程内锁 + `runtime-overrides.json.lock` 跨进程锁；在锁内重新读-改-写，避免后写覆盖前写 |
+| 运行覆盖里的目录不存在 / 为空 | 回落 `config.json` 的同名键并写一条诊断；「目录设置」只允许保存存在且非空的引擎 / 模型目录（模板目录可留空 = 沿用配置），且只校验改动过的项 |
+| 改目录后引擎名没变、模型列表还是旧的 | `MainViewModel.cs:ApplyCatalog` 在恢复选择之前显式重建当前引擎的模型集合（`OnEngineChanged`）——`SelectedEngineName` 值不变时 setter 不触发级联 |
 | 已存在的运行覆盖文件损坏后再次保存 | 拒绝覆盖并报错；先由用户修复或用 `.bak` 恢复，避免丢掉其他模型 |
 | 引擎 exe 不存在 | 该引擎不列入列表，`CatalogSnapshot.Diagnostics` 说明原因 |
 | 同名 exe 命中多个 | 取全路径**字典序第一个**（确定性）+ 警告提示用 `exe路径` 明确指定 |
@@ -62,6 +64,8 @@
 | 程序保存环境变量时改写手写配置、丢注释 | 配置只读；环境变量写独立 `runtime-overrides.json`，原子替换并保留单份 `.bak` |
 | 运行覆盖文件写一半或两个实例互相覆盖 | 同目录临时文件 + 刷盘 + 原子替换；进程内锁 + 文件锁内重读再写 |
 | 清空环境变量后旧 `config.json` 的值又“复活” | 保存空环境变量时保留空覆盖节点，按“键存在即整组优先”屏蔽旧值 |
+| 换模型目录后 `ui-state.json` / 环境变量键失配 | 模型键一律「相对模型目录」，换目录即视为全新清单；旧键不迁移、不串用，界面回到默认选择 |
+| 目录设置弹窗把不可用的路径写进运行覆盖 | 改动过的引擎 / 模型目录必须非空且存在才允许应用；模板目录留空表示沿用配置，清空则删掉该项覆盖 |
 | 大模型首启动慢 / 看不到进度 | 异步 + 流式日志（`BeginOutputReadLine`） |
 | 进程树未清（llama-server 会有子进程） | `taskkill /F /T` + `Kill(entireProcessTree: true)` 兜底 |
 | 跨线程改控件 | 事件统一经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞 `ObjectDisposedException`（见 [`architecture.md`](architecture.md) §2 共用 UI 件） |

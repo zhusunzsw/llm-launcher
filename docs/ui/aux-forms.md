@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：7e4ba7d（移除重复入口、页可随时进之后复校）
+> 校对：7bc3ab9（无会话显示完整面板之后复校）
 
 ## 0. 一句话
 
@@ -30,7 +30,7 @@
 UR-05 已实施为 Arc 操作台：
 
 - 宿主是 `BenchPanel.axaml:UserControl`，没有自己的窗口与 `TitleBar`；页名由主窗模式条的「测速」档体现，标题只出现一次。
-- 无运行会话时页面仍可进入，面板位置显示空态（「还没有可测的会话」），主窗只把 `BenchVm` 置空；有会话才懒建 VM，页内「开始测速」由 `CanOpenBench` 把关。
+- 无运行会话时页面**照常显示完整面板**：主窗用 `BuildCurrentPlan()` 的计划建一份预览 VM（`RunId = 0`），档位/选项/结果区/曲线都在，只有「开始测速」禁用（`CanStart` 判 `RunId > 0`）；页脚显示「未启动 · 引擎 · 模型」。连引擎/模型都没选时页面才退化为一句兜底文案。
 - 顶部是快测/标准测/全面测 `SegmentedControl`、状态文本与历史 CSV、趋势、开始/停止动作；**只有「开始测速」是 Primary**，其余 Ghost/Danger。状态文本带 Tooltip 与 `AutomationProperties.LiveSetting=Polite`。
 - 语料、长度阶梯、轮数、最大出 token、超时秒常显；专项、长稳、题集、自定义语料、复用、换页、并发收进同一分区内折叠的「高级选项」`Accordion`，不再与基础选项分成两块背景。
 - 结果面板顶部三格**头条数字**：本轮最佳 decode 中位、最低首字中位、场景数；前两格由每行结果增量更新（失败/取消行不计），开跑清零。

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：7e4ba7d（移除命令头/快栏/侧栏重复入口后复校）
+> 校对：7bc3ab9（测速页无会话显示完整面板后复校）
 
 ## 0. 一句话
 
@@ -44,7 +44,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
-- 模式条四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时显示空态，页内「开始测速」才按 `CanOpenBench`（运行 + 网络端点）判。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
+- 模式条四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
 以下旧四区说明保留为后续排查历史：
@@ -89,7 +89,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（动态「启动模型 / 停止模型」与「打开网页对话」） |
-| 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建；**无会话时显示空态**，页内「开始测速」才要求 `CanOpenBench` |
+| 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；页头另有「独立窗口」开 `MonitorWindow` |
 
 底栏按钮顺序（右起）：启动 / 停止 / 网页对话，宽度由 XAML 的列宽给定，状态文字占余下宽度。
@@ -209,12 +209,13 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 
 ### 5.3 测速页（模式条「测速」档）
 1. 切档不设前置条件：`MainViewMode = "bench"` 直接可进，setter 里调 `EnsureBenchVm()`。
-2. `EnsureBenchVm()`：没有运行会话 / 没有端点计划时返回 `null`，页面显示空态（「还没有可测的会话」）；
-   有会话时已有 VM 且 `RunId` 一致就复用，否则先 `Dispose` 旧的再按
-   `RunId + LaunchPlan + 监控传感器探针` 新建，并把主窗注册为弹层 owner。
-3. 页内「开始测速」仍由 `CanOpenBench`（运行 + `ActiveRun.Plan.Endpoint`）把关，无端点时按钮不可用。
+2. `EnsureBenchVm()`：有运行会话就用会话的 `LaunchPlan`；没有会话时退回 `BuildCurrentPlan()`（准备页「启动命令」预览的同一份计划，带 Endpoint 与指纹），
+   用 `RunId = 0` 建**预览 VM**，页面照常显示档位/选项/结果区；只有连引擎或模型都没选时才返回 `null`，由兜底文案顶替。
+   复用判据是 `BenchViewModel.PlanKey`（`RunId|启动指纹`），换会话或换模型都会重建；换 VM 前先 `Dispose` 旧的，并把主窗注册为弹层 owner。
+3. 页内「开始测速」由 `BenchViewModel.CanStart`（`RunId > 0` + 未运行 + 未失效）把关，预览态按钮可见但禁用；
+   `CanStartRun` 另有一道 `_runId <= 0` 守卫，防止绕过按钮直接触发。
    切页本身不启动、不停止任何测速任务，运行中的测速在切走期间照常跑。
-4. 新 `RunId`（重启动/停止/引擎退出）由 `OnRunChanged` 立即 `Dispose` 旧 VM 并置空，
+4. 新 `RunId`（重启动/停止/引擎退出）由 `OnRunChanged` 立即 `Dispose` 旧 VM；若测速页正开着就立刻 `EnsureBenchVm()` 换成新会话（或会话结束后的预览）VM，
    旧会话的日志与迟到结果不会污染新页。
 
 ### 5.4 监控页（模式条「监控」档 / `OpenMonitorWindowCommand`）

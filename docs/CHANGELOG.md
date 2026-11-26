@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-11-26 — 测速页无会话也显示完整面板（7bc3ab9）
+
+- **预览 VM**：`MainViewModel.cs:EnsureBenchVm` 在原「有会话才建」之外增加预览分支——没有运行会话时用 `BuildCurrentPlan()`（准备页「启动命令」预览的同一份计划）配 `RunId = 0` 建 `BenchViewModel`；复用判据改为 `BenchViewModel.PlanKey`（`RunId|启动指纹`），换会话或换模型都会重建。
+- **禁用而非隐藏**：`BenchViewModel.cs:CanStart` 增加 `_runId > 0`，`CanStartRun` 增加 `_runId <= 0` 守卫；`BenchPanel.axaml` 的「开始测速」由 `IsVisible` 改 `IsEnabled`（预览态仍显示，点了无效）。页脚 `RunInfoText` 预览态显示「未启动 · 引擎 · 模型」。
+- **页面兜底**：`MainView.axaml` 的测速页兜底文案改为「先在「准备」页选择引擎与模型」，只在连引擎/模型都没选时出现。
+- **会话切换**：`OnRunChanged` 换 `RunId` 时释放旧 VM，若测速页正开着立即重建（新会话 → 真实 VM，会话结束 → 预览 VM）。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；`--selftest` 全通过；启动后点「测速」实测面板完整、UIA 读到「开始测速」`IsEnabled=False`、页脚「未启动 · Basalt 0.5.5 · Qwen3.8-FN-UD-IQ3_XXS」。
+
 ## 2026-11-26 — 入口去重与页签解锁（7e4ba7d）
 
 - **入口只留模式条**：命令头「性能监控 / 测速」、紧凑会话条两个图标按钮、会话侧栏「性能监控 / 测速基准」共 6 处入口与模式条重复，已全部删除；监控与测速只从模式条进入。紧凑会话条列定义改为 `*,Auto`，响应式收缩逻辑只保留「网页对话」。

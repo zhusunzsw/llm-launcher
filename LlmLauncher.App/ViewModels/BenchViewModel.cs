@@ -158,9 +158,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private const int ReadyWaitSeconds = 120;
     private const int ReadyPollMs = 1000;
 
-    public const string LevelHint =
-        "快测≈1分钟 · 标准测≈5-10分钟 · 全面测 30 分钟以上（含长预填，别中途关引擎）";
-    public const string ConcurrencyHint = "仅全面测可用 · 并发受引擎 --max-concurrency 限制时为串行排队";
     public const string EmptyMessage = "尚未运行 · 点「开始」后每个场景一行结果";
     public const string CurveEmptyLabel = "选择结果行查看逐段速度";
     public const string CurveTitlePrefix = "decode 逐段速度 — ";

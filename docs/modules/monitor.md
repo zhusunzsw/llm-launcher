@@ -10,7 +10,7 @@
 
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
-| 硬件 | `SystemSampler`（进程内 LHM 传感器） | 后台线程 1s | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
+| 硬件 | `SystemSampler`（进程内 LHM 传感器） | 有视图 1s / 无视图 3s | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
 | 实时 | `EngineOutputHub` 托管的 `LiveGenParser` 快照 | 引擎行到达时解析 | tok/s / prefill / draft 命中 |
 | 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**Strata 家族与 Basalt** |
 
@@ -31,7 +31,7 @@
 选它而不是每秒 spawn `nvidia-smi`：后者在 WinExe 下每秒闪一个黑窗，
 而 LHM 在进程内读传感器，无子进程、无窗口。
 
-**线程模型**：后台线程 `Loop`（`IsBackground = true`，`Name = "sys-sampler"`）每秒 `Update()` 一次传感器，
+**线程模型**：后台线程 `Loop`（`IsBackground = true`，`Name = "sys-sampler"`）按可见性 `Update()` 传感器 —— 监控页或独立壳打开时 1 秒一次，没人看时降到 3 秒（IR-09；只服务电费积分，`EnergyMeter` 按时间戳差积分，精度不受影响），
 UI 只读快照。`_pc` **惰性打开**：`Open()` 失败要能重试（失败后 5s 再试，别空转），
 非 NVIDIA / 无驱动也不抛给 UI。
 

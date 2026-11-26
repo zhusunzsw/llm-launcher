@@ -19,6 +19,12 @@ namespace LlmLauncher.Core;
 /// 读不到的项一律 null，绝不用 0 顶替。</summary>
 public sealed class SystemSampler : IDisposable
 {
+    /// <summary>有监控视图时的采样间隔（传感器全量 Update 一次约几毫秒到几十毫秒）。</summary>
+    private const int ActiveIntervalMs = 1000;
+
+    /// <summary>没有视图时只服务电费积分：2–5 秒一帧即可，EnergyMeter 按时间戳差积分，精度不受影响。</summary>
+    private const int IdleIntervalMs = 3000;
+
     /// <summary>一帧读数。null = 本机读不到该项。</summary>
     public readonly record struct Snapshot(
         double? CpuLoadPct,
@@ -45,6 +51,7 @@ public sealed class SystemSampler : IDisposable
     private readonly Thread _thread;
     private Computer? _pc;
     private Snapshot _snap = Fail("正在初始化…");
+    private volatile bool _viewActive = true;   // 默认按有视图起步，MonitorViewModel 构造后立刻按实际可见性改写
 
     public SystemSampler()
     {
@@ -56,6 +63,12 @@ public sealed class SystemSampler : IDisposable
     public Snapshot Read()
     {
         lock (_gate) return _snap;
+    }
+
+    /// <summary>IR-09：监控页/独立壳打开时回 1 秒；没人看时降到 3 秒（积分仍按时间戳，不受影响）。</summary>
+    public bool ViewActive
+    {
+        set => _viewActive = value;
     }
 
     private void Publish(Snapshot s)
@@ -101,7 +114,7 @@ public sealed class SystemSampler : IDisposable
                 Publish(Fail(ex.Message));
             }
 
-            if (_stop.Wait(1000)) break;
+            if (_stop.Wait(_viewActive ? ActiveIntervalMs : IdleIntervalMs)) break;
         }
 
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }

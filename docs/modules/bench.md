@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
-> 校对：7bc3ab9（无会话显示预览面板之后复校）
+> 校对：1932884（页签改右侧导航栏之后复校）
 
 ## 0. 一句话
 

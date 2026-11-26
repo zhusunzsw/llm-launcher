@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：7bc3ab9（测速页无会话显示完整面板后复校）
+> 校对：1932884（页签改为右侧竖向导航栏后复校）
 
 ## 0. 一句话
 
@@ -34,17 +34,21 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 当前已实施到 **UR-03**：
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
-- 内容区五段：Arc 标题栏、命令头、四档模式条（准备 / 运行 / 测速 / 监控）、内容、状态栏。
+- 内容区四段：Arc 标题栏、命令头、内容 + 右侧导航栏、状态栏。外层 `Grid RowDefinitions="64,*,30"`。
 - 准备页为两列：左侧引擎/参数档/最近使用/模型 `RadioCards`/最近组合；右侧启动摘要、真实显存提示、启动命令折叠区、环境变量、参数文件与配置文件入口。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
-- 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在模式条，不再有独立按钮）。
+- 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在右侧导航栏，不再有独立按钮）。
 - 运行页包含会话快照、六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
-- 模式条四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
+- 右侧导航栏四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
+- **右侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：内容区改为 `Grid ColumnDefinitions="*,Auto"`，右列 88 DIP 竖向窄栏，左侧 1 DIP 描边、`SurfaceMuted` 底。
+  四档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标）；
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）。栏底 `ModeMeta` 竖排「保存上次配置」与端点。
+  不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
 以下旧四区说明保留为后续排查历史：
@@ -93,7 +97,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；页头另有「独立窗口」开 `MonitorWindow` |
 
 底栏按钮顺序（右起）：启动 / 停止 / 网页对话，宽度由 XAML 的列宽给定，状态文字占余下宽度。
-测速与监控**只由模式条进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
+测速与监控**只由右侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
 **启动与停止互斥**（网页对话：服务未运行或能力不足时灰字；测速页可随时进、页内开测才判会话；**监控不依赖服务**，始终可点）。
 
 ### 3.1 模型卡片（`RadioCards`）
@@ -207,7 +211,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
-### 5.3 测速页（模式条「测速」档）
+### 5.3 测速页（右侧导航栏「测速」档）
 1. 切档不设前置条件：`MainViewMode = "bench"` 直接可进，setter 里调 `EnsureBenchVm()`。
 2. `EnsureBenchVm()`：有运行会话就用会话的 `LaunchPlan`；没有会话时退回 `BuildCurrentPlan()`（准备页「启动命令」预览的同一份计划，带 Endpoint 与指纹），
    用 `RunId = 0` 建**预览 VM**，页面照常显示档位/选项/结果区；只有连引擎或模型都没选时才返回 `null`，由兜底文案顶替。
@@ -218,7 +222,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 4. 新 `RunId`（重启动/停止/引擎退出）由 `OnRunChanged` 立即 `Dispose` 旧 VM；若测速页正开着就立刻 `EnsureBenchVm()` 换成新会话（或会话结束后的预览）VM，
    旧会话的日志与迟到结果不会污染新页。
 
-### 5.4 监控页（模式条「监控」档 / `OpenMonitorWindowCommand`）
+### 5.4 监控页（右侧导航栏「监控」档 / `OpenMonitorWindowCommand`）
 VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速页同：页可随时进）。切到监控档时 `AttachView()`，
 离开时 `DetachView()`——第一个附着者才起 1 秒采样表，最后一个离开就停表。
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
@@ -442,7 +446,9 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 「最近」菜单全是灰的 | 那条记忆里的引擎是否还在 `config.json`、模型文件是否还在模型根下；菜单条目**故意置灰不隐藏** |
 | 切回「最近」某一组后参数档不对 | 档名不在当前 `Model.Presets`（越界回默认档）或记档时还没选档 |
 | 测速结果里引擎/模型列记错 | `BenchViewModel.RunId` 与 `ActiveRun.RunId` 是否一致；新运行是否触发 `BenchViewModel.cs:OnRunChanged`，主窗 `OnRunChanged` 是否先 `Dispose` 旧 VM |
-| 切到测速/监控档没有内容 | 模式条档位与 `BenchVm` / `MonitorVm` 是否为 null；面板 `DataContext` 是否绑到这两个属性 |
+| 切到测速/监控档没有内容 | 右侧栏档位与 `BenchVm` / `MonitorVm` 是否为 null；面板 `DataContext` 是否绑到这两个属性 |
+| 右侧栏文字发黑 / 看不清 | `rail-tab` 的 `TextBlock` 与 `lucide|LucideIcon` 是否仍带显式 `Foreground` 样式（Arc 按钮 Foreground 跟变体走，深底上会压成近黑） |
+| 右侧栏点了没反应 | `SwitchModeCommand` 的参数是否写成了档位显示名（必须 `prepare` / `run` / `bench` / `monitor`） |
 | 监控页没在看时还在采样 | 是否漏了 `DetachView()`；附着计数归零必须停 1 秒表 |
 | 确认框命令与实际执行不一致 | 确认框是否仍调 `Preview` |
 | 参数档下拉不出现 | 同目录档文件是否被上次 `CatalogSnapshot` 扫到；新建/删除后点「重新扫描」 |

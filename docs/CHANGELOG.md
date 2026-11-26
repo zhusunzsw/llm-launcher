@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-11-26 — 页签切换改为右侧竖向导航栏（1932884）
+
+- **形态**：顶部水平模式条删除，内容区改为 `Grid ColumnDefinitions="*,Auto"`；右列 88 DIP 竖向窄栏，四档（准备 / 运行 / 测速 / 监控）各一个 `arc:Button Classes="rail-tab"`（76×60，18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView`，激活态用 `AccentSubtle` 底 + `AccentStrong` 字与图标。栏底 `ModeMeta` 竖排「保存上次配置」与端点。
+- **命令**：新增 `MainViewModel.cs:SwitchModeCommand`（带参数 `prepare|run|bench|monitor`），四个按钮共用一条；`MainViewMode` setter 的原有语义（EnsureBenchVm / 监控 AttachView·DetachView）不变。
+- **为什么不用 `SegmentedControl`**：Arc 无 NavigationRail，段控只有水平排布；竖排按钮可直接复用主题、给每档独立 UIA 名称，也不必为垂直 TabStrip 另写模板。
+- **行号结构**：外层 `Grid RowDefinitions="64,*,30"`（原 `64,52,*,30`），状态栏 `Grid.Row` 2、`EnvDialog` `RowSpan` 3。
+- **可读性**：Arc 按钮的 Foreground 跟变体走，深底上竖排小字会压成近黑；`rail-tab` 对 `TextBlock` 与 `lucide|LucideIcon` 显式设 `TextSecondary`，激活档改 `AccentStrong`。
+- **验证**：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；UIA 实测四档按钮点击切换正常（运行页 / 测速页截图 `C:/Temp/rail-run.png`、`C:/Temp/rail-bench.png`），激活态跟随。
+- **文档**：`docs/ui/main-form.md`（四段结构 + 右侧栏契约 + 排查 2 行）、`docs/ui/aux-forms.md`、`docs/modules/bench.md`、`docs/modules/monitor.md`、`docs/plan/ui-redesign.md`（修订记录与 §4.1/§7 规格）、`docs/plan/bench-monitor-embed.md`（后续修订）。
+
 ## 2026-11-26 — 测速页无会话也显示完整面板（7bc3ab9）
 
 - **预览 VM**：`MainViewModel.cs:EnsureBenchVm` 在原「有会话才建」之外增加预览分支——没有运行会话时用 `BuildCurrentPlan()`（准备页「启动命令」预览的同一份计划）配 `RunId = 0` 建 `BenchViewModel`；复用判据改为 `BenchViewModel.PlanKey`（`RunId|启动指纹`），换会话或换模型都会重建。

@@ -303,11 +303,14 @@
             </StackPanel>
         </Border>
 
-        <!-- 结果（表 + 通栏曲线）、日志 -->
-        <Grid Grid.Row="2"
-              RowDefinitions="*,Auto,Auto"
+        <!-- 结果（表 + 通栏曲线）、日志；高级选项展开时整块可滚，表格高度不被挤没 -->
+        <ScrollViewer Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      HorizontalContentAlignment="Stretch">
+        <Grid RowDefinitions="300,Auto,Auto"
               RowSpacing="8"
-              Margin="12,10,12,10">
+              Margin="12,8,12,8">
             <Border Grid.Row="0"
                     Classes="panel"
                     Padding="0"
@@ -487,6 +490,7 @@
                 </arc:AccordionItem>
             </arc:Accordion>
         </Grid>
+        </ScrollViewer>
 
         <Border Grid.Row="3"
                 Padding="12,0"

@@ -198,6 +198,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private volatile bool _closing;
     private int _warnCount;
     private string _warnText = string.Empty;
+    private string[] _warnLines = Array.Empty<string>();
     private RunSnapshot? _runSnapshot;
     private bool _syncingModelKey;
 
@@ -944,8 +945,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         if (_models.Count > 0 && SelectedModelIndex < 0) SelectedModelIndex = 0;
 
-        _warnCount = snapshot.Diagnostics.Count(d => d.Kind != CatalogDiagnosticKind.Engine);
-        _warnText = string.Join("；", snapshot.Diagnostics.Take(3).Select(d => d.Message));
+        // 引擎级诊断（缺 exe、格式不认识）已经在引擎选择里体现，配置警告只算其余项；
+        // 弹窗要逐条列出全部，所以原文留着，不在这里拼成一句。
+        _warnLines = snapshot.Diagnostics
+            .Where(d => d.Kind != CatalogDiagnosticKind.Engine)
+            .Select(d => d.Message)
+            .ToArray();
+        _warnCount = _warnLines.Length;
+        _warnText = string.Join("\n", _warnLines);
         Raise(nameof(ConfigWarningsText));
         Raise(nameof(WarningCount));
         Raise(nameof(ConfigWarningsToolTip));
@@ -1948,7 +1955,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private async Task ShowConfigWarningsAsync()
     {
         if (_warnCount == 0) return;
-        await _dialogs.ShowAsync($"{_warnCount} 项配置警告", _warnText, "请检查 config.json 的路径与引擎声明。",
+        // 一条一段：拼成一行的长句在弹窗里会被截断，读不全。
+        var body = new StackPanel { Spacing = 8 };
+        foreach (var line in _warnLines)
+        {
+            var text = new TextBlock { Text = "· " + line, TextWrapping = TextWrapping.Wrap };
+            text.Classes.Add("body");
+            body.Children.Add(text);
+        }
+        await _dialogs.ShowAsync($"{_warnCount} 项配置警告", body, "请检查 config.json 的路径与引擎声明。",
             new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 

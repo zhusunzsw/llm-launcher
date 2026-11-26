@@ -280,7 +280,7 @@ public sealed class ConfigService
 
             kv.Value.MetricsMode = Normalize(kv.Value.MetricsMode);
             if (kv.Value.MetricsMode.Length > 0 &&
-                kv.Value.MetricsMode is not ("auto" or "none" or "strata" or "basalt"))
+                kv.Value.MetricsMode is not ("auto" or "none" or "strata" or "basalt" or "prometheus"))
             {
                 diagnostics.Add(new CatalogDiagnostic(
                     CatalogDiagnosticKind.Config,

@@ -49,6 +49,7 @@
 - [`docs/plan/ui-redesign.md`](docs/plan/ui-redesign.md) — 已实施并冻结的 Arc 操作台视觉、准备/运行双视图、附属窗规格与 UR-00..07 记录
 - [`docs/plan/architecture-optimization.md`](docs/plan/architecture-optimization.md) — 架构与资源优化基线、AO-00..08 实施结果与 AO-09 冻结项
 - [`docs/plan/bench-optimization.md`](docs/plan/bench-optimization.md) — 测速优化方案（调研结论 + 12 项差距 + BO-00..07 + 题集规格）
+- [`docs/plan/ui-review-2026-11-26.md`](docs/plan/ui-review-2026-11-26.md) — UI 复核报告（带日期快照，冻结）：15 条问题 + 专家裁决 + 实施顺序
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 

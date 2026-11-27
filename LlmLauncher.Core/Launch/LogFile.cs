@@ -21,15 +21,25 @@ public sealed class LogFile : IDisposable
     private static readonly TimeSpan DefaultDrainTimeout = TimeSpan.FromSeconds(3);
 
     private readonly object _gate = new();
-    private readonly object _normalRunGate = new();
+    private readonly object _endedRunGate = new();
     private readonly HashSet<Session> _sessions = new();
+    private readonly Dictionary<long, int> _lastReservedPart = new();
     private readonly HealthEventDispatcher _healthEvents = new();
+    private readonly Func<DateTime> _partClock;
     private Session? _session;
-    private long? _lastNormalRunId;
-    private bool _normalRunRestored;
+    private long? _lastEndedRunId;
+    private bool _endedRunRestored;
     private string _appRoot = string.Empty;
     private LogFileHealth _lastHealth = new();
     private bool _disposed;
+
+    public LogFile() : this(() => DateTime.Now) { }
+
+    // 仅供纯逻辑自检注入分片时钟；生产调用仍使用系统本地时间。
+    internal LogFile(Func<DateTime> partClock)
+    {
+        _partClock = partClock ?? (() => DateTime.Now);
+    }
 
     /// <summary>当前会话最新分片路径；尚未建立可用会话时为空。</summary>
     public string Path
@@ -136,8 +146,8 @@ public sealed class LogFile : IDisposable
                 if (previous is null) _lastHealth = session.Snapshot();
             }
 
-            if (startFailure is null)
-                previous?.RequestEnd("superseded", null);
+            if (startFailure is null && previous?.RequestEnd("superseded", null) == true)
+                _lastEndedRunId = previous.RunId;
         }
 
         if (startFailure is not null)
@@ -185,13 +195,11 @@ public sealed class LogFile : IDisposable
     public void EndRun(string endState, int? exitCode = null)
     {
         Session? session;
-        var normal = false;
         lock (_gate)
         {
             session = _session;
             if (session is null || !session.RequestEnd(endState ?? string.Empty, exitCode)) return;
-            normal = IsNormalEndState(endState, exitCode);
-            if (normal) _lastNormalRunId = session.RunId;
+            _lastEndedRunId = session.RunId;
         }
         PublishHealth(session);
     }
@@ -228,6 +236,68 @@ public sealed class LogFile : IDisposable
         return remaining > TimeSpan.Zero && barrier.Wait(remaining);
     }
 
+    /// <summary>
+    /// 刷新同一 RunId 的全部已登记会话（含被 superseded、已 EndRun 但仍在排空的旧会话）。
+    /// 所有入队与等待共享一个截止时间；任一目标超时或熔断返回 false。
+    /// </summary>
+    public bool FlushRun(long runId, TimeSpan timeout)
+    {
+        if (timeout < TimeSpan.Zero) return false;
+        if (timeout > TimeSpan.FromMilliseconds(int.MaxValue)) timeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+        List<Session> sessions;
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            sessions = _sessions.Where(session => session.RunId == runId).ToList();
+        }
+        if (sessions.Count == 0) return true;
+
+        var stopwatch = Stopwatch.StartNew();
+        var barriers = new List<(Session Session, FlushBarrier Barrier)>();
+        var finishing = new List<Session>();
+        foreach (var session in sessions)
+        {
+            if (session.Broken) return false;
+            if (session.IsFinished) continue;
+            if (!session.Accepting)
+            {
+                finishing.Add(session);
+                continue;
+            }
+
+            var barrier = new FlushBarrier();
+            var enqueueBudget = timeout - stopwatch.Elapsed;
+            if (enqueueBudget <= TimeSpan.Zero) return false;
+            if (session.Queue.TryAddBarrier(barrier, enqueueBudget))
+            {
+                barriers.Add((session, barrier));
+                continue;
+            }
+
+            // CompleteAdding 与快照之间可能刚好发生 EndRun；转为等待 worker 收尾。
+            if (session.Broken) return false;
+            if (session.IsFinished) continue;
+            if (!session.Accepting) finishing.Add(session);
+            else return false;
+        }
+
+        foreach (var (_, barrier) in barriers)
+        {
+            var remaining = timeout - stopwatch.Elapsed;
+            if (remaining <= TimeSpan.Zero || !barrier.Wait(remaining)) return false;
+        }
+
+        foreach (var session in finishing)
+        {
+            var remaining = timeout - stopwatch.Elapsed;
+            if (remaining <= TimeSpan.Zero || !session.WaitForFinish(remaining)) return false;
+            if (session.Broken) return false;
+        }
+
+        return true;
+    }
+
     public void Dispose() => Dispose(DefaultDrainTimeout);
 
     /// <summary>所有已登记会话共用一个截止时间；绝不从非 worker 线程释放队列。</summary>
@@ -237,6 +307,7 @@ public sealed class LogFile : IDisposable
         lock (_gate)
         {
             _disposed = true;
+            if (_session is not null) _lastEndedRunId = _session.RunId;
             sessions = _sessions.ToList();
         }
 
@@ -255,7 +326,8 @@ public sealed class LogFile : IDisposable
             previous = _session;
             _session = null;
             _lastHealth = CopyHealth(health);
-            previous?.RequestEnd("superseded", null);
+            if (previous?.RequestEnd("superseded", null) == true)
+                _lastEndedRunId = previous.RunId;
         }
         RaiseHealthChanged(health);
     }
@@ -294,27 +366,27 @@ public sealed class LogFile : IDisposable
     {
         var protectedRuns = new HashSet<long>();
         var protectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        lock (_normalRunGate)
+        lock (_endedRunGate)
         {
             bool restore;
             lock (_gate)
             {
-                restore = !_normalRunRestored && _lastNormalRunId is null;
-                _normalRunRestored = true;
+                restore = !_endedRunRestored && _lastEndedRunId is null;
+                _endedRunRestored = true;
             }
 
             if (restore)
             {
-                var restored = LogStorage.FindLatestNormalEngineRun(source.AppRoot);
+                var restored = LogStorage.FindLatestEndedEngineRun(source.AppRoot);
                 if (restored is long runId)
                 {
-                    lock (_gate) _lastNormalRunId ??= runId;
+                    lock (_gate) _lastEndedRunId ??= runId;
                 }
             }
 
             lock (_gate)
             {
-                if (_lastNormalRunId is long normalRun) protectedRuns.Add(normalRun);
+                if (_lastEndedRunId is long endedRun) protectedRuns.Add(endedRun);
                 foreach (var active in _sessions)
                 {
                     if (active.IsFinished) continue;
@@ -326,6 +398,29 @@ public sealed class LogFile : IDisposable
         LogStorage.CleanupEngine(source.AppRoot, source.Options, protectedRuns, protectedPaths);
     }
 
+    internal int ReserveInitialEnginePart(long runId, int diskNextPart)
+        => ReserveEnginePart(runId, diskNextPart);
+
+    internal int ReserveNextEnginePart(long runId, int proposedPart)
+        => ReserveEnginePart(runId, proposedPart);
+
+    private int ReserveEnginePart(long runId, int proposedPart)
+    {
+        lock (_gate)
+        {
+            var last = _lastReservedPart.TryGetValue(runId, out var reserved) ? reserved : -1;
+            var part = Math.Max(proposedPart, last + 1);
+            if (part is < 0 or > 100_000) throw new IOException("日志分片编号超出上限");
+            _lastReservedPart[runId] = part;
+            return part;
+        }
+    }
+
+    internal int RegisteredSessionCountForSelfTest
+    {
+        get { lock (_gate) return _sessions.Count; }
+    }
+
     private static LogFileHealth CopyHealth(LogFileHealth source) => new()
     {
         Degraded = source.Degraded,
@@ -334,9 +429,6 @@ public sealed class LogFile : IDisposable
         WriteFailures = source.WriteFailures,
         LastError = source.LastError,
     };
-
-    private static bool IsNormalEndState(string? endState, int? exitCode)
-        => LogStorage.IsNormalEndState(endState, exitCode);
 
     private static DateTime? CreateDeadline(TimeSpan drainTimeout)
     {
@@ -357,6 +449,9 @@ public sealed class LogFile : IDisposable
             RunOrderSelfTest(root);
             RunSegmentationSelfTest(root);
             RunCleanupSelfTest(root);
+            RunPartInheritanceSelfTest(root);
+            RunCrossMonthSelfTest(root);
+            RunFlushRunSelfTest(root);
             RunFailureSelfTest(root);
         }
         finally
@@ -445,6 +540,139 @@ public sealed class LogFile : IDisposable
             Check(body[i].Contains(" | seg-" + i + "-", StringComparison.Ordinal), "segment line order " + i);
     }
 
+    private static void RunPartInheritanceSelfTest(string root)
+    {
+        var appRoot = IO.Path.Combine(root, "part-inheritance");
+        var options = Enabled();
+        options.MaxFileBytes = 1024 * 1024;
+        options.MaxFiles = 100;
+
+        var first = new LogFile();
+        first.Begin(appRoot, Metadata(600), options);
+        WaitForFile(first.Path);
+        first.Write("first-session");
+        Check(first.FlushRun(600, TimeSpan.FromSeconds(5)), "flush active run");
+        first.EndRun("completed", 0);
+        Check(first.FlushRun(600, TimeSpan.FromSeconds(5)), "flush run after end");
+        first.Dispose(TimeSpan.FromSeconds(5));
+
+        // 新实例没有内存分片预留，必须从磁盘继承最大 Part+1。
+        var second = new LogFile();
+        second.Begin(appRoot, Metadata(600), options);
+        WaitForFile(second.Path);
+        second.Write("second-session");
+        second.EndRun("completed", 0);
+        Check(second.FlushRun(600, TimeSpan.FromSeconds(5)), "flush inherited run");
+        second.Dispose(TimeSpan.FromSeconds(5));
+
+        var files = second.GetRunFiles(600);
+        Check(files.Count == 2, "same run sessions inherit parts");
+        var parts = files.Select(file =>
+        {
+            var name = IO.Path.GetFileName(file);
+            var marker = "-s";
+            var start = name.LastIndexOf(marker, StringComparison.Ordinal) + marker.Length;
+            return int.Parse(name[start..^4], CultureInfo.InvariantCulture);
+        }).ToArray();
+        Check(parts.SequenceEqual(new[] { 0, 1 }), "inherited numeric part order");
+        var body = files.SelectMany(File.ReadAllLines)
+                        .Where(line => line.Contains("-session", StringComparison.Ordinal))
+                        .ToArray();
+        Check(body.Length == 2 && body[0].EndsWith("first-session", StringComparison.Ordinal) &&
+              body[1].EndsWith("second-session", StringComparison.Ordinal), "session body order");
+    }
+
+    private static void RunCrossMonthSelfTest(string root)
+    {
+        var appRoot = IO.Path.Combine(root, "cross-month");
+        var stamp = new DateTime(2026, 11, 30, 23, 59, 59, 900);
+        var clockCalls = 0;
+        var log = new LogFile(() => Interlocked.Increment(ref clockCalls) == 1 ? stamp : stamp.AddDays(1));
+        var options = Enabled();
+        options.MaxFileBytes = 256;
+        options.MaxTotalBytes = 8L * 1024 * 1024;
+        options.MaxFiles = 2_000;
+        log.Begin(appRoot, Metadata(610), options);
+        for (var i = 0; i < 20; i++) log.Write("month-" + i + "-" + new string('x', 100));
+        log.EndRun("completed", 0);
+        log.Dispose(TimeSpan.FromSeconds(5));
+
+        var files = log.GetRunFiles(610);
+        Check(files.Count > 1, $"cross month creates multiple parts; count={files.Count}; health={log.Health.Degraded}/{log.Health.WriteFailures}/{log.Health.LastError}");
+        Check(files.Any(file => file.Contains(IO.Path.Combine("2026", "11"), StringComparison.Ordinal)), "initial month directory");
+        Check(files.Any(file => file.Contains(IO.Path.Combine("2026", "12"), StringComparison.Ordinal)), "rotated month directory");
+        Check(IO.Path.GetFileName(files[0]).Contains("20261130-235959-900", StringComparison.Ordinal), "initial filename creation time");
+        Check(IO.Path.GetFileName(files[^1]).Contains("20261201-235959-900", StringComparison.Ordinal), "rotated filename creation time");
+        var parts = files.Select(file =>
+        {
+            var name = IO.Path.GetFileName(file);
+            var marker = "-s";
+            var start = name.LastIndexOf(marker, StringComparison.Ordinal) + marker.Length;
+            return int.Parse(name[start..^4], CultureInfo.InvariantCulture);
+        }).ToArray();
+        Check(parts.SequenceEqual(Enumerable.Range(0, parts.Length)), "cross month numeric part order");
+    }
+
+    private static void RunFlushRunSelfTest(string root)
+    {
+        var appRoot = IO.Path.Combine(root, "flush-run");
+        var stamp = new DateTime(2026, 11, 27, 12, 0, 0, 123);
+        var clockCalls = 0;
+        using var rotationEntered = new ManualResetEventSlim(false);
+        using var releaseRotation = new ManualResetEventSlim(false);
+        var log = new LogFile(() =>
+        {
+            var call = Interlocked.Increment(ref clockCalls);
+            if (call != 2) return stamp;
+            rotationEntered.Set();
+            if (!releaseRotation.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("selftest rotation gate");
+            return stamp;
+        });
+        var options = Enabled();
+        options.MaxFileBytes = 256;
+        options.MaxTotalBytes = 8L * 1024 * 1024;
+        options.MaxFiles = 2_000;
+        try
+        {
+            log.Begin(appRoot, Metadata(620), options);
+            WaitForFile(log.Path);
+            for (var i = 0; i < 40; i++) log.Write("old-" + i + "-" + new string('x', 100));
+            Check(rotationEntered.Wait(TimeSpan.FromSeconds(5)), "old session reaches rotation gate");
+
+            // 旧 worker 已预留 Part=1 但尚未落盘；新 Session 必须让出该编号并继续排在其后。
+            log.Begin(appRoot, Metadata(620), options);
+            WaitForFile(log.Path);
+            Check(IO.Path.GetFileName(log.Path).EndsWith("-s2.log", StringComparison.Ordinal), "new session inherits reserved part");
+            log.Write("new-session");
+            log.EndRun("completed", 0);
+            Check(log.RegisteredSessionCountForSelfTest >= 2, "ended old session still registered");
+            Check(!log.FlushRun(620, TimeSpan.FromMilliseconds(50)), "flush run waits for old session");
+            releaseRotation.Set();
+            Check(log.FlushRun(620, TimeSpan.FromSeconds(5)), "flush run drains every same-run session");
+        }
+        finally
+        {
+            releaseRotation.Set();
+            log.Dispose(TimeSpan.FromSeconds(5));
+        }
+
+        var files = log.GetRunFiles(620);
+        Check(files.Count >= 3, "superseded rotation plus new session");
+        var parts = files.Select(file =>
+        {
+            var name = IO.Path.GetFileName(file);
+            var marker = "-s";
+            var start = name.LastIndexOf(marker, StringComparison.Ordinal) + marker.Length;
+            return int.Parse(name[start..^4], CultureInfo.InvariantCulture);
+        }).ToArray();
+        Check(parts[0] == 0 && parts.Contains(1) && parts.Contains(2) &&
+              parts.Distinct().Count() == parts.Length, "no part reset across live sessions");
+        var text = string.Join("\n", files.SelectMany(File.ReadAllLines));
+        Check(text.Contains("state=superseded", StringComparison.Ordinal) &&
+              text.Contains("state=completed", StringComparison.Ordinal), "all session end footers flushed");
+        Check(text.Contains("new-session", StringComparison.Ordinal), "new session body flushed");
+    }
+
     private static void RunCleanupSelfTest(string root)
     {
         var appRoot = IO.Path.Combine(root, "cleanup");
@@ -461,6 +689,7 @@ public sealed class LogFile : IDisposable
         log.Begin(appRoot, Metadata(300), initial);
         for (var i = 0; i < 20; i++) log.Write("protected-" + i + "-" + new string('z', 80));
         log.EndRun("completed", 0);
+        Check(log.FlushRun(300, TimeSpan.FromSeconds(5)), "run 300 drained");
 
         var restrictive = Enabled();
         restrictive.RetentionDays = 1;
@@ -468,43 +697,44 @@ public sealed class LogFile : IDisposable
         restrictive.MaxTotalBytes = 256;
         restrictive.MaxFiles = 1;
 
-        // Dispose 是终态；同一实例连续 Begin 才能保留“最近正常完成 RunId”的保护状态。
+        // Dispose 是终态；同一实例连续 Begin 才能保留“最近结束 RunId”的保护状态。
         log.Begin(appRoot, Metadata(301), restrictive);
-        WaitForFile(log.Path);
-        Thread.Sleep(150);
-        Check(log.GetRunFiles(300).Count > 1, "last normal run protected on new run");
+        Check(log.FlushRun(301, TimeSpan.FromSeconds(5)), "run 301 startup cleanup");
+        Check(log.GetRunFiles(300).Count > 1, "last ended run protected on new run");
         log.Write("current-301");
         log.EndRun("completed", 0);
+        Check(log.FlushRun(301, TimeSpan.FromSeconds(5)), "run 301 drained");
 
         log.Begin(appRoot, Metadata(302), restrictive);
-        WaitForFile(log.Path);
-        Thread.Sleep(150);
-        Check(log.GetRunFiles(301).Count > 0, "previous normal run protected");
+        Check(log.FlushRun(302, TimeSpan.FromSeconds(5)), "run 302 startup cleanup");
+        Check(log.GetRunFiles(301).Count > 0, "previous ended run protected");
         log.Write("current-302");
-        log.EndRun("completed", 0);
+        log.EndRun("failed", 1);
+        Check(log.FlushRun(302, TimeSpan.FromSeconds(5)), "abnormal run 302 drained");
+        Check(log.GetRunFiles(302).Count > 1, "active run soft-overflows MaxFiles=1");
         log.Dispose(TimeSpan.FromSeconds(5));
 
         Check(log.GetRunFiles(300).Count == 0, "old run segments deleted as a group");
-        Check(log.GetRunFiles(301).Count == 0, "previous normal run expires after next normal");
-        Check(log.GetRunFiles(302).Count > 0, "latest normal run retained over quota");
+        Check(log.GetRunFiles(301).Count == 0, "previous ended run expires after next end");
+        Check(log.GetRunFiles(302).Count > 0, "latest abnormal run retained over quota");
         Check(!File.Exists(legacy), "legacy root file cleaned");
 
         var restarted = new LogFile();
         try
         {
             restarted.Begin(appRoot, Metadata(303), restrictive);
-            WaitForFile(restarted.Path);
-            Thread.Sleep(150);
-            Check(restarted.GetRunFiles(302).Count > 0, "latest normal run restored on startup");
+            Check(restarted.FlushRun(303, TimeSpan.FromSeconds(5)), "restored startup cleanup");
+            Check(restarted.GetRunFiles(302).Count > 0, "latest abnormal run restored on startup");
             restarted.Write("current-303");
-            restarted.EndRun("completed", 0);
+            restarted.EndRun("logging-disabled", 1);
+            Check(restarted.FlushRun(303, TimeSpan.FromSeconds(5)), "run 303 drained");
         }
         finally
         {
             restarted.Dispose(TimeSpan.FromSeconds(5));
         }
-        Check(restarted.GetRunFiles(302).Count == 0, "restored normal expires after next normal");
-        Check(restarted.GetRunFiles(303).Count > 0, "new latest normal retained");
+        Check(restarted.GetRunFiles(302).Count == 0, "restored abnormal expires after next end");
+        Check(restarted.GetRunFiles(303).Count > 0, "new latest config-ending retained");
     }
 
     private static void RunFailureSelfTest(string root)
@@ -558,6 +788,8 @@ public sealed class LogFile : IDisposable
         private readonly BoundedLogQueue _queue;
         private readonly Thread _worker;
         private string _path;
+        private string _runDirectory;
+        private DateTime _fileStamp;
         private int _part;
         private long _fileBytes;
         private bool _accepting = true;
@@ -579,9 +811,10 @@ public sealed class LogFile : IDisposable
             Options = options;
             RunId = metadata.RunId;
             StartedAt = DateTimeOffset.Now;
-            FileStamp = DateTime.Now;
-            RunDirectory = LogStorage.MonthlyDirectory(appRoot, software: false, FileStamp);
-            _path = LogStorage.BuildEnginePath(RunDirectory, FileStamp, RunId, 0);
+            _part = Owner.ReserveInitialEnginePart(RunId, LogStorage.GetNextEnginePart(appRoot, RunId));
+            _fileStamp = Owner._partClock();
+            _runDirectory = LogStorage.MonthlyDirectory(appRoot, software: false, _fileStamp);
+            _path = LogStorage.BuildEnginePath(_runDirectory, _fileStamp, RunId, _part);
             _queue = new BoundedLogQueue(QueueCapacity, QueueStringBytes);
             _worker = new Thread(() => WriteLoop(this))
             {
@@ -596,8 +829,8 @@ public sealed class LogFile : IDisposable
         internal EngineLoggingConfig Options { get; }
         internal long RunId { get; }
         internal DateTimeOffset StartedAt { get; }
-        internal DateTime FileStamp { get; }
-        internal string RunDirectory { get; }
+        internal DateTime FileStamp { get { lock (_gate) return _fileStamp; } }
+        internal string RunDirectory => Volatile.Read(ref _runDirectory);
         internal string Path => Volatile.Read(ref _path);
         internal BoundedLogQueue Queue => _queue;
         internal int Part { get { lock (_gate) return _part; } }
@@ -720,11 +953,28 @@ public sealed class LogFile : IDisposable
             catch (ThreadStateException) { }
         }
 
+        internal bool WaitForFinish(TimeSpan timeout)
+        {
+            if (ReferenceEquals(Thread.CurrentThread, _worker)) return IsFinished && !Broken;
+            if (timeout <= TimeSpan.Zero) return IsFinished && !Broken;
+            if (timeout > TimeSpan.FromMilliseconds(int.MaxValue)) timeout = TimeSpan.FromMilliseconds(int.MaxValue);
+            try { return _worker.Join(timeout) && !Broken; }
+            catch (ThreadStateException) { return false; }
+        }
+
         private void SetPath(string path) => Volatile.Write(ref _path, path);
 
         private void NextPart()
         {
-            lock (_gate) _part++;
+            var proposed = Part + 1;
+            var part = Owner.ReserveNextEnginePart(RunId, proposed);
+            var stamp = Owner._partClock();
+            lock (_gate)
+            {
+                _part = part;
+                _fileStamp = stamp;
+                Volatile.Write(ref _runDirectory, LogStorage.MonthlyDirectory(AppRoot, software: false, stamp));
+            }
         }
 
         private void AddFileBytes(int bytes)
@@ -850,6 +1100,7 @@ public sealed class LogFile : IDisposable
                         writer!.WriteLine(footer);
                         session.AddFileBytes(LogStorage.Utf8LineBytes(footer));
                         writer.Flush();
+                        ((FileStream)writer.BaseStream).Flush(true);
                     }
                     catch (Exception ex) { session.Fail(ex); }
                 }
@@ -868,6 +1119,7 @@ public sealed class LogFile : IDisposable
         {
             while (true)
             {
+                Directory.CreateDirectory(session.RunDirectory);
                 var path = LogStorage.BuildEnginePath(session.RunDirectory, session.FileStamp, session.RunId, session.Part);
                 try
                 {

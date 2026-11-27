@@ -53,7 +53,18 @@ internal static class LogStorage
            .Select(file => file.FullPath)
            .ToArray();
 
-    internal static long? FindLatestNormalEngineRun(string appRoot)
+    internal static int GetNextEnginePart(string appRoot, long runId)
+    {
+        var maxPart = EnumerateEngineFiles(appRoot)
+            .Where(file => file.RunId == runId)
+            .Select(file => file.Part)
+            .DefaultIfEmpty(-1)
+            .Max();
+        if (maxPart >= 100_000) throw new IOException("日志分片编号超出上限");
+        return maxPart + 1;
+    }
+
+    internal static long? FindLatestEndedEngineRun(string appRoot)
     {
         try
         {
@@ -67,7 +78,7 @@ internal static class LogStorage
                 var last = group.OrderByDescending(file => file.Part)
                                 .ThenByDescending(file => file.LastWriteUtc)
                                 .First();
-                if (ReadNormalEndState(last.FullPath) is { } state)
+                if (ReadEndState(last.FullPath) is not null)
                     return group.Key;
             }
         }
@@ -75,7 +86,7 @@ internal static class LogStorage
         return null;
     }
 
-    private static (string State, int? ExitCode)? ReadNormalEndState(string path)
+    private static (string State, int? ExitCode)? ReadEndState(string path)
     {
         try
         {
@@ -96,7 +107,7 @@ internal static class LogStorage
                 var state = line[stateStart..stateEnd];
                 var codeText = line[codeStart..codeEnd];
                 int? exitCode = codeText == "null" ? null : int.TryParse(codeText, out var code) ? code : -1;
-                return IsNormalEndState(state, exitCode) ? (state, exitCode) : null;
+                return (state, exitCode);
             }
         }
         catch { }
@@ -105,10 +116,15 @@ internal static class LogStorage
 
     internal static bool IsNormalEndState(string? endState, int? exitCode)
     {
-        if (exitCode is not (null or 0)) return false;
-        var state = endState ?? string.Empty;
-        string[] abnormal = ["supersed", "fail", "error", "abort", "abnormal", "cancel", "kill", "exception", "dispos", "terminat", "timeout", "shutdown", "异常", "失败", "取消"];
-        return !abnormal.Any(word => state.Contains(word, StringComparison.OrdinalIgnoreCase));
+        // 白名单而不是“不含异常词即正常”：配置分段、未知状态和拼写变体都不能污染完成判定。
+        var state = (endState ?? string.Empty).Trim().ToLowerInvariant();
+        return state switch
+        {
+            "completed" or "normal" or "success" => exitCode is null or 0,
+            // 主动 Stop 走 stopped；Windows taskkill 常返回 1，但仍是我方请求的正常停止。
+            "stopped" => true,
+            _ => false,
+        };
     }
 
     internal static void CleanupEngine(
@@ -424,6 +440,13 @@ internal static class LogStorage
             "software file name");
         Check(ParseRunId(IO.Path.GetFileName(enginePath)) == 42, "run id parse");
         Check(ParsePart(IO.Path.GetFileName(enginePath)) == 7, "part parse");
+        Check(IsNormalEndState("completed", 0) && IsNormalEndState("stopped", 1),
+              "normal end state whitelist");
+        Check(!IsNormalEndState("logging-disabled", null) &&
+              !IsNormalEndState("settings-changed", null) &&
+              !IsNormalEndState("superseded", null) &&
+              !IsNormalEndState("failed", 1) && !IsNormalEndState("completed", 1),
+              "configuration and failure end states are abnormal");
         Check(EscapeField("a\r\nb\tc\u0001\\n") == "a\\r\\nb\\tc\\u0001\\\\n", "field escaping");
         var clippedText = TruncateUtf8("a😀b", 5, out var didClip);
         Check(didClip && clippedText == "a😀", "utf8 truncation does not split surrogate pair");
@@ -454,7 +477,37 @@ internal static class LogStorage
             Check(!queue.TryTake(out _, 0) && queue.IsCompleted, "queue completed");
         }
 
+        RunEngineRunIndexSelfTest();
         RunLockedGroupCleanupSelfTest();
+    }
+
+    private static void RunEngineRunIndexSelfTest()
+    {
+        var root = IO.Path.Combine(IO.Path.GetTempPath(), "llm-log-index-selftest-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var firstDirectory = MonthlyDirectory(root, software: false, new DateTime(2026, 11, 30, 23, 59, 0));
+            var secondDirectory = MonthlyDirectory(root, software: false, new DateTime(2026, 12, 1, 0, 0, 0));
+            Directory.CreateDirectory(firstDirectory);
+            Directory.CreateDirectory(secondDirectory);
+            var first = BuildEnginePath(firstDirectory, new DateTime(2026, 11, 30, 23, 59, 0), 910, 0);
+            var second = BuildEnginePath(secondDirectory, new DateTime(2026, 12, 1, 0, 0, 0), 910, 7);
+            File.WriteAllText(first, "# EndRun state=completed exitCode=0 dropped=0 truncated=0 writeFailures=0\n", new UTF8Encoding(false));
+            File.WriteAllText(second, "# EndRun state=failed exitCode=1 dropped=0 truncated=0 writeFailures=0\n", new UTF8Encoding(false));
+            File.SetLastWriteTimeUtc(first, new DateTime(2026, 11, 30, 23, 59, 0, DateTimeKind.Utc));
+            File.SetLastWriteTimeUtc(second, new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+
+            Check(GetNextEnginePart(root, 910) == 8, "new session inherits maximum part");
+            Check(GetNextEnginePart(root, 911) == 0, "new run starts at part zero");
+            Check(GetEngineRunFiles(root, 910).SequenceEqual(new[] { first, second }),
+                  "run files recurse across months in numeric part order");
+            Check(FindLatestEndedEngineRun(root) == 910,
+                  "latest ended run uses final failed segment, not earlier normal segment");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 
     private static void RunLockedGroupCleanupSelfTest()

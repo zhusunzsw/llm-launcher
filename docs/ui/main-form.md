@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/ViewModels/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：d6eea21（日志功能实现前基线）
+> 校对：02de259（日志评审修订前基线）
 
 ## 0. 一句话
 
@@ -311,10 +311,11 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 - 入口：**运行页日志工具条右端「日志操作」下拉**（打开日志目录 / 导出日志 / 清空界面日志）；导航栏「设置」菜单为电费设置… / 日志设置… / 打开配置文件 / 配置诊断。日志设置归设置菜单，导出与目录归日志操作，不重复入口。
 - **日志查找已移除**：主窗不再显示查找框，也不注册 `Ctrl+F` / `F3`；日志筛选只保留左侧的等级过滤。
-- **导出**（`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync`）：先收集当前 `RunId` 的磁盘全部分段，
-  按分段标题拼接后打开 Arc 路径对话框，写 UTF-8 无 BOM 文本；默认文件名带时间戳、默认目录为桌面。
+- **导出**（`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync`）：先打开 Arc 路径对话框；确认后对当前 `RunId`
+  的所有 Session 做 2 秒落盘屏障、重新枚举全部分段，再按全局 Part 顺序拼接为 UTF-8 无 BOM 文本。
+  每个活动分段只复制枚举时的字节前缀，避免持续输出导致导出无法结束；默认文件名带时间戳、默认目录为桌面。
   没有磁盘分段才回退到当前 `LogLines`（可能已被过滤、清空或裁到 2000 行）。
-  日志为空时早退，不弹对话框；取消或路径为空不产生文件。
+  日志为空时早退，不弹对话框；取消或路径为空不产生文件；目标文件必须不存在，`CreateNew` 防止覆盖任何已有文件。
 - **日志目录**（`OnOpenLogsClick`）：直接打开 `AppRoot/logs`。当前实现不创建或探测该目录，也没有“不存在时回退 AppRoot”的逻辑。
 - ⚠ **只有磁盘日志开启并产生过分段时，导出才覆盖当前 RunId 的完整历史**；关闭引擎磁盘日志后仍可用「导出日志」，
   但拿到的是 UI 回退内容。要跨运行查历史请打开 `logs/`。三类目录、旧根文件与保留策略见 [`../modules/logging.md`](../modules/logging.md) §4–§5。

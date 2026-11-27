@@ -17,15 +17,6 @@ namespace LlmLauncher.Dialogs;
 public sealed partial class LoggingSettingsDialog : UserControl
 {
     private const long MiB = 1024L * 1024L;
-    private const int DefaultEngineRetentionDays = 14;
-    private const long DefaultEngineMaxFileMiB = 32;
-    private const long DefaultEngineMaxTotalMiB = 512;
-    private const int DefaultEngineMaxFiles = 64;
-    private const int DefaultSoftwareRetentionDays = 30;
-    private const long DefaultSoftwareMaxFileMiB = 8;
-    private const long DefaultSoftwareMaxTotalMiB = 128;
-    private const int DefaultSoftwareMaxFiles = 128;
-    private const int DefaultCrashKeepFiles = 5;
     private const long MaxCategoryFileMiB = 1024;
     private const long MaxCategoryTotalMiB = 64L * 1024;
     private const int MaxCategoryFiles = 100_000;
@@ -38,7 +29,11 @@ public sealed partial class LoggingSettingsDialog : UserControl
     private LoggingConfig? _result;
     private Input? _firstInvalid;
 
-    public LoggingSettingsDialog() => InitializeComponent();
+    public LoggingSettingsDialog()
+    {
+        InitializeComponent();
+        Load(new LoggingConfig());
+    }
 
     /// <summary>
     /// 打开日志设置。owner 只用于保留模态入口语义，Dialog 常驻 owner 的视觉树；
@@ -86,20 +81,8 @@ public sealed partial class LoggingSettingsDialog : UserControl
 
     private void OnRestoreDefaults(object? sender, RoutedEventArgs e)
     {
-        EngineSwitch.IsChecked = false;
-        EngineRetentionBox.Text = DefaultEngineRetentionDays.ToString(Invariant);
-        EngineMaxFilesBox.Text = DefaultEngineMaxFiles.ToString(Invariant);
-        EngineMaxFileBytesBox.Text = DefaultEngineMaxFileMiB.ToString(Invariant);
-        EngineMaxTotalBytesBox.Text = DefaultEngineMaxTotalMiB.ToString(Invariant);
-
-        SoftwareSwitch.IsChecked = false;
-        SoftwareRetentionBox.Text = DefaultSoftwareRetentionDays.ToString(Invariant);
-        SoftwareMaxFilesBox.Text = DefaultSoftwareMaxFiles.ToString(Invariant);
-        SoftwareMaxFileBytesBox.Text = DefaultSoftwareMaxFileMiB.ToString(Invariant);
-        SoftwareMaxTotalBytesBox.Text = DefaultSoftwareMaxTotalMiB.ToString(Invariant);
-
-        CrashSwitch.IsChecked = false;
-        CrashKeepFilesBox.Text = DefaultCrashKeepFiles.ToString(Invariant);
+        // LoggingConfig 是默认值的唯一来源，避免 DTO 与对话框各自维护一套数字。
+        Load(new LoggingConfig());
         ClearValidation();
     }
 

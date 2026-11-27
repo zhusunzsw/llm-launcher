@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -46,6 +47,8 @@ public sealed class LaunchPlan
     public required string DisplayCommand { get; init; }
     /// <summary>脱敏后的命令行：只给日志与界面预览；复制命令仍用 <see cref="DisplayCommand"/>。</summary>
     public required string LogCommand { get; init; }
+    /// <summary>软件审计摘要：只含参数数量，绝不输出任何 token 或参数名。</summary>
+    public string LogArgumentNames => LaunchPlanBuilder.SummarizeArgumentNames(Arguments);
     public string ParamSourceFile { get; init; } = string.Empty;
     public string ParameterTier { get; init; } = string.Empty;
     public required string LaunchFingerprint { get; init; }
@@ -230,6 +233,71 @@ public static class LaunchPlanBuilder
         "--token", "--hf-token", "--password", "--secret",
     };
 
+    /// <summary>
+    /// 只生成 argc/switches/values 三个数量，绝不输出任何 token 或参数名。
+    /// 未知参数的值即使呈开关外形，也无法借摘要泄露；已知密钥参数仍按值计数并跳过。
+    /// </summary>
+    internal static string SummarizeArgumentNames(IReadOnlyList<string> arguments)
+    {
+        var switches = 0;
+        var values = 0;
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var argument = arguments[i] ?? string.Empty;
+            if (!TryGetSwitchName(argument, out var name, out var inlineValue))
+            {
+                values++;
+                continue;
+            }
+
+            switches++;
+            if (inlineValue)
+            {
+                values++;
+                continue;
+            }
+
+            if (i + 1 < arguments.Count &&
+                (IsSecretSwitch(name) || !LooksLikeSwitch(arguments[i + 1])))
+            {
+                values++;
+                i++;
+            }
+        }
+
+        return $"argc={arguments.Count.ToString(CultureInfo.InvariantCulture)}; " +
+               $"switches={switches.ToString(CultureInfo.InvariantCulture)}; " +
+               $"values={values.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static bool TryGetSwitchName(string argument, out string name, out bool inlineValue)
+    {
+        name = string.Empty;
+        inlineValue = false;
+        if (string.IsNullOrEmpty(argument) || argument[0] != '-') return false;
+        var length = argument.IndexOf('=');
+        if (length < 0) length = argument.Length;
+        if (length <= 1 || length > 128) return false;
+        for (var i = 1; i < length; i++)
+        {
+            var c = argument[i];
+            if (!char.IsLetterOrDigit(c) && c != '-' && c != '_') return false;
+        }
+        name = argument[..length];
+        inlineValue = length < argument.Length;
+        return true;
+    }
+
+    private static bool IsSecretSwitch(string name)
+        => SecretFlags.Any(flag => string.Equals(flag, name, StringComparison.OrdinalIgnoreCase));
+
+    private static bool LooksLikeSwitch(string? argument)
+    {
+        if (string.IsNullOrEmpty(argument) || argument[0] != '-') return false;
+        // 负数不是开关；交给调用方按值计数并跳过。
+        return argument.Length > 1 && !char.IsDigit(argument[1]);
+    }
+
     private static IEnumerable<string> RedactArgs(IEnumerable<string> quotedArgs)
     {
         var hideNext = false;
@@ -240,7 +308,7 @@ public static class LaunchPlanBuilder
             var bare = a.Trim('"');
             var eq = bare.IndexOf('=');
             var flag = eq >= 0 ? bare[..eq] : bare;
-            if (!SecretFlags.Any(f => string.Equals(f, flag, StringComparison.OrdinalIgnoreCase)))
+            if (!IsSecretSwitch(flag))
             {
                 yield return a;
                 continue;
@@ -300,6 +368,16 @@ public static class LaunchPlanBuilder
         Check(plan.Endpoint is { DeclaredHost: "127.0.0.1", Port: 8080 }, "launch plan endpoint");
         Check(plan.Environment["TEST_ENV"] == "1", "launch plan env copy");
         Check(plan.LaunchFingerprint.Length == 12, "launch fingerprint length");
+        Check(plan.LogArgumentNames == "argc=6; switches=3; values=3",
+              "launch argument audit returns counts only");
+        Check(!plan.LogArgumentNames.Contains("-m", StringComparison.Ordinal) &&
+              !plan.LogArgumentNames.Contains("--host", StringComparison.Ordinal) &&
+              !plan.LogArgumentNames.Contains("--port", StringComparison.Ordinal),
+              "launch argument audit excludes every token and name");
+        Check(!plan.LogArgumentNames.Contains(model.Path, StringComparison.Ordinal) &&
+              !plan.LogArgumentNames.Contains("127.0.0.1", StringComparison.Ordinal) &&
+              !plan.LogArgumentNames.Contains("8080", StringComparison.Ordinal),
+              "launch argument audit excludes values and paths");
         Check(Build(engine, model, param, sourceEnv).LaunchFingerprint == plan.LaunchFingerprint,
               "launch fingerprint stable");
         Check(Build(engine, model, param, sourceEnv, parameterTier: "fast").LaunchFingerprint !=
@@ -328,6 +406,10 @@ public static class LaunchPlanBuilder
         Check(inline.DisplayCommand.Contains("inline-key", StringComparison.Ordinal), "launch plan copy keeps key");
         Check(!inline.LogCommand.Contains("inline-key", StringComparison.Ordinal), "launch plan log command hides key");
         Check(inline.LogCommand.Contains("--api-key=***", StringComparison.Ordinal), "launch plan log command redacts");
+        Check(inline.LogArgumentNames == "argc=5; switches=4; values=4" &&
+              !inline.LogArgumentNames.Contains("--api-key", StringComparison.Ordinal) &&
+              !inline.LogArgumentNames.Contains("inline-key", StringComparison.Ordinal),
+              "launch argument audit omits inline flag names and values");
         Check(IsSecretEnvKey("HF_TOKEN") && !IsSecretEnvKey("TEST_ENV"), "launch plan secret env key");
 
         var upperParam = new Param
@@ -348,8 +430,44 @@ public static class LaunchPlanBuilder
               "launch plan log command hides separated key");
         Check(separate.LogCommand.Contains("--api-key ***", StringComparison.Ordinal),
               "launch plan log command keeps separated flag");
+        Check(separate.LogArgumentNames == "argc=6; switches=3; values=3" &&
+              !separate.LogArgumentNames.Contains("--api-key", StringComparison.Ordinal) &&
+              !separate.LogArgumentNames.Contains("separate-key", StringComparison.Ordinal),
+              "launch argument audit omits separated flag names and values");
         Check(separate.DisplayCommand.Contains("separate-key", StringComparison.Ordinal),
               "launch plan copy keeps separated key");
+        var customSecretParam = new Param
+        {
+            SourceFile = @"C:\selftest\custom-secret.txt",
+            Args = { "--custom-credential", "custom-secret-value", "--prompt-file", @"C:\private\prompt.txt" },
+        };
+        var customSecretPlan = Build(engine, model, customSecretParam, null);
+        Check(customSecretPlan.LogArgumentNames == "argc=6; switches=3; values=3" &&
+              !customSecretPlan.LogArgumentNames.Contains("--custom-credential", StringComparison.Ordinal) &&
+              !customSecretPlan.LogArgumentNames.Contains("--prompt-file", StringComparison.Ordinal) &&
+              !customSecretPlan.LogArgumentNames.Contains("custom-secret-value", StringComparison.Ordinal) &&
+              !customSecretPlan.LogArgumentNames.Contains(@"C:\private\prompt.txt", StringComparison.Ordinal),
+              "launch argument audit excludes custom credentials, names, and paths");
+        Check(SummarizeArgumentNames(new[] { "--metrics", "-ngl", "-1" }) ==
+              "argc=3; switches=2; values=1",
+              "launch argument audit counts switches and negative values");
+        Check(SummarizeArgumentNames(new[] { "--api-key", "--do-not-leak", "--metrics" }) ==
+              "argc=3; switches=2; values=1",
+              "launch argument audit counts switch-looking known secret values");
+
+        const string credentialSentinel = "CUSTOM-CREDENTIAL-SENTINEL";
+        var tokenFreeAudit = SummarizeArgumentNames(new[]
+        {
+            "--custom-credential", credentialSentinel,
+            "--custom-secondary", "--s3cr3t",
+            "--prompt-file", "--private",
+        });
+        Check(tokenFreeAudit == "argc=6; switches=5; values=1" &&
+              !tokenFreeAudit.Contains(credentialSentinel, StringComparison.Ordinal) &&
+              !tokenFreeAudit.Contains("--custom-credential", StringComparison.Ordinal) &&
+              !tokenFreeAudit.Contains("--s3cr3t", StringComparison.Ordinal) &&
+              !tokenFreeAudit.Contains("--private", StringComparison.Ordinal),
+              "launch argument audit never emits custom credential sentinels or switch-looking values");
         Check(LogEnvValue("HF_TOKEN", "secret") == "***" && LogEnvValue("TEST_ENV", "1") == "1",
               "launch plan env log value");
         Check(!inline.Arguments.Contains("--port"), "launch plan inline port not appended");

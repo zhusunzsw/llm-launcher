@@ -1,8 +1,8 @@
 # 模块：日志体系
 
 > 读者：要改日志开关、落盘、保留策略、导出或隐私边界的人。
-> 覆盖源码：`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Logging/LogStorage.cs`、`LlmLauncher.Core/Logging/SoftwareLog.cs`、`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.App/Services/CrashLog.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example`
-> 校对：d6eea21（日志功能实现前基线）
+> 覆盖源码：`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Logging/LogStorage.cs`、`LlmLauncher.Core/Logging/SoftwareLog.cs`、`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/Services/CrashLog.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example`
+> 校对：02de259（日志评审修订前基线）
 
 ## 0. 一句话
 
@@ -62,7 +62,7 @@
 |---|---|
 | 软件开关或参数 | 立即重建软件日志会话；关闭后停止后续写入 |
 | 崩溃开关或份数 | 立即更新异常 sink；关闭后后续崩溃事件与退出超时备注都不落盘 |
-| 引擎关→开，且当前会话仍在启动/运行 | 结束原状态后，以**同一 RunId** 新建磁盘分段；实时 Hub 会话不变 |
+| 引擎关→开，且当前会话仍在启动/运行 | 以**同一 RunId** 新建磁盘分段；实时 Hub 会话不变 |
 | 引擎开→关 | 结束当前磁盘分段并写结束页脚；当前 RunId 后续输出只进实时 Hub/UI |
 | 引擎开关保持开启，只改数值参数 | 结束当前磁盘分段并以**同一 RunId**新建分段，使新参数立即生效；当前未在启动/运行时则下一次启动生效 |
 | 尚未启动引擎时开启 | 不预先创建文件；下一次真实启动建立会话时才创建 |
@@ -80,8 +80,9 @@
 | 软件 | `logs/software/yyyy/MM/` | `software-yyyyMMdd-HHmmss-fff-pid{PID}-s{part}.log` |
 | 崩溃 | `logs/software/crash/yyyy/MM/` | `crash-yyyyMMdd-HHmmss-fff-pid{PID}-{sequence}.log` |
 
-- 引擎按 **RunId 建会话**，达到单文件上限或文件名冲突时递增 `part`。一次运行可以有多段；
-  跨月的新分段使用新分段创建时的月份目录。文件头写 RunId、引擎、模型、参数档、时间、Part 与 PID。
+- 引擎按 **RunId 建会话**，RunId 使用进程启动时间与 PID 生成工程上跨进程去重的种子，常规重启不会从 1 复用。
+  达到单文件上限或文件名冲突时递增 `part`；同一 RunId 的设置切换 Session 继承已有最大 Part，保证顺序不交错。
+  一次运行可以有多段；跨月的新分段使用新分段创建时的月份目录。文件头写 RunId、引擎、模型、参数档、时间、Part 与 PID。
 - 软件在日期变化或达到单文件上限时轮转；午夜后第一次写入切换到新日期目录。
 - 崩溃每次事件独立一份，不轮转、不追加；同毫秒递增序号，已有完整文件名不会被覆盖。
 - 引擎与软件日志是 UTF-8 无 BOM，在后台线程写盘；崩溃日志沿用 UTF-8 BOM，由异常路径同步独立写入，避免崩溃时再依赖队列。
@@ -91,7 +92,7 @@
 保留策略只在对应日志**启用时**执行，清理是 best-effort，不承诺后台定时扫描：
 
 - 引擎：在会话结束、轮转或替换会话时清理。带 RunId 的新文件按整组删除，避免只剩半个运行；
-  活动会话与最近一次正常结束的 RunId 受保护，因此它们可能使实际占用暂时超过配置上限。
+  活动会话与最近一次结束的 RunId（不论正常或异常）受保护，避免刚结束的最新故障证据立即被清掉。
 - 软件：按文件的新旧顺序清理，活动文件路径受保护；轮转和会话结束时执行。
 - 崩溃：安装、运行时配置或每次写入后，按 `LastWriteTimeUtc` 全局只留最近 N 份。
 - 旧根目录的 `logs/engine-*.log` 与 `logs/crash-*.log` **留在原处，不迁移**，但分别纳入
@@ -107,10 +108,12 @@
 
 - Hub 当前会话原文封顶 2000 条；主窗可见/过滤缓冲也封顶 2000 行，两者都不等于完整历史。
 - 引擎 sink 队列封顶 16384 条 / 16 MiB 字符串估算；满时丢最新并计数，不回压 stdout。
-- 单条引擎原文超过 32768 字符时截断并计数；软件字段转义反斜杠、换行、制表符与控制字符。
+- 单条引擎原文格式化后超过 32768 UTF-8 字节时截断并计数；软件字段转义反斜杠、换行、制表符与控制字符。
 - 引擎错误行、软件 Error/Fatal 行触发立即 flush；普通行最长约 1 秒刷一次。
 - 写盘不可恢复时该会话熔断；健康快照记录降级、丢弃、截断、失败次数与最后错误。
   主窗提示降级，但设置、实时日志、测速与监控继续工作。
+- 退出使用单一 10 秒 deadline：引擎停止与引擎日志排空共享 VM 剩余预算；`ui-state.json` 保存最多等待 250ms，
+  其余时间优先留给软件日志排空。超时崩溃备注也先于 UI 状态保存尝试，且最多等待 250ms。
 
 更细的 Hub/线程模型见 [`launch.md`](launch.md) §5；主窗节拍与清空语义见
 [`../ui/main-form.md`](../ui/main-form.md) §6。
@@ -124,10 +127,10 @@
 | 应用生命周期 | `app.starting` / `app.started` / `app.exit_requested` / `app.exit_timeout` / `app.exited`，含版本、PID、系统与 AppRoot |
 | 配置诊断 | 诊断总数与非引擎警告数，不复制诊断全文 |
 | 引擎启停与退出 | 请求、端口冲突、启动成功/失败、会话、停止请求/失败、退出码与是否用户主动停止 |
-| 环境变量保存 | 模型显示名、数量与**键名**；不写值。`engine.session` 只写脱敏 `LogCommand` 与环境变量键名 |
+| 环境变量保存 | 模型显示名、数量与**键名**；不写值。`engine.session` 只写参数与开关数量及环境变量键名，不输出任何参数 token |
 | 设置保存 | 目录、日志、电费等设置的关键摘要，不写环境变量值 |
 | 测速 | 档位、语料数、阶梯数、轮数，以及有效/失败/取消场景数；不写逐秒指标 |
-| 导出 | 请求、成功（RunId、分段数、行数）与失败摘要 |
+| 导出 | 请求、成功（RunId、分段数、字节数或 UI 行数）与失败摘要 |
 | 收尾与降级 | 停止/排空超时、异常，以及引擎 sink 降级；软件 sink 自身故障通过 UI 健康提示 |
 
 **禁止写入**：prompt、模型输出、密钥、完整环境变量、秒级指标、普通点击。
@@ -136,13 +139,16 @@
 
 ## 8. 导出
 
-运行页「日志操作 → 导出日志」优先读取**当前 RunId** 的全部磁盘分段，按文件名中的 Part
+运行页「日志操作 → 导出日志」优先读取**当前 RunId** 的全部磁盘分段，按全局递增的 Part
 与路径顺序拼接，并在段间加分隔标题；不会把软件日志、其他 RunId 或崩溃日志混入。
-有活动 sink 时先插入 2 秒落盘屏障并重新枚举分段；屏障超时会记录警告并按当前磁盘内容导出，
-因此活动最后一段可能不完整。没有磁盘分段时才回退到主窗 `LogLines`，因此回退结果可能已被过滤、清空或裁到 2000 行。
+路径对话框关闭后才对该 RunId 的所有 Session（包括设置切换时已结束但仍在排空的旧 Session）
+插入 2 秒落盘屏障并重新枚举分段；屏障超时会记录警告并取消导出，不生成可能不完整的文件。
+每个分段只复制枚举时确定的字节前缀，活动文件后续追加不会让导出无限读取；任一读取失败都会取消导出并删除未完成文件。
+没有磁盘分段时才回退到主窗 `LogLines`，因此回退结果可能已被过滤、清空或裁到 2000 行。
 
 导出为 UTF-8 无 BOM 的 `.txt`。点击后打开 Arc 路径对话框，默认文件名为时间戳、默认目录为桌面；
-用户可粘贴完整路径。空日志不弹对话框；取消或路径为空不产生文件。导出请求、成功与写入失败进入软件审计。
+用户可粘贴完整路径。空日志不弹对话框；取消或路径为空不产生文件。目标文件必须不存在，
+使用 `CreateNew` 防止覆盖原日志、其他运行日志或任意已有文件。导出请求、成功与失败进入软件审计。
 
 ## 9. 代码地图与自检接线
 
@@ -150,6 +156,7 @@
 |---|---|
 | 默认值、JSON 键、归一化、深拷贝 | `LlmLauncher.Core/Logging/LoggingConfig.cs:LoggingConfig` |
 | 路径、有界队列、RunId 分组、清理 | `LlmLauncher.Core/Logging/LogStorage.cs:LogStorage` |
+| 跨进程去重 RunId 与无 token 审计摘要 | `LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs:LogArgumentNames` |
 | 引擎分段与健康状态 | `LlmLauncher.Core/Launch/LogFile.cs:LogFile` |
 | 软件会话、按天/大小轮转 | `LlmLauncher.Core/Logging/SoftwareLog.cs:SoftwareLog` |
 | 崩溃安装、运行时切换、全局保留 | `LlmLauncher.App/Services/CrashLog.cs:CrashLog` |

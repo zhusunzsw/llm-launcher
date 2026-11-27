@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
@@ -12,7 +14,10 @@ public sealed class LauncherService : IDisposable
     private readonly object _gate = new();
     private Process? _proc;
     private ActiveRun? _run;
-    private long _nextRunId;
+    // 进程级种子 + CAS 分配：同一进程内的多个 LauncherService 实例也不会重复。
+    // Unix 毫秒占高 44 位左右，PID 低 20 位放低位；当前时间远未触及 long 上限。
+    private static readonly long RunIdSeed = CreateRunIdSeed();
+    private static long _runIdSequence = RunIdSeed;
     // 「这次退出是我方 Stop() 杀的」标记。按 Process 实例比对，不用布尔量：布尔量在新旧进程
     // 交接时会串味（旧进程的 Exited 晚到，会把新进程的崩溃误判成主动停止）。
     private Process? _stopRequestedFor;
@@ -124,7 +129,7 @@ public sealed class LauncherService : IDisposable
             }
 
             stale = _proc;
-            runId = ++_nextRunId;
+            runId = AllocateRunId();
             _proc = p;
             _stopRequestedFor = null;
             starting = _run = new ActiveRun(runId, RunState.Starting, plan, null, null, false, null);
@@ -386,8 +391,53 @@ public sealed class LauncherService : IDisposable
         }
     }
 
+    private const int RunIdProcessBits = 20;
+    private const long RunIdProcessMask = (1L << RunIdProcessBits) - 1L;
+
+    private static long CreateRunIdSeed()
+    {
+        var unixMilliseconds = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var processBits = (uint)Environment.ProcessId & (uint)RunIdProcessMask;
+        if (unixMilliseconds <= 0 || unixMilliseconds > (long.MaxValue >> RunIdProcessBits))
+        {
+            // 正常时钟不会走到这里；兜底仍保持正数且不与 PID 低位重叠。
+            var ticks = DateTimeOffset.UtcNow.Ticks & long.MaxValue & ~RunIdProcessMask;
+            return ticks | processBits;
+        }
+        return ((unixMilliseconds << RunIdProcessBits) | processBits) & long.MaxValue;
+    }
+
+    private static long AllocateRunId()
+    {
+        while (true)
+        {
+            var current = Volatile.Read(ref _runIdSequence);
+            if (current == long.MaxValue)
+                throw new InvalidOperationException("RunId 序号空间已耗尽");
+            var next = current + 1;
+            if (Interlocked.CompareExchange(ref _runIdSequence, next, current) == current)
+                return next;
+        }
+    }
+
+    internal static long RunIdSeedForSelfTest() => RunIdSeed;
+
+    internal static long AllocateRunIdForSelfTest() => AllocateRunId();
+
     internal static void RunSelfTest()
     {
+        Check((RunIdSeedForSelfTest() & RunIdProcessMask) ==
+              ((uint)Environment.ProcessId & (uint)RunIdProcessMask),
+              "run id seed carries process id");
+        var allocated = new HashSet<long>();
+        System.Threading.Tasks.Parallel.For(0, 256, _ =>
+        {
+            var id = AllocateRunIdForSelfTest();
+            lock (allocated) allocated.Add(id);
+        });
+        Check(allocated.Count == 256 && allocated.All(id => id > 0),
+              "run id allocation is process-wide, unique and positive");
+
         var system = Environment.SystemDirectory;
         var ping = Path.Combine(system, "ping.exe");
         var cmd = Path.Combine(system, "cmd.exe");

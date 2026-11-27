@@ -163,6 +163,7 @@ public partial class App : Application
         _exitInProgress = true;
         _closing = true;
         var shutdownDeadline = DateTime.UtcNow + ShutdownGrace;
+        var timedOut = false;
         Audit("app.exit_requested", $"pid={Environment.ProcessId}");
 
         try
@@ -174,29 +175,78 @@ public partial class App : Application
             }
             if (_vm is not null)
             {
-                // 给日志排空预留最后 1 秒；停止、引擎日志和 VM 收尾共用同一条绝对 deadline。
-                var stopBudget = TimeSpan.FromSeconds(ShutdownGrace.TotalSeconds - 1);
-                var dispose = _vm.DisposeAsync().AsTask();
-                var done = await Task.WhenAny(dispose, Task.Delay(stopBudget));
-                if (done != dispose)
+                // 最后 1 秒留给软件日志/状态收尾；VM 拿到的是绝对 deadline 的真实剩余预算。
+                var remaining = shutdownDeadline - DateTime.UtcNow;
+                var softwareReserve = remaining > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : remaining;
+                var vmBudget = remaining - softwareReserve;
+                if (vmBudget <= TimeSpan.Zero)
                 {
-                    _ = dispose.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-                    Audit("app.exit_timeout", $"VM 停止与日志收尾在 {stopBudget.TotalSeconds:0} 秒内未完成", "Error");
-                    CrashLog.Note("退出超时", $"停止引擎在 {stopBudget.TotalSeconds:0} 秒内未完成，先结束进程（引擎可能残留，详见 logs/ 里的 shutdown 记录）。");
+                    timedOut = true;
+                    Audit("app.exit_timeout", "退出预算已耗尽，跳过 VM 等待", "Error");
                 }
                 else
                 {
-                    try { await dispose; } catch { }
+                    var dispose = _vm.DisposeAsync(vmBudget).AsTask();
+                    var done = await Task.WhenAny(dispose, Task.Delay(vmBudget));
+                    if (done != dispose)
+                    {
+                        timedOut = true;
+                        _ = dispose.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                        Audit("app.exit_timeout", $"VM 停止与日志收尾在 {vmBudget.TotalSeconds:0.0} 秒内未完成", "Error");
+                    }
+                    else
+                    {
+                        try { await dispose; } catch { }
+                    }
                 }
             }
         }
         catch { }
         finally
         {
-            // 保存几何和退出进程都不能被停止引擎失败挡住。
-            try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+            // 先排入最后一条软件事件；随后优先尝试崩溃备注，再给 UI 状态保存一个小上限，
+            // 剩余时间全部留给软件日志排空，避免 ui-state.json 慢盘吃掉日志预留。
             Audit("app.exited", "application shutdown complete");
             var remaining = shutdownDeadline - DateTime.UtcNow;
+            if (timedOut && remaining >= TimeSpan.FromMilliseconds(250))
+            {
+                var crash = Task.Run(() => CrashLog.Note("退出超时",
+                    "停止引擎或日志排空超时，先结束进程（引擎可能残留，详见 logs/ 里的 shutdown 记录）。"));
+                var crashDelay = Task.Delay(TimeSpan.FromMilliseconds(250));
+                if (await Task.WhenAny(crash, crashDelay) == crash)
+                {
+                    try { await crash; } catch { }
+                }
+                else
+                {
+                    _ = crash.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                }
+            }
+
+            remaining = shutdownDeadline - DateTime.UtcNow;
+            var softwareReserve = remaining > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : remaining;
+            var uiBudget = remaining - softwareReserve;
+            if (uiBudget > TimeSpan.FromMilliseconds(250)) uiBudget = TimeSpan.FromMilliseconds(250);
+            if (uiBudget > TimeSpan.Zero)
+            {
+                // UiState 保存是同步磁盘工作；放到线程池并限制在 250ms 内，绝不等待到 deadline。
+                var save = Task.Run(() =>
+                {
+                    try { _ui?.Save(_appRoot!); }
+                    catch (ObjectDisposedException) { }
+                    catch (InvalidOperationException) { }
+                });
+                var saveDelay = Task.Delay(uiBudget);
+                if (await Task.WhenAny(save, saveDelay) == save)
+                {
+                    try { await save; } catch { }
+                }
+                else
+                {
+                    _ = save.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                }
+            }
+            remaining = shutdownDeadline - DateTime.UtcNow;
             try { _softwareLog?.Dispose(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero); } catch { }
             try { _desk?.Shutdown(); } catch { }
         }

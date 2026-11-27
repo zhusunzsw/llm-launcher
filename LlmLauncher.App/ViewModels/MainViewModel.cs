@@ -227,7 +227,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         _dialogs = dialogs;
         _notifications = notifications;
         _loggingConfig = _cfg.GetLoggingSettings();
-        _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software);
+        // App 在注入前已 Configure；这里不再重复创建软件日志会话。
         _softwareLog.HealthChanged += OnSoftwareLogHealthChanged;
         _logFile.HealthChanged += OnEngineLogHealthChanged;
         UpdateLogPathText();
@@ -846,9 +846,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private void UpdateLogPathText()
     {
-        LogPathText = !string.IsNullOrEmpty(_logFile.Path)
-            ? "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path)
-            : _loggingConfig.Engine.Enabled ? "引擎日志将在下次启动创建" : "引擎日志已关闭";
+        if (_loggingConfig.Engine.Enabled && !_logFileEnded && _logFile.IsOpen && !string.IsNullOrEmpty(_logFile.Path))
+            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
+        else if (!_loggingConfig.Engine.Enabled)
+            LogPathText = "引擎日志已关闭";
+        else if (_launch.IsRunning || IsStarting)
+            LogPathText = "引擎日志正在准备";
+        else
+            LogPathText = "引擎日志将在下次启动创建";
     }
 
     private void OnEngineLogHealthChanged(LogFileHealth health)
@@ -1689,16 +1694,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (run is { RunId: > 0 } && run.RunId == runId && run.Plan is { } plan)
         {
             var envKeys = string.Join(",", plan.Environment.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
-            var logCommand = plan.LogCommand;
-            if (!string.IsNullOrWhiteSpace(plan.BinaryPath))
-                logCommand = logCommand.Replace(plan.BinaryPath, "<engine>");
-            if (!string.IsNullOrWhiteSpace(plan.ModelPath))
-                logCommand = logCommand.Replace(plan.ModelPath, "<model>");
-            if (!string.IsNullOrWhiteSpace(plan.ParamSourceFile))
-                logCommand = logCommand.Replace(plan.ParamSourceFile, "<params>");
             Audit("engine.session",
                 $"engine={plan.EngineDisplay}; model={plan.ModelDisplay}; preset={plan.ParameterTier}; " +
-                $"envKeys=[{envKeys}]; command={logCommand}", "Info", runId);
+                $"envKeys=[{envKeys}]; args={plan.LogArgumentNames}", "Info", runId);
         }
         UiPost(() =>
         {
@@ -1719,6 +1717,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             if (_launch.CurrentRunId != runId) return; // INV 2
             SetStatus(failed ? $"引擎异常退出 (code {code})" : "已停止", failed);
             UpdateRunState();
+            UpdateLogPathText();
             if (failed)
             {
                 RequestTray(TrayState.Error);
@@ -1751,6 +1750,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             if (run.State is RunState.Starting or RunState.Running) EnsureMonitorVm();
             else StopProbe();
             UpdateRunState();
+            UpdateLogPathText();
         });
     }
 
@@ -2176,18 +2176,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         var runId = _logFileRunId;
         Audit("logging.export_requested", $"runId={runId}");
-        var runFiles = runId > 0
-            ? _logFile.GetRunFiles(runId)
-            : Array.Empty<string>();
-        if (runFiles.Count > 0)
-        {
-            // 导出磁盘全量分段，而不是仅导出 UI 当前可见/过滤后的 2000 行。
-            if (!_logFile.Flush(TimeSpan.FromSeconds(2)))
-                Audit("logging.export_flush_timeout", $"runId={runId}; active segment may be incomplete", "Warn", runId);
-            // Flush 可能触发滚动；滚动后重新枚举，确保不漏掉刚产生的分段。
-            runFiles = _logFile.GetRunFiles(runId);
-        }
-        if (runFiles.Count == 0 && LogLines.Count == 0) { SetStatus("日志为空，无可导出"); return; }
+        var hasDiskLog = runId > 0 && _logFile.GetRunFiles(runId).Count > 0;
+        if (!hasDiskLog && LogLines.Count == 0) { SetStatus("日志为空，无可导出"); return; }
 
         var pathBox = new TextBox
         {
@@ -2202,54 +2192,89 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         body.Children.Add(label);
         body.Children.Add(pathBox);
         var choice = await _dialogs.ShowAsync("导出运行日志", body,
-            "导出当前运行的全部磁盘分段；不会覆盖原日志文件。",
+            "导出当前运行的全部磁盘分段；目标文件必须不存在，不会覆盖任何已有文件。",
             new DialogAction("取消", "cancel", ButtonVariant.Secondary),
             new DialogAction("导出", "export", ButtonVariant.Primary));
         if (!string.Equals(choice as string, "export", StringComparison.Ordinal)) return;
         var path = pathBox.Text.Trim().Trim('"');
         if (string.IsNullOrWhiteSpace(path)) { SetStatus("导出失败：保存位置为空", true); return; }
+
+        string? createdPath = null;
+        long writtenBytes = 0;
+        var writtenLines = 0;
         try
         {
             var fullPath = Path.GetFullPath(path);
-            if (runFiles.Any(source => string.Equals(Path.GetFullPath(source), fullPath, StringComparison.OrdinalIgnoreCase)))
-                throw new IOException("不能把日志导出覆盖到原日志分段，请另选一个文件名。");
+            if (File.Exists(fullPath))
+                throw new IOException("目标文件已存在，请换一个文件名；导出不会覆盖已有文件。");
 
-            long written = 0;
-            if (runFiles.Count > 0)
+            // 路径对话框期间引擎可能继续输出、轮转或切换日志设置；关闭后才建立 flush 屏障并重新枚举。
+            IReadOnlyList<string> runFiles = Array.Empty<string>();
+            if (runId > 0)
             {
-                await using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
-                foreach (var segment in runFiles)
+                if (!_logFile.FlushRun(runId, TimeSpan.FromSeconds(2)))
                 {
-                    await writer.WriteLineAsync($"# ===== {Path.GetFileName(segment)} =====");
-                    try
+                    Audit("logging.export_flush_timeout", $"runId={runId}; export aborted", "Warn", runId);
+                    throw new TimeoutException("导出前日志刷新超时，未生成文件；请稍后重试。");
+                }
+                runFiles = _logFile.GetRunFiles(runId);
+            }
+            var uiLines = LogLines.Select(l => l.Text).ToArray();
+            if (runFiles.Count == 0 && uiLines.Length == 0) { SetStatus("日志为空，无可导出"); return; }
+
+            // CreateNew 同时保护原日志、其他运行日志和任意已有文件；失败时删除本次未完成的导出。
+            await using (var output = new FileStream(fullPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                createdPath = fullPath;
+                var utf8 = new UTF8Encoding(false);
+                if (runFiles.Count > 0)
+                {
+                    var buffer = new byte[81920];
+                    foreach (var segment in runFiles)
                     {
-                        await using var stream = new FileStream(segment, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-                        using var reader = new StreamReader(stream, new UTF8Encoding(false));
-                        while (await reader.ReadLineAsync().ConfigureAwait(true) is { } line)
+                        var separator = utf8.GetBytes($"# ===== {Path.GetFileName(segment)} ====={Environment.NewLine}");
+                        await output.WriteAsync(separator).ConfigureAwait(true);
+                        writtenBytes += separator.Length;
+
+                        // 每个分段只复制枚举时确定的字节前缀：活动文件后续追加不会让导出无限读取到 EOF。
+                        var snapshotLength = new FileInfo(segment).Length;
+                        await using var input = new FileStream(segment, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        var remaining = snapshotLength;
+                        while (remaining > 0)
                         {
-                            await writer.WriteLineAsync(line).ConfigureAwait(true);
-                            written++;
+                            var count = (int)Math.Min(buffer.Length, remaining);
+                            var read = await input.ReadAsync(buffer.AsMemory(0, count)).ConfigureAwait(true);
+                            if (read <= 0) throw new EndOfStreamException($"分段在快照读取完成前被截断：{segment}");
+                            await output.WriteAsync(buffer.AsMemory(0, read)).ConfigureAwait(true);
+                            writtenBytes += read;
+                            remaining -= read;
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        await writer.WriteLineAsync("# [读取分段失败] " + ex.Message).ConfigureAwait(true);
-                        written++;
+                        var newline = utf8.GetBytes(Environment.NewLine);
+                        await output.WriteAsync(newline).ConfigureAwait(true);
+                        writtenBytes += newline.Length;
                     }
                 }
-                await writer.FlushAsync().ConfigureAwait(true);
+                else
+                {
+                    await using var writer = new StreamWriter(output, utf8, 81920, leaveOpen: true);
+                    foreach (var line in uiLines)
+                    {
+                        await writer.WriteLineAsync(line).ConfigureAwait(true);
+                        writtenLines++;
+                    }
+                    await writer.FlushAsync().ConfigureAwait(true);
+                }
+                await output.FlushAsync().ConfigureAwait(true);
             }
-            else
-            {
-                var lines = LogLines.Select(l => l.Text).ToList();
-                await File.WriteAllLinesAsync(path, lines, new UTF8Encoding(false)).ConfigureAwait(true);
-                written = lines.Count;
-            }
-            Audit("logging.exported", $"runId={runId}; segments={runFiles.Count}; lines={written}");
-            SetStatus("已导出日志：" + path);
+            Audit("logging.exported", $"runId={runId}; segments={runFiles.Count}; bytes={writtenBytes}; uiLines={writtenLines}");
+            SetStatus("已导出日志：" + fullPath);
         }
         catch (Exception ex)
         {
+            if (createdPath is not null)
+            {
+                try { File.Delete(createdPath); } catch { }
+            }
             Audit("logging.export_failed", ex.Message, "Error", runId);
             SetStatus("导出失败：" + ex.Message, true);
         }
@@ -2300,11 +2325,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
     }
 
-    public ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => DisposeAsync(null);
+
+    public ValueTask DisposeAsync(TimeSpan? shutdownBudget)
     {
         lock (_disposeGate)
         {
-            _disposeTask ??= DisposeCoreAsync();
+            _disposeTask ??= DisposeCoreAsync(shutdownBudget ?? TimeSpan.FromSeconds(10));
             return new ValueTask(_disposeTask);
         }
     }
@@ -2312,15 +2339,20 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public void Dispose()
         => DisposeAsync().AsTask().GetAwaiter().GetResult();
 
-    private async Task DisposeCoreAsync()
+    private async Task DisposeCoreAsync(TimeSpan shutdownBudget)
     {
+        var disposeDeadline = DateTime.UtcNow + (shutdownBudget > TimeSpan.Zero ? shutdownBudget : TimeSpan.Zero);
         if (!BeginDispose()) return;
         try
         {
-            // 与 App 的 9 秒停止预算对齐：本方法最多等 4 秒停止，随后最多 5 秒排空引擎日志。
-            var stopDeadline = DateTime.UtcNow.AddSeconds(4);
+            // 停止最多占 4 秒；引擎日志排空使用同一个 deadline 的真实剩余时间，不再固定叠加 5 秒。
+            var stopBudget = shutdownBudget < TimeSpan.FromSeconds(4) ? shutdownBudget : TimeSpan.FromSeconds(4);
+            if (stopBudget < TimeSpan.Zero) stopBudget = TimeSpan.Zero;
+            var stopDeadline = DateTime.UtcNow + stopBudget;
             var stopTask = _launch.StopAsync();
-            var completed = await Task.WhenAny(stopTask, Task.Delay(stopDeadline - DateTime.UtcNow))
+            var stopDelay = stopDeadline - DateTime.UtcNow;
+            var completed = await Task.WhenAny(stopTask,
+                    Task.Delay(stopDelay > TimeSpan.Zero ? stopDelay : TimeSpan.Zero))
                 .ConfigureAwait(false);
             StopResult result;
             if (completed != stopTask)
@@ -2364,7 +2396,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         finally
         {
-            FinishDispose(TimeSpan.FromSeconds(5));
+            var remaining = disposeDeadline - DateTime.UtcNow;
+            FinishDispose(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
         }
     }
 

@@ -222,7 +222,7 @@ public readonly record struct Snapshot(
 VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Program.cs` 注册 Arc token 用的同一张表），
 否则监控页迟早长出一套自己的调色板（这一轮就是这么长出来的）。
 
-**页头与摘要行都已去掉**：主窗监控页只有 `MonitorPanel`（`Views/MainView.axaml` 的画布承担）；「独立窗口」按钮移入命令头（仅监控页可见），会话状态看命令头药丸与面板「模型状态」瓦片。独立壳仍用 `TitleBar` 显示 `性能监控 — 引擎` 与 `SessionContextText`。
+**页头与摘要行都已去掉**：主窗监控页只有 `MonitorPanel`（`Views/MainView.axaml` 的画布承担）；「独立窗口」按钮在状态栏右下角（仅监控页可见），会话状态看命令头药丸与面板「模型状态」瓦片。独立壳仍用 `TitleBar` 显示 `性能监控 — 引擎` 与 `SessionContextText`。
 **不许裸数字**）。
 
 **新增瓷砖的数据来源**（其余 9 块仍是 `SystemSampler` / `LiveGenParser`）：
@@ -337,7 +337,7 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ## 5. 主窗接线
 
-主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、命令头「独立窗口」按钮 `OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、状态栏右下角「独立窗口」按钮 `OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
 模型身份由准备页/运行页承担，监控面板只显示指标；
 VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，

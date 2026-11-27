@@ -846,11 +846,23 @@
                 </Border>
             </Grid>
 
-            <!-- 监控页：采样由可见性驱动；独立壳入口在状态栏右下角（仅监控页可见）。 -->
-            <Grid IsVisible="{Binding IsMonitorView}"
-                  RowDefinitions="*">
-                <views:MonitorPanel Grid.Row="0"
-                                    DataContext="{Binding MonitorVm}" />
+            <!-- 监控页：采样由可见性驱动；独立壳入口与壳内置顶按钮同排（右上角），壳打开后自动隐藏。 -->
+            <Grid IsVisible="{Binding IsMonitorView}">
+                <views:MonitorPanel DataContext="{Binding MonitorVm}" />
+                <arc:Button Variant="Secondary"
+                            Size="Small"
+                            Margin="12,10,12,0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            IsVisible="{Binding !IsMonitorStandaloneOpen}"
+                            Command="{Binding OpenMonitorWindowCommand}"
+                            ToolTip.Tip="在独立窗口中常驻监控"
+                            AutomationProperties.Name="独立窗口">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <lucide:LucideIcon Kind="Gauge" Size="14" />
+                        <TextBlock Text="独立窗口" FontSize="12" />
+                    </StackPanel>
+                </arc:Button>
             </Grid>
 
         </Grid>
@@ -977,27 +989,12 @@
                                TextTrimming="CharacterEllipsis"
                                MaxWidth="420" />
                 </StackPanel>
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            Spacing="10"
-                            VerticalAlignment="Center">
-                    <TextBlock Text="{Binding LogPathText}"
-                               Classes="meta"
-                               VerticalAlignment="Center"
-                               TextTrimming="CharacterEllipsis"
-                               MaxWidth="340" />
-                    <arc:Button Variant="Secondary"
-                                Size="Small"
-                                IsVisible="{Binding IsMonitorView}"
-                                Command="{Binding OpenMonitorWindowCommand}"
-                                ToolTip.Tip="在独立窗口中常驻监控"
-                                AutomationProperties.Name="独立窗口">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Gauge" Size="14" />
-                            <TextBlock Text="独立窗口" FontSize="12" />
-                        </StackPanel>
-                    </arc:Button>
-                </StackPanel>
+                <TextBlock Grid.Column="1"
+                           Text="{Binding LogPathText}"
+                           Classes="meta"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           MaxWidth="340" />
             </Grid>
         </Border>
 

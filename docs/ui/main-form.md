@@ -98,7 +98,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（动态「启动模型 / 停止模型」与「打开网页对话」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
-| 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在状态栏右下角开 `MonitorWindow` |
+| 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
 
 命令头按钮（右起）：启动/停止 一个位次 + 网页对话 —— 原「更多」菜单已整体移入左侧导航栏「设置」。启动与停止**共用一个位次**：未运行时是 Primary「启动服务」，会话活着（启动中 / 运行中）换成 Danger「停止服务」，两者永不同时出现。启动不可用时按钮禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
 测速与监控**只由右侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
@@ -230,7 +230,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速页同：页可随时进）。切到监控档时 `AttachView()`，
 离开时 `DetachView()`——第一个附着者才起 1 秒采样表，最后一个离开就停表。
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
-实时解析单元始终读 Hub 的会话快照。状态栏右下角「独立窗口」按钮（仅监控页可见）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
+实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
 页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill running` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。会话停止/程序退出时读数写入 `ui-state.json` 的「上次电量」，重启后以「上次计量」前缀继续显示（悬停带记录时间）；新会话开始即清零。没启动模型时只要监控页开着也按本机功率积分，显示为「累计」。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
@@ -359,7 +359,7 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 
 | 项 | 行为 |
 |---|---|
-| 性能监控 | 切到主窗「监控」档（需要时把主窗拉出来）；要独立壳用状态栏右下角的「独立窗口」 |
+| 性能监控 | 切到主窗「监控」档（需要时把主窗拉出来）；要独立壳用监控页右上的「独立窗口」 |
 | 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
 | 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；要求运行、endpoint、WebUI 能力三者都有 |
 | 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
@@ -367,7 +367,7 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 | 显示主窗口 | `ShowFromTray()` |
 | 退出 | `ExitFromTray()`（`_trayExit = true` → 真退出） |
 
-「性能监控」现在切的是主窗自己的页，因此会先把主窗从托盘/最小化恢复；只有状态栏右下角「独立窗口」
+「性能监控」现在切的是主窗自己的页，因此会先把主窗从托盘/最小化恢复；只有监控页右上「独立窗口」
 开的 `MonitorWindow` 是真正独立的窗口（见下表）。
 
 | 主窗状态 | `MonitorWindow` 显示方式 | 结果 |

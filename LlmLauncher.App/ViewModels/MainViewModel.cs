@@ -167,6 +167,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private BenchViewModel? _benchVm;
     private MonitorViewModel? _monitorVm;
     private MonitorWindow? _monitorWindow;
+    private bool _monitorStandaloneOpen;
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
@@ -500,6 +501,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public bool IsRunView => MainViewMode == "run";
     public bool IsBenchView => MainViewMode == "bench";
     public bool IsMonitorView => MainViewMode == "monitor";
+    /// <summary>独立监控壳已开：主窗监控页的「独立窗口」入口据此隐藏，壳关掉再出现。</summary>
+    public bool IsMonitorStandaloneOpen { get => _monitorStandaloneOpen; private set => SetProperty(ref _monitorStandaloneOpen, value); }
 
     private bool _hasRunSession;
     public bool HasRunSession
@@ -1905,7 +1908,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             window.Closed += (_, _) =>
             {
                 if (ReferenceEquals(_monitorWindow, window)) _monitorWindow = null;
+                IsMonitorStandaloneOpen = false;
             };
+            IsMonitorStandaloneOpen = true;
             if (owner is not null) window.Show(owner); else window.Show();
         }
         catch (Exception ex)

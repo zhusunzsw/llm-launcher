@@ -58,7 +58,7 @@
 ## 当前状态
 - AR-01..09 已完成（AR-08 条件触发未启用），UI 迁移 AV-00..10 全部完成。
 - 交付判据：`dotnet build LlmLauncher.slnx` **0 错误 0 警告** + 功能验证（引擎↔模型选择、参数读取、启动/停止）。
-- 主窗四页（准备/运行/测速/监控）已去掉页内标题条，页面身份由左侧导航承担；监控页「独立窗口」入口在状态栏右下角（与日志路径同排，仅监控页可见）。
+- 主窗四页（准备/运行/测速/监控）已去掉页内标题条，页面身份由左侧导航承担；监控页「独立窗口」入口在页面右上（与独立壳置顶按钮同排，壳打开后自动隐藏）。
 - 实现复核（2026-11-26）12 张票已处理：IR-01..09、IR-11、IR-12 已实施；IR-10 抽出 Core `LogFeed` / `ParamSelectionReader`（9fa8d8b），但票面「VM <1500 行」与「其余保持原位」矛盾，`MainViewModel.cs` 2152→2074 行未达标。门禁 `scripts/verify.ps1`，手工清单见 [`docs/plan/manual-check.md`](docs/plan/manual-check.md)。
 - 架构重构历史以 `docs/plan/architecture-refactor.md` 为准（已被 UI 迁移取代）；历史验收矩阵见 `docs/plan/ui-framework-migration.md` §8/§10。
 - UI 重构 UR-01..07 已完成；现行主窗/附属窗契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准，设计基线冻结在 `docs/plan/ui-redesign.md`。

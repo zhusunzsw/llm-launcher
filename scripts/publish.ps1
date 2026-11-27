@@ -1,6 +1,6 @@
 # 按固定 Profile 发布 LlmLauncher（folder / single）。
 # 用法：pwsh -NoProfile -File scripts/publish.ps1 -Sku single
-#       pwsh -NoProfile -File scripts/publish.ps1 -Sku folder -OutDir C:\Temp\llm-folder
+#       pwsh -NoProfile -File scripts/publish.ps1 -Sku folder   # 默认输出到仓库 publish\folder
 # 必须走 PublishProfile：裸 `dotnet publish` 会把 libSkiaSharp.pdb（约 80 MB）和
 # libHarfBuzzSharp.pdb（约 20 MB）带进输出，目录包会从约 118 MB 涨到约 141 MB。
 # 两个 Profile 都在 LlmLauncher.App/Properties/PublishProfiles/ 下，PDB 已在 Profile 里排除。
@@ -13,11 +13,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path $env:TEMP "llm-launcher-publish\$Sku"
-}
-
 $root = Split-Path -Parent $PSScriptRoot
+
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = Join-Path $root "publish\$Sku"
+}
 $project = Join-Path $root 'LlmLauncher.App/LlmLauncher.App.csproj'
 $profile = "win-x64-$Sku"
 $profilePath = Join-Path $root "LlmLauncher.App/Properties/PublishProfiles/$profile.pubxml"

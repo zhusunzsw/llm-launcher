@@ -1911,7 +1911,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 IsMonitorStandaloneOpen = false;
             };
             IsMonitorStandaloneOpen = true;
-            if (owner is not null) window.Show(owner); else window.Show();
+            if (owner is not null && !window.GeometryRestored) window.CenterOn(owner);
+            // 不能用 Show(owner)：Windows 的 owned window 会随主窗一起最小化/隐藏。
+            // 独立监控窗保持无 Owner，主窗缩到托盘时仍可见；退出由 BeginDispose 显式关闭。
+            window.Show();
         }
         catch (Exception ex)
         {

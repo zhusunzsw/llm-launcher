@@ -16,6 +16,9 @@ public partial class MonitorWindow : ArcWindow
     private readonly UiState _ui;
     private bool _saved;
 
+    /// <summary>几何还原成功时不再用主窗位置覆盖用户上次保存的位置。</summary>
+    internal bool GeometryRestored { get; }
+
     public MonitorWindow()
     {
         InitializeComponent();
@@ -28,7 +31,7 @@ public partial class MonitorWindow : ArcWindow
         _vm = vm;
         _ui = ui;
         DataContext = vm;
-        WindowGeometry.Restore(this, ui.MonitorWindow);
+        GeometryRestored = WindowGeometry.Restore(this, ui.MonitorWindow);
         Closing += OnClosing;
         Closed += OnClosed;
         vm.ResetBoundsRequested += OnResetBounds;
@@ -57,24 +60,33 @@ public partial class MonitorWindow : ArcWindow
         _vm.DetachView();
     }
 
-    /// <summary>重置为默认 940×660 并居中到拥有者窗口（或当前屏幕工作区）。</summary>
+    /// <summary>居中到指定窗口所在屏幕；独立壳不设 Owner，因此这里只算位置，不建立从属关系。</summary>
+    internal void CenterOn(WindowBase? relativeTo)
+    {
+        try
+        {
+            var screen = relativeTo is null
+                ? Screens.ScreenFromWindow(this)
+                : Screens.ScreenFromWindow(relativeTo);
+            var working = screen?.WorkingArea;
+            if (working is not { } wa) return;
+
+            var scale = screen?.Scaling ?? 0;
+            if (scale <= 0) scale = RenderScaling > 0 ? RenderScaling : 1;
+            Position = new PixelPoint(
+                (int)(wa.X + (wa.Width - Width * scale) / 2),
+                (int)(wa.Y + (wa.Height - Height * scale) / 2));
+        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>重置为默认 940×660 并居中到当前窗口所在屏幕。</summary>
     private void OnResetBounds()
     {
         const double w = 940, h = 660;
         Width = w;
         Height = h;
-        try
-        {
-            var scale = RenderScaling;
-            var working = Owner is not null
-                ? Screens.ScreenFromWindow(Owner)?.WorkingArea
-                : Screens.ScreenFromWindow(this)?.WorkingArea;
-            if (working is { } wa)
-                Position = new PixelPoint(
-                    (int)(wa.X + (wa.Width - w * scale) / 2),
-                    (int)(wa.Y + (wa.Height - h * scale) / 2));
-        }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
+        CenterOn(Owner);
     }
 }

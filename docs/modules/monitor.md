@@ -322,13 +322,15 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 监控页是「开着看」的常驻面板，主窗内不再有窗口开关；独立壳 `MonitorWindow` 保留三个开关，放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
 经 `TrayIconService`，或壳的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、
-`重置窗口位置`（回默认尺寸并居中于父窗）与 `峰值清零`（`Array.Clear(_peak)` 后立刻 `Refresh()`，
+`重置窗口位置`（回默认尺寸并居中于当前屏幕，不建立 owner 关系）与 `峰值清零`（`Array.Clear(_peak)` 后立刻 `Refresh()`，
 **从此刻重新累积**；峰值原先只能靠关窗重开重置）。不再加一排按钮 —— 会挤掉曲线高度。
 
 独立壳的位置/大小/置顶存 `ui-state.json`（`UiState` 的「监控窗」键 + `MonitorTopMost`），由
 `LlmLauncher.App/Services/WindowGeometry.cs` 在 `Closed` 里写、ctor 里还原：**只有矩形与某块屏幕的
 `WorkingArea` 相交才沿用**，否则（改了分辨率、拔了副屏）老老实实回居中 —— 否则窗口会跑到看不见的地方，
 且用户无法自愈。注意 `Position` 是物理像素、`Width`/`Height` 是 DIP，屏幕信息用 `Avalonia.Platform.Screen`。
+独立壳必须无 owner；`Show(owner)` 会让 Windows 随主窗最小化/隐藏监控窗。主窗最小化或缩托盘时监控壳保持可见，
+主程序退出由 `MainViewModel.cs:BeginDispose` 显式关闭它。
 
 `MonitorViewModel` 是**全进程唯一一份**（主窗持有，页面与独立壳共用，`SystemSampler`/LHM `Computer` 也随之只有一份），
 接收**全进程唯一一份共享 `UiState`**（由 `App.axaml.cs` 只 `Load` 一次并注入主窗，避免整文件覆写互相覆盖）与 `appRoot`；

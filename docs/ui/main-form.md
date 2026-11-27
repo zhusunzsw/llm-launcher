@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：ed9b711（监控页版式对齐后复校）
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：40a7226（托盘菜单接线复校）
 
 ## 0. 一句话
 
@@ -12,7 +12,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 | 属性 | 值 |
 |---|---|
-| `Title` | 基础值 `"本地大模型启动器"`；**运行中追加 ` — <模型显示名>`**（`SetRunning()` → `UpdateTitle()`，见 §7） |
+| `Title` | 固定 `"本地大模型启动器"`；运行中的模型名显示在托盘 tooltip 与界面命令头（见 §7） |
 | `Width` / `Height` | `MainWindow.axaml` 给定（`1360×860`）；**无 WinForms 的固定分区像素**（选择区/命令卡/底栏的高度由 Grid 行定义决定） |
 | `MinWidth` / `MinHeight` | `860×700` |
 | `WindowStartupLocation` | `CenterScreen` |
@@ -96,7 +96,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
-| 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（动态「启动模型 / 停止模型」与「打开网页对话」） |
+| 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
 
@@ -231,7 +231,8 @@ VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速
 离开时 `DetachView()`——第一个附着者才起 1 秒采样表，最后一个离开就停表。
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
 实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
-可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
+可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，
+**不切主窗页面、也不先把主窗从托盘/最小化恢复**。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
 页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill running` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。会话停止/程序退出时读数写入 `ui-state.json` 的「上次电量」，重启后以「上次计量」前缀继续显示（悬停带记录时间）；新会话开始即清零。没启动模型时只要监控页开着也按本机功率积分，显示为「累计」。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
@@ -242,7 +243,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 
 - 旧引擎能力缺省 `网页对话=true`、路径 `/`，行为不变；新引擎可显式关闭或改路径。
 - **host/port 取 `ActiveRun.Plan.Endpoint`**，与测速、监控同源，不现读下拉（见 §5.1 的口径定格）。
-- `WebUiEnabled=false` 时按钮和托盘项不可用；路径只取 `ActiveRun.Plan.Capabilities.WebUiPath`。
+- `WebUiEnabled=false` 时主窗网页对话按钮不可用；路径只取 `ActiveRun.Plan.Capabilities.WebUiPath`。
 - **地址里不带 `--api-key`**：实测带 `--api-key 1111` 启动时 `GET /` 仍返回 200，只有
   `/v1/*` 需要 `Authorization: Bearer`；把 key 写进地址栏等于留在浏览器历史里，不做。
 - 服务未运行 / 快照为 null → 状态行提示并返回，不开浏览器。
@@ -327,14 +328,13 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ## 7. 托盘（`App.axaml` + `TrayIconService`）
 
-托盘在 `LlmLauncher.App/App.axaml` 声明 `TrayIcon`（`Icon` 用 `Assets/Icons/` 下的图标），
-菜单是 `NativeMenu`；`LlmLauncher.App/Services/TrayIconService.cs` 负责运行时更新菜单项文字/可用性。
+托盘在 `LlmLauncher.App/App.axaml` 声明 `TrayIcon`（图标用 `Assets/Icons/` 下的资源），
+XAML 只放固定的「显示主窗口 / 退出」；`LlmLauncher.App/Services/TrayIconService.cs` 在 `Attach()` 时把
+「打开性能监控」和动态「启动模型 / 停止模型」插到「退出」前，并负责图标、tooltip 与启停项可用性。
 双击图标 = 显示主窗口。菜单结构见 §7.2。
 
-**运行中托盘提示与标题栏同步显示模型名**（`UpdateTitle()`）：运行期两个下拉不禁用，改选后界面各处
-说的都是「下次启动」；标题若只写固定文案，切走窗口或缩进托盘后就认不出跑的是哪个模型。
-模型名取自 `LauncherService.CurrentRun.Plan.ModelDisplay`；即使参数里没有 host/port，标题仍显示模型名。
-进程退出后 `SetRunning()` 让标题回落基础值。
+**运行中托盘 tooltip 显示当前模型名**：模型名取 `LauncherService.CurrentRun.Plan.ModelDisplay`，
+`RequestTray()` 在启动那一刻取快照；运行中改选不会改写正在跑的模型身份。停止后回到基础文案。
 **普通关窗 = 隐藏窗口到托盘，引擎继续运行**；只有托盘菜单「退出」才真退出。
 
 ### 7.1 关窗确认框
@@ -349,50 +349,35 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 | 取消 | `e.Cancel = true`，什么都不做 |
 
 Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `TaskDialogButton.Cancel` 的坑）。
-引擎仍在运行时点「退出」会再弹一次确认框确认强制停止：确认后先 `e.Cancel = true`，
-在后台 `await StopAsync()`；成功才真正 `Close()`，失败则恢复窗口并显示错误。
+引擎仍在运行时点「退出」会再弹一次确认框确认强制停止；确认后先置 `_exitRequested` 放行 Closing，
+再由 `App.ExitAsync()` 统一停止引擎、关闭独立监控壳并结束桌面生命周期，不在视图层另写一套停止链。
 
-`LlmLauncher.App/Services/NotificationService.cs`：双通道通知 —— 主窗可见时走窗口内 Toast，
-主窗隐藏/最小化时才走托盘气泡，避免噪音；供测速页的页内状态播报用；托盘被关了（真退出路径）就跳过。
+`LlmLauncher.App/Services/NotificationService.cs`：主窗可见时走窗口内 Toast；主窗隐藏/最小化时先排队，
+等 `ShowFromTrayCore()` 恢复主窗后再回显到状态栏。当前 Avalonia 实现**没有原生托盘气泡**，
+不要按历史 WinForms 文档理解。
 
 ### 7.2 托盘菜单
 
 | 项 | 行为 |
 |---|---|
-| 性能监控 | 切到主窗「监控」档（需要时把主窗拉出来）；要独立壳用监控页右上的「独立窗口」 |
-| 启动模型 / 停止模型 | **动态项**（`_trayToggle`）：文字与可用性由 `SetRunning()` 刷新 |
-| 打开网页对话 | **动态项**（`_trayWeb`）：复用 `OnWebClick`；要求运行、endpoint、WebUI 能力三者都有 |
-| 打开日志目录 | 复用 `OnOpenLogsClick`（`logs/` 不存在则退程序根目录） |
-| 打开 config.json | 复用 `OnOpenConfigClick`（`explorer /select`） |
-| 显示主窗口 | `ShowFromTray()` |
-| 退出 | `ExitFromTray()`（`_trayExit = true` → 真退出） |
+| 显示主窗口 | `ShowFromTrayCore()` → `MainWindow.ShowFromTray()`：显示、还原、激活，并回显隐藏期间排队的通知 |
+| 打开性能监控 | `OpenMonitorWindowCommand`：只创建/激活无 owner 的 `MonitorWindow`；不切主窗页面，也不恢复主窗 |
+| 启动模型 / 停止模型 | **单项动态切换**：运行时点击交给现有 `StartCommand` / `StopCommand`，沿用主窗的校验、端口检查与停止链 |
+| 退出 | `App.ExitAsync()`：停止引擎、关闭独立监控壳、Dispose VM 后结束进程 |
 
-「性能监控」现在切的是主窗自己的页，因此会先把主窗从托盘/最小化恢复；只有监控页右上「独立窗口」
-开的 `MonitorWindow` 是真正独立的窗口（见下表）。
+启停项的状态来自 VM 的 `CanStart` / `CanStop`：`RefreshCanExecute()` 每次刷新都发
+`TrayCommandStateChanged`，App 转交 `TrayIconService.SetCommandState()` 更新 `NativeMenuItem.Header` 与
+`IsEnabled`。因此未选引擎或模型时「启动模型」灰置；启动中/运行中切为「停止模型」；停止过程中两项判定
+均为假，项灰置，结束后恢复为可用状态。**托盘不另写一套启停业务**，也不提供主窗没有的网页对话、日志目录
+或 config 菜单。
 
-| 主窗状态 | `MonitorWindow` 显示方式 | 结果 |
-|---|---|---|
-| `Hide()` | `Show()` 不抢焦点 | 可见、在前台 |
-| 最小化 | `Show()` + `Activate()` | 可见、在前台 |
-| `Hide()` 时弹 `DialogService.ShowCloseAsync(owner, …)` | — | 可见、在前台（所以从托盘启动的「确认启动」框不会弹到看不见的地方） |
+「打开性能监控」与页右上「独立窗口」复用同一个 `OpenMonitorWindow()`：已有壳只 `Activate()`，
+没有壳才创建。壳不设 `Owner`，所以主窗 `Hide()` 或最小化不会把它一起隐藏（详见
+[`aux-forms.md`](aux-forms.md) §3）。主窗保持隐藏时从托盘启动/停止也不会主动弹出主窗；
+若启动遇到端口占用或失败，仍由 `DialogService` 显示诊断对话框。
 
-动态项可用性 = `busy || (_selEngine != null && _selModel != null)`，即**运行中才能停、选好引擎+模型才能启**；
-未选好时把 `NativeMenuItem.IsEnabled = false`（Avalonia 原生菜单的禁用态是灰字、读得出，
-不像旧 WinForms Flat 按钮那样近乎全黑，所以这里可以放心禁用）。运行中一律可点（点下去走 `OnStopClick`）。
-
-「打开网页对话」是第二个动态项，判据比启停更严：运行中的 `ActiveRun.Plan` 还要同时有 endpoint
-与启用 WebUI 能力 —— 它只对应**正在跑且确实提供网页对话的服务**。托盘必须自己置灰、不能像底栏那样
-靠 `OnWebClick` 的守卫把原因写进状态行（主窗缩进托盘时那行字根本看不见）。
-
-**托盘气泡只在主窗看不见时才发**（`MainWindowOutOfSight` = `!IsVisible || WindowState == Minimized`）——
-主窗开着时状态行与日志就在眼前，再弹气泡是噪音（由 `NotificationService` 统一判定）。播报点：
-
-| 时机 | 气泡 | 备注 |
-|---|---|---|
-| 启动成功 | 「已启动 · 正在加载…」 | 从托盘启动时窗口不在眼前，这是唯一反馈 |
-| 服务就绪（`ReadyProbe.WaitAsync`） | 「服务已就绪 · host:port」 | 是上一条的收尾；401/403/404 立即判失败并显示原因 |
-| 停止完成（`OnStopClick`） | 「已停止 · 显存已释放」 | |
-| 引擎自行退出（`OnEngineExited`，非用户请求） | 「引擎异常退出 · 退出代码 N」（错误级） | 缩托盘时没有别的反馈；用户主动停的那次不报，避免与上一条重复 |
+当前通知只走窗口内 Toast / 隐藏时排队回显，**没有原生托盘气泡**。主窗开着时状态行与日志就在眼前；
+隐藏期间的播报在下次恢复主窗时回显，避免重复实现一套气泡 API。
 
 ## 8. 单实例保护（`Program.cs`）
 
@@ -462,10 +447,12 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 选了参数档但命令没变 | `ReloadParam` 是否还在读 `_selModel.ParamPath`（应当读 `CurrentParamPath()`） |
 | 摘要区没有显存预算那一行 | 快照里的 `SizeBytes` 是否为 -1（扫描时元信息失败并应有诊断）；`ProbeVram()` 是否返回 null —— 两者都只让这一行与 ToolTip 写「未知」，不拦启动 |
 | 关窗后引擎还在跑 | 这是设计行为（缩到托盘）；查托盘菜单「退出」 |
-| 托盘里「启动/停止模型」点不动 | 未运行时需先选好引擎+模型；查 `SetRunning()` 里 `NativeMenuItem.IsEnabled` 的更新 |
-| 托盘里「打开网页对话」点不动 | 未运行、无 endpoint，或 `EngineCapabilities.WebUiEnabled=false` |
+| 托盘里「启动 / 停止模型」点不动 | 未运行且未选好引擎+模型时启动项置灰；启动中/运行中显示停止项，停止中置灰。查 `CanStart` / `CanStop` → `TrayCommandStateChanged` → `SetCommandState()` 的刷新链 |
+| 托盘打开监控后主窗也被恢复 | `OnOpenMonitor` 只执行 `OpenMonitorWindowCommand`，不能先调用 `ShowFromTrayCore()`；主窗内页与托盘入口复用同一个开壳方法 |
+| 主窗最小化后独立监控也消失 | 独立壳 `Owner` 必须为 0；不能对主窗调用 `Show(owner)`，退出仍由 `BeginDispose()` 显式关闭壳 |
+| 主窗「打开网页对话」点不动 | 未运行、无 endpoint，或 `EngineCapabilities.WebUiEnabled=false`；托盘没有网页项 |
 | 打开网页对话开错端口 / 连错服务 | 地址取 `ActiveRun.Plan.Endpoint` + `Capabilities.WebUiPath`，不能现读下拉 |
-| 引擎崩了但没看到气泡 | 气泡只在主窗隐藏/最小化时发（`MainWindowOutOfSight`）；主窗开着看状态行 |
+| 引擎崩了但缩托盘时没看到气泡 | 当前 Avalonia 实现没有原生气泡；通知在隐藏时排队，恢复主窗后回显。查看状态行/日志或从托盘恢复窗口 |
 | 双击图标「没反应」 | 第二个实例唤回失败：`ShowFromTray` 是否仍可调用；后台唤醒是否走了 `Dispatcher.UIThread.Post`（不能直接碰控件） |
 | 唤醒时报 `ObjectDisposedException` / `InvalidOperationException` | 窗口 `Closing` 后仍投递 UI；对投递做守卫并吞这两个异常（窗口销毁竞态） |
 

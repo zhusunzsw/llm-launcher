@@ -684,6 +684,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     /// <summary>托盘状态请求（App 层交给 ITrayIconService，不反写 VM 业务状态）。</summary>
     public event Action<TrayState, string?>? TrayStateChanged;
 
+    /// <summary>托盘启停项的可用性随主窗命令状态同步，未选模型时禁用启动。</summary>
+    public event Action<bool, bool>? TrayCommandStateChanged;
+
     public string ConfigWarningsText => _warnText;
     public int WarningCount => _warnCount;
     public string ConfigWarningsToolTip => _warnCount == 0 ? "没有配置警告" : _warnText;
@@ -855,6 +858,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         Raise(nameof(CanOpenBench));
         Raise(nameof(CanOpenWeb));
         Raise(nameof(StartHint));
+        TrayCommandStateChanged?.Invoke(CanStart, CanStop);
     }
 
     internal void MarkClosing() => _closing = true;

@@ -12,6 +12,7 @@
             <TrayIcon Icon="/Assets/Icons/app.ico" ToolTipText="本地大模型启动器">
                 <TrayIcon.Menu>
                     <NativeMenu>
+                        <!-- “打开性能监控”和动态“启动模型 / 停止模型”由 TrayIconService.Attach 插到退出前。 -->
                         <NativeMenuItem Header="显示主窗口" Click="OnShowMain" />
                         <NativeMenuItem Header="退出" Click="OnExit" />
                     </NativeMenu>

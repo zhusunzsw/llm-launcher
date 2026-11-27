@@ -63,12 +63,18 @@ public partial class App : Application
             _vm = vm;
             vm.Announced += a => notifications.Show(a.Title, a.Message, a.Type);
             vm.TrayStateChanged += (state, model) => tray.SetTrayState(state, model);
+            vm.TrayCommandStateChanged += (canStart, canStop) => tray.SetCommandState(canStart, canStop);
 
             var mainWindow = new MainWindow(vm, ui);
             mainWindow.ExitRequested += () => OnExit(null!, EventArgs.Empty);
             desk.MainWindow = mainWindow;
             notifications.Attach(mainWindow, mainWindow.NotificationEcho);
-            tray.Attach(this, ShowFromTrayCore);
+            tray.Attach(
+                this,
+                ShowFromTrayCore,
+                () => OnOpenMonitor(this, EventArgs.Empty),
+                () => OnToggleModel(this, EventArgs.Empty));
+            tray.SetCommandState(vm.CanStart, vm.CanStop);
 
             // watcher 必须在 OnFrameworkInitializationCompleted 之后启动 ——
             // 否则 Dispatcher 尚未起来，Post 会抛 PlatformNotSupportedException。
@@ -105,6 +111,19 @@ public partial class App : Application
     }
 
     private void OnShowMain(object? sender, EventArgs e) => ShowFromTrayCore();
+
+    private void OnOpenMonitor(object? sender, EventArgs e)
+    {
+        if (_closing || _vm is null) return;
+        _vm.OpenMonitorWindowCommand.Execute(null);
+    }
+
+    private void OnToggleModel(object? sender, EventArgs e)
+    {
+        if (_closing || _vm is null) return;
+        if (_vm.CanStop) _vm.StopCommand.Execute(null);
+        else if (_vm.CanStart) _vm.StartCommand.Execute(null);
+    }
 
     private void ShowFromTrayCore()
     {

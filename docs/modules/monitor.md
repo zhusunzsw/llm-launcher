@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：ed9b711（监控页版式对齐后复校）
+> 校对：40a7226（托盘入口补充复校）
 
 ## 0. 一句话
 
@@ -320,10 +320,10 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 面板头部的「置顶 / 清峰值 / 复位」三个按钮只在独立壳出现（`MonitorPanel.ShowWindowActions`，`MonitorWindow` 置 `True`；主窗内嵌时 `IsVisible=False`），
 否则内嵌页会出现点了没有对应窗口的按钮。
 
-监控页是「开着看」的常驻面板，主窗内不再有窗口开关；独立壳 `MonitorWindow` 保留三个开关，放进**原生右键菜单**（`App.axaml` 的 `NativeMenu`
-经 `TrayIconService`，或壳的上下文菜单）：`窗口置顶`（直接写 `TopMost`）、
-`重置窗口位置`（回默认尺寸并居中于当前屏幕，不建立 owner 关系）与 `峰值清零`（`Array.Clear(_peak)` 后立刻 `Refresh()`，
-**从此刻重新累积**；峰值原先只能靠关窗重开重置）。不再加一排按钮 —— 会挤掉曲线高度。
+监控页是「开着看」的常驻面板，主窗内不再有窗口开关；独立壳 `MonitorWindow` 仍把「置顶 / 清峰值 / 复位」
+放在面板头部（`MonitorPanel.ShowWindowActions` 只在独立壳为 `True`）：置顶写 `TopMost`，清峰值立刻 `Refresh()`
+并从此刻重新累积，复位回默认尺寸并居中于当前屏幕（不建立 owner 关系）。托盘菜单另有「打开性能监控」，
+只负责创建/激活独立壳，不控制置顶或峰值。
 
 独立壳的位置/大小/置顶存 `ui-state.json`（`UiState` 的「监控窗」键 + `MonitorTopMost`），由
 `LlmLauncher.App/Services/WindowGeometry.cs` 在 `Closed` 里写、ctor 里还原：**只有矩形与某块屏幕的

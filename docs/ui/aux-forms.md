@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：ed9b711（监控页版式对齐后复校）
+> 校对：40a7226（托盘入口补充复校）
 
 ## 0. 一句话
 
@@ -111,7 +111,7 @@ UR-04 已实施为 Arc 操作台：
 位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
-**独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁。
+**独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁。托盘「打开性能监控」复用同一条命令，**不先恢复主窗，也不切主窗页面**。
 
 布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取，阈值由 `MinCellSize × 列数 + Spacing` 推导）；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
 **瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。

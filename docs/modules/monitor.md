@@ -222,8 +222,8 @@ public readonly record struct Snapshot(
 VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Program.cs` 注册 Arc token 用的同一张表），
 否则监控页迟早长出一套自己的调色板（这一轮就是这么长出来的）。
 
-**页头不属于面板**：主窗监控页的页头（eyebrow「性能监控」+ 模型名大标题 + 摘要行 + 会话状态药丸 + 独立窗口按钮）
-由 `Views/MainView.axaml` 的画布承担；摘要行 = `引擎 · 格式 · 档位 · 上下文 used / max`（`MonitorViewModel.UpdateSessionSummary`），
+**页头已去掉，摘要行不属于面板**：主窗监控页只保留摘要行 + 会话状态药丸 + 独立窗口按钮
+（`Views/MainView.axaml` 的画布承担）；摘要行 = `引擎 · 格式 · 档位 · 上下文 used / max`（`MonitorViewModel.UpdateSessionSummary`），
 `max_context` 缺失但有 `/metrics` 的 `kv_cache_tokens` 时退化成 `KV x.xK tok`。独立壳仍用 `TitleBar` 显示
 `性能监控 — 引擎` 与 `SessionContextText`。
 **不许裸数字**）。
@@ -236,7 +236,7 @@ VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Pr
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；无专家缓存字段回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
-| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比。**不再占瓷砖位**（页头摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
+| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比。**不再占瓷砖位**（顶部摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
 | PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 无自报时只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
@@ -340,15 +340,15 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 
 ## 5. 主窗接线
 
-主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、页头「独立窗口」按钮 `OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
-页头的模型身份来自 `MonitorViewModel.ModelTitle` / `SessionSummaryText`；没有运行会话时用准备页当前选择（`BuildCurrentPlan()`）当预览计划传入 VM，避免页头只剩「性能监控」四个字；
+主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、摘要行右侧「独立窗口」按钮 `OpenMonitorWindowCommand` 开独立壳（壳已开则只 `Activate()`）；
+模型身份来自 `MonitorViewModel.SessionSummaryText`；没有运行会话时用准备页当前选择（`BuildCurrentPlan()`）当预览计划传入 VM；
 VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
 最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
 **唯一例外是会话在跑**：`MonitorViewModel.UpdateSampling` 在有运行会话时保持 1 秒表（没人看也采），
 因为电量与电费按「启动以来」积分，停表就等于那段钱凭空消失。
 
-**电量与电费**（`Core/Monitor/EnergyMeter.cs`；显示是 `MonitorPanel` 顶部一枚 Accent 胶囊，主窗页与独立壳共用 —— 放页头独立壳就看不到）：逐次采样把功率按「瓦 × 秒 ÷ 3600」累进 Wh，
+**电量与电费**（`Core/Monitor/EnergyMeter.cs`；显示是 `MonitorPanel` 顶部一枚 Accent 胶囊，主窗页与独立壳共用 —— 放顶部摘要行独立壳就看不到）：逐次采样把功率按「瓦 × 秒 ÷ 3600」累进 Wh，
 显卡与 CPU 分开积分。哪一路这一秒没有读数就不计那一路（CPU 功耗要管理员，读不到是常态），
 所以金额是「有读数的时段」的下限；间隔超 30 s 视为断档（切走、休眠），整段不计并在悬停里说明。
 单价与币种存 `ui-state.json` 的「电费」，单价 0 = 关闭金额显示。口径与 Strata 一致：只算显卡与 CPU 的**实测功耗**，不推算整机与电源损耗。会话停止或程序退出时读数另存「上次电量」，重启后显示「上次计量」（悬停带记录时间），新会话开始即清零，不会因关窗/重启凭空消失。没启动模型时监控页开着也照常积分，胶囊显示「累计」。
@@ -396,7 +396,7 @@ Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓�
 | 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
 | 磁盘恒 `—`（所有引擎） | 是否**以管理员运行**（LHM 非管理员枚举不到 Storage 组）；再看是否装盘控/盘是否被 SMART 拒 |
 | PCIe 速率恒 `—` | LHM 是否出 `GPU PCIe Rx/Tx`（非 NVIDIA / 驱动不同可能没有），非 strata 引擎时没有退路 |
-| 页头摘要行写「选中引擎与模型后这里显示会话信息」 | 准备页还没选引擎/模型，`BuildCurrentPlan()` 返回 null；选好后重新进监控页即可 |
+| 顶部摘要行写「选中引擎与模型后这里显示会话信息」 | 准备页还没选引擎/模型，`BuildCurrentPlan()` 返回 null；选好后重新进监控页即可 |
 | 字号比别的页小一档或大一档 | 面板里是否又加了本地 `TextBlock.metric-value` / `.section-title` 覆盖；这两条只在 `Styles/Foundation.axaml` 定义 |
 | 主窗监控页出现置顶/清峰值/复位 | `MonitorPanel.ShowWindowActions` 是否被误开；内嵌时必须留在默认 `False` |
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |

@@ -80,7 +80,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private static readonly IBrush InfoBrush = new SolidColorBrush(InfoColor);
 
     private readonly LauncherService _launch;
-    private readonly LaunchPlan? _previewPlan;
     private readonly SystemSampler _sampler;
     private readonly UiState _ui;
     private readonly string _appRoot;
@@ -118,10 +117,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         catch { return null; }
     }
 
-    /// <param name="previewPlan">没有运行会话时用准备页当前选中的计划当预览，页头才显示得出模型身份。</param>
-    internal MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notifications, LaunchPlan? previewPlan = null)
+    internal MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notifications)
     {
-        _previewPlan = previewPlan;
         _launch = launch;
         _ui = ui;
         _appRoot = appRoot;
@@ -161,9 +158,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SessionContextText = _activeRun?.Plan is { } initialPlan
             ? $"{initialPlan.ModelDisplay} · {initialPlan.EngineDisplay}"
             : "无运行会话 · 硬件指标仍可用";
-        SessionStatusText = _activeRun is null ? "服务未运行 · 硬件监控可用" : "正在读取运行状态…";
-        ModelTitle = ShortModelName((_activeRun?.Plan ?? previewPlan)?.ModelDisplay);
-        if ((_activeRun?.Plan ?? previewPlan) is { } initPlan) UpdateSessionSummary(initPlan, null, null, null);
         IsTopMost = _ui.MonitorTopMost;
 
         ClearPeaksCommand = new RelayCommand(_ => ClearPeaks());
@@ -186,20 +180,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     private string _sessionContextText = "无运行会话 · 硬件指标仍可用";
     public string SessionContextText { get => _sessionContextText; set => SetProperty(ref _sessionContextText, value); }
-
-    private string _modelTitle = "性能监控";
-    /// <summary>页头大标题：当前模型名；没有会话时退回「性能监控」。</summary>
-    public string ModelTitle { get => _modelTitle; set => SetProperty(ref _modelTitle, value); }
-
-    private string _sessionSummaryText = "选中引擎与模型后这里显示会话信息";
-    /// <summary>页头第二行：引擎 · 格式 · 参数档 · 上下文 / KV 池。</summary>
-    public string SessionSummaryText { get => _sessionSummaryText; set => SetProperty(ref _sessionSummaryText, value); }
-
-    private string _sessionStatusText = "服务未运行 · 硬件监控可用";
-    public string SessionStatusText { get => _sessionStatusText; set => SetProperty(ref _sessionStatusText, value); }
-
-    private IBrush _sessionStatusBrush = DimBrush;
-    public IBrush SessionStatusBrush { get => _sessionStatusBrush; set => SetProperty(ref _sessionStatusBrush, value); }
 
     private bool _isTopMost;
     public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
@@ -517,26 +497,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             _ => null,
         };
         var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
-        SessionStatusText = run is null
-            ? "服务未运行 · 硬件监控可用"
-            : stopFailed
-                ? $"运行中 · 停止失败 · 会话 #{run.RunId}"
-                : run.State switch
-                {
-                    RunState.Starting => $"服务启动中 · 会话 #{run.RunId}",
-                    RunState.Running => $"服务运行中 · 会话 #{run.RunId}",
-                    RunState.Stopping => $"服务停止中 · 会话 #{run.RunId}",
-                    RunState.Stopped => $"服务已停止 · 会话 #{run.RunId}",
-                    RunState.Failed => $"运行失败 · 会话 #{run.RunId}",
-                    _ => $"会话 #{run.RunId}",
-                };
-        SessionStatusBrush = stopFailed || run?.State == RunState.Failed
-            ? RedBrush
-            : run?.State is RunState.Starting or RunState.Running
-                ? GreenBrush
-                : run?.State == RunState.Stopping
-                    ? WarnBrush
-                    : DimBrush;
         var shownState = stopFailed ? "运行中 · 停止失败"
                        : stateText ?? runStateText ?? (e.Available ? "—" : "无引擎读数");
         SetValue(T_STATE, shownState,
@@ -759,8 +719,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             foreach (var idleTile in new[] { T_CTX, T_PREFILL, T_DRAFT })
                 if (Tiles[idleTile].Value == "—") SetNote(idleTile, "服务未运行");
 
-        UpdateSessionSummary(_activeRun?.Plan ?? _previewPlan, e.MaxContext is not null ? ctxTokens : e.PromptTokens, e.MaxContext ?? output.KvCapacity, output.KvCapacity);
-
         // ── 底栏 ──
         StatusText = s.Error is { } err ? "硬件采样异常：" + err
             : s.Available ? "硬件监控正常"
@@ -788,39 +746,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     }
 
     private void SetNote(int index, string text) => Tiles[index].Note = text;
-
-    /// <summary>页头摘要行：引擎 · 格式 · 参数档 · 上下文占用 / 上限。三个来源都是现成的，不新增采样。</summary>
-    private void UpdateSessionSummary(LaunchPlan? plan, long? usedTokens, long? maxContext, int? kvCapacity)
-    {
-        if (plan is null)
-        {
-            ModelTitle = "性能监控";
-            SessionSummaryText = "选中引擎与模型后这里显示会话信息";
-            return;
-        }
-
-        ModelTitle = ShortModelName(plan.ModelDisplay);
-        var parts = new List<string> { plan.EngineDisplay };
-        // 引擎名里已经含了模型格式时不再重复（Basalt 的计划是 EngineDisplay="Basalt 0.5.5"、ModelFormat="basalt"）。
-        if (!string.IsNullOrWhiteSpace(plan.ModelFormat)
-            && !plan.EngineDisplay.StartsWith(plan.ModelFormat, StringComparison.OrdinalIgnoreCase))
-            parts.Add(plan.ModelFormat.ToUpperInvariant());
-        if (!string.IsNullOrWhiteSpace(plan.ParameterTier)) parts.Add(plan.ParameterTier + "档");
-        var cap = maxContext ?? kvCapacity;
-        if (usedTokens is { } used && cap is > 0)
-            parts.Add($"上下文 {used / 1024.0:F1}K / {cap.Value / 1024.0:F1}K tok");
-        else if (kvCapacity is > 0)
-            parts.Add($"KV 池 {kvCapacity.Value / 1024.0:F1}K tok");
-        SessionSummaryText = string.Join(" · ", parts);
-    }
-
-    /// <summary>模型显示名可能带「引擎/」前缀（如 `basalt/Qwen3…`），页头只要文件名那一段。</summary>
-    private static string ShortModelName(string? display)
-    {
-        if (string.IsNullOrWhiteSpace(display)) return "性能监控";
-        var slash = display.LastIndexOf('/');
-        return slash >= 0 && slash < display.Length - 1 ? display[(slash + 1)..] : display;
-    }
 
     private void SetBar(int index, double? fraction, Color fill,
         int seriesIndex = -1, double? value = null, double? max = null)

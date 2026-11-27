@@ -174,6 +174,17 @@
                             Orientation="Horizontal"
                             Spacing="7"
                             VerticalAlignment="Center">
+                    <arc:Button Variant="Secondary"
+                                Size="Small"
+                                IsVisible="{Binding IsMonitorView}"
+                                Command="{Binding OpenMonitorWindowCommand}"
+                                ToolTip.Tip="在独立窗口中常驻监控"
+                                AutomationProperties.Name="独立窗口">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <lucide:LucideIcon Kind="Gauge" Size="14" />
+                            <TextBlock Text="独立窗口" FontSize="12" />
+                        </StackPanel>
+                    </arc:Button>
                     <arc:Button x:Name="WebAction"
                             Variant="Secondary"
                             Size="Small"
@@ -845,49 +856,9 @@
                 </Border>
             </Grid>
 
-            <!-- 监控页：采样由可见性驱动；独立壳是可选入口 -->
+            <!-- 监控页：采样由可见性驱动；独立壳入口在命令头（任何页都能开）。 -->
             <Grid IsVisible="{Binding IsMonitorView}"
                   RowDefinitions="*">
-                <Border Grid.Row="0"
-                        Padding="20,14"
-                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                        BorderThickness="0,0,0,1">
-                    <!-- 摘要与状态在下面这行，独立窗口入口留在右侧。 -->
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                        <StackPanel Spacing="3" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding MonitorVm.SessionSummaryText}"
-                                       Classes="secondary"
-                                       HorizontalAlignment="Left"
-                                       TextTrimming="CharacterEllipsis" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1"
-                                    Orientation="Horizontal"
-                                    Spacing="10"
-                                    VerticalAlignment="Center">
-                            <Border Classes="status-pill"
-                                    ToolTip.Tip="关掉本页即暂停采样">
-                                <StackPanel Orientation="Horizontal" Spacing="7">
-                                    <Ellipse Width="7" Height="7"
-                                             Fill="{Binding MonitorVm.SessionStatusBrush}" />
-                                    <TextBlock Text="{Binding MonitorVm.SessionStatusText}"
-                                               FontSize="12"
-                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                                               AutomationProperties.LiveSetting="Polite" />
-                                </StackPanel>
-                            </Border>
-                            <arc:Button Variant="Secondary"
-                                        Size="Small"
-                                        Command="{Binding OpenMonitorWindowCommand}"
-                                        ToolTip.Tip="在独立窗口中常驻监控"
-                                        AutomationProperties.Name="独立窗口">
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <lucide:LucideIcon Kind="Gauge" Size="14" />
-                                    <TextBlock Text="独立窗口" FontSize="12" />
-                                </StackPanel>
-                            </arc:Button>
-                        </StackPanel>
-                    </Grid>
-                </Border>
                 <views:MonitorPanel Grid.Row="0"
                                     DataContext="{Binding MonitorVm}" />
             </Grid>

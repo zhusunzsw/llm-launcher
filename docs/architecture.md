@@ -2,7 +2,7 @@
 
 > 读者：新接手的人、评审者。想先弄清「这东西是什么、边界在哪、怎么分层」时读这一篇。
 > 覆盖源码：全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx）。
-> 校对：40a7226（托盘通知文案复校）
+> 校对：d6eea21（日志功能实现前基线）
 
 ## 0. 目标与边界
 
@@ -24,7 +24,8 @@
 这与 `llamacpp-start.bat` 的实际行为一致；叠加会重复传 `--host/--port`。
 
 **不做**：其他引擎（接口已预留）；多实例并发；自动下载；直接启动模式（bat 的命令行指定模型）；桌面壳之外；
-以及参考项目 `llama-monitor` 的 tee 代理 / live-gen 实时落盘 / 复活狗 / 上下文占用率（只取「电脑性能 + 面板读数」形态）。
+以及参考项目 `llama-monitor` 的常驻 tee 代理、自动逐行落盘、复活狗 / 上下文占用率。
+启动器自己的三类日志独立、默认全关，按 [`modules/logging.md`](modules/logging.md) 管理；实时 UI 日志不依赖落盘。
 
 **设计原则**：
 - 引擎 = 可执行文件（按 `exe名` 识别，**不依赖目录名**）；
@@ -57,10 +58,11 @@
 ```
 llm-launcher/                    # 仓库根（只放启动器本身）
 ├── LlmLauncher.slnx             # solution（只含 Core + App 两工程）
-├── LlmLauncher.Core/            # 纯逻辑，零 UI 框架引用（24 个实现文件）
+├── LlmLauncher.Core/            # 纯逻辑，零 UI 框架引用
 │   ├── Config/                  # ConfigService · RuntimeOverrideStore · UiState
 │   ├── Catalog/                 # CatalogService · CatalogSnapshot · EngineService · ModelService · ParamService
 │   ├── Launch/                  # LaunchPlan · LauncherService · EngineOutputHub · LogFile · LogClassify · LaunchProbe
+│   ├── Logging/                 # LoggingConfig · LogStorage · SoftwareLog
 │   ├── Bench/                   # BenchmarkService · BenchmarkRunner · CorpusGen
 │   ├── Monitor/                 # SystemSampler · EngineMetrics · LiveGenParser
 │   └── Data/                    # Engine · EngineCapabilities · Model · Param（+ AssemblyInfo.cs）
@@ -69,31 +71,32 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 │   ├── Views/                   # MainView · BenchPanel · MonitorPanel · MonitorWindow（各 .axaml + .axaml.cs）
 │   ├── ViewModels/              # MainViewModel · BenchViewModel · MonitorViewModel
 │   ├── Controls/                # MetricBar
-│   ├── Services/                # DialogService · NotificationService · TrayIconService · WindowGeometry
-│   ├── Dialogs/                 # EnvDialog.axaml(.cs)
+│   ├── Services/                # DialogService · NotificationService · TrayIconService · WindowGeometry · CrashLog
+│   ├── Dialogs/                 # EnvDialog · LoggingSettingsDialog（各 .axaml + .axaml.cs）
 │   ├── Assets/Icons/            # 嵌入图标（应用 / 托盘）
 │   └── config.json.example      # 模板进 git；真实 config.json 不进 git
-├── docs/                        # 本目录（文档主体）
-└── AGENTS.md                    # 入口
 ```
 
 **`LlmLauncher.Core/` 文件一览**（分组对齐 `docs/modules/` 的四个主题文档 + 配置状态）：
 
 | 文件 | 职责 | 详见 |
 |---|---|---|
-| `LlmLauncher.Core/Config/ConfigService.cs` | 配置读取 + AppRoot 定位 + 运行覆盖兼容读取 | [`reference/config.md`](reference/config.md) |
-| `LlmLauncher.Core/Config/RuntimeOverrideStore.cs` | 模型环境变量运行覆盖；原子写 + 跨进程锁 | [`reference/config.md`](reference/config.md) |
+| `LlmLauncher.Core/Config/ConfigService.cs` | 配置读取 + AppRoot 定位 + 模型/目录/日志运行覆盖兼容读取 | [`reference/config.md`](reference/config.md) |
+| `LlmLauncher.Core/Config/RuntimeOverrideStore.cs` | 模型环境变量、目录与日志运行覆盖；原子写 + 跨进程锁 | [`reference/config.md`](reference/config.md) |
 | `LlmLauncher.Core/Config/UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
 | `LlmLauncher.Core/Catalog/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Catalog/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Catalog/CatalogService.cs` | 后台扫描门面：一次遍历模型根并合并配置/引擎/模型诊断 | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Catalog/CatalogSnapshot.cs` | 一次刷新的不可变引擎/模型/参数档/诊断快照 | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Catalog/ParamService.cs` | 同名 `.txt` 读取 + 规范化 | [`reference/params.md`](reference/params.md) |
+| `LlmLauncher.Core/Logging/LoggingConfig.cs` | 三类开关、默认值、校验范围与深拷贝 | [`modules/logging.md`](modules/logging.md) |
+| `LlmLauncher.Core/Logging/LogStorage.cs` | 月度目录、有界写队列、RunId 分组与保留清理 | [`modules/logging.md`](modules/logging.md) |
+| `LlmLauncher.Core/Logging/SoftwareLog.cs` | 软件关键事件的分段/轮转日志与健康状态 | [`modules/logging.md`](modules/logging.md) |
 | `LlmLauncher.Core/Data/EngineCapabilities.cs` | 冻结参数策略、日志 parser、stream、metrics、WebUI 与 flags | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Launch/LaunchPlan.cs` | 不可变启动计划 + ActiveRun/RunId + 参数构建 + 端点/API key/能力/参数档指纹快照 | [`modules/launch.md`](modules/launch.md) |
 | `LlmLauncher.Core/Launch/LauncherService.cs` | Process + 环境注入 + 日志 + 停止 | [`modules/launch.md`](modules/launch.md) |
 | `LlmLauncher.Core/Launch/EngineOutputHub.cs` | 当前会话有界原文、Seq/等级、订阅分发与唯一实时解析快照 | [`modules/launch.md`](modules/launch.md) |
-| `LlmLauncher.Core/Launch/LogFile.cs` | 引擎输出落盘 `logs/engine-<时间戳>.log`，只留最近 10 个 | [`modules/launch.md`](modules/launch.md) |
+| `LlmLauncher.Core/Launch/LogFile.cs` | 可选引擎磁盘 sink：RunId 分段、默认关闭、UI 实时链路独立 | [`modules/logging.md`](modules/logging.md) |
 | `LlmLauncher.Core/Launch/LaunchProbe.cs` | 命令行探测静态纯函数（host/port、api-key、端口占用、网页对话地址） | [`ui/main-form.md`](ui/main-form.md) |
 | `LlmLauncher.Core/Launch/LogClassify.cs` | 引擎行只分级一次；UI 把等级映射为颜色 | [`modules/launch.md`](modules/launch.md) |
 | `LlmLauncher.Core/Bench/BenchmarkService.cs` | 单请求测速 + 按 RunId 查询 Hub / `req#` 行解析 | [`modules/bench.md`](modules/bench.md) |
@@ -107,7 +110,9 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 `Controls/MetricBar.cs` = 监控自绘折线（null 断线，见 [`modules/monitor.md`](modules/monitor.md)）；
 `Services/DialogService.cs` = 对话框 / 剪贴板 / 导出统一收口；
 `Services/NotificationService.cs` = 托盘不可见时的双通道通知（可见直接 Show + 不可见入队 + 状态栏回显）；
-`Services/TrayIconService.cs` = 托盘图标与原生菜单；`Services/WindowGeometry.cs` = 主窗与独立监控壳几何持久化。
+`Services/TrayIconService.cs` = 托盘图标与原生菜单；`Services/WindowGeometry.cs` = 主窗与独立监控壳几何持久化；
+`Core/Logging/SoftwareLog.cs` / `Services/CrashLog.cs` = UI 进程的软件/崩溃 sink，生命周期、隐私与故障语义见
+[`modules/logging.md`](modules/logging.md)；`Dialogs/LoggingSettingsDialog` = 三类日志开关与保留参数。
 线程约定：引擎事件经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞
 `ObjectDisposedException` / `InvalidOperationException`（见 [`ui/main-form.md`](ui/main-form.md) 线程约定）。
 
@@ -152,7 +157,8 @@ llm-launcher/                    # 仓库根（只放启动器本身）
     以 generation + 取消令牌只发布最新结果；旧列表在扫描期间保持可用。详见 [`modules/discovery.md`](modules/discovery.md)。
 1. UI 点**启动** → 校验选中项 → 生成不可变 `LaunchPlan` 并弹确认框。
 2. 确认后 → 检查 exe / 模型文件存在 → 启动前端口占用预检（`TcpListener` try-listen）。
-3. `Process` 启动（重定向输出先记 `[cmd]`，再写入当前 `RunId` 的 `EngineOutputHub` 环形缓冲）。
+3. `Process` 启动（重定向输出先记 `[cmd]`，再写入当前 `RunId` 的 `EngineOutputHub` 环形缓冲）；
+   引擎日志开启时，主窗在 `SessionChanged`、首条输出前绑定同一 RunId 的磁盘 sink，详见 [`modules/logging.md`](modules/logging.md)。
 4. 主窗按显示游标批量读取 Hub；监控读同一会话的解析快照，测速按 `RunId` 查询原始行。
 5. 按 `RunId` 探活 host:port（最多 30s，**只改状态行；探活失败不算启动失败**）。
 6. 点**停止** → `StopAsync`（后台执行，UI 不卡）→ `taskkill /F /T` → 兜底 `Kill(entireProcessTree: true)` →
@@ -172,11 +178,11 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 | 文件 | 内容 |
 |---|---|
 | `ui-state.json` | 界面状态（上次引擎/模型选择）；丢了无害 |
-| `runtime-overrides.json` | 程序可写的模型环境变量覆盖；`config.json` 保持只读 |
+| `runtime-overrides.json` | 程序可写的模型环境变量、引擎/模型目录与日志设置；`config.json` 保持只读 |
 | `runtime-overrides.json.bak` | 运行覆盖的上一版备份 |
 | `runtime-overrides.json.lock` | 跨进程保存锁文件 |
 | `config.json.bak*` | 旧版本遗留备份，不再由当前保存流程创建 |
-| `logs/engine-<时间戳>.log` | 引擎输出副本，只留最近 10 个 |
+| `logs/engine/`、`logs/software/`、`logs/software/crash/` | 三类日志，按月分目录；开关默认全关，旧根日志不迁移但纳入清理（[`modules/logging.md`](modules/logging.md)） |
 | `bench-history.csv` | 测速历史（UTF-8 BOM，Excel 友好；按 `historyRuns` 裁到最近 N 次） |
 
 ## 6. 范围清单（做 / 不做）
@@ -185,7 +191,8 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 引擎↔模型按格式对应；读同名 `.txt`（只读、内存规范化、路径重写），无则用默认参数；
 确认（显示真实命令）→ 启动 → 流式日志 → 停止（清进程树）；每模型环境变量（编辑 + 启动注入）；
 主窗内测速页（三级基准矩阵 + 逐段速度曲线 + 历史趋势折线 + 历史 CSV）与性能监控页（另可选独立壳）；
-关窗缩托盘 + 托盘菜单与隐藏时排队通知（恢复主窗后回显：测速完成 / 引擎异常退出）；空态与错误友好提示；`config.json`。
+关窗缩托盘 + 托盘菜单与隐藏时排队通知（恢复主窗后回显：测速完成 / 引擎异常退出）；空态与错误友好提示；
+可配置、默认全关的引擎/软件/崩溃日志与当前 RunId 导出；`config.json`。
 
 **不做**：其他引擎（接口预留）；多实例并发；自动下载；直接启动模式；参数编辑（只读）；桌面壳之外。
 

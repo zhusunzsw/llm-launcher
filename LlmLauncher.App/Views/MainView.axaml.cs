@@ -32,6 +32,7 @@ public partial class MainView : UserControl
         vm.Dialogs.RegisterEnvironmentDialog(EnvDialogHost);
         vm.Dialogs.RegisterDirectoryDialog(DirectoryDialogHost);
         vm.Dialogs.RegisterElectricityDialog(ElectricityDialogHost);
+        vm.Dialogs.RegisterLoggingSettingsDialog(LoggingSettingsDialogHost);
         UpdateResponsiveLayout(Bounds.Width);
     }
 

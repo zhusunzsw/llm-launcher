@@ -7,6 +7,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Threading;
 using TKCode.Arc;
+using LlmLauncher.Core;
 using LlmLauncher.Dialogs;
 
 namespace LlmLauncher.Services;
@@ -33,6 +34,8 @@ public interface IDialogService
     Task<DirectoryEditResult?> EditDirectoriesAsync(DirectoryEditRequest request);
     void RegisterElectricityDialog(ElectricityDialog dialog);
     Task<ElectricityEditResult?> EditElectricityAsync(ElectricityEditRequest request);
+    void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog);
+    Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current);
 }
 
 /// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync 收在一处，
@@ -44,6 +47,7 @@ public sealed class DialogService : IDialogService
     private EnvDialog? _envDialog;
     private DirectoryDialog? _directoryDialog;
     private ElectricityDialog? _electricityDialog;
+    private LoggingSettingsDialog? _loggingSettingsDialog;
 
     public void Attach(Visual owner) => _owner = owner;
 
@@ -52,6 +56,8 @@ public sealed class DialogService : IDialogService
     public void RegisterDirectoryDialog(DirectoryDialog dialog) => _directoryDialog = dialog;
 
     public void RegisterElectricityDialog(ElectricityDialog dialog) => _electricityDialog = dialog;
+
+    public void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog) => _loggingSettingsDialog = dialog;
 
     public async Task<bool> ConfirmAsync(string title, string description, string confirmText, string cancelText,
         bool isDanger = false)
@@ -131,6 +137,12 @@ public sealed class DialogService : IDialogService
     {
         if (_electricityDialog is null || _owner is null) return Task.FromResult<ElectricityEditResult?>(null);
         return OnUiAsync(async () => await _electricityDialog.EditAsync(_owner, request).ConfigureAwait(true));
+    }
+
+    public Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current)
+    {
+        if (_loggingSettingsDialog is null || _owner is null) return Task.FromResult<LoggingConfig?>(null);
+        return OnUiAsync(async () => await _loggingSettingsDialog.EditAsync(_owner, current).ConfigureAwait(true));
     }
 
     private static Control BuildConfirmationBody(string title, string description)

@@ -1,0 +1,241 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading.Tasks;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using LlmLauncher.Core;
+using TKCode.Arc;
+
+namespace LlmLauncher.Dialogs;
+
+/// <summary>
+/// 日志设置：三类日志的开关与保留策略。保存返回深拷贝后的配置，取消 / Esc / 遮罩返回 null；
+/// 传入的配置不会被修改。
+/// </summary>
+public sealed partial class LoggingSettingsDialog : UserControl
+{
+    private const long MiB = 1024L * 1024L;
+    private const int DefaultEngineRetentionDays = 14;
+    private const long DefaultEngineMaxFileMiB = 32;
+    private const long DefaultEngineMaxTotalMiB = 512;
+    private const int DefaultEngineMaxFiles = 64;
+    private const int DefaultSoftwareRetentionDays = 30;
+    private const long DefaultSoftwareMaxFileMiB = 8;
+    private const long DefaultSoftwareMaxTotalMiB = 128;
+    private const int DefaultSoftwareMaxFiles = 128;
+    private const int DefaultCrashKeepFiles = 5;
+    private const long MaxCategoryFileMiB = 1024;
+    private const long MaxCategoryTotalMiB = 64L * 1024;
+    private const int MaxCategoryFiles = 100_000;
+    private const int MaxCrashKeepFiles = 10_000;
+
+    private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+
+    private TaskCompletionSource<LoggingConfig?>? _pending;
+    private LoggingConfig? _current;
+    private LoggingConfig? _result;
+    private Input? _firstInvalid;
+
+    public LoggingSettingsDialog() => InitializeComponent();
+
+    /// <summary>
+    /// 打开日志设置。owner 只用于保留模态入口语义，Dialog 常驻 owner 的视觉树；
+    /// 保存 → 包含当前表单值的克隆配置，取消 / Esc / 遮罩 → null。
+    /// </summary>
+    public async Task<LoggingConfig?> EditAsync(Visual owner, LoggingConfig current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        _ = owner;
+
+        Dlg.Title = "日志设置";
+        var snapshot = current.Clone();
+        _current = snapshot;
+        Load(snapshot);
+        ClearValidation();
+        _result = null;
+        _pending = new TaskCompletionSource<LoggingConfig?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Dlg.IsOpen = true;
+        return await _pending.Task.ConfigureAwait(true);
+    }
+
+    private void Load(LoggingConfig current)
+    {
+        EngineSwitch.IsChecked = current.Engine.Enabled;
+        EngineRetentionBox.Text = current.Engine.RetentionDays.ToString(Invariant);
+        EngineMaxFilesBox.Text = current.Engine.MaxFiles.ToString(Invariant);
+        EngineMaxFileBytesBox.Text = ToMiB(current.Engine.MaxFileBytes);
+        EngineMaxTotalBytesBox.Text = ToMiB(current.Engine.MaxTotalBytes);
+
+        SoftwareSwitch.IsChecked = current.Software.Enabled;
+        SoftwareRetentionBox.Text = current.Software.RetentionDays.ToString(Invariant);
+        SoftwareMaxFilesBox.Text = current.Software.MaxFiles.ToString(Invariant);
+        SoftwareMaxFileBytesBox.Text = ToMiB(current.Software.MaxFileBytes);
+        SoftwareMaxTotalBytesBox.Text = ToMiB(current.Software.MaxTotalBytes);
+
+        CrashSwitch.IsChecked = current.Crash.Enabled;
+        CrashKeepFilesBox.Text = current.Crash.KeepFiles.ToString(Invariant);
+    }
+
+    private void OnSettingsTextChanged(object? sender, TextChangedEventArgs e)
+    {
+        // 用户修正后收起内联错误；未修正时保留，避免错误提示一闪而过。
+        if (ValidationAlert.IsOpen) ClearValidation();
+    }
+
+    private void OnRestoreDefaults(object? sender, RoutedEventArgs e)
+    {
+        EngineSwitch.IsChecked = false;
+        EngineRetentionBox.Text = DefaultEngineRetentionDays.ToString(Invariant);
+        EngineMaxFilesBox.Text = DefaultEngineMaxFiles.ToString(Invariant);
+        EngineMaxFileBytesBox.Text = DefaultEngineMaxFileMiB.ToString(Invariant);
+        EngineMaxTotalBytesBox.Text = DefaultEngineMaxTotalMiB.ToString(Invariant);
+
+        SoftwareSwitch.IsChecked = false;
+        SoftwareRetentionBox.Text = DefaultSoftwareRetentionDays.ToString(Invariant);
+        SoftwareMaxFilesBox.Text = DefaultSoftwareMaxFiles.ToString(Invariant);
+        SoftwareMaxFileBytesBox.Text = DefaultSoftwareMaxFileMiB.ToString(Invariant);
+        SoftwareMaxTotalBytesBox.Text = DefaultSoftwareMaxTotalMiB.ToString(Invariant);
+
+        CrashSwitch.IsChecked = false;
+        CrashKeepFilesBox.Text = DefaultCrashKeepFiles.ToString(Invariant);
+        ClearValidation();
+    }
+
+    private void OnDialogClosing(object? sender, OverlayClosingEventArgs e)
+    {
+        if (e.Result is not string result || result != "save") return;
+
+        ClearValidation();
+        var errors = new List<string>();
+
+        var source = _current ?? throw new InvalidOperationException("日志设置尚未打开。");
+        if (!TryReadInt(EngineRetentionBox, 1, 365, out var engineRetentionDays))
+            errors.Add("引擎日志保存天数须为 1–365 的整数。");
+        if (!TryReadInt(EngineMaxFilesBox, 1, MaxCategoryFiles, out var engineMaxFiles))
+            errors.Add($"引擎日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
+        if (!TryReadMiB(EngineMaxFileBytesBox, source.Engine.MaxFileBytes, MaxCategoryFileMiB * MiB, out var engineMaxFileBytes))
+            errors.Add($"引擎日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
+        if (!TryReadMiB(EngineMaxTotalBytesBox, source.Engine.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out var engineMaxTotalBytes))
+            errors.Add($"引擎日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
+        if (engineMaxFileBytes > 0 && engineMaxTotalBytes > 0 && engineMaxTotalBytes < engineMaxFileBytes)
+        {
+            MarkInvalid(EngineMaxTotalBytesBox);
+            errors.Add("引擎日志总容量上限不得小于单文件上限。");
+        }
+
+        if (!TryReadInt(SoftwareRetentionBox, 1, 365, out var softwareRetentionDays))
+            errors.Add("软件日志保存天数须为 1–365 的整数。");
+        if (!TryReadInt(SoftwareMaxFilesBox, 1, MaxCategoryFiles, out var softwareMaxFiles))
+            errors.Add($"软件日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
+        if (!TryReadMiB(SoftwareMaxFileBytesBox, source.Software.MaxFileBytes, MaxCategoryFileMiB * MiB, out var softwareMaxFileBytes))
+            errors.Add($"软件日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
+        if (!TryReadMiB(SoftwareMaxTotalBytesBox, source.Software.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out var softwareMaxTotalBytes))
+            errors.Add($"软件日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
+        if (softwareMaxFileBytes > 0 && softwareMaxTotalBytes > 0 && softwareMaxTotalBytes < softwareMaxFileBytes)
+        {
+            MarkInvalid(SoftwareMaxTotalBytesBox);
+            errors.Add("软件日志总容量上限不得小于单文件上限。");
+        }
+
+        if (!TryReadInt(CrashKeepFilesBox, 1, MaxCrashKeepFiles, out var crashKeepFiles))
+            errors.Add($"崩溃日志保留份数须为 1–{MaxCrashKeepFiles} 的整数。");
+
+        if (errors.Count > 0)
+        {
+            e.Cancel = true;
+            ValidationAlert.Content = string.Join(" ", errors);
+            ValidationAlert.IsOpen = true;
+            _firstInvalid?.Focus();
+            return;
+        }
+
+        // 先深拷贝，再只改副本；调用方持有的配置与三个子配置均保持不变。
+        var clone = source.Clone();
+        clone.Engine.Enabled = EngineSwitch.IsChecked == true;
+        clone.Engine.RetentionDays = engineRetentionDays;
+        clone.Engine.MaxFileBytes = engineMaxFileBytes;
+        clone.Engine.MaxTotalBytes = engineMaxTotalBytes;
+        clone.Engine.MaxFiles = engineMaxFiles;
+        clone.Software.Enabled = SoftwareSwitch.IsChecked == true;
+        clone.Software.RetentionDays = softwareRetentionDays;
+        clone.Software.MaxFileBytes = softwareMaxFileBytes;
+        clone.Software.MaxTotalBytes = softwareMaxTotalBytes;
+        clone.Software.MaxFiles = softwareMaxFiles;
+        clone.Crash.Enabled = CrashSwitch.IsChecked == true;
+        clone.Crash.KeepFiles = crashKeepFiles;
+        _result = clone;
+    }
+
+    private void OnDialogClosed(object? sender, OverlayClosedEventArgs e)
+    {
+        Dlg.IsOpen = false;
+        var pending = _pending;
+        _pending = null;
+        _current = null;
+        pending?.TrySetResult(_result);
+    }
+
+    private bool TryReadInt(Input input, int min, int max, out int value)
+    {
+        var text = (input.Text ?? string.Empty).Trim();
+        if (int.TryParse(text, NumberStyles.None, Invariant, out value) && value >= min && value <= max)
+            return true;
+        value = 0;
+        MarkInvalid(input);
+        return false;
+    }
+
+    private bool TryReadMiB(Input input, long originalBytes, long maxBytes, out long bytes)
+    {
+        var text = (input.Text ?? string.Empty).Trim();
+
+        // 未编辑时保留原始字节数，避免非整 MiB 配置在显示/保存往返时被舍入。
+        if (string.Equals(text, ToMiB(originalBytes), StringComparison.Ordinal)
+            && originalBytes is >= 1 && originalBytes <= maxBytes)
+        {
+            bytes = originalBytes;
+            return true;
+        }
+
+        if (decimal.TryParse(text, NumberStyles.AllowDecimalPoint, Invariant, out var mib)
+            && mib > 0
+            && mib <= (decimal)maxBytes / MiB)
+        {
+            var scaled = decimal.Round(mib * MiB, 0, MidpointRounding.AwayFromZero);
+            if (scaled >= 1 && scaled <= maxBytes)
+            {
+                bytes = (long)scaled;
+                return true;
+            }
+        }
+        bytes = 0;
+        MarkInvalid(input);
+        return false;
+    }
+
+    private void MarkInvalid(Input input)
+    {
+        input.IsInvalid = true;
+        _firstInvalid ??= input;
+    }
+
+    private void ClearValidation()
+    {
+        ValidationAlert.IsOpen = false;
+        _firstInvalid = null;
+        EngineRetentionBox.IsInvalid = false;
+        EngineMaxFilesBox.IsInvalid = false;
+        EngineMaxFileBytesBox.IsInvalid = false;
+        EngineMaxTotalBytesBox.IsInvalid = false;
+        SoftwareRetentionBox.IsInvalid = false;
+        SoftwareMaxFilesBox.IsInvalid = false;
+        SoftwareMaxFileBytesBox.IsInvalid = false;
+        SoftwareMaxTotalBytesBox.IsInvalid = false;
+        CrashKeepFilesBox.IsInvalid = false;
+    }
+
+    private static string ToMiB(long bytes) =>
+        ((decimal)bytes / MiB).ToString("0.########################", Invariant);
+}

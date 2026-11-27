@@ -1,14 +1,15 @@
 # 模块：启动链
 
-> 读者：要改命令行构建、进程管理、停止语义、日志落盘的人。
-> 覆盖源码：`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LogClassify.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：857af13（EM-01..04 后复校：测速/监控读 Hub 的措辞更新）
+> 读者：要改命令行构建、进程管理、停止语义或实时日志接线的人；磁盘日志细则见 `logging.md`。
+> 覆盖源码：`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LogClassify.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`
+> 校对：d6eea21（日志功能实现前基线）
 
 ## 0. 一句话
 
 `LaunchPlanBuilder.Build(...)` 形成不可变启动计划 → 确认框与实际启动**共用同一份** → 分配 `RunId` →
 `Process` 起子进程 → stdout/stderr 带 `RunId` 写入 `EngineOutputHub` → 视图按需读快照或游标 →
-`StopAsync` 杀整棵进程树并等待结果。
+`StopAsync` 杀整棵进程树并等待结果。实时 Hub 始终可用；磁盘副本是可选 sink，见
+[`logging.md`](logging.md)。
 
 ## 1. 启动计划与命令构建
 
@@ -72,8 +73,9 @@
 | `StandardOutputEncoding` / `StandardErrorEncoding` | **UTF-8** | 两个引擎都输出 UTF-8；不设则 WinExe 无控制台时按系统 ANSI(936) 解码 → 中文乱码 |
 
 **环境变量注入**：`UseShellExecute = false` 时子进程继承本进程环境，逐条写 `psi.Environment[kv.Key] = kv.Value`，
-等效于终端里先 `set 变量名=值` 再启动引擎。每条同时 `Append("[env] {key}={value}")` 进日志。
-键名含 key / token / secret / password 的（如 `HF_TOKEN`）值写 `***`，避免凭据落盘。
+等效于终端里先 `set 变量名=值` 再启动引擎。每条同时 `Append("[env] {key}={value}")` 进实时 Hub；
+键名含 key / token / secret / password 的（如 `HF_TOKEN`）值写 `***`。这些行在引擎磁盘开关开启时也会进入
+引擎副本；**软件审计只记环境变量键名，不记值**，边界见 [`logging.md`](logging.md) §7。
 
 **启动竞态**：启动前先在锁内分配 `RunId`、创建 `ActiveRun(Starting)` 并置 `_proc = p`，事件处理器捕获该
 `RunId`，之后才 `p.Start()`。启动完成后只有当前会话仍为 `Starting` 时才转 `Running`；
@@ -114,6 +116,8 @@
 - `OnError` **必须先判空**：`DataReceivedEventArgs.Data` 在**流结束时为 `null`**，不判空就会拼出非空的
   `"[stderr] "`，`Append` 的空值短路失效 → 日志里每次收流都多一条伪 stderr 行。
 - `Append` 对空/ null 短路，先写 `EngineOutputHub`，再分发兼容 `LogLine`。
+- `MainViewModel` 另行订阅 `LineAdded`，按当前 `RunId` 把同一条目送入可选 `LogFile` sink；磁盘队列满或写失败不会回压 Hub。
+- `SessionChanged` 在首条输出前绑定磁盘 sink。`StartAsync` 的 `ClearLog()` 只移动主窗显示游标，不删除、关闭或重建磁盘文件。
 - `OnExited`：取 `ExitCode`（失败记 `-1`）→ `FinalizeExit` 校验 `RunId`/Process 仍是当前会话 →
   清理 `_proc` → `Dispose` → 记 `[done] 进程已退出，退出代码: {code}`（主动停止时追加「（用户请求停止）」）→
   触发 `RunChanged` 与 `Exited`。
@@ -152,20 +156,14 @@
 
 > 监控页的「模型存活时间」读的就是这两个属性，**面板不自己数秒**。
 
-## 7. 日志落盘（`LogFile`）
+## 7. 可选磁盘 sink（接线层）
 
-Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标，而 L3 全面测跑半小时以上；
-`LogFile` 仍提供跨进程启动保留的磁盘副本。
+`LogFile` 不再是每次启动必开的单文件副本。默认关闭；只有引擎日志开启时，`MainViewModel` 才在
+`OnOutputSessionChanged` 中调用 `BeginEngineLogLocked`，把后续 `LineAdded` 写入同一 `RunId` 的后台队列。
+关闭、队列饱和或 IO 故障都只影响磁盘副本，实时 Hub/UI 仍照常消费。
 
-- **一次引擎启动 = 一个文件**：`<AppRoot>/logs/engine-yyyyMMdd-HHmmss-fff.log`（`UTF8Encoding(false)`，无 BOM，后台 worker `AutoFlush`）。
-  时间戳带**毫秒**：秒级粒度下「停止后立刻重启」会撞进同一文件名，而 `StreamWriter` 是 `append: false`，
-  直接把上一次的日志截掉。毫秒撞名对人工点击可忽略。
-- 首行写 `# {时间} · {引擎显示名}`。
-- **只保留最近 `KeepFiles = 10` 个** `engine-*.log`，按文件名排序（= 时间顺序）删最旧的。
-- `Begin` 只计算路径并建立 16384 行有界队列；目录、文件、轮转和写入全部在单个后台 worker。
-- Hub 的 `LineAdded` 在发布线程只做 RunId 过滤和 `TryAdd`；队列满丢最新行并计数，绝不回压 stdout。
-- 任何 IO 异常都吞掉，日志副本失败不影响引擎或 UI；关闭时完成队列并有界等待 worker drain。
-- `MainViewModel` 在启动前 `Begin`，`SessionChanged` 时绑定当前 `RunId`，因此 `[cmd]` 和引擎首行不会因 UI 定时器晚到而丢。
+运行中关→开会以同一 `RunId` 新建分段；开→关会结束当前分段。设置优先级、分段与保留策略、
+旧根文件清理、健康降级和当前 RunId 导出均以 [`logging.md`](logging.md) 为单一事实源，本页不重复细则。
 
 ## 8. 排查清单
 
@@ -178,6 +176,9 @@ Hub 的内存缓冲封顶 2000 条、主窗「清空」也只移动显示游标�
 | 旧会话退出把新会话打成已停止 | `FinalizeExit` 是否同时校验 `RunId` 与 Process 实例 |
 | 启动失败但进程已起来 | `Start` 的竞态顺序（`RunId`/`_proc` 必须先于 `p.Start()` 和事件绑定） |
 | 新日志文件混入上一轮尾部 | `SessionChanged` 是否在首行前更新 sink 的 RunId，`LineAdded` 是否按 RunId 过滤 |
+| 引擎磁盘关闭后 UI 也没日志 | 是否误把 UI Hub/LogFeed 接到磁盘 sink 状态；实时链路必须独立 |
+| 引擎日志写不出去但界面正常 | 查 `LogFile` 健康快照与降级提示；不得让 sink 异常回压 stdout 或阻断 Hub |
+| 运行中开/关日志没有同 RunId 新分段 | 查 `ApplyLoggingSettings` 的开关切换分支，以及 `_logFileRunId` 是否仍是当前会话 |
 | 高速日志下 UI 卡顿 | 是否仍逐行 `Dispatcher.UIThread.Post`；应从 Hub 游标批量读取，事件只置脏标记 |
 | 后开测速缺历史行 | 是否按 RunId 查询 Hub 的现存缓冲；不要从 `LogBox.Lines` 或主窗过滤结果回灌 |
 | 后开监控缺历史读数 | 是否读 `EngineOutputHub.Snapshot().Live`；不要新建窗体私有解析器 |

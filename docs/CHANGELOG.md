@@ -8,6 +8,23 @@
 
 ---
 
+## 2026-11-27 — 新增可配置、默认全关日志体系
+
+- 新增 [`modules/logging.md`](modules/logging.md) 作为单一事实源：引擎 / 软件 / 崩溃三类日志独立开关、默认全关；
+  设置写入 `runtime-overrides.json` 的「日志」节点，`config.json` 保持只读，UI 实时日志不依赖磁盘 sink。
+- 记录当前工作树的 `logs/engine/yyyy/MM`、`logs/software/yyyy/MM`、`logs/software/crash/yyyy/MM` 路径，
+  引擎 RunId 分段、大小/天数/总量/文件数保留、旧根文件不迁移但纳入清理，以及故障熔断和健康提示。
+- 记录「日志设置…」的三类开关/参数/恢复默认、运行中开关切换（关闭结束当前分段，开启新建同 RunId 分段）、
+  当前 RunId 全分段导出与 UI 仅回退；软件审计限定关键事件并禁止 prompt、模型输出、密钥、完整环境变量、秒级指标和普通点击。
+- 同步更新 [`README.md`](README.md)、[`architecture.md`](architecture.md)、[`reference/config.md`](reference/config.md)、
+  [`modules/launch.md`](modules/launch.md)、[`ui/main-form.md`](ui/main-form.md)、[`decisions.md`](decisions.md) 与
+  [`plan/manual-check.md`](plan/manual-check.md)，移除旧“单文件、根目录、最近 10 个、导出 UI 缓冲”的描述。
+- 验证：`scripts/verify.ps1` 通过（构建 0 警告 0 错误、`--selftest` 全绿）；隔离 AppRoot 的
+  UIA/Win32 探针通过默认全关、三开关持久化、软件即时写入、CPU 引擎启停、运行中关开与数值参数分段、
+  `[done]` / `engine.exited`、当前 RunId 全分段导出和退出 flush。
+
+---
+
 ## 2026-11-27 — 托盘补回独立监控入口与模型启停
 
 - 来源：用户要求「托盘里需要有一个打开监控页面的按钮，点击后仅打开监控页面的独立窗，托盘还需要模型启动关闭的按钮」。

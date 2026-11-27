@@ -132,6 +132,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private readonly ConfigService _cfg;
     private readonly INotificationService _notifications;
     private readonly IDialogService _dialogs;
+    private readonly Action<string, string, string>? _audit;
     private readonly BenchmarkConfig _benchCfg;
     private readonly string _appRoot;
     private readonly long _runId;
@@ -175,12 +176,14 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         IDialogService dialogs,
         long runId,
         LaunchPlan plan,
-        Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? sensorProbe = null)
+        Func<(double? CpuTempC, double? GpuTempC, double? GpuPowerW)?>? sensorProbe = null,
+        Action<string, string, string>? audit = null)
     {
         _cfg = cfg;
         _launch = launch;
         _notifications = notifications;
         _dialogs = dialogs;
+        _audit = audit;
         _benchCfg = cfg.LoadSnapshot().Config.Benchmark ?? new BenchmarkConfig();
         _appRoot = cfg.AppRoot;
         _runId = runId;
@@ -553,6 +556,9 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             return;
         }
 
+        _audit?.Invoke("bench.requested",
+            $"level={Level}; corpora={opt.Corpora.Count}; ladders={opt.LadderTokens.Count}; rounds={opt.Rounds}", "Info");
+
         UiPost(() =>
         {
             if (_closing) return;
@@ -684,6 +690,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             }
         }
         CancelActiveWork();
+        _audit?.Invoke("bench.stop_requested", "active benchmark cancelled; completed scenarios retained", "Info");
         UiPost(() => SetStatus("正在停止（当前请求收尾后结束）…", StatusWarnBrush));
     }
 
@@ -708,9 +715,17 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         {
             if (_closing) return;
             _allDoneReceived = true;
-            if (IsInvalid) { IsRunning = false; return; }
+            if (IsInvalid)
+            {
+                _audit?.Invoke("bench.completed", "invalid=true; valid=0; failed=0; cancelled=0", "Warn");
+                IsRunning = false;
+                return;
+            }
             var ok = results.Count(r => !r.Failed && !r.Cancelled);
             var fail = results.Count(r => r.Failed);
+            _audit?.Invoke("bench.completed",
+                $"level={Level}; valid={ok}; failed={fail}; cancelled={results.Count(r => r.Cancelled)}",
+                fail > 0 ? "Warn" : "Info");
             IsRunning = false;
             SetStatus($"结束：{ok} 个场景有效" + (fail > 0 ? $" · {fail} 个失败" : ""),
                 fail > 0 ? StatusError : StatusOk);

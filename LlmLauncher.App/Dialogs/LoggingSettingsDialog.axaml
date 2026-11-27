@@ -1,0 +1,132 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="LlmLauncher.Dialogs.LoggingSettingsDialog">
+    <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
+    <arc:Dialog x:Name="Dlg" Width="720" Height="780"
+                Title="日志设置"
+                Description="分别控制引擎、软件与崩溃日志；容量以 MiB 计。"
+                Closing="OnDialogClosing" Closed="OnDialogClosed">
+        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="12">
+                <arc:Alert x:Name="ValidationAlert"
+                           Tone="Danger" Title="无法保存"
+                           IsOpen="False" />
+                <arc:Alert Tone="Warning" Title="保留策略"
+                           Content="关闭时对应日志不落盘；实际保留受容量和文件数限制；当前运行不会因修改设置被删除"
+                           IsOpen="True" />
+
+                <Border Classes="panel">
+                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="引擎日志" Classes="section-title" />
+                                <TextBlock Text="记录推理引擎输出，每次启动单独成文件。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <arc:Switch x:Name="EngineSwitch" Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="启用引擎日志"
+                                        IsChecked="False" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="84,*,36,84,*,36" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="保存天数" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="EngineRetentionBox" Grid.Column="1"
+                                       AutomationProperties.Name="引擎日志保存天数"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="2" Text="天" VerticalAlignment="Center" Classes="meta" />
+                            <TextBlock Grid.Column="3" Text="最多文件" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="EngineMaxFilesBox" Grid.Column="4"
+                                       AutomationProperties.Name="引擎日志最多文件数"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="5" Text="份" VerticalAlignment="Center" Classes="meta" />
+                        </Grid>
+                        <Grid Grid.Row="2" ColumnDefinitions="84,*,36,84,*,36" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="单文件上限" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="EngineMaxFileBytesBox" Grid.Column="1"
+                                       AutomationProperties.Name="引擎日志单文件容量上限"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="2" Text="MiB" VerticalAlignment="Center" Classes="meta" />
+                            <TextBlock Grid.Column="3" Text="总容量上限" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="EngineMaxTotalBytesBox" Grid.Column="4"
+                                       AutomationProperties.Name="引擎日志总容量上限"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="5" Text="MiB" VerticalAlignment="Center" Classes="meta" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <Border Classes="panel">
+                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="12">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="软件日志" Classes="section-title" />
+                                <TextBlock Text="记录启动器自身的运行、诊断与异常信息。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <arc:Switch x:Name="SoftwareSwitch" Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="启用软件日志"
+                                        IsChecked="False" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="84,*,36,84,*,36" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="保存天数" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="SoftwareRetentionBox" Grid.Column="1"
+                                       AutomationProperties.Name="软件日志保存天数"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="2" Text="天" VerticalAlignment="Center" Classes="meta" />
+                            <TextBlock Grid.Column="3" Text="最多文件" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="SoftwareMaxFilesBox" Grid.Column="4"
+                                       AutomationProperties.Name="软件日志最多文件数"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="5" Text="份" VerticalAlignment="Center" Classes="meta" />
+                        </Grid>
+                        <Grid Grid.Row="2" ColumnDefinitions="84,*,36,84,*,36" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="单文件上限" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="SoftwareMaxFileBytesBox" Grid.Column="1"
+                                       AutomationProperties.Name="软件日志单文件容量上限"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="2" Text="MiB" VerticalAlignment="Center" Classes="meta" />
+                            <TextBlock Grid.Column="3" Text="总容量上限" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="SoftwareMaxTotalBytesBox" Grid.Column="4"
+                                       AutomationProperties.Name="软件日志总容量上限"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="5" Text="MiB" VerticalAlignment="Center" Classes="meta" />
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <Border Classes="panel">
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="崩溃日志" Classes="section-title" />
+                                <TextBlock Text="保留未处理异常的堆栈与现场，便于排查闪退。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <arc:Switch x:Name="CrashSwitch" Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="启用崩溃日志"
+                                        IsChecked="False" />
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="84,*,36" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="保留份数" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="CrashKeepFilesBox" Grid.Column="1"
+                                       AutomationProperties.Name="崩溃日志保留份数"
+                                       FontSize="12" TextChanged="OnSettingsTextChanged" />
+                            <TextBlock Grid.Column="2" Text="份" VerticalAlignment="Center" Classes="meta" />
+                        </Grid>
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+        <arc:Dialog.Actions>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
+                <arc:Button Content="恢复默认" Variant="Secondary" Click="OnRestoreDefaults" />
+                <arc:Button Content="保存" Variant="Primary" arc:Dialog.Result="save" />
+            </StackPanel>
+        </arc:Dialog.Actions>
+    </arc:Dialog>
+</UserControl>

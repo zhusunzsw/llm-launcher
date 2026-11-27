@@ -80,6 +80,7 @@ static class Program
             Core.CatalogDirectoryWalker.RunSelfTest();
             Core.ParamService.RunSelfTest();
             Core.LogFile.RunSelfTest();
+            Core.SoftwareLog.RunSelfTest();
             Data.EngineCapabilities.RunSelfTest();
             Core.BenchmarkService.RunSelfTest();
             Core.BenchmarkRunner.RunSelfTest();
@@ -87,7 +88,7 @@ static class Program
             Core.LogFeed.RunSelfTest();
             Core.LauncherService.RunSelfTest();
             Services.CrashLog.RunSelfTest();
-            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、崩溃日志、输出 Hub 与运行会话断言全部通过");
+            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、引擎/软件/崩溃日志、输出 Hub 与运行会话断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)

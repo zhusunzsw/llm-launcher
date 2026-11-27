@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 
 namespace LlmLauncher.Core;
@@ -16,6 +17,7 @@ public sealed class Config
     [JsonPropertyName("引擎")]     public Dictionary<string, EngineConfig> Engines { get; set; } = new();
     [JsonPropertyName("模型")]     public Dictionary<string, ModelConfig>  Models  { get; set; } = new();
     [JsonPropertyName("测速")]     public BenchmarkConfig Benchmark { get; set; } = new();
+    [JsonPropertyName("日志")]     public LoggingConfig Logging { get; set; } = new();
 }
 
 public sealed class ModelConfig
@@ -112,6 +114,15 @@ public sealed class ConfigService
     /// <summary>模型环境变量等运行覆盖；程序只写此文件，不改写 config.json。</summary>
     public string RuntimeOverridesPath => _runtimeOverrides.FilePath;
 
+    /// <summary>日志设置保存成功且 Current.Logging 已更新后触发。</summary>
+    public event Action? LoggingSettingsChanged;
+
+    /// <summary>返回当前生效日志设置的深拷贝，调用方修改它不会影响配置服务。</summary>
+    public LoggingConfig GetLoggingSettings()
+    {
+        lock (_gate) return Current.Logging.Clone();
+    }
+
     public ConfigService(string? appRoot = null)
     {
         AppRoot = string.IsNullOrWhiteSpace(appRoot) ? FindRoot(AppContext.BaseDirectory) : appRoot;
@@ -146,7 +157,9 @@ public sealed class ConfigService
         {
             var diagnostics = new List<CatalogDiagnostic>();
             var runtimeOverrides = _runtimeOverrides.LoadSnapshot();
-            var config = Load(diagnostics, runtimeOverrides.Directories);
+            if (!string.IsNullOrWhiteSpace(runtimeOverrides.Warning))
+                diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, runtimeOverrides.Warning));
+            var config = Load(diagnostics, runtimeOverrides);
             return new ConfigLoadSnapshot(config, diagnostics.ToArray())
             {
                 RuntimeOverrides = runtimeOverrides,
@@ -173,7 +186,17 @@ public sealed class ConfigService
                     diagnostic = new CatalogDiagnostic(CatalogDiagnosticKind.Config, warning);
             }
 
-            Current = snapshot.Config;
+            var config = snapshot.Config;
+            Current = new Config
+            {
+                EngineDir = config.EngineDir,
+                ModelDir = config.ModelDir,
+                TemplateDir = config.TemplateDir,
+                Engines = config.Engines,
+                Models = config.Models,
+                Benchmark = config.Benchmark,
+                Logging = config.Logging?.Clone() ?? new LoggingConfig(),
+            };
             _directoryOverrides = snapshot.RuntimeOverrides?.Directories?.Clone() ?? new DirectoryOverrides();
             return new ConfigApplyResult(true, diagnostic);
         }
@@ -192,37 +215,106 @@ public sealed class ConfigService
         lock (_gate) return _runtimeOverrides.SaveDirectories(directories, out error);
     }
 
-    private Config Load(List<CatalogDiagnostic> diagnostics, DirectoryOverrides? directoryOverrides)
+    /// <summary>归一化并保存日志设置到 runtime-overrides.json；config.json 永不改写。</summary>
+    public bool SaveLoggingSettings(LoggingConfig settings, out string? error)
+    {
+        Action? changed = null;
+        lock (_gate)
+        {
+            error = null;
+            if (settings == null)
+            {
+                error = "日志配置不能为 null";
+                return false;
+            }
+
+            var normalized = NormalizeLogging(settings.Clone(), new List<CatalogDiagnostic>());
+            if (!_runtimeOverrides.SaveLogging(normalized, out error))
+                return false;
+
+            Current.Logging = normalized.Clone();
+            changed = LoggingSettingsChanged;
+        }
+
+        if (changed != null)
+        {
+            foreach (Action handler in changed.GetInvocationList())
+            {
+                try { handler(); }
+                catch { /* 一个订阅方失败不能改变已完成的持久化结果。 */ }
+            }
+        }
+        return true;
+    }
+
+    private Config Load(List<CatalogDiagnostic> diagnostics, RuntimeOverrideSnapshot? runtimeOverrides)
     {
         if (!File.Exists(ConfigPath))
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"未找到配置文件：{ConfigPath}", ConfigPath));
-            return new Config();
+            var empty = new Config();
+            ApplyLoggingOverride(empty, runtimeOverrides, diagnostics);
+            return empty;
         }
 
         Config cfg;
         try
         {
-            cfg = JsonSerializer.Deserialize<Config>(File.ReadAllText(ConfigPath), Options) ?? new Config();
+            var root = JsonNode.Parse(File.ReadAllText(ConfigPath), documentOptions: new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            }) as JsonObject ?? throw new InvalidDataException("config.json 根节点不是 JSON 对象");
+
+            // 日志节点单独反序列化：字段类型写坏时只回落日志默认值，不拖垮引擎/模型/目录。
+            var loggingNode = root["日志"];
+            root.Remove("日志");
+            cfg = root.Deserialize<Config>(Options) ?? new Config();
+            if (loggingNode is JsonObject loggingObject)
+            {
+                try
+                {
+                    cfg.Logging = loggingObject.Deserialize<LoggingConfig>(Options) ?? new LoggingConfig();
+                }
+                catch (Exception ex)
+                {
+                    cfg.Logging = new LoggingConfig();
+                    diagnostics.Add(new CatalogDiagnostic(
+                        CatalogDiagnosticKind.Config,
+                        $"config.json 的「日志」节点解析失败（已按默认值继续）：{ex.Message}", ConfigPath));
+                }
+            }
+            else if (loggingNode != null)
+            {
+                cfg.Logging = new LoggingConfig();
+                diagnostics.Add(new CatalogDiagnostic(
+                    CatalogDiagnosticKind.Config,
+                    "config.json 的「日志」节点不是 JSON 对象（已按默认值继续）", ConfigPath));
+            }
         }
         catch (Exception ex)
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 解析失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            return new Config();
+            var empty = new Config();
+            ApplyLoggingOverride(empty, runtimeOverrides, diagnostics);
+            return empty;
         }
 
         try
         {
             NormalizeConfig(cfg, diagnostics);
-            ApplyDirectoryOverrides(cfg, directoryOverrides, diagnostics);
+            ApplyDirectoryOverrides(cfg, runtimeOverrides?.Directories, diagnostics);
+            ApplyLoggingOverride(cfg, runtimeOverrides, diagnostics);
         }
         catch (Exception ex)
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 归一化失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            return new Config();
+            var empty = new Config();
+            ApplyLoggingOverride(empty, runtimeOverrides, diagnostics);
+            return empty;
         }
         return cfg;
     }
@@ -304,6 +396,69 @@ public sealed class ConfigService
         }
 
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）
+        cfg.Logging ??= new LoggingConfig();             // {"日志":null} 不崩
+        NormalizeLogging(cfg.Logging, diagnostics, "config.json 的「日志」");
+    }
+
+    private static void ApplyLoggingOverride(
+        Config cfg, RuntimeOverrideSnapshot? overrides, List<CatalogDiagnostic> diagnostics)
+    {
+        if (overrides?.Logging == null) return;
+        cfg.Logging = NormalizeLogging(
+            overrides.Logging.Clone(), diagnostics, "runtime-overrides.json 的「日志」");
+    }
+
+    private static LoggingConfig NormalizeLogging(
+        LoggingConfig logging, List<CatalogDiagnostic> diagnostics, string source = "日志设置")
+    {
+        if (logging.Engine == null)
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"{source}的「引擎」节点为 null，已按默认值继续"));
+        if (logging.Software == null)
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"{source}的「软件」节点为 null，已按默认值继续"));
+        if (logging.Crash == null)
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"{source}的「崩溃」节点为 null，已按默认值继续"));
+
+        logging.Engine ??= new EngineLoggingConfig();
+        logging.Software ??= new SoftwareLoggingConfig();
+        logging.Crash ??= new CrashLoggingConfig();
+
+        var before = logging.Clone();
+        var defaults = new LoggingConfig();
+        logging.Normalize();
+
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "引擎", "保留天数",
+            before.Engine.RetentionDays, logging.Engine.RetentionDays, defaults.Engine.RetentionDays);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "引擎", "单文件字节",
+            before.Engine.MaxFileBytes, logging.Engine.MaxFileBytes, defaults.Engine.MaxFileBytes);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "引擎", "总容量字节",
+            before.Engine.MaxTotalBytes, logging.Engine.MaxTotalBytes, defaults.Engine.MaxTotalBytes);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "引擎", "文件数上限",
+            before.Engine.MaxFiles, logging.Engine.MaxFiles, defaults.Engine.MaxFiles);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "软件", "保留天数",
+            before.Software.RetentionDays, logging.Software.RetentionDays, defaults.Software.RetentionDays);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "软件", "单文件字节",
+            before.Software.MaxFileBytes, logging.Software.MaxFileBytes, defaults.Software.MaxFileBytes);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "软件", "总容量字节",
+            before.Software.MaxTotalBytes, logging.Software.MaxTotalBytes, defaults.Software.MaxTotalBytes);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "软件", "文件数上限",
+            before.Software.MaxFiles, logging.Software.MaxFiles, defaults.Software.MaxFiles);
+        AddLoggingNormalizationDiagnostic(diagnostics, source, "崩溃", "保留份数",
+            before.Crash.KeepFiles, logging.Crash.KeepFiles, defaults.Crash.KeepFiles);
+        return logging;
+    }
+
+    private static void AddLoggingNormalizationDiagnostic(
+        List<CatalogDiagnostic> diagnostics, string source, string category, string field,
+        long before, long after, long defaultValue)
+    {
+        if (before == after) return;
+        var fallback = after == defaultValue ? "默认值" : "有效值";
+        diagnostics.Add(new CatalogDiagnostic(
+            CatalogDiagnosticKind.Config,
+            $"{source}的「{category}」{field}值 {before} 非法或相互冲突，已归一为{fallback} {after}"));
     }
 
     /// <summary>运行覆盖优先于 config.json；覆盖路径不存在/无效时回落 config 值并出一条诊断。</summary>
@@ -572,6 +727,8 @@ public sealed class ConfigService
 
             var altModelDir = Path.Combine(root, "models-alt");
             Directory.CreateDirectory(altModelDir);
+            var altModelPath = Path.Combine(altModelDir, "selftest.gguf");
+            File.WriteAllBytes(altModelPath, Array.Empty<byte>());
             Check(svc.Current.ModelDir == modelDir, "model dir from config");
             Check(svc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
                   "directory override save");
@@ -602,6 +759,186 @@ public sealed class ConfigService
                 new Dictionary<string, string> { ["SHOULD_NOT_WRITE"] = "1" }).Success,
                   "corrupt override refuses overwrite");
             Check(File.ReadAllText(svc.RuntimeOverridesPath) == broken, "corrupt override preserved");
+
+            var defaultLoggingRoot = Path.Combine(root, "logging-default");
+            Directory.CreateDirectory(defaultLoggingRoot);
+            File.WriteAllText(Path.Combine(defaultLoggingRoot, "config.json"),
+                JsonSerializer.Serialize(new { 模型目录 = modelDir }));
+            var defaultLogging = new ConfigService(defaultLoggingRoot).GetLoggingSettings();
+            Check(!defaultLogging.Engine.Enabled && !defaultLogging.Software.Enabled && !defaultLogging.Crash.Enabled,
+                  "logging defaults disabled");
+
+            var defaultLoggingConfigPath = Path.Combine(defaultLoggingRoot, "config.json");
+            File.WriteAllText(defaultLoggingConfigPath, JsonSerializer.Serialize(new
+            {
+                模型目录 = modelDir,
+                日志 = new LoggingConfig
+                {
+                    Engine = new EngineLoggingConfig { RetentionDays = 0, MaxFiles = 0 },
+                    Software = new SoftwareLoggingConfig { MaxFileBytes = -1 },
+                    Crash = new CrashLoggingConfig { KeepFiles = -1 },
+                },
+            }));
+            var invalidLoggingSvc = new ConfigService(defaultLoggingRoot);
+            var normalizedLogging = invalidLoggingSvc.GetLoggingSettings();
+            Check(normalizedLogging.Engine.RetentionDays == 14 && normalizedLogging.Engine.MaxFiles == 64 &&
+                  normalizedLogging.Software.MaxFileBytes == 8L * 1024 * 1024 &&
+                  normalizedLogging.Crash.KeepFiles == 5,
+                  "invalid logging values fall back to defaults");
+            Check(invalidLoggingSvc.LoadSnapshot().Diagnostics.Any(d =>
+                      d.Message.Contains("保留天数") && d.Message.Contains("已归一")),
+                  "invalid logging values reported");
+
+            var malformedConfigLoggingRoot = Path.Combine(root, "logging-config-malformed");
+            Directory.CreateDirectory(malformedConfigLoggingRoot);
+            File.WriteAllText(Path.Combine(malformedConfigLoggingRoot, "config.json"),
+                JsonSerializer.Serialize(new
+                {
+                    模型目录 = modelDir,
+                    模型 = new Dictionary<string, object>
+                    {
+                        ["selftest.gguf"] = new { 环境变量 = new Dictionary<string, string> { ["KEEP"] = "yes" } },
+                    },
+                    日志 = new { 引擎 = new { 启用 = "not-a-bool" } },
+                }));
+            var malformedConfigLoggingSvc = new ConfigService(malformedConfigLoggingRoot);
+            Check(malformedConfigLoggingSvc.Current.ModelDir == modelDir &&
+                  malformedConfigLoggingSvc.ReadModelEnv(modelPath).Environment.TryGetValue("KEEP", out var configKeep) &&
+                  configKeep == "yes",
+                  "bad config logging does not break models or directories");
+            Check(!malformedConfigLoggingSvc.Current.Logging.Engine.Enabled &&
+                  malformedConfigLoggingSvc.LoadSnapshot().Diagnostics.Any(d =>
+                      d.Message.Contains("config.json 的「日志」节点解析失败")),
+                  "bad config logging falls back with diagnostic");
+
+            var loggingRoot = Path.Combine(root, "logging-override");
+            Directory.CreateDirectory(loggingRoot);
+            var loggingConfigPath = Path.Combine(loggingRoot, "config.json");
+            File.WriteAllText(loggingConfigPath, JsonSerializer.Serialize(new
+            {
+                模型目录 = modelDir,
+                模型 = new Dictionary<string, object>
+                {
+                    ["selftest.gguf"] = new { 环境变量 = new Dictionary<string, string> { ["LEGACY"] = "old" } },
+                },
+                日志 = new LoggingConfig
+                {
+                    Engine = new EngineLoggingConfig { Enabled = true },
+                    Software = new SoftwareLoggingConfig { Enabled = true },
+                    Crash = new CrashLoggingConfig { Enabled = true },
+                },
+            }));
+            var loggingConfigBefore = File.ReadAllBytes(loggingConfigPath);
+            var loggingRuntimePath = Path.Combine(loggingRoot, "runtime-overrides.json");
+            File.WriteAllText(loggingRuntimePath, JsonSerializer.Serialize(new
+            {
+                日志 = new LoggingConfig
+                {
+                    Engine = new EngineLoggingConfig { Enabled = false },
+                    Software = new SoftwareLoggingConfig { Enabled = true },
+                    Crash = new CrashLoggingConfig { Enabled = false },
+                },
+            }));
+
+            var loggingSvc = new ConfigService(loggingRoot);
+            var configLogging = loggingSvc.GetLoggingSettings();
+            Check(!configLogging.Engine.Enabled && configLogging.Software.Enabled && !configLogging.Crash.Enabled,
+                  "runtime logging overrides config and logging-only root is compatible");
+            Check(loggingSvc.ReadModelEnv(modelPath).Environment.TryGetValue("LEGACY", out var loggingLegacy) &&
+                  loggingLegacy == "old", "logging-only override keeps legacy model fallback");
+            var loggingApplyCandidate = loggingSvc.LoadSnapshot();
+            Check(loggingSvc.ApplySnapshot(loggingApplyCandidate).Applied, "logging snapshot apply");
+            loggingApplyCandidate.Config.Logging.Engine.Enabled = true;
+            Check(!loggingSvc.Current.Logging.Engine.Enabled,
+                  "applied logging snapshot is isolated from caller mutation");
+            var loggingClone = loggingSvc.GetLoggingSettings();
+            loggingClone.Engine.Enabled = true;
+            Check(!loggingSvc.GetLoggingSettings().Engine.Enabled, "logging getter returns clone");
+
+            var loggingEvents = 0;
+            loggingSvc.LoggingSettingsChanged += () => loggingEvents++;
+            Check(loggingSvc.SaveLoggingSettings(new LoggingConfig
+            {
+                Engine = new EngineLoggingConfig { Enabled = true },
+                Software = new SoftwareLoggingConfig { Enabled = false },
+                Crash = new CrashLoggingConfig { Enabled = true },
+            }, out var loggingSaveError) && loggingSaveError == null, "logging settings save");
+            Check(loggingEvents == 1 && loggingSvc.Current.Logging.Engine.Enabled &&
+                  !loggingSvc.Current.Logging.Software.Enabled && loggingSvc.Current.Logging.Crash.Enabled,
+                  "logging save updates current and raises event");
+            loggingSvc.Reload();
+            Check(loggingSvc.Current.Logging.Engine.Enabled && !loggingSvc.Current.Logging.Software.Enabled &&
+                  loggingSvc.Current.Logging.Crash.Enabled, "logging settings survive reload");
+            Check(File.ReadAllBytes(loggingConfigPath).SequenceEqual(loggingConfigBefore),
+                  "config unchanged after logging save");
+
+            var loggingDocument = JsonNode.Parse(File.ReadAllText(loggingRuntimePath))!.AsObject();
+            loggingDocument["未知节点"] = JsonNode.Parse("{\"keep\":123}");
+            File.WriteAllText(loggingRuntimePath, loggingDocument.ToJsonString());
+            Check(loggingSvc.SaveModelEnv(modelPath,
+                new Dictionary<string, string> { ["NEW"] = "1" }).Success, "model save with logging node");
+            Check(loggingSvc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
+                  "directory save with logging node");
+            loggingDocument = JsonNode.Parse(File.ReadAllText(loggingRuntimePath))!.AsObject();
+            Check(loggingDocument["日志"] is JsonObject && loggingDocument["未知节点"] is JsonObject,
+                  "model/directory saves preserve logging and unknown nodes");
+
+            var unknownOnlyRoot = Path.Combine(root, "logging-unknown-only");
+            Directory.CreateDirectory(unknownOnlyRoot);
+            File.WriteAllText(Path.Combine(unknownOnlyRoot, "config.json"),
+                JsonSerializer.Serialize(new { 模型目录 = modelDir }));
+            var unknownOnlyRuntimePath = Path.Combine(unknownOnlyRoot, "runtime-overrides.json");
+            File.WriteAllText(unknownOnlyRuntimePath, "{\"扩展节点\":{\"keep\":123}}");
+            var unknownOnlySvc = new ConfigService(unknownOnlyRoot);
+            Check(unknownOnlySvc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
+                  "directory save with unknown-only root");
+            var unknownOnlyDocument = JsonNode.Parse(File.ReadAllText(unknownOnlyRuntimePath))!.AsObject();
+            Check(unknownOnlyDocument["扩展节点"] is JsonObject,
+                  "unknown-only root is preserved rather than treated as legacy models");
+
+            File.WriteAllText(loggingRuntimePath, JsonSerializer.Serialize(new
+            {
+                模型 = new Dictionary<string, object>
+                {
+                    ["selftest.gguf"] = new { 环境变量 = new Dictionary<string, string> { ["RUNTIME"] = "yes" } },
+                },
+                目录 = new DirectoryOverrides { ModelDir = altModelDir },
+                日志 = new { 引擎 = new { 启用 = "not-a-bool" } },
+            }));
+            var brokenLoggingSvc = new ConfigService(loggingRoot);
+            Check(brokenLoggingSvc.ReadModelEnv(altModelPath).Environment.TryGetValue("RUNTIME", out var runtimeOnly) &&
+                  runtimeOnly == "yes", "bad logging node does not break model overrides");
+            Check(brokenLoggingSvc.Current.ModelDir == altModelDir,
+                  "bad logging node does not break directory overrides");
+            Check(brokenLoggingSvc.Current.Logging.Engine.Enabled,
+                  "bad logging override falls back to config");
+            Check(brokenLoggingSvc.LoadSnapshot().Diagnostics.Any(d => d.Message.Contains("「日志」节点解析失败")),
+                  "bad logging override reported");
+            Check(brokenLoggingSvc.SaveLoggingSettings(new LoggingConfig
+            {
+                Engine = new EngineLoggingConfig { Enabled = false },
+                Software = new SoftwareLoggingConfig { Enabled = true },
+                Crash = new CrashLoggingConfig { Enabled = false },
+            }, out _), "valid logging save replaces malformed logging node");
+            brokenLoggingSvc.Reload();
+            Check(!brokenLoggingSvc.Current.Logging.Engine.Enabled && brokenLoggingSvc.Current.Logging.Software.Enabled &&
+                  brokenLoggingSvc.ReadModelEnv(altModelPath).Environment.ContainsKey("RUNTIME") &&
+                  brokenLoggingSvc.Current.ModelDir == altModelDir,
+                  "logging repair preserves model and directory overrides");
+
+            var beforeFailedLoggingSave = brokenLoggingSvc.GetLoggingSettings();
+            File.WriteAllText(loggingRuntimePath, broken);
+            Check(!brokenLoggingSvc.SaveLoggingSettings(new LoggingConfig
+            {
+                Engine = new EngineLoggingConfig { Enabled = true },
+            }, out var failedLoggingError) && !string.IsNullOrEmpty(failedLoggingError),
+                  "malformed runtime file refuses logging overwrite");
+            Check(!beforeFailedLoggingSave.Engine.Enabled && !brokenLoggingSvc.Current.Logging.Engine.Enabled &&
+                  brokenLoggingSvc.ReadModelEnv(altModelPath).Environment.ContainsKey("RUNTIME"),
+                  "failed logging save keeps current settings and model overrides");
+            Check(File.ReadAllText(loggingRuntimePath) == broken, "malformed runtime file preserved after logging failure");
+            Check(File.ReadAllBytes(loggingConfigPath).SequenceEqual(loggingConfigBefore),
+                  "config unchanged after logging failure");
 
         // 电费积分（EnergyMeter）：瓦 × 小时 = Wh。采样按 10 s 一次（未超 30 s 断档阈值）；
         // 某一路没读数就不计那一路；间隔超阈值的断档整段不计。

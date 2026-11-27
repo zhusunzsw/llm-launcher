@@ -38,6 +38,7 @@ public partial class MainWindow : ArcWindow
         new LauncherService(),
         UiState.Load(new ConfigService().AppRoot),
         new LogFile(),
+        new SoftwareLog(),
         new DialogService(),
         new NotificationService()), UiState.Load(new ConfigService().AppRoot))
     {

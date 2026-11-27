@@ -12,8 +12,8 @@ using System.Threading;
 
 namespace LlmLauncher.Core;
 
-/// <summary>程序可写的运行覆盖。根节点与 config.json 的「模型」节点同形，
-/// 只保存用户通过环境变量编辑器改过的模型；config.json 本身保持只读。</summary>
+/// <summary>程序可写的运行覆盖。保存模型环境变量、目录与日志设置；保留未识别根节点，
+/// config.json 本身保持只读。</summary>
 internal sealed class RuntimeOverrideStore
 {
     private const int LockTimeoutMs = 3000;
@@ -38,6 +38,7 @@ internal sealed class RuntimeOverrideStore
     private readonly string _lockPath;
     private Dictionary<string, IReadOnlyDictionary<string, string>> _models =
         new(StringComparer.Ordinal);
+    private LoggingConfig? _logging;
     private long _version;
 
     public string FilePath { get; }
@@ -57,12 +58,18 @@ internal sealed class RuntimeOverrideStore
             {
                 var document = ReadDocument(out var fingerprint);
                 return new RuntimeOverrideSnapshot(
-                    BuildSnapshot(document.Models), document.Directories, null, version, fingerprint);
+                    BuildSnapshot(document.Models),
+                    document.Directories?.Clone(),
+                    document.Logging?.Clone(),
+                    document.Warning,
+                    version,
+                    fingerprint);
             }
             catch (Exception ex)
             {
                 return new RuntimeOverrideSnapshot(
                     new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal),
+                    null,
                     null,
                     $"runtime-overrides.json 读取/解析失败（已忽略运行覆盖，继续使用 config.json 旧「模型」节点）：{ex.Message}",
                     version, FileFingerprint());
@@ -83,10 +90,17 @@ internal sealed class RuntimeOverrideStore
 
             _models = new Dictionary<string, IReadOnlyDictionary<string, string>>(
                 snapshot.Models, StringComparer.Ordinal);
+            _logging = snapshot.Logging?.Clone();
             _version++;
             warning = snapshot.Warning;
             return true;
         }
+    }
+
+    /// <summary>运行覆盖中的日志设置；返回 Clone，调用方不能改写存储快照。</summary>
+    public LoggingConfig? GetLoggingSnapshot()
+    {
+        lock (_gate) return _logging?.Clone();
     }
 
     /// <summary>运行覆盖中存在该模型时返回 true；空 dict 也是有效覆盖，可屏蔽旧 config 中的环境变量。</summary>
@@ -129,8 +143,9 @@ internal sealed class RuntimeOverrideStore
                         .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
                         .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
                 };
+                document.Root["模型"] = JsonSerializer.SerializeToNode(document.Models, WriteOptions);
 
-                WriteAtomically(JsonSerializer.Serialize(document, WriteOptions));
+                WriteAtomically(document.Root.ToJsonString(WriteOptions));
                 _models = BuildSnapshot(document.Models);
                 _version++;
                 return true;
@@ -163,8 +178,47 @@ internal sealed class RuntimeOverrideStore
                     ModelDir = Clean(directories.ModelDir),
                 };
                 document.Directories = normalized.IsEmpty ? null : normalized;
+                if (normalized.IsEmpty)
+                    document.Root.Remove("目录");
+                else
+                    document.Root["目录"] = JsonSerializer.SerializeToNode(normalized, WriteOptions);
 
-                WriteAtomically(JsonSerializer.Serialize(document, WriteOptions));
+                WriteAtomically(document.Root.ToJsonString(WriteOptions));
+                _version++;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
+    /// <summary>写「日志」运行覆盖；其余根节点（包括无法解析的节点）原样保留。</summary>
+    public bool SaveLogging(LoggingConfig logging, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+
+            try
+            {
+                if (logging == null)
+                {
+                    error = "日志配置不能为 null";
+                    return false;
+                }
+
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+                using var processLock = AcquireProcessLock();
+
+                var document = ReadDocument(out _);
+                var snapshot = logging.Clone();
+                document.Root["日志"] = JsonSerializer.SerializeToNode(snapshot, WriteOptions);
+
+                WriteAtomically(document.Root.ToJsonString(WriteOptions));
+                _logging = snapshot;
                 _version++;
                 return true;
             }
@@ -203,29 +257,64 @@ internal sealed class RuntimeOverrideStore
         }) as JsonObject ?? throw new InvalidDataException("runtime-overrides.json 根节点不是 JSON 对象");
 
         RuntimeOverridesDocument document;
-        if (root.ContainsKey("模型") || root.ContainsKey("目录"))
+        if (root.ContainsKey("模型") || root.ContainsKey("目录") || root.ContainsKey("日志") ||
+            !LooksLikeLegacyModelDictionary(root))
         {
-            document = new RuntimeOverridesDocument
-            {
-                Models = root["模型"] is JsonObject models
-                    ? models.Deserialize<Dictionary<string, ModelConfig>>(ReadOptions)
-                    : null,
-                Directories = root["目录"] is JsonObject directories
-                    ? directories.Deserialize<DirectoryOverrides>(ReadOptions)
-                    : null,
-            };
+            document = new RuntimeOverridesDocument { Root = root };
+            document.Models = root["模型"] is JsonObject models
+                ? models.Deserialize<Dictionary<string, ModelConfig>>(ReadOptions)
+                : null;
+            document.Directories = root["目录"] is JsonObject directories
+                ? directories.Deserialize<DirectoryOverrides>(ReadOptions)
+                : null;
+            string? loggingWarning;
+            document.Logging = TryReadLogging(root["日志"], out loggingWarning);
+            document.Warning = loggingWarning;
         }
         else
         {
             // 兼容直接以模型字典为根的旧格式；新写入统一使用上面的 {"模型": ...}。
+            // 规范化时把旧字典挂到「模型」下，后续保存不会把它误解成新的根节点。
             document = new RuntimeOverridesDocument
             {
+                Root = new JsonObject { ["模型"] = root },
                 Models = root.Deserialize<Dictionary<string, ModelConfig>>(ReadOptions),
             };
         }
 
         document.Models ??= new Dictionary<string, ModelConfig>(StringComparer.Ordinal);
         return document;
+    }
+
+    private static bool LooksLikeLegacyModelDictionary(JsonObject root)
+    {
+        // 旧格式的每个值都是模型对象（只有可选「环境变量」）。若根节点是未知扩展键，
+        // 不能把它误判成模型字典，否则后续保存会丢失这些扩展节点。
+        return root.Count > 0 && root.All(kv =>
+            kv.Value is JsonObject model &&
+            (model.Count == 0 || model.ContainsKey("环境变量")));
+    }
+
+    private static LoggingConfig? TryReadLogging(JsonNode? node, out string? warning)
+    {
+        warning = null;
+        if (node == null) return null; // 缺省或显式 null 都表示没有运行覆盖。
+        if (node is not JsonObject)
+        {
+            warning = "runtime-overrides.json 的「日志」节点不是 JSON 对象（已忽略日志覆盖，继续使用 config.json）";
+            return null;
+        }
+
+        try
+        {
+            return node.Deserialize<LoggingConfig>(ReadOptions);
+        }
+        catch (Exception ex)
+        {
+            warning = "runtime-overrides.json 的「日志」节点解析失败"
+                + $"（已忽略日志覆盖，继续使用 config.json）：{ex.Message}";
+            return null;
+        }
     }
 
     private string FileFingerprint()
@@ -318,11 +407,11 @@ internal sealed class RuntimeOverrideStore
 
     private sealed class RuntimeOverridesDocument
     {
-        [JsonPropertyName("模型")]
-        public Dictionary<string, ModelConfig>? Models { get; set; }
-
-        [JsonPropertyName("目录")]
-        public DirectoryOverrides? Directories { get; set; }
+        internal JsonObject Root { get; set; } = new();
+        internal Dictionary<string, ModelConfig>? Models { get; set; }
+        internal DirectoryOverrides? Directories { get; set; }
+        internal LoggingConfig? Logging { get; set; }
+        internal string? Warning { get; set; }
     }
 }
 
@@ -346,6 +435,7 @@ public sealed class DirectoryOverrides
 internal sealed record RuntimeOverrideSnapshot(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Models,
     DirectoryOverrides? Directories,
+    LoggingConfig? Logging,
     string? Warning,
     long Version,
     string Fingerprint);

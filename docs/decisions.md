@@ -2,7 +2,7 @@
 
 > 读者：要改错误处理策略、评估风险、查「为什么这么定」的人。
 > 覆盖源码：（无对应源码；决策类文档，横跨全局）
-> 校对：857af13（EM-01..04 后复校：测速/监控改为主窗页）
+> 校对：d6eea21（HEAD；日志决策随工作树实现复核）
 
 ## 0. 一句话
 
@@ -34,16 +34,16 @@
 | 模型文件不存在（启动时） | `Start` 返回 false + 明确文案，UI 恢复按钮 |
 | 启动异常 | catch 后返回 false + 文案，UI 恢复按钮 |
 | 已有引擎在运行 | 拒绝第二次启动（「已有引擎在运行，请先停止。」） |
-| 进程退出 | 日志写退出码；`Exited` → UI 恢复按钮 |
+| 进程退出 | `Exited` → UI 恢复按钮；启用相应 sink 时，软件审计与引擎结束页脚记录退出码，默认关闭不影响实时 UI |
 | `taskkill` 失败 | 吞掉异常，改用 `Kill(entireProcessTree: true)` 兜底 |
 | 传感器读不到 | 一律 `null`（**绝不用 0 顶替**）；CPU 温度/功耗额外加 `>0` 守卫（PawnIO 不通时 LHM 返回 0 而非 null） |
 | 硬件监控打开失败 | 面板显示错误文案，5s 后重试，不抛给 UI |
-| 日志文件写失败 | 吞掉；副本失败绝不影响引擎启动或界面 |
-| 进程级未处理异常（UI 线程 / 后台线程 / 未观察的 Task） | `Services/CrashLog.cs` 落 `AppRoot\logs\crash-*.log`（时间、来源、进程、堆栈，留最近 5 份）—— 否则闪退只剩 WER，用户与我们都没有现场 |
+| 日志文件写失败 | 引擎/软件 sink 故障熔断并报告健康；崩溃写入失败不阻断退出；引擎实时 Hub/UI 不中断，主流程与设置不因磁盘副本失败而崩溃（[`modules/logging.md`](modules/logging.md)） |
+| 进程级未处理异常（UI 线程 / 后台线程 / 未观察的 Task） | 崩溃日志默认关闭；启用时 `CrashLog` 写月度 `logs/software/crash/` 目录并保留最近若干份。路径、旧根纳入清理与隐私边界见 [`modules/logging.md`](modules/logging.md) |
 | 弹窗从后台线程发起 | `DialogService` 统一 `OnUiAsync`：Arc 的 `Dialog` / `Alert` 只能 UI 线程建控件，跨线程会走 `ModalSurface.get_Title` 的线程校验抛 `InvalidOperationException` 直接带走进程（2026-11-26 测速闪退） |
 | `ui-state.json` 读写失败 | 读失败 → 全空（等于没记忆）；写失败静默。丢了无害 |
 | 关闭窗口时引擎仍在跑 | 普通关窗 = 缩到托盘（引擎继续跑）；托盘「退出」才真退出 |
-| 退出时停止引擎超过 10 秒 | 不为退出无限等待：`App.ExitAsync` 最多等 10 秒，超时在 `AppRoot\logs\crash-*.log` 落一条（来源「退出超时」）后照样保存几何并 `Shutdown`；停止失败细节仍由 VM 写 `# shutdown stop failed` 进引擎日志 |
+| 退出时停止引擎超过 10 秒 | 不为退出无限等待：最多等 10 秒，软件 sink 启用时审计记 `app.exit_timeout`；崩溃 sink 启用时另写「退出超时」备注。随后照样保存几何并 `Shutdown`，日志收尾细则见 [`modules/logging.md`](modules/logging.md) |
 
 ## 2. 风险与对策
 

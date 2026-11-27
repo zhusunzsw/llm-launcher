@@ -1,12 +1,13 @@
 # UI：主窗布局与事件
 
-> 读者：要改主窗布局、加按钮、调交互行为的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：40a7226（托盘菜单接线复校）
+> 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/ViewModels/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：d6eea21（日志功能实现前基线）
 
 ## 0. 一句话
 
 Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志；测速与性能监控是同一窗体内的两个页，不再各弹独立窗。关窗缩到托盘，引擎继续跑。
+实时日志始终显示；磁盘日志由「日志设置…」独立控制，默认全关，细则见 [`../modules/logging.md`](../modules/logging.md)。
 
 ## 1. 窗体属性
 
@@ -35,7 +36,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
-- 准备页为两列：左侧自上而下是页标题（右端「目录…」+「重新扫描」）→ 推理引擎 → 模型（匹配数 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 → 「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与日志类操作在左侧导航栏「设置」菜单里）。
+- 准备页为两列：左侧自上而下是页标题（右端「目录…」+「重新扫描」）→ 推理引擎 → 模型（匹配数 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 → 「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与「日志设置…」在左侧导航栏「设置」菜单里）。
 - 目录就近：**推理引擎**标签右边一个 18 DIP 文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行的匹配数右边一个同样的图标（`OpenModelDirCommand`）；「目录…」是改路径入口，放在页标题行右端（`EditDirectoriesCommand` 开目录设置弹层）—— 图标紧贴标签而不是被 `*` 列推到行尾，改/看目录与选引擎、选模型在同一视觉块。空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
 - **参数档跟着模型走**：换模型就换一整套档位，所以它排在模型卡网格下方（单选下拉，220–320 DIP），不再和引擎挤在首行。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
@@ -50,7 +51,7 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 - 右侧导航栏四档：准备 / 运行 / 测速 / 监控。四档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM。
 - **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
   四档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标）；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）；四个按钮显式设 `KeyboardNavigation.TabIndex` 0–3，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 4），菜单向上弹出，两项：打开配置文件 / 配置诊断 —— 改目录只在准备页「目录…」（就近），日志类动作在运行页日志工具条（右端「日志操作」下拉）；「打开引擎目录 / 打开模型目录」按就近原则挪到准备页的引擎行与模型标题行（一件事实一处）。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor`）；四个按钮显式设 `KeyboardNavigation.TabIndex` 0–3，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 4），菜单向上弹出，四项：电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录只在准备页「目录…」（就近），日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到运行覆盖并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则挪到准备页的引擎行与模型标题行（一件事实一处）。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
   **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
@@ -95,6 +96,8 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
+| ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 `logs/` 的写入路径；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
+| 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
@@ -164,11 +167,12 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 2. **`ReloadParam()`** —— 重读 `.txt`，让摘要区预览与真正执行的命令都用改后的参数（见 §4）。
 3. **没有「确认启动」模态**：完整命令行常驻在摘要区的折叠块里，模态只是把同一段字再念一遍；
    唯一还会停下来问的路口是端口被占用（见下）。
-4. `ClearLog()` 只推进本窗游标 → 在同一落盘锁内解除旧 `RunId` 并开新文件 →
+4. `ClearLog()` 只推进本窗游标并刷新 `LogPathText`，**不解除旧 RunId、不预建磁盘文件** →
    状态转「正在启动…」（黄）。
 5. `_launch.Start(plan, ...)`：
    - Hub 在第一条 `[env]`/`[cmd]` 前建立新会话，原文与解析器一起从空开始。
-   - 成功 → 按新 `RunId` 从 Hub 回放启动期日志并绑定落盘 → 主窗先 `Dispose` 旧测速 VM（换 `RunId`）→ 状态「运行中」（绿）
+   - 主窗的 `OnOutputSessionChanged` 在首行前绑定当前 `RunId` 的磁盘 sink；引擎开关关闭时不建立磁盘会话，UI 仍照常工作。
+   - 成功 → 按新 `RunId` 从 Hub 回放启动期日志 → 主窗先 `Dispose` 旧测速 VM（换 `RunId`）→ 状态「运行中」（绿）
      → `ReadyProbe.WaitAsync`（HTTP GET /v1/models，最多 30 秒，停止即取消；若解析出 host/port）→ **`RememberRecent()`**（把这一组引擎+模型+参数档记进「最近」，见 §9）。
    - 失败但已建立新 `RunId` → 同样回放已产生的错误日志；状态点转红（**不回落成「已停止」的灰**）+ 弹错误框。
 
@@ -254,6 +258,9 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 5.6 其他
+- **日志设置**：`EditLoggingSettingsCommand` 打开 `LoggingSettingsDialog`；取消不改内存或文件，保存先经
+  `ConfigService.SaveLoggingSettings` 原子写运行覆盖，再由 `ApplyLoggingSettings` 立即应用。保存失败保留旧设置并提示。
+  运行中引擎关→开 / 开→关分别新建同 RunId 分段或结束当前分段；软件/崩溃开关立即切换，详见 [`../modules/logging.md`](../modules/logging.md) §3。
 - **打开参数文件**：分两种情况。
   - **配置类引擎**（`Engine.ModelIsConfigFile`，即 `模型参数 == --config`，如 strata）：模型文件**本身**就是
     参数文件（引擎参数在它的 `args` 里），直接打开它，不提示「无同名 .txt」、不给新建框。
@@ -272,10 +279,10 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ## 6. 日志流
 
-1. `EngineOutputHub.LineAdded` 在后台线程只做两件事：按 `RunId + Seq` 写本次落盘副本、调用
-   `LogFeed.MarkPending` 置脏。**不再为每条日志 `Dispatcher.UIThread.Post`**。
+1. `EngineOutputHub.LineAdded` 在后台线程发布只读条目；`MainViewModel` 订阅后按当前 `RunId` 送入可选
+   磁盘 sink，并调用 `LogFeed.MarkPending` 置脏。磁盘关闭或降级不影响 UI。**不再为每条日志 `Dispatcher.UIThread.Post`**。
 2. `DispatcherTimer`（80ms，`MainViewModel.cs` 的 `_logTimer`）取一次
-   `EngineOutputHub.EntriesAfter(runId, LogFeed.Cursor)`，交给 `LlmLauncher.Core/Logging/LogFeed.cs:Append`；
+   `EngineOutputHub.EntriesAfter(runId, LogFeed.Cursor)`，交给 `LlmLauncher.App/ViewModels/LogFeed.cs:Append`；
    游标推进、等级过滤、2000 行窗口（一次裁 200）与告警/错误计数都在 Core，UI 只把返回的
    `LogAppendResult.Added` 映射成 `LogLineVm`、按 `Trimmed` 删头 —— 一次 UI 投递可吸收任意多条引擎输出。
 3. 等级已经由 Hub 在收行时计算一次；主窗只调用 `LogClassify.ColorFor(level)` 取颜色，
@@ -302,17 +309,15 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 6.1 导出 / 日志目录
 
-- 入口：**运行页日志工具条右端「日志操作」下拉**（打开日志目录 / 导出日志 / 清空界面日志）；导航栏「设置」菜单只剩 电费设置… / 打开配置文件 / 配置诊断，改目录与打开引擎/模型目录都在准备页就近给出——同一件日志操作只有运行页一处入口。
+- 入口：**运行页日志工具条右端「日志操作」下拉**（打开日志目录 / 导出日志 / 清空界面日志）；导航栏「设置」菜单为电费设置… / 日志设置… / 打开配置文件 / 配置诊断。日志设置归设置菜单，导出与目录归日志操作，不重复入口。
 - **日志查找已移除**：主窗不再显示查找框，也不注册 `Ctrl+F` / `F3`；日志筛选只保留左侧的等级过滤。
-- **导出**（`OnExportClick`）：`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` 用
-  `TopLevel.StorageProvider.SaveFilePickerAsync` 选路径，写出 UTF-8 无 BOM 的日志文本；默认文件名带时间戳、
-  默认目录 `logs/`。日志为空时早退，不弹对话框。记住用 `TryGetLocalPath()` 取真实路径，
-  **要判非 null**——对话框取消时它返回 null。
-- **日志目录**（`OnOpenLogsClick`）：打开 `logs/`；**还没启动过时目录不存在**，此时退到程序根目录，
-  而不是弹「目录不存在」把人堵死（与「打开配置」同一处理）。
-- ⚠ **导出的是 UI 缓冲，不是完整历史**：`LogBox` 封顶 2000 行、且「清空」一键即清，
-  还混有 `[cmd]`/`[日志]` 这类界面行；`logs/` 下轮转保留的 10 个 `engine-*.log` 才是历次启动的完整副本。
-  要完整历史走「日志目录」。
+- **导出**（`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync`）：先收集当前 `RunId` 的磁盘全部分段，
+  按分段标题拼接后打开 Arc 路径对话框，写 UTF-8 无 BOM 文本；默认文件名带时间戳、默认目录为桌面。
+  没有磁盘分段才回退到当前 `LogLines`（可能已被过滤、清空或裁到 2000 行）。
+  日志为空时早退，不弹对话框；取消或路径为空不产生文件。
+- **日志目录**（`OnOpenLogsClick`）：直接打开 `AppRoot/logs`。当前实现不创建或探测该目录，也没有“不存在时回退 AppRoot”的逻辑。
+- ⚠ **只有磁盘日志开启并产生过分段时，导出才覆盖当前 RunId 的完整历史**；关闭引擎磁盘日志后仍可用「导出日志」，
+  但拿到的是 UI 回退内容。要跨运行查历史请打开 `logs/`。三类目录、旧根文件与保留策略见 [`../modules/logging.md`](../modules/logging.md) §4–§5。
 
 ### 6.2 等级过滤与跳错误
 
@@ -404,7 +409,9 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 用 `RuntimeHelpers.RunClassConstructor` 显式触发 `LiveGenParser` 的静态构造
 （格式断言就在那里面，见 [`../modules/monitor.md`](../modules/monitor.md)），
 全过打印 `selftest OK` 退出码 0；当前同时覆盖 `LiveGenParser`、配置候选快照、目录/参数诊断、
-`LaunchPlan`、`EngineOutputHub` 的有界缓冲/顺序/订阅隔离和 `LauncherService` 的 RunId/启动/停止链。断言失败时异常被包成
+`LaunchPlan`、`EngineOutputHub` 的有界缓冲/顺序/订阅隔离和 `LauncherService` 的 RunId/启动/停止链，
+并接线日志默认值/归一化、存储清理、引擎分段、软件轮转与崩溃保留/重名等断言（细节见 [`../modules/logging.md`](../modules/logging.md) §9）。
+断言失败时异常被包成
 `TypeInitializationException`，剥出内层消息打印，退出码 1。
 WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 挂回调用方的终端。
 这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。
@@ -430,6 +437,12 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 控件被盖住 / 标题看不见 | XAML 声明顺序 / `Panel.ZIndex` 是否把日志区压在叠层之上；标题是否放在独立 Grid 行 |
 | 底栏出现看不见字的按钮 | 是否误设了禁用态；保留 `_stopping` 重入标志即可，Arc 主题禁用态本身可读 |
 | 日志清空后后开窗口也缺历史 | `ClearLog()` 是否误清 Hub；正确行为只推进本窗游标 |
+| 关闭引擎磁盘日志后实时日志也停 | UI 是否被接到 sink 状态；`LineAdded` 必须始终更新 Hub/LogFeed |
+| 日志设置保存后不生效 | 查 `SaveLoggingSettings` 是否失败；保存成功必须走 `ApplyLoggingSettings`，不能只等未订阅的 `LoggingSettingsChanged` |
+| 运行中开启引擎日志没有新分段 | 当前是否仍 IsRunning/IsStarting，且 `_logFileRunId` 是当前会话；新分段必须复用 RunId |
+| 导出内容突然只剩 2000 行 | 当前 RunId 没有磁盘分段，已回退到 UI 缓冲；先确认引擎磁盘日志开启且该次运行已落盘 |
+| 状态栏显示「已关闭」但 `logs/` 有旧文件 | 关闭只停止后续写入，不删除历史；状态栏描述当前 sink，不代表目录为空 |
+| 打开日志目录报路径不存在 | 当前实现不创建 `AppRoot/logs`，也没有回退；先启用任一日志并产生事件，或手动建目录 |
 | 日志空态提示不显示 | 叠在 `ListBox` 上的空态 `TextBlock.IsVisible` 绑定是否正确；不要试图自绘（Avalonia 叠层用 Panel） |
 | 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `Dispatcher.UIThread.Post`；应只置脏标记并由 80ms `DispatcherTimer` 批量取 |
 | 切过滤后行少了 / 清空后旧行又冒回来 | 是否从 `_displayStartSeq` 之后的 Hub 记录重建；清空边界是否只前进不后退 |

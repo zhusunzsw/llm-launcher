@@ -11,12 +11,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Core;
@@ -157,8 +157,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private readonly LauncherService _launch;
     private readonly UiState _ui;
     private readonly LogFile _logFile;
+    private readonly SoftwareLog _softwareLog;
     private readonly IDialogService _dialogs;
     private readonly INotificationService _notifications;
+    private LoggingConfig _loggingConfig;
+    private bool _logFileEnded;
+    private bool _engineLogDegraded;
+    private bool _softwareLogDegraded;
+    private int _lastConfigDiagnosticCount = -1;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
 
@@ -207,6 +213,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         LauncherService launch,
         UiState ui,
         LogFile logFile,
+        SoftwareLog softwareLog,
         IDialogService dialogs,
         INotificationService notifications)
     {
@@ -216,8 +223,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         _launch = launch;
         _ui = ui;
         _logFile = logFile;
+        _softwareLog = softwareLog;
         _dialogs = dialogs;
         _notifications = notifications;
+        _loggingConfig = _cfg.GetLoggingSettings();
+        _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software);
+        _softwareLog.HealthChanged += OnSoftwareLogHealthChanged;
+        _logFile.HealthChanged += OnEngineLogHealthChanged;
+        UpdateLogPathText();
 
         // INV 6：80ms 日志批量、1s 指标刷新。
         _logTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Normal, OnLogTimerTick);
@@ -240,6 +253,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
         EditElectricityCommand = new RelayCommand(_ => _ = EditElectricityAsync());
+        EditLoggingSettingsCommand = new RelayCommand(_ => _ = EditLoggingSettingsAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
         ShowConfigWarningsCommand = new RelayCommand(_ => _ = ShowConfigWarningsAsync());
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
@@ -642,6 +656,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     /// <summary>rail「设置」→「电费设置…」：每千瓦时单价与币种，存 ui-state.json。</summary>
     public ICommand EditElectricityCommand { get; }
+    /// <summary>rail「设置」→「日志设置…」：三类日志独立开关与保留策略。</summary>
+    public ICommand EditLoggingSettingsCommand { get; }
     public ICommand ExportLogCommand { get; }
     public ICommand ShowConfigWarningsCommand { get; }
     public ICommand NextErrorCommand { get; }
@@ -821,6 +837,51 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     private void Announce(string title, string message, NotificationType type = NotificationType.Information)
         => Announced?.Invoke(new Announcement(title, message, type));
 
+    /// <summary>软件审计只收关键操作；调用方不得传入提示词、模型输出、密钥或环境变量值。</summary>
+    private void Audit(string eventName, string message, string level = "Info", long? runId = null)
+    {
+        try { _softwareLog.Write(level, eventName, message, runId); }
+        catch { }
+    }
+
+    private void UpdateLogPathText()
+    {
+        LogPathText = !string.IsNullOrEmpty(_logFile.Path)
+            ? "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path)
+            : _loggingConfig.Engine.Enabled ? "引擎日志将在下次启动创建" : "引擎日志已关闭";
+    }
+
+    private void OnEngineLogHealthChanged(LogFileHealth health)
+    {
+        if (!health.Degraded || !_engineLogDegraded)
+        {
+            _engineLogDegraded = health.Degraded;
+            if (health.Degraded)
+            {
+                Audit("log.engine_degraded", health.LastError ?? "引擎日志写入降级", "Warn");
+                UiPost(() =>
+                {
+                    SetStatus("引擎日志写入异常，实时日志仍可用", true);
+                    Announce("引擎日志写入异常", health.LastError ?? "请检查磁盘空间与 logs 目录权限。", NotificationType.Error);
+                });
+            }
+        }
+    }
+
+    private void OnSoftwareLogHealthChanged(LogFileHealth health)
+    {
+        if (!health.Degraded || !_softwareLogDegraded)
+        {
+            _softwareLogDegraded = health.Degraded;
+            if (health.Degraded)
+                UiPost(() =>
+                {
+                    SetStatus("软件日志写入异常，设置与启动不受影响", true);
+                    Announce("软件日志写入异常", health.LastError ?? "请检查磁盘空间与 logs 目录权限。", NotificationType.Error);
+                });
+        }
+    }
+
     private void RequestTray(TrayState state) => TrayStateChanged?.Invoke(state, _runSnapshot?.Model);
 
     // ---------- 线程桥 ----------
@@ -914,6 +975,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 SetStatus(apply.Diagnostic?.Message ?? "配置不可用", true);
                 return;
             }
+            var latestLogging = _cfg.GetLoggingSettings();
+            if (!SameLoggingConfig(_loggingConfig, latestLogging))
+                ApplyLoggingSettings(latestLogging);
             ApplyCatalog(result.catalog);
         }
         catch (OperationCanceledException) { }
@@ -972,6 +1036,12 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             .ToArray();
         _warnCount = _warnLines.Length;
         _warnText = string.Join("\n", _warnLines);
+        if (snapshot.Diagnostics.Count != _lastConfigDiagnosticCount)
+        {
+            Audit("config.diagnostics", $"count={snapshot.Diagnostics.Count}; warnings={_warnCount}",
+                snapshot.Diagnostics.Count > 0 ? "Warn" : "Info");
+            _lastConfigDiagnosticCount = snapshot.Diagnostics.Count;
+        }
         Raise(nameof(ConfigWarningsText));
         Raise(nameof(WarningCount));
         Raise(nameof(ConfigWarningsToolTip));
@@ -1237,12 +1307,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ReloadParam(); // INV 1b：启动前第二次重读（参数文件在外部改过也要生效）
         var plan = BuildCurrentPlan();
         if (plan is null) return;
+        Audit("engine.launch_requested",
+            $"engine={plan.EngineDisplay}; model={plan.ModelDisplay}; preset={plan.ParameterTier}; endpoint={plan.Endpoint?.Display ?? "—"}");
 
         if (plan.Endpoint is { } endpoint && !LaunchProbe.IsPortFree(endpoint.BindHost, endpoint.Port))
         {
             var alt = LaunchProbe.FindFreePort(endpoint.BindHost, endpoint.Port);
             var occupier = LaunchProbe.OccupierOf(endpoint.Port);
             var who = string.IsNullOrEmpty(occupier) ? "未知进程" : occupier;
+            Audit("engine.port_conflict", $"endpoint={endpoint.Display}; occupier={who}; alternative={alt?.ToString() ?? "—"}", "Warn");
             var msg = $"端口 {endpoint.Display} 已被 {who} 占用。" +
                       (alt is null ? string.Empty : $"\n建议使用替代端口 {alt}。");
             _ = owner;
@@ -1253,16 +1326,15 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         HasRunSession = true;
         MainViewMode = "run";
         ClearLog();
-        try { _logFile.Begin(_cfg.AppRoot, _selEngine.Display); }
-        catch (ObjectDisposedException) { }
-        if (!string.IsNullOrEmpty(_logFile.Path))
-            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
+        UpdateLogPathText();
 
         long runId;
         string error;
         try { runId = _launch.Start(plan, out error); }
         catch (Exception ex)
         {
+            Audit("engine.launch_exception", ex.Message, "Error", _launch.CurrentRunId);
+            EndEngineLog(_launch.CurrentRunId, "start-exception", null);
             SetStatus("启动异常: " + ex.Message, true);
             RequestTray(TrayState.Error);
             await _dialogs.ShowAsync("启动失败", ex.Message, "启动引擎时发生异常。",
@@ -1280,6 +1352,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 ContextTextFromArgs(plan.Arguments),
                 runId);
             RememberRecent();
+            Audit("engine.started", $"engine={plan.EngineDisplay}; model={plan.ModelDisplay}; preset={plan.ParameterTier}", "Info", runId);
             UpdateRunState();
             SetStatus("运行中");
             RequestTray(TrayState.Running);
@@ -1288,6 +1361,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         }
         else
         {
+            EndEngineLog(_launch.CurrentRunId, "start-failed", null);
+            Audit("engine.launch_failed", error, "Error", _launch.CurrentRunId);
             SetStatus("启动失败: " + error, true);
             RequestTray(TrayState.Error);
             await _dialogs.ShowAsync("启动失败", error, "请检查引擎路径与参数。",
@@ -1312,12 +1387,14 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (!await ConfirmBenchCloseAsync()) return;
         _benchVm?.StopCommand.Execute(null);
         _stopping = true;
+        Audit("engine.stop_requested", $"runId={_launch.CurrentRunId}", "Info", _launch.CurrentRunId);
         RefreshCanExecute();
         try
         {
             var result = await _launch.StopAsync();
             if (!result.Success)
             {
+                Audit("engine.stop_failed", result.Error ?? "进程仍在运行", "Error", _launch.CurrentRunId);
                 SetStatus("停止失败: " + (result.Error ?? "进程仍在运行"), true);
                 RequestTray(TrayState.Warning);
             }
@@ -1553,11 +1630,47 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     // ---------- 日志 ----------
 
+    private void BeginEngineLogLocked(long runId)
+    {
+        if (!_loggingConfig.Engine.Enabled || _disposed) return;
+        var run = _launch.CurrentRun;
+        if (run is null || run.RunId != runId || run.Plan is not { } plan) return;
+        try
+        {
+            _logFile.Begin(_cfg.AppRoot, new EngineLogMetadata
+            {
+                RunId = runId,
+                Engine = plan.EngineDisplay,
+                Model = plan.ModelDisplay,
+                Preset = plan.ParameterTier,
+            }, _loggingConfig.Engine);
+        }
+        catch (Exception ex)
+        {
+            Audit("log.engine_open_failed", ex.Message, "Error", runId);
+        }
+    }
+
+    private void EndEngineLog(long runId, string endState, int? exitCode)
+    {
+        lock (_logFileGate)
+        {
+            if (_logFileRunId != runId || _logFileEnded) return;
+            try { _logFile.EndRun(endState, exitCode); }
+            catch (ObjectDisposedException) { }
+            catch (Exception ex)
+            {
+                Audit("log.engine_end_failed", ex.Message, "Error", runId);
+            }
+            _logFileEnded = true;
+        }
+    }
+
     private void OnOutputLineAdded(EngineLogEntry entry)
     {
         lock (_logFileGate)
         {
-            if (_logFileRunId == entry.RunId) _logFile.Write(entry.Text);
+            if (_logFileRunId == entry.RunId) _logFile.Write(entry);
         }
         if (_closing || _disposed) return;
         _logFeed.MarkPending();
@@ -1565,19 +1678,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private void OnOutputSessionChanged(long runId)
     {
-        lock (_logFileGate) _logFileRunId = runId;
+        lock (_logFileGate)
+        {
+            _logFileRunId = runId;
+            _logFileEnded = false;
+            BeginEngineLogLocked(runId);
+        }
+
+        var run = _launch.CurrentRun;
+        if (run is { RunId: > 0 } && run.RunId == runId && run.Plan is { } plan)
+        {
+            var envKeys = string.Join(",", plan.Environment.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
+            var logCommand = plan.LogCommand;
+            if (!string.IsNullOrWhiteSpace(plan.BinaryPath))
+                logCommand = logCommand.Replace(plan.BinaryPath, "<engine>");
+            if (!string.IsNullOrWhiteSpace(plan.ModelPath))
+                logCommand = logCommand.Replace(plan.ModelPath, "<model>");
+            if (!string.IsNullOrWhiteSpace(plan.ParamSourceFile))
+                logCommand = logCommand.Replace(plan.ParamSourceFile, "<params>");
+            Audit("engine.session",
+                $"engine={plan.EngineDisplay}; model={plan.ModelDisplay}; preset={plan.ParameterTier}; " +
+                $"envKeys=[{envKeys}]; command={logCommand}", "Info", runId);
+        }
         UiPost(() =>
         {
             if (_launch.CurrentRunId != runId) return;
+            UpdateLogPathText();
             ResetLogView();
         });
     }
 
     private void OnEngineExited(long runId, int code, bool userRequested)
-        => UiPost(() =>
+    {
+        var failed = !userRequested && code != 0;  // 主动 taskkill 也会得到 code 1
+        EndEngineLog(runId, failed ? "failed" : "stopped", code);
+        Audit("engine.exited", $"exitCode={code}; userRequested={userRequested}; failed={failed}",
+            failed ? "Error" : "Info", runId);
+        UiPost(() =>
         {
             if (_launch.CurrentRunId != runId) return; // INV 2
-            var failed = !userRequested && code != 0;  // 主动 taskkill 也会得到 code 1
             SetStatus(failed ? $"引擎异常退出 (code {code})" : "已停止", failed);
             UpdateRunState();
             if (failed)
@@ -1591,9 +1730,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 Announce("引擎已退出", $"退出代码 {code}");
             }
         });
+    }
 
     private void OnRunChanged(ActiveRun run)
-        => UiPost(() =>
+    {
+        if (run.State is RunState.Stopped or RunState.Failed)
+            EndEngineLog(run.RunId, run.State == RunState.Failed ? "failed" : "stopped", run.ExitCode);
+        UiPost(() =>
         {
             if (_launch.CurrentRunId != run.RunId) return;
             // 换会话后旧测速页的数据已不属于当前引擎：整个 VM 作废，下次进测速页重建。
@@ -1609,6 +1752,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             else StopProbe();
             UpdateRunState();
         });
+    }
 
     private void OnLogTimerTick(object? sender, EventArgs e)
     {
@@ -1738,6 +1882,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             return;
         }
         ReloadParam();
+        var envKeys = string.Join(",", edited.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
+        Audit("environment.saved", $"model={_selModel.Display}; count={edited.Count}; keys=[{envKeys}]");
         SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
         if (saved.MigrationNotice is { } notice)
             await _dialogs.ShowAsync("环境变量已迁移", notice.Message,
@@ -1811,6 +1957,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             return;
         }
 
+        Audit("directory.settings_saved", result.ResetOverrides ? "directory overrides reset" : "directory overrides updated");
         SetStatus(result.ResetOverrides ? "已恢复 config.json 的目录，正在重新扫描" : "目录已更新，正在重新扫描");
         RefreshAll();
     }
@@ -1826,10 +1973,102 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         current.PricePerKwh = result.PricePerKwh;
         current.Currency = result.Currency;
         _ui.Save(_cfg.AppRoot);
+        Audit("electricity.settings_saved", $"pricePerKwh={result.PricePerKwh:0.####}; currency={result.Currency}");
         SetStatus(result.PricePerKwh > 0
             ? "电费单价已设为每度 " + result.PricePerKwh.ToString("0.####")
             : "电费已关闭（单价为 0）");
     }
+
+    /// <summary>日志设置：三类独立开关，默认全关；写入 runtime-overrides.json，当前进程立即生效。</summary>
+    private async Task EditLoggingSettingsAsync()
+    {
+        var current = _cfg.GetLoggingSettings();
+        var edited = await _dialogs.EditLoggingSettingsAsync(current);
+        if (edited is null) return;
+
+        var next = edited.Clone();
+        next.Normalize();
+        if (!_cfg.SaveLoggingSettings(next, out var error))
+        {
+            var why = error ?? "未知原因";
+            Audit("logging.settings_failed", why, "Warn");
+            SetStatus("日志设置保存失败：" + why, true);
+            await _dialogs.ShowAsync("保存失败", why, "runtime-overrides.json 写入失败。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+
+        ApplyLoggingSettings(next);
+        if (_loggingConfig.Software.Enabled)
+            Audit("logging.settings_applied", "软件日志已按新设置启用；当前/后续引擎运行使用新设置");
+        SetStatus("日志设置已保存并立即生效");
+    }
+
+    private void ApplyLoggingSettings(LoggingConfig next)
+    {
+        Audit("logging.settings",
+            $"engine={next.Engine.Enabled}; software={next.Software.Enabled}; crash={next.Crash.Enabled}; " +
+            $"engineDays={next.Engine.RetentionDays}; softwareDays={next.Software.RetentionDays}; crashFiles={next.Crash.KeepFiles}");
+        var previous = _loggingConfig;
+        _loggingConfig = next.Clone();
+        if (!SameSoftwareLoggingConfig(previous.Software, _loggingConfig.Software))
+            _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software);
+        if (previous.Crash.Enabled != _loggingConfig.Crash.Enabled ||
+            previous.Crash.KeepFiles != _loggingConfig.Crash.KeepFiles)
+            CrashLog.Configure(_loggingConfig.Crash);
+
+        var engineChanged = !SameEngineLoggingConfig(previous.Engine, _loggingConfig.Engine);
+        lock (_logFileGate)
+        {
+            if (!_loggingConfig.Engine.Enabled && _logFile.IsOpen)
+            {
+                _logFile.EndRun("logging-disabled");
+                _logFileEnded = true;
+            }
+            else if (_loggingConfig.Engine.Enabled && _logFileRunId > 0)
+            {
+                if (_logFile.IsOpen && engineChanged)
+                {
+                    _logFile.EndRun("settings-changed");
+                    _logFileEnded = true;
+                }
+                if (!_logFile.IsOpen && (_launch.IsRunning || IsStarting))
+                {
+                    _logFileEnded = false;
+                    BeginEngineLogLocked(_logFileRunId);
+                }
+            }
+        }
+        UpdateLogPathText();
+    }
+
+    private static bool SameEngineLoggingConfig(EngineLoggingConfig left, EngineLoggingConfig right) =>
+        left.Enabled == right.Enabled &&
+        left.RetentionDays == right.RetentionDays &&
+        left.MaxFileBytes == right.MaxFileBytes &&
+        left.MaxTotalBytes == right.MaxTotalBytes &&
+        left.MaxFiles == right.MaxFiles;
+
+    private static bool SameSoftwareLoggingConfig(SoftwareLoggingConfig left, SoftwareLoggingConfig right) =>
+        left.Enabled == right.Enabled &&
+        left.RetentionDays == right.RetentionDays &&
+        left.MaxFileBytes == right.MaxFileBytes &&
+        left.MaxTotalBytes == right.MaxTotalBytes &&
+        left.MaxFiles == right.MaxFiles;
+
+    private static bool SameLoggingConfig(LoggingConfig left, LoggingConfig right) =>
+        left.Engine.Enabled == right.Engine.Enabled &&
+        left.Engine.RetentionDays == right.Engine.RetentionDays &&
+        left.Engine.MaxFileBytes == right.Engine.MaxFileBytes &&
+        left.Engine.MaxTotalBytes == right.Engine.MaxTotalBytes &&
+        left.Engine.MaxFiles == right.Engine.MaxFiles &&
+        left.Software.Enabled == right.Software.Enabled &&
+        left.Software.RetentionDays == right.Software.RetentionDays &&
+        left.Software.MaxFileBytes == right.Software.MaxFileBytes &&
+        left.Software.MaxTotalBytes == right.Software.MaxTotalBytes &&
+        left.Software.MaxFiles == right.Software.MaxFiles &&
+        left.Crash.Enabled == right.Crash.Enabled &&
+        left.Crash.KeepFiles == right.Crash.KeepFiles;
 
     /// <summary>没改的项保持原覆盖状态；改了才写成覆盖（清覆盖只走「恢复配置值」）。</summary>
     private static string? KeepOrOverride(string? current, string picked, string effective) =>
@@ -1880,7 +2119,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             try { _benchVm.Dispose(); } catch { }
         }
         var vm = new BenchViewModel(_cfg, _launch, _notifications, _dialogs,
-            runId, plan, () => _monitorVm?.SensorSnapshot());
+            runId, plan, () => _monitorVm?.SensorSnapshot(),
+            (name, message, level) => Audit(name, message, level, runId));
         if (Owner is Visual owner) vm.Attach(owner);
         BenchVm = vm;
         return vm;
@@ -1934,33 +2174,85 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private async Task ExportLogAsync()
     {
-        var lines = LogLines.Select(l => l.Text).ToList();
-        if (lines.Count == 0) { SetStatus("日志为空，无可导出"); return; }
-
-        var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
-        var provider = top?.StorageProvider;
-        if (provider is null) { SetStatus("导出失败：无法打开文件选择器", true); return; }
-
-        var logsDir = Path.Combine(_cfg.AppRoot, "logs");
-        var folder = Directory.Exists(logsDir)
-            ? await provider.TryGetFolderFromPathAsync(logsDir)
-            : null;
-        var file = await provider.SaveFilePickerAsync(new FilePickerSaveOptions
+        var runId = _logFileRunId;
+        Audit("logging.export_requested", $"runId={runId}");
+        var runFiles = runId > 0
+            ? _logFile.GetRunFiles(runId)
+            : Array.Empty<string>();
+        if (runFiles.Count > 0)
         {
-            Title = "导出运行日志",
-            SuggestedFileName = $"llm-launcher-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt",
-            DefaultExtension = ".txt",
-            SuggestedStartLocation = folder,
-        });
-        if (file is null) return;
-        var path = file.TryGetLocalPath();
-        if (path is null) { SetStatus("导出失败：无法写入该位置", true); return; }
+            // 导出磁盘全量分段，而不是仅导出 UI 当前可见/过滤后的 2000 行。
+            if (!_logFile.Flush(TimeSpan.FromSeconds(2)))
+                Audit("logging.export_flush_timeout", $"runId={runId}; active segment may be incomplete", "Warn", runId);
+            // Flush 可能触发滚动；滚动后重新枚举，确保不漏掉刚产生的分段。
+            runFiles = _logFile.GetRunFiles(runId);
+        }
+        if (runFiles.Count == 0 && LogLines.Count == 0) { SetStatus("日志为空，无可导出"); return; }
+
+        var pathBox = new TextBox
+        {
+            Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                $"llm-launcher-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt"),
+            PlaceholderText = "输入或粘贴完整的 .txt 文件路径",
+        };
+        AutomationProperties.SetName(pathBox, "导出路径");
+        var label = new TextBlock { Text = "保存位置" };
+        label.Classes.Add("body");
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(label);
+        body.Children.Add(pathBox);
+        var choice = await _dialogs.ShowAsync("导出运行日志", body,
+            "导出当前运行的全部磁盘分段；不会覆盖原日志文件。",
+            new DialogAction("取消", "cancel", ButtonVariant.Secondary),
+            new DialogAction("导出", "export", ButtonVariant.Primary));
+        if (!string.Equals(choice as string, "export", StringComparison.Ordinal)) return;
+        var path = pathBox.Text.Trim().Trim('"');
+        if (string.IsNullOrWhiteSpace(path)) { SetStatus("导出失败：保存位置为空", true); return; }
         try
         {
-            File.WriteAllLines(path, lines, new UTF8Encoding(false));
+            var fullPath = Path.GetFullPath(path);
+            if (runFiles.Any(source => string.Equals(Path.GetFullPath(source), fullPath, StringComparison.OrdinalIgnoreCase)))
+                throw new IOException("不能把日志导出覆盖到原日志分段，请另选一个文件名。");
+
+            long written = 0;
+            if (runFiles.Count > 0)
+            {
+                await using var writer = new StreamWriter(path, false, new UTF8Encoding(false));
+                foreach (var segment in runFiles)
+                {
+                    await writer.WriteLineAsync($"# ===== {Path.GetFileName(segment)} =====");
+                    try
+                    {
+                        await using var stream = new FileStream(segment, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                        using var reader = new StreamReader(stream, new UTF8Encoding(false));
+                        while (await reader.ReadLineAsync().ConfigureAwait(true) is { } line)
+                        {
+                            await writer.WriteLineAsync(line).ConfigureAwait(true);
+                            written++;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        await writer.WriteLineAsync("# [读取分段失败] " + ex.Message).ConfigureAwait(true);
+                        written++;
+                    }
+                }
+                await writer.FlushAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                var lines = LogLines.Select(l => l.Text).ToList();
+                await File.WriteAllLinesAsync(path, lines, new UTF8Encoding(false)).ConfigureAwait(true);
+                written = lines.Count;
+            }
+            Audit("logging.exported", $"runId={runId}; segments={runFiles.Count}; lines={written}");
             SetStatus("已导出日志：" + path);
         }
-        catch (Exception ex) { SetStatus("导出失败：" + ex.Message, true); }
+        catch (Exception ex)
+        {
+            Audit("logging.export_failed", ex.Message, "Error", runId);
+            SetStatus("导出失败：" + ex.Message, true);
+        }
     }
 
     private async Task ShowConfigWarningsAsync()
@@ -2025,34 +2317,54 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         if (!BeginDispose()) return;
         try
         {
+            // 与 App 的 9 秒停止预算对齐：本方法最多等 4 秒停止，随后最多 5 秒排空引擎日志。
+            var stopDeadline = DateTime.UtcNow.AddSeconds(4);
+            var stopTask = _launch.StopAsync();
+            var completed = await Task.WhenAny(stopTask, Task.Delay(stopDeadline - DateTime.UtcNow))
+                .ConfigureAwait(false);
             StopResult result;
-            try
+            if (completed != stopTask)
             {
-                result = await _launch.StopAsync().ConfigureAwait(false);
+                _ = stopTask.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                result = new StopResult(false, true, null, "shutdown stop timeout");
             }
-            catch (Exception ex)
+            else
             {
-                result = new StopResult(false, true, null, ex.Message);
-            }
-
-            if (!result.Success)
-            {
-                _logFile.Write("# shutdown stop failed: " + (result.Error ?? "process still running"));
-                try
+                result = await stopTask.ConfigureAwait(false);
+                if (!result.Success)
                 {
-                    var retry = _launch.Stop();
-                    if (!retry.Success)
-                        _logFile.Write("# shutdown retry failed: " + (retry.Error ?? "process still running"));
-                }
-                catch (Exception ex)
-                {
-                    _logFile.Write("# shutdown retry exception: " + ex.Message);
+                    _logFile.Write("# shutdown stop failed: " + (result.Error ?? "process still running"));
+                    var retry = _launch.StopAsync();
+                    var retryRemaining = stopDeadline - DateTime.UtcNow;
+                    var retryDone = await Task.WhenAny(retry,
+                            Task.Delay(retryRemaining > TimeSpan.Zero ? retryRemaining : TimeSpan.Zero))
+                        .ConfigureAwait(false);
+                    if (retryDone != retry)
+                    {
+                        _ = retry.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                        Audit("shutdown.stop_timeout", "停止引擎重试超时", "Error", _launch.CurrentRunId);
+                    }
+                    else
+                    {
+                        var retryResult = await retry.ConfigureAwait(false);
+                        if (!retryResult.Success)
+                        {
+                            _logFile.Write("# shutdown retry failed: " + (retryResult.Error ?? "process still running"));
+                            Audit("shutdown.stop_failed", retryResult.Error ?? "process still running", "Error", _launch.CurrentRunId);
+                        }
+                    }
                 }
             }
+            if (completed != stopTask)
+                Audit("shutdown.stop_timeout", "停止引擎超时，进入日志排空", "Error", _launch.CurrentRunId);
+        }
+        catch (Exception ex)
+        {
+            Audit("shutdown.exception", ex.Message, "Error", _launch.CurrentRunId);
         }
         finally
         {
-            FinishDispose();
+            FinishDispose(TimeSpan.FromSeconds(5));
         }
     }
 
@@ -2072,15 +2384,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         return true;
     }
 
-    private void FinishDispose()
+    private void FinishDispose(TimeSpan logDrainBudget)
     {
-        try { _logFile.Dispose(); }
+        EndEngineLog(_launch.CurrentRunId, "app-shutdown", _launch.CurrentRun?.ExitCode);
+        // 先停生产者，再 CompleteAdding/排空；否则迟到输出可能在 drain 结束后继续入队。
+        try { _launch.Output.LineAdded -= OnOutputLineAdded; } catch { }
+        try { _launch.Output.SessionChanged -= OnOutputSessionChanged; } catch { }
+        try { _launch.Exited -= OnEngineExited; } catch { }
+        try { _launch.RunChanged -= OnRunChanged; } catch { }
+        try { _logFile.Dispose(logDrainBudget); }
         finally
         {
-            try { _launch.Output.LineAdded -= OnOutputLineAdded; } catch { }
-            try { _launch.Output.SessionChanged -= OnOutputSessionChanged; } catch { }
-            try { _launch.Exited -= OnEngineExited; } catch { }
-            try { _launch.RunChanged -= OnRunChanged; } catch { }
+            Audit("shutdown.log_drained", $"degraded={_engineLogDegraded}", _engineLogDegraded ? "Warn" : "Info");
         }
     }
 }

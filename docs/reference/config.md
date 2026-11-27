@@ -1,16 +1,16 @@
 # `config.json` 规格
 
-> 读者：要增删引擎、改默认参数、调测速口径的人。
-> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、
-> `LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
-> 校对：857af13（EM-01..04 后复校：测速/监控改为主窗页）
+> 读者：要增删引擎、改默认参数、调测速口径或理解日志配置来源的人。
+> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
+> 校对：d6eea21（日志功能实现前基线）
 
 ## 0. 一句话
 
 **全工程只有一份手写 `LlmLauncher.App/config.json`**（**不进 git，不复制到输出目录，程序只读**）。运行时
 `ConfigService` 从 exe 目录向上逐级找到第一份 `config.json`，以它所在目录为相对路径基准（`AppRoot`）。
-发布态把 `config.json` 放在 exe 同目录即可；程序自己的模型环境变量写到
-`AppRoot/runtime-overrides.json`，不再改写 `config.json`。
+发布态把 `config.json` 放在 exe 同目录即可；程序自己的模型环境变量、目录与日志设置写到
+`AppRoot/runtime-overrides.json`，不再改写 `config.json`。日志三类开关默认全关，其结构、优先级、
+落盘与保留细则以 [`../modules/logging.md`](../modules/logging.md) 为单一事实源。
 
 > **首次克隆必做一步**：`config.json` 含各引擎 exe 的本机绝对路径，随机器而变，所以**不进 git**。
 > 进 git 的是模板 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example)，先复制再改：
@@ -37,13 +37,15 @@
 | `引擎` | object | **字典**，键 = 引擎内部名（可任意增删）。每项见 §2 |
 | `模型` | object | **旧版只读兼容入口**。字典，键 = 相对 `模型目录` 的路径（`/` 分隔、含扩展名）。新值写 `runtime-overrides.json`，见 §3 |
 | `测速` | object | 可选，缺省即默认值。见 §4 |
+| `日志` | object | 可选，引擎 / 软件 / 崩溃三组独立开关，默认全关。`runtime-overrides.json` 同名节点整组优先；完整键、默认值与范围见 [`../modules/logging.md`](../modules/logging.md) |
 
 三个目录键都会经 `ConfigService.Resolve` 展开：非空且非绝对路径时按 `AppRoot` 拼接。
 引擎的 `exe路径` 同样展开；`模型格式` 经 `Normalize` 归一化（`"gguf"` / `".GGUF"` → `"gguf"`，空串保持空）。
 
 **`null` 节点兜底**（`config.json` 里显式写 `null` 会绕过 C# 默认值）：`引擎` / `模型` 为 null → 换成空字典；
 某个引擎项为 `null` → 跳过；`默认参数` 为 `null` → 换成空数组；`环境变量` 为 `null` → 换成空字典；
-**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速页读 `Rounds` 会 NRE）。
+**`测速` 为 `null` → 换成默认 `BenchmarkConfig`**（漏了它测速页读 `Rounds` 会 NRE）；
+`日志` 为 `null` 或损坏 → 日志单独回落默认（三类全关），不影响其余配置。
 这些分支都由 `ConfigService.Load` 处理，全部不抛异常。
 
 ## 2. `引擎.<名>` 的字段
@@ -167,7 +169,9 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 > ⚠️ 某些历史文档里的 NInfer 默认参数含 `--spec dflash2 --draft-tokens 3 --lm-head-draft --wddm-evictable-budget`
 > 四项，**当前 `config.json` 里没有**。以文件为准。
 
-## 3. 模型环境变量与运行覆盖
+## 3. 运行覆盖（模型环境变量、目录、日志）
+
+本节的「模型」「目录」都是 `runtime-overrides.json` 的独立根节点；「日志」节点概览见 §3.4。
 
 键 = **相对 `模型目录` 的路径**（`/` 分隔、含扩展名），与磁盘文件一一对应 —— 换模型根目录也不串键
 （`ConfigService.ModelKey`）。值是一个对象：`"变量名": "值"`，启动时等效 `set VAR=VAL` 注入引擎进程。
@@ -180,7 +184,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 - `config.json` 的 `模型.<相对路径>.环境变量`：**旧版只读兼容入口**。程序继续读取，但保存时永不修改它，
   也不会自动删除用户手写内容。
-- `AppRoot/runtime-overrides.json`：程序可写。根节点与 `config.json` 的「模型」节点同形：
+- `AppRoot/runtime-overrides.json`：程序可写。根下可同时有「模型」「目录」「日志」三个节点，保存任一类都会保留其他节点。
+  只含模型覆盖时的结构如下：
 
 ```json
 {
@@ -203,15 +208,18 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 ### 3.2 原子写与并发边界
 
-`ConfigService.SaveModelEnv` 只写 `runtime-overrides.json`：
+`ConfigService.SaveModelEnv`、目录设置与 `SaveLoggingSettings` 共用同一运行覆盖写入口，均只写
+`runtime-overrides.json`：
 
 1. 进程内锁保证同一实例的读-改-写不交错；`runtime-overrides.json.lock` 文件锁串行化跨进程写入。
 2. 每次保存都在同目录新建唯一临时文件，完整写入并刷到磁盘。
 3. 已有目标文件时用原子替换生成 `runtime-overrides.json.bak`（单份，保存上一版）；首次创建没有旧文件，
    因此也不会凭空生成备份。
-4. `config.json` 的字节内容不变。保存失败时原运行覆盖文件保持不变，`ModelEnvSaveResult.Success = false`。
+4. `config.json` 的字节内容不变。保存失败时原运行覆盖文件保持不变：模型环境变量返回
+   `ModelEnvSaveResult.Success = false`，日志设置返回 `false` 与错误文本。
 
-读取/解析/写入失败都通过 `ModelEnvReadResult` / `ModelEnvSaveResult` 的结构化诊断返回，不抛到 UI。
+读取/解析/写入失败都通过相应结构化诊断返回，不抛到 UI：模型环境变量使用
+`ModelEnvReadResult` / `ModelEnvSaveResult`，日志设置使用布尔结果与错误文本。
 已有运行覆盖文件若无法解析，读取阶段退化为旧配置兼容入口；此后的保存会失败而不是覆盖可能是人工修复中的文件。
 刷新时运行覆盖与配置一起形成候选快照；若扫描期间用户又保存了新值，候选版本会被拒绝，内存保留最新保存。
 
@@ -237,6 +245,13 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 - 原子写与 `.bak` 规则同 §3.2；应用后立即重新扫描，三页一起换目录。
 - 换 `模型目录` 会让 `ui-state.json` 的模型键与运行覆盖里的环境变量键（都相对模型目录）失配：旧记录视为失效，
   不会串到新目录里的同名模型上。改目录前服务必须在停止状态。
+
+### 3.4 `日志` 运行覆盖
+
+「设置 → 日志设置…」把引擎 / 软件 / 崩溃三组设置整组写入 `runtime-overrides.json` 的「日志」节点；
+有效节点整组优先于 `config.json`，缺失或解析失败时回落到配置默认。保存流程同样原子替换并保留单份 `.bak`，
+不会改写 `config.json`。字段、默认值、校验范围、运行中切换、目录与保留策略统一见
+[`../modules/logging.md`](../modules/logging.md)，本页不重复维护。
 
 > `runtime-overrides.json` 及其 `.bak`、`.lock` 都是运行时旁生文件，不进仓库。
 > 旧版本留下的 `config.json.bak*` 不再由当前保存流程创建，可自行归档或删除。
@@ -266,7 +281,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 ## 5. `UiState`（另一个文件，别混淆）
 
 `ui-state.json` 在 **AppRoot** 下，**不进仓库**。它记的是**界面状态**（上次选的引擎/模型），
-不是配置。`config.json`、`runtime-overrides.json`、`ui-state.json` 各管一类数据，程序只写后两者。
+不是配置。`config.json`、`runtime-overrides.json`、`ui-state.json` 各管一类数据：`config.json` 只读，
+后两者可写；运行覆盖内再分模型环境变量、目录与日志节点。
 
 字段：`引擎`（引擎名）、`模型`（相对 `模型目录` 的键，同 §3）、
 `主窗` / `监控页`（`{x,y,w,h}`，两窗上次的位置与大小）、`监控页置顶`（bool）、
@@ -279,7 +295,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 ## 6. 只读 vs 可写
 
 - `config.json` 全文件：**只读**，程序不改写。
-- `runtime-overrides.json`：唯一由 `EnvDialog` 与「目录设置」保存的运行覆盖文件（模型环境变量 + 引擎 / 模型两个目录），原子写并保留单份 `.bak`。
+- `runtime-overrides.json`：唯一由 `EnvDialog`、「目录设置」与「日志设置…」保存的运行覆盖文件
+  （模型环境变量 + 引擎 / 模型目录 + 日志设置），原子写并保留单份 `.bak`。
 - `ui-state.json`：界面状态，读失败等于无记忆，写失败静默。
 
 > AI生成

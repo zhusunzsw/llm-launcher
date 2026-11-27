@@ -954,6 +954,8 @@
                     </arc:DropdownMenu.Trigger>
                     <arc:MenuEntry Header="电费设置…"
                                    Command="{Binding EditElectricityCommand}" />
+                    <arc:MenuEntry Header="日志设置…"
+                                   Command="{Binding EditLoggingSettingsCommand}" />
                     <arc:MenuEntry Header="打开配置文件"
                                    Command="{Binding OpenConfigFileCommand}" />
                     <arc:MenuEntry Header="配置诊断"
@@ -1018,5 +1020,12 @@
                                    Grid.Column="0"
                                    Grid.ColumnSpan="2"
                                    Grid.RowSpan="3" />
+
+        <!-- 日志开关与保留策略：常驻视觉树，IsOpen=false 时不显示。 -->
+        <dialogs:LoggingSettingsDialog x:Name="LoggingSettingsDialogHost"
+                                       Grid.Row="0"
+                                       Grid.Column="0"
+                                       Grid.ColumnSpan="2"
+                                       Grid.RowSpan="3" />
     </Grid>
 </UserControl>

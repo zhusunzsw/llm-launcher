@@ -20,6 +20,7 @@ public partial class App : Application
     private volatile bool _closing;
     private MainViewModel? _vm;
     private INotificationService? _notifications;
+    private Core.SoftwareLog? _softwareLog;
     // AV-08：主窗与监控窗共用同一份 UiState（「主窗」/「监控窗」两个键互不覆盖）。
     private Core.UiState? _ui;
     private string? _appRoot;
@@ -32,8 +33,14 @@ public partial class App : Application
         // ArcTheme.Manager 在 UseArc 配置完成前访问会抛异常；BuildAvaloniaApp 已注册 Arc，
         // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
         var cfg = new Core.ConfigService();
-        // 先装崩溃落盘：之后任何未处理异常都会在 AppRoot\logs\crash-*.log 留堆栈。
-        CrashLog.Install(cfg.AppRoot);
+        // 先装崩溃落盘：之后任何未处理异常都会在 AppRoot\logs\software\crash 留堆栈（需启用）。
+        CrashLog.Install(cfg.AppRoot, cfg.GetLoggingSettings().Crash);
+        var softwareLog = new Core.SoftwareLog();
+        softwareLog.Configure(cfg.AppRoot, cfg.GetLoggingSettings().Software);
+        _softwareLog = softwareLog;
+        Audit("app.starting",
+            $"version={typeof(App).Assembly.GetName().Version?.ToString() ?? "—"}; pid={Environment.ProcessId}; " +
+            $"os={Environment.OSVersion.VersionString}; runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; appRoot={cfg.AppRoot}");
         var ui = Core.UiState.Load(cfg.AppRoot);
         _ui = ui;                 // AV-08：监控窗几何最终落盘也用这一份
         _appRoot = cfg.AppRoot;
@@ -58,6 +65,7 @@ public partial class App : Application
                 new Core.LauncherService(),
                 ui,
                 new Core.LogFile(),
+                softwareLog,
                 dialogs,
                 notifications);
             _vm = vm;
@@ -75,6 +83,7 @@ public partial class App : Application
                 () => OnOpenMonitor(this, EventArgs.Empty),
                 () => OnToggleModel(this, EventArgs.Empty));
             tray.SetCommandState(vm.CanStart, vm.CanStop);
+            Audit("app.started", "desktop initialized; tray and main window ready");
 
             // watcher 必须在 OnFrameworkInitializationCompleted 之后启动 ——
             // 否则 Dispatcher 尚未起来，Post 会抛 PlatformNotSupportedException。
@@ -91,6 +100,11 @@ public partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void Audit(string eventName, string message, string level = "Info")
+    {
+        try { _softwareLog?.Write(level, eventName, message); } catch { }
     }
 
     /// <summary>后台等单实例唤醒事件；句柄被 Main 的 using 释放时以 ObjectDisposedException 退出。</summary>
@@ -148,6 +162,8 @@ public partial class App : Application
         if (_exitInProgress) return;
         _exitInProgress = true;
         _closing = true;
+        var shutdownDeadline = DateTime.UtcNow + ShutdownGrace;
+        Audit("app.exit_requested", $"pid={Environment.ProcessId}");
 
         try
         {
@@ -158,12 +174,15 @@ public partial class App : Application
             }
             if (_vm is not null)
             {
+                // 给日志排空预留最后 1 秒；停止、引擎日志和 VM 收尾共用同一条绝对 deadline。
+                var stopBudget = TimeSpan.FromSeconds(ShutdownGrace.TotalSeconds - 1);
                 var dispose = _vm.DisposeAsync().AsTask();
-                var done = await Task.WhenAny(dispose, Task.Delay(ShutdownGrace));
+                var done = await Task.WhenAny(dispose, Task.Delay(stopBudget));
                 if (done != dispose)
                 {
                     _ = dispose.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-                    CrashLog.Note("退出超时", $"停止引擎在 {ShutdownGrace.TotalSeconds:0} 秒内未完成，先结束进程（引擎可能残留，详见 logs/ 里的 shutdown 记录）。");
+                    Audit("app.exit_timeout", $"VM 停止与日志收尾在 {stopBudget.TotalSeconds:0} 秒内未完成", "Error");
+                    CrashLog.Note("退出超时", $"停止引擎在 {stopBudget.TotalSeconds:0} 秒内未完成，先结束进程（引擎可能残留，详见 logs/ 里的 shutdown 记录）。");
                 }
                 else
                 {
@@ -176,6 +195,9 @@ public partial class App : Application
         {
             // 保存几何和退出进程都不能被停止引擎失败挡住。
             try { _ui?.Save(_appRoot!); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+            Audit("app.exited", "application shutdown complete");
+            var remaining = shutdownDeadline - DateTime.UtcNow;
+            try { _softwareLog?.Dispose(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero); } catch { }
             try { _desk?.Shutdown(); } catch { }
         }
     }

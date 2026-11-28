@@ -106,15 +106,97 @@
             <TextBlock Classes="hint"
                        Text="把【】替换成实际值，复制后发给 AI；本页只提供任务书，调参由 AI 用 --bench 执行。" />
 
-            <!-- 预留：后续加入固定题集的能力测试，当前不放按钮/空表。 -->
+            <!-- 固定题集：按公开基准的题型自拟，只展示题面与检查点，暂不自动执行。 -->
             <Border Classes="card" Padding="16,14">
-                <StackPanel Spacing="6">
-                    <TextBlock Text="模型能力测试"
-                               FontSize="13"
-                               FontWeight="SemiBold"
-                               Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="模型能力测试（本地题集）"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                            <TextBlock Classes="hint"
+                                       Text="按公开基准的题型自拟：短、可规则核对、单机可跑、不需要裁判模型。展开分类看题；同一题集在改参数前后各跑一次，比较正确率与稳定性。" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Spacing="4" HorizontalAlignment="Right">
+                            <TextBlock x:Name="QuestionCopyStatusText"
+                                       Classes="status"
+                                       IsVisible="False"
+                                       HorizontalAlignment="Right"
+                                       AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock Classes="hint"
+                                       Text="人工判读 · 不自动评分"
+                                       HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Grid>
+
+                    <ItemsControl x:Name="TestCategoryList">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border BorderBrush="{arc:ArcDesignTokenResource Border}"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="0,8,0,0"
+                                        Margin="0,2,0,0">
+                                    <Expander IsExpanded="False"
+                                              HorizontalAlignment="Stretch"
+                                              HorizontalContentAlignment="Stretch">
+                                        <Expander.Header>
+                                            <Grid ColumnDefinitions="*,Auto"
+                                                  ColumnSpacing="10"
+                                                  Margin="0,2,6,2">
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="12"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                                                    <TextBlock Classes="hint" Text="{Binding Goal}" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="1"
+                                                           Classes="hint"
+                                                           Text="{Binding CountText}"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Expander.Header>
+                                        <ItemsControl ItemsSource="{Binding Questions}" Margin="0,4,0,0">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{arc:ArcDesignTokenResource Border}"
+                                                            BorderThickness="0,0,0,1"
+                                                            Padding="0,6,0,8">
+                                                        <StackPanel Spacing="5">
+                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                                <TextBlock Text="{Binding Title}"
+                                                                           FontSize="12"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                                                                <arc:Button Grid.Column="1"
+                                                                            Variant="Secondary"
+                                                                            Click="OnCopyQuestion"
+                                                                            AutomationProperties.Name="复制本题题面">
+                                                                    <TextBlock Text="复制" FontSize="11" />
+                                                                </arc:Button>
+                                                            </Grid>
+                                                            <SelectableTextBlock Text="{Binding Prompt}"
+                                                                                 FontFamily="Consolas,monospace"
+                                                                                 FontSize="11"
+                                                                                 LineHeight="17"
+                                                                                 TextWrapping="Wrap"
+                                                                                 Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                                                            <TextBlock Classes="hint" Text="{Binding CheckText}" />
+                                                            <TextBlock Classes="hint" Text="{Binding SourceText}" Opacity="0.8" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </Expander>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
                     <TextBlock Classes="hint"
-                               Text="后续在这里加入简单测试题（指令跟随、结构化输出、长上下文针），用同一套固定题集比较不同参数档的质量。当前版本只预留位置，暂无测试题。" />
+                               Text="题面依据公开基准的题型自拟，不复制原题；检查点是人工核对标准，不代表自动评分。后续由 TestRunner 执行代码/JSON 题时再补自动判分。" />
                 </StackPanel>
             </Border>
         </StackPanel>

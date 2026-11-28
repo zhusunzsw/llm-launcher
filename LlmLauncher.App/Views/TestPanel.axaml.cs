@@ -48,6 +48,7 @@ public partial class TestPanel : UserControl
     {
         InitializeComponent();
         PromptTextBlock.Text = PromptText;
+        TestCategoryList.ItemsSource = LocalModelTestBank.Categories;
     }
 
     /// <summary>复制任务书：显示与复制共用 <see cref="PromptText"/>，失败只提示不抛出。</summary>
@@ -71,10 +72,43 @@ public partial class TestPanel : UserControl
         }
     }
 
+    /// <summary>复制单题题面；题面与标题来自当前 DataContext，避免另拼一份。</summary>
+    private async void OnCopyQuestion(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: LocalModelTestQuestion question })
+        {
+            return;
+        }
+
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                ShowQuestionCopyStatus(false, "复制失败：剪贴板不可用");
+                return;
+            }
+
+            await clipboard.SetTextAsync(question.Title + "\n\n" + question.Prompt);
+            ShowQuestionCopyStatus(true, "已复制：" + question.Title);
+        }
+        catch (Exception ex)
+        {
+            ShowQuestionCopyStatus(false, "复制失败：" + ex.Message);
+        }
+    }
+
     private void ShowCopyStatus(bool ok, string text)
     {
         CopyStatusText.Text = text;
         CopyStatusText.Classes.Set("error", !ok);
         CopyStatusText.IsVisible = true;
+    }
+
+    private void ShowQuestionCopyStatus(bool ok, string text)
+    {
+        QuestionCopyStatusText.Text = text;
+        QuestionCopyStatusText.Classes.Set("error", !ok);
+        QuestionCopyStatusText.IsVisible = true;
     }
 }

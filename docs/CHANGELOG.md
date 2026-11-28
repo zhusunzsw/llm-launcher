@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-28 — 测试页加入本地模型固定题集
+
+- 来源：用户要求「上网调研一下哪些适合本地模型的测试题，分类加入其中」。
+- 新增 `LlmLauncher.App/Views/LocalModelTestBank.cs`：八类共 16 题 —— 指令遵循 / 结构化输出 / 数学推理 / 代码 / 长上下文 / 中文知识 / 工具调用 / 可靠性；每题带题面、人工检查点与依据。
+- 选题优先可规则核对、单机可跑、不需要裁判模型；题型参考 IFEval、JSONSchemaBench、GSM8K、HumanEval、RULER、C-Eval、BFCL、TruthfulQA/SimpleQA，题面自拟、不复制原题。
+- `TestPanel` 把底部占位换成可折叠分类列表；题面可选中，单题「复制」写「标题 + 空行 + 题面」；顶部状态提示复制结果。仍无 VM、不自动执行/评分、不启动引擎、不改 config。
+- 同步更新 `docs/ui/main-form.md`、`docs/README.md`、`AGENTS.md`、`docs/plan/manual-check.md`。
+- 验证：运行中的 LlmLauncher 实例锁住 bin，改用 `-p:OutDir=C:\Temp\llm-build\` 重建，0 警告 0 错误；临时产物 `--selftest` 全绿。完整 `scripts/verify.ps1` 需关闭该实例后复跑。
+
+---
+
 ## 2026-11-28 — 新增测试页：AI 调参任务书
 
 - 来源：用户要求「在边栏再加一个测试页面的按钮，把调参的提示词放进去，后续再加本地模型能力测试题」。

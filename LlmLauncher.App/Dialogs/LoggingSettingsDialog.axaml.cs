@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using LlmLauncher.Core;
 using TKCode.Arc;
 
@@ -71,6 +74,29 @@ public sealed partial class LoggingSettingsDialog : UserControl
 
         CrashSwitch.IsChecked = current.Crash.Enabled;
         CrashKeepFilesBox.Text = current.Crash.KeepFiles.ToString(Invariant);
+
+        LogFolderBox.Text = current.Folder;
+        LogFolderHint.Text = "留空使用程序目录下的 logs（默认）；可填相对路径或绝对路径。";
+    }
+
+    private async void OnBrowseFolder(object? sender, RoutedEventArgs e)
+    {
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.StorageProvider is not { } provider) return;
+        var folders = await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "选择日志目录",
+            AllowMultiple = false,
+        });
+        if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path)
+            LogFolderBox.Text = path;
+    }
+
+    private void OnOpenFolder(object? sender, RoutedEventArgs e)
+    {
+        var path = (LogFolderBox.Text ?? string.Empty).Trim();
+        if (!Directory.Exists(path)) return;
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
     }
 
     private void OnSettingsTextChanged(object? sender, TextChangedEventArgs e)
@@ -92,8 +118,11 @@ public sealed partial class LoggingSettingsDialog : UserControl
 
         ClearValidation();
         var errors = new List<string>();
-
         var source = _current ?? throw new InvalidOperationException("日志设置尚未打开。");
+
+        var folder = (LogFolderBox.Text ?? string.Empty).Trim();
+        if (File.Exists(folder))
+            errors.Add("日志文件夹路径指向一个文件，请改用目录。");
         if (!TryReadInt(EngineRetentionBox, 1, 365, out var engineRetentionDays))
             errors.Add("引擎日志保存天数须为 1–365 的整数。");
         if (!TryReadInt(EngineMaxFilesBox, 1, MaxCategoryFiles, out var engineMaxFiles))
@@ -148,6 +177,7 @@ public sealed partial class LoggingSettingsDialog : UserControl
         clone.Software.MaxFiles = softwareMaxFiles;
         clone.Crash.Enabled = CrashSwitch.IsChecked == true;
         clone.Crash.KeepFiles = crashKeepFiles;
+        clone.Folder = folder;
         _result = clone;
     }
 
@@ -217,6 +247,7 @@ public sealed partial class LoggingSettingsDialog : UserControl
         SoftwareMaxFileBytesBox.IsInvalid = false;
         SoftwareMaxTotalBytesBox.IsInvalid = false;
         CrashKeepFilesBox.IsInvalid = false;
+        LogFolderBox.IsInvalid = false;
     }
 
     private static string ToMiB(long bytes) =>

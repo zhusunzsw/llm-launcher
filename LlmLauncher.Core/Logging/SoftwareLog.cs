@@ -36,11 +36,11 @@ public sealed class SoftwareLog : IDisposable
 
     public event Action<LogFileHealth>? HealthChanged;
 
-    public void Configure(string appRoot, SoftwareLoggingConfig options)
+    public void Configure(string appRoot, SoftwareLoggingConfig options, string? folder = null)
     {
         var normalized = (options ?? new SoftwareLoggingConfig()).Clone();
         normalized.Normalize();
-        appRoot ??= string.Empty;
+        var logsRoot = LogStorage.ResolveLogsRoot(appRoot, folder);
         lock (_gate)
         {
             if (_disposed) return;
@@ -52,19 +52,19 @@ public sealed class SoftwareLog : IDisposable
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(appRoot))
+        if (string.IsNullOrWhiteSpace(logsRoot))
         {
             ReplaceWithoutSession(new LogFileHealth
             {
                 Degraded = true,
                 WriteFailures = 1,
-                LastError = "AppRoot 为空",
+                LastError = "日志根目录为空",
             });
             return;
         }
 
         Session session;
-        try { session = new Session(this, appRoot, normalized); }
+        try { session = new Session(this, logsRoot, normalized); }
         catch (Exception ex)
         {
             ReplaceWithoutSession(new LogFileHealth
@@ -283,7 +283,8 @@ public sealed class SoftwareLog : IDisposable
     {
         var appRoot = IO.Path.Combine(root, "cleanup");
         var now = DateTime.Now;
-        var directory = LogStorage.MonthlyDirectory(appRoot, software: true, now);
+        var logsRoot = LogStorage.ResolveLogsRoot(appRoot, null);
+        var directory = LogStorage.MonthlyDirectory(logsRoot, software: true, now);
         Directory.CreateDirectory(directory);
         var old = LogStorage.BuildSoftwarePath(directory, now.AddDays(-10), 0);
         File.WriteAllText(old, "old", new UTF8Encoding(false));

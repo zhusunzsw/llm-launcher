@@ -23,6 +23,7 @@ internal static class CrashLog
     private const int DefaultKeepFiles = 5;
     private static readonly object Sync = new();
     private static string? _appRoot;
+    private static string? _appRootBase;
     private static bool _enabled;
     private static int _keepFiles = DefaultKeepFiles;
     private static int _sequence;
@@ -33,7 +34,7 @@ internal static class CrashLog
     {
         try
         {
-            Install(appRoot, new CrashLoggingConfig());
+            Install(appRoot, new CrashLoggingConfig(), null);
         }
         catch
         {
@@ -42,7 +43,7 @@ internal static class CrashLog
     }
 
     /// <summary>安装异常订阅；是否落盘以及保留份数由配置决定。</summary>
-    public static void Install(string appRoot, CrashLoggingConfig config)
+    public static void Install(string appRoot, CrashLoggingConfig config, string? folder = null)
     {
         if (Interlocked.Exchange(ref _installed, 1) == 1) return;
 
@@ -50,7 +51,8 @@ internal static class CrashLog
         {
             lock (Sync)
             {
-                _appRoot = appRoot;
+                _appRootBase = appRoot;
+                _appRoot = LogStorage.ResolveLogsRoot(appRoot, folder);
                 ApplyConfig(config);
             }
 
@@ -86,12 +88,13 @@ internal static class CrashLog
     }
 
     /// <summary>运行时切换落盘开关与保留份数；关闭后后续事件不再写文件。</summary>
-    public static void Configure(CrashLoggingConfig config)
+    public static void Configure(CrashLoggingConfig config, string? folder = null)
     {
         try
         {
             lock (Sync)
             {
+                _appRoot = LogStorage.ResolveLogsRoot(_appRootBase ?? string.Empty, folder);
                 ApplyConfig(config);
             }
         }
@@ -278,7 +281,8 @@ internal static class CrashLog
         {
             lock (Sync)
             {
-                _appRoot = appRoot;
+                _appRootBase = appRoot;
+                _appRoot = LogStorage.ResolveLogsRoot(appRoot, null);
                 var body = new StringBuilder();
                 body.AppendLine(message);
                 WriteRawCore(source, body, stamp);
@@ -296,6 +300,7 @@ internal static class CrashLog
         lock (Sync)
         {
             _appRoot = null;
+            _appRootBase = null;
             _enabled = false;
             _keepFiles = DefaultKeepFiles;
             _sequence = 0;
@@ -318,7 +323,6 @@ internal static class CrashLog
 
         var dir = Path.Combine(
             appRoot,
-            "logs",
             "software",
             "crash",
             stamp.ToString("yyyy", CultureInfo.InvariantCulture),
@@ -367,8 +371,8 @@ internal static class CrashLog
         {
             if (_appRoot is not string appRoot) return;
 
-            var legacyRoot = Path.Combine(appRoot, "logs");
-            var newRoot = Path.Combine(legacyRoot, "software", "crash");
+            var legacyRoot = Path.Combine(_appRootBase ?? appRoot, "logs");
+            var newRoot = Path.Combine(appRoot, "software", "crash");
             var files = new List<FileInfo>();
 
             try

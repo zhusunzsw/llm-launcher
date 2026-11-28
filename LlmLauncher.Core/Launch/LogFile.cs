@@ -74,31 +74,32 @@ public sealed class LogFile : IDisposable
     public event Action<LogFileHealth>? HealthChanged;
 
     /// <summary>原子替换当前会话。旧会话只接收 superseded 结束标记，不在此等待收尾。</summary>
-    public void Begin(string appRoot, EngineLogMetadata metadata, EngineLoggingConfig options)
+    public void Begin(string appRoot, EngineLogMetadata metadata, EngineLoggingConfig options, string? folder = null)
     {
         var normalized = (options ?? new EngineLoggingConfig()).Clone();
         normalized.Normalize();
-        appRoot ??= string.Empty;
+        // 配置里的自定义文件夹只在这里解析一次；会话内部的 AppRoot 就是实际日志根目录。
+        var logsRoot = LogStorage.ResolveLogsRoot(appRoot, folder);
 
         lock (_gate)
         {
-            _appRoot = appRoot;
+            _appRoot = logsRoot;
             if (_disposed) return;
         }
 
         if (!normalized.Enabled)
         {
-            ReplaceWithoutSession(appRoot, new LogFileHealth());
+            ReplaceWithoutSession(logsRoot, new LogFileHealth());
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(appRoot))
+        if (string.IsNullOrWhiteSpace(logsRoot))
         {
-            ReplaceWithoutSession(appRoot, new LogFileHealth
+            ReplaceWithoutSession(logsRoot, new LogFileHealth
             {
                 Degraded = true,
                 WriteFailures = 1,
-                LastError = "AppRoot 为空",
+                LastError = "日志根目录为空",
             });
             return;
         }
@@ -115,11 +116,11 @@ public sealed class LogFile : IDisposable
         Session session;
         try
         {
-            session = new Session(this, appRoot, snapshot, normalized);
+            session = new Session(this, logsRoot, snapshot, normalized);
         }
         catch (Exception ex)
         {
-            ReplaceWithoutSession(appRoot, new LogFileHealth
+            ReplaceWithoutSession(logsRoot, new LogFileHealth
             {
                 Degraded = true,
                 WriteFailures = 1,
@@ -158,7 +159,7 @@ public sealed class LogFile : IDisposable
 
     /// <summary>兼容旧调用签名；未显式提供配置时保持“默认关闭”。</summary>
     public void Begin(string appRoot, string engineDisplay)
-        => Begin(appRoot, new EngineLogMetadata { Engine = engineDisplay ?? string.Empty }, new EngineLoggingConfig());
+        => Begin(appRoot, new EngineLogMetadata { Engine = engineDisplay ?? string.Empty }, new EngineLoggingConfig(), null);
 
     public void Write(string line)
     {

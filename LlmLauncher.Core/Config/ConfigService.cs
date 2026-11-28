@@ -447,6 +447,9 @@ public sealed class ConfigService
             before.Software.MaxFiles, logging.Software.MaxFiles, defaults.Software.MaxFiles);
         AddLoggingNormalizationDiagnostic(diagnostics, source, "崩溃", "保留份数",
             before.Crash.KeepFiles, logging.Crash.KeepFiles, defaults.Crash.KeepFiles);
+        if (!string.Equals(before.Folder, logging.Folder, StringComparison.Ordinal))
+            diagnostics.Add(new CatalogDiagnostic(
+                CatalogDiagnosticKind.Config, $"{source}的「文件夹」含首尾空白，已归一为「{logging.Folder}」"));
         return logging;
     }
 
@@ -767,6 +770,7 @@ public sealed class ConfigService
             var defaultLogging = new ConfigService(defaultLoggingRoot).GetLoggingSettings();
             Check(!defaultLogging.Engine.Enabled && !defaultLogging.Software.Enabled && !defaultLogging.Crash.Enabled,
                   "logging defaults disabled");
+            Check(defaultLogging.Folder.Length == 0, "logging folder default");
 
             var defaultLoggingConfigPath = Path.Combine(defaultLoggingRoot, "config.json");
             File.WriteAllText(defaultLoggingConfigPath, JsonSerializer.Serialize(new
@@ -862,13 +866,16 @@ public sealed class ConfigService
                 Engine = new EngineLoggingConfig { Enabled = true },
                 Software = new SoftwareLoggingConfig { Enabled = false },
                 Crash = new CrashLoggingConfig { Enabled = true },
+                Folder = " custom-logs ",
             }, out var loggingSaveError) && loggingSaveError == null, "logging settings save");
             Check(loggingEvents == 1 && loggingSvc.Current.Logging.Engine.Enabled &&
-                  !loggingSvc.Current.Logging.Software.Enabled && loggingSvc.Current.Logging.Crash.Enabled,
+                  !loggingSvc.Current.Logging.Software.Enabled && loggingSvc.Current.Logging.Crash.Enabled &&
+                  loggingSvc.Current.Logging.Folder == "custom-logs",
                   "logging save updates current and raises event");
             loggingSvc.Reload();
             Check(loggingSvc.Current.Logging.Engine.Enabled && !loggingSvc.Current.Logging.Software.Enabled &&
-                  loggingSvc.Current.Logging.Crash.Enabled, "logging settings survive reload");
+                  loggingSvc.Current.Logging.Crash.Enabled && loggingSvc.Current.Logging.Folder == "custom-logs",
+                  "logging settings survive reload");
             Check(File.ReadAllBytes(loggingConfigPath).SequenceEqual(loggingConfigBefore),
                   "config unchanged after logging save");
 

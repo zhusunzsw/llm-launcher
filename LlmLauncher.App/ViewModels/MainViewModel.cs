@@ -248,7 +248,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         OpenParamFileCommand = new RelayCommand(_ => _ = OpenParamFileAsync());
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
-        OpenLogsCommand = new RelayCommand(_ => OpenFolder(Path.Combine(_cfg.AppRoot, "logs")));
+        OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.AppRoot, _cfg.GetLoggingSettings().Folder)));
         OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
         OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
@@ -844,10 +844,19 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         catch { }
     }
 
+    /// <summary>自定义日志目录可能在 AppRoot 之外：此时显示绝对路径而不是误导性的 ../。</summary>
+    private string DisplayLogPath(string path)
+    {
+        var relative = Path.GetRelativePath(_cfg.AppRoot, path);
+        return relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? path
+            : relative;
+    }
+
     private void UpdateLogPathText()
     {
         if (_loggingConfig.Engine.Enabled && !_logFileEnded && _logFile.IsOpen && !string.IsNullOrEmpty(_logFile.Path))
-            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
+            LogPathText = "日志写入 " + DisplayLogPath(_logFile.Path);
         else if (!_loggingConfig.Engine.Enabled)
             LogPathText = "引擎日志已关闭";
         else if (_launch.IsRunning || IsStarting)
@@ -1557,7 +1566,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             : _runSnapshot?.Context ?? "—";
         SessionRunIdText = active is { RunId: > 0 } ? $"#{active.RunId}" : string.Empty;
         if (!string.IsNullOrEmpty(_logFile.Path))
-            LogPathText = "日志写入 " + Path.GetRelativePath(_cfg.AppRoot, _logFile.Path);
+            LogPathText = "日志写入 " + DisplayLogPath(_logFile.Path);
         RefreshCanExecute();
     }
 
@@ -1648,7 +1657,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
                 Engine = plan.EngineDisplay,
                 Model = plan.ModelDisplay,
                 Preset = plan.ParameterTier,
-            }, _loggingConfig.Engine);
+            }, _loggingConfig.Engine, _loggingConfig.Folder);
         }
         catch (Exception ex)
         {
@@ -2008,16 +2017,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     {
         Audit("logging.settings",
             $"engine={next.Engine.Enabled}; software={next.Software.Enabled}; crash={next.Crash.Enabled}; " +
-            $"engineDays={next.Engine.RetentionDays}; softwareDays={next.Software.RetentionDays}; crashFiles={next.Crash.KeepFiles}");
+            $"engineDays={next.Engine.RetentionDays}; softwareDays={next.Software.RetentionDays}; crashFiles={next.Crash.KeepFiles}; " +
+            $"folder={next.Folder}");
         var previous = _loggingConfig;
         _loggingConfig = next.Clone();
-        if (!SameSoftwareLoggingConfig(previous.Software, _loggingConfig.Software))
-            _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software);
-        if (previous.Crash.Enabled != _loggingConfig.Crash.Enabled ||
+        var folderChanged = !string.Equals(previous.Folder, _loggingConfig.Folder, StringComparison.OrdinalIgnoreCase);
+        if (folderChanged || !SameSoftwareLoggingConfig(previous.Software, _loggingConfig.Software))
+            _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software, _loggingConfig.Folder);
+        if (folderChanged || previous.Crash.Enabled != _loggingConfig.Crash.Enabled ||
             previous.Crash.KeepFiles != _loggingConfig.Crash.KeepFiles)
-            CrashLog.Configure(_loggingConfig.Crash);
+            CrashLog.Configure(_loggingConfig.Crash, _loggingConfig.Folder);
 
-        var engineChanged = !SameEngineLoggingConfig(previous.Engine, _loggingConfig.Engine);
+        var engineChanged = folderChanged || !SameEngineLoggingConfig(previous.Engine, _loggingConfig.Engine);
         lock (_logFileGate)
         {
             if (!_loggingConfig.Engine.Enabled && _logFile.IsOpen)
@@ -2067,6 +2078,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         left.Software.MaxFileBytes == right.Software.MaxFileBytes &&
         left.Software.MaxTotalBytes == right.Software.MaxTotalBytes &&
         left.Software.MaxFiles == right.Software.MaxFiles &&
+        string.Equals(left.Folder, right.Folder, StringComparison.OrdinalIgnoreCase) &&
         left.Crash.Enabled == right.Crash.Enabled &&
         left.Crash.KeepFiles == right.Crash.KeepFiles;
 

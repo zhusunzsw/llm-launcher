@@ -10,12 +10,15 @@ public sealed class LoggingConfig
     [JsonPropertyName("引擎")] public EngineLoggingConfig Engine { get; set; } = new();
     [JsonPropertyName("软件")] public SoftwareLoggingConfig Software { get; set; } = new();
     [JsonPropertyName("崩溃")] public CrashLoggingConfig Crash { get; set; } = new();
+    /// <summary>自定义日志根目录；相对于 AppRoot，为空时使用 AppRoot\logs。</summary>
+    [JsonPropertyName("文件夹")] public string Folder { get; set; } = string.Empty;
 
     public LoggingConfig Clone() => new()
     {
         Engine = Engine?.Clone() ?? new EngineLoggingConfig(),
         Software = Software?.Clone() ?? new SoftwareLoggingConfig(),
         Crash = Crash?.Clone() ?? new CrashLoggingConfig(),
+        Folder = Folder,
     };
 
     /// <summary>修正空节点和越界值；任何非法标量回落对应默认值，不抛异常。</summary>
@@ -24,6 +27,7 @@ public sealed class LoggingConfig
         Engine ??= new EngineLoggingConfig();
         Software ??= new SoftwareLoggingConfig();
         Crash ??= new CrashLoggingConfig();
+        Folder = Folder?.Trim() ?? string.Empty;
         Engine.Normalize();
         Software.Normalize();
         Crash.Normalize();
@@ -152,6 +156,7 @@ internal static class LoggingConfigSelfTest
         Check(config.Engine.MaxFileBytes == 32L * 1024 * 1024, "engine file default");
         Check(config.Software.MaxTotalBytes == 128L * 1024 * 1024, "software total default");
         Check(config.Crash.KeepFiles == 5, "crash default");
+        Check(config.Folder.Length == 0, "log folder default");
 
         config.Engine.RetentionDays = 0;
         config.Engine.MaxFileBytes = -1;
@@ -160,6 +165,7 @@ internal static class LoggingConfigSelfTest
         config.Software.MaxFileBytes = 4096;
         config.Software.MaxTotalBytes = 1;
         config.Crash.KeepFiles = -1;
+        config.Folder = "  ";
         config.Normalize();
         Check(config.Engine.RetentionDays == 14, "retention fallback");
         Check(config.Engine.MaxFileBytes == 32L * 1024 * 1024, "file bytes fallback");
@@ -168,6 +174,7 @@ internal static class LoggingConfigSelfTest
         Check(config.Software.MaxFileBytes == 4096 && config.Software.MaxTotalBytes == 4096,
             "total follows file limit");
         Check(config.Crash.KeepFiles == 5, "crash fallback");
+        Check(config.Folder.Length == 0, "blank log folder normalized");
 
         var clone = config.Clone();
         clone.Engine.Enabled = true;
@@ -193,6 +200,7 @@ internal static class LoggingConfigSelfTest
                   software.TryGetProperty("文件数上限", out _), "software chinese json keys");
             Check(crash.TryGetProperty("启用", out _) && crash.TryGetProperty("保留份数", out _),
                 "crash chinese json keys");
+            Check(logging.TryGetProperty("文件夹", out _), "log folder chinese json key");
         }
     }
 

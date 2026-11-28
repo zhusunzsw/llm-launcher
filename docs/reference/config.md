@@ -248,10 +248,11 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 
 ### 3.4 `日志` 运行覆盖
 
-「设置 → 日志设置…」把引擎 / 软件 / 崩溃三组设置整组写入 `runtime-overrides.json` 的「日志」节点；
-有效节点整组优先于 `config.json`，缺失或解析失败时回落到配置默认。保存流程同样原子替换并保留单份 `.bak`，
-不会改写 `config.json`。字段、默认值、校验范围、运行中切换、目录与保留策略统一见
-[`../modules/logging.md`](../modules/logging.md)，本页不重复维护。
+「设置 → 日志设置…」把「文件夹」与引擎 / 软件 / 崩溃三组设置整组写入 `runtime-overrides.json`
+的「日志」节点；「文件夹」是三类共用的日志根目录，留空为 `AppRoot/logs`，相对路径按 AppRoot
+解析，绝对路径原样使用。有效节点整组优先于 `config.json`，缺失或解析失败时回落到配置默认。
+保存流程同样原子替换并保留单份 `.bak`，不会改写 `config.json`。字段、默认值、校验范围、
+运行中切换、目录与保留策略统一见 [`../modules/logging.md`](../modules/logging.md)，本页不重复维护。
 
 > `runtime-overrides.json` 及其 `.bak`、`.lock` 都是运行时旁生文件，不进仓库。
 > 旧版本留下的 `config.json.bak*` 不再由当前保存流程创建，可自行归档或删除。

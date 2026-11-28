@@ -25,10 +25,19 @@ internal static class LogStorage
         @"^engine-\d{8}-\d{6}-\d{3}-pid\d+-r(?<run>-?\d+)-s(?<part>\d+)\.log$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
-    internal static string MonthlyDirectory(string appRoot, bool software, DateTime localNow)
+    /// <summary>日志根目录：默认 AppRoot\logs；自定义文件夹按 AppRoot 解析，绝对路径原样使用。</summary>
+    internal static string ResolveLogsRoot(string appRoot, string? folder)
+    {
+        var root = appRoot?.Trim() ?? string.Empty;
+        var custom = folder?.Trim() ?? string.Empty;
+        if (custom.Length == 0)
+            return root.Length == 0 ? string.Empty : IO.Path.Combine(root, "logs");
+        return IO.Path.IsPathRooted(custom) ? custom : IO.Path.Combine(root, custom);
+    }
+
+    internal static string MonthlyDirectory(string logsRoot, bool software, DateTime localNow)
         => IO.Path.Combine(
-            appRoot,
-            "logs",
+            logsRoot,
             software ? "software" : "engine",
             localNow.ToString("yyyy", CultureInfo.InvariantCulture),
             localNow.ToString("MM", CultureInfo.InvariantCulture));
@@ -45,17 +54,17 @@ internal static class LogStorage
             string.Create(CultureInfo.InvariantCulture,
                 $"software-{localNow:yyyyMMdd-HHmmss-fff}-pid{Environment.ProcessId}-s{part}.log"));
 
-    internal static IReadOnlyList<string> GetEngineRunFiles(string appRoot, long runId)
-        => EnumerateEngineFiles(appRoot)
+    internal static IReadOnlyList<string> GetEngineRunFiles(string logsRoot, long runId)
+        => EnumerateEngineFiles(logsRoot)
            .Where(file => file.RunId == runId)
            .OrderBy(file => file.Part)
            .ThenBy(file => file.FullPath, StringComparer.OrdinalIgnoreCase)
            .Select(file => file.FullPath)
            .ToArray();
 
-    internal static int GetNextEnginePart(string appRoot, long runId)
+    internal static int GetNextEnginePart(string logsRoot, long runId)
     {
-        var maxPart = EnumerateEngineFiles(appRoot)
+        var maxPart = EnumerateEngineFiles(logsRoot)
             .Where(file => file.RunId == runId)
             .Select(file => file.Part)
             .DefaultIfEmpty(-1)
@@ -64,11 +73,11 @@ internal static class LogStorage
         return maxPart + 1;
     }
 
-    internal static long? FindLatestEndedEngineRun(string appRoot)
+    internal static long? FindLatestEndedEngineRun(string logsRoot)
     {
         try
         {
-            var groups = EnumerateEngineFiles(appRoot)
+            var groups = EnumerateEngineFiles(logsRoot)
                .Where(file => file.RunId is long)
                .GroupBy(file => file.RunId)
                .OrderByDescending(group => group.Max(file => file.LastWriteUtc))
@@ -128,7 +137,7 @@ internal static class LogStorage
     }
 
     internal static void CleanupEngine(
-        string appRoot,
+        string logsRoot,
         EngineLoggingConfig options,
         IReadOnlyCollection<long> protectedRunIds,
         IReadOnlyCollection<string> protectedPaths)
@@ -139,7 +148,7 @@ internal static class LogStorage
             try
             {
                 CleanupFiles(
-                    EnumerateEngineFiles(appRoot),
+                    EnumerateEngineFiles(logsRoot),
                     options.RetentionDays,
                     options.MaxTotalBytes,
                     options.MaxFiles,
@@ -152,7 +161,7 @@ internal static class LogStorage
     }
 
     internal static void CleanupSoftware(
-        string appRoot,
+        string logsRoot,
         SoftwareLoggingConfig options,
         IReadOnlyCollection<string> protectedPaths)
     {
@@ -162,7 +171,7 @@ internal static class LogStorage
             try
             {
                 CleanupFiles(
-                    EnumerateSoftwareFiles(appRoot),
+                    EnumerateSoftwareFiles(logsRoot),
                     options.RetentionDays,
                     options.MaxTotalBytes,
                     options.MaxFiles,
@@ -256,22 +265,21 @@ internal static class LogStorage
     internal static string ErrorText(Exception exception)
         => LimitField(EscapeField(exception.Message), 1024);
 
-    private static List<LogFileDescriptor> EnumerateEngineFiles(string appRoot)
+    private static List<LogFileDescriptor> EnumerateEngineFiles(string logsRoot)
     {
         var files = new List<LogFileDescriptor>();
-        var logsRoot = IO.Path.Combine(appRoot, "logs");
         AddFiles(files, IO.Path.Combine(logsRoot, "engine"), "engine-*.log", SearchOption.AllDirectories, engine: true);
-        // 旧版 logs/engine-*.log 不迁移，但保留策略必须把它算进去。
+        // 旧版根目录 logs/engine-*.log 不迁移，但保留策略必须把它算进去。
         AddFiles(files, logsRoot, "engine-*.log", SearchOption.TopDirectoryOnly, engine: true);
         return files;
     }
 
-    private static List<LogFileDescriptor> EnumerateSoftwareFiles(string appRoot)
+    private static List<LogFileDescriptor> EnumerateSoftwareFiles(string logsRoot)
     {
         var files = new List<LogFileDescriptor>();
         AddFiles(
             files,
-            IO.Path.Combine(appRoot, "logs", "software"),
+            IO.Path.Combine(logsRoot, "software"),
             "software-*.log",
             SearchOption.AllDirectories,
             engine: false);
@@ -431,6 +439,10 @@ internal static class LogStorage
 
         var stamp = new DateTime(2026, 11, 27, 15, 30, 25, 123, DateTimeKind.Local);
         var enginePath = BuildEnginePath("dir", stamp, 42, 7);
+        Check(ResolveLogsRoot("app", "") == IO.Path.Combine("app", "logs"), "default log folder");
+        Check(ResolveLogsRoot("", "") == string.Empty, "empty app root");
+        Check(ResolveLogsRoot("app", "  my logs  ") == IO.Path.Combine("app", "my logs"), "relative log folder");
+        Check(ResolveLogsRoot("app", IO.Path.Combine("D:", "logs")) == IO.Path.Combine("D:", "logs"), "absolute log folder");
         Check(IO.Path.GetFileName(enginePath) ==
               $"engine-20261127-153025-123-pid{Environment.ProcessId}-r42-s7.log",
             "engine file name");

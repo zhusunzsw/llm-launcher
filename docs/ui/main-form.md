@@ -96,8 +96,8 @@ Arc 操作台使用准备/运行/测速/监控四档模式：选引擎/模型 �
 | ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
-| ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 `logs/` 的写入路径；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
-| 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
+| ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 AppRoot 的写入路径（自定义日志根目录在 AppRoot 之外则显示绝对路径）；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
+| 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含共用日志文件夹（浏览 / 打开）、三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
 | ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
@@ -258,9 +258,10 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 5.6 其他
-- **日志设置**：`EditLoggingSettingsCommand` 打开 `LoggingSettingsDialog`；取消不改内存或文件，保存先经
-  `ConfigService.SaveLoggingSettings` 原子写运行覆盖，再由 `ApplyLoggingSettings` 立即应用。保存失败保留旧设置并提示。
-  运行中引擎关→开 / 开→关分别新建同 RunId 分段或结束当前分段；软件/崩溃开关立即切换，详见 [`../modules/logging.md`](../modules/logging.md) §3。
+- **日志设置**：`EditLoggingSettingsCommand` 打开 `LoggingSettingsDialog`；对话框顶部可改三类共用的日志根目录（输入框 / 浏览… / 打开）。
+  取消不改内存或文件，保存先经 `ConfigService.SaveLoggingSettings` 原子写运行覆盖，再由 `ApplyLoggingSettings` 立即应用。
+  保存失败保留旧设置并提示。改根目录会让软件/崩溃 sink 立即指向新目录，运行中引擎结束当前分段、下次启动写入新目录；
+  运行中引擎关→开 / 开→关分别新建同 RunId 分段或结束当前分段，详见 [`../modules/logging.md`](../modules/logging.md) §3–§4。
 - **打开参数文件**：分两种情况。
   - **配置类引擎**（`Engine.ModelIsConfigFile`，即 `模型参数 == --config`，如 strata）：模型文件**本身**就是
     参数文件（引擎参数在它的 `args` 里），直接打开它，不提示「无同名 .txt」、不给新建框。
@@ -316,7 +317,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
   每个活动分段只复制枚举时的字节前缀，避免持续输出导致导出无法结束；默认文件名带时间戳、默认目录为桌面。
   没有磁盘分段才回退到当前 `LogLines`（可能已被过滤、清空或裁到 2000 行）。
   日志为空时早退，不弹对话框；取消或路径为空不产生文件；目标文件必须不存在，`CreateNew` 防止覆盖任何已有文件。
-- **日志目录**（`OnOpenLogsClick`）：直接打开 `AppRoot/logs`。当前实现不创建或探测该目录，也没有“不存在时回退 AppRoot”的逻辑。
+- **日志目录**（`OnOpenLogsClick`）：打开当前配置的日志根目录（默认 `AppRoot/logs`，自定义时按「日志 → 文件夹」解析）。当前实现不创建或探测该目录，也没有“不存在时回退 AppRoot”的逻辑。
 - ⚠ **只有磁盘日志开启并产生过分段时，导出才覆盖当前 RunId 的完整历史**；关闭引擎磁盘日志后仍可用「导出日志」，
   但拿到的是 UI 回退内容。要跨运行查历史请打开 `logs/`。三类目录、旧根文件与保留策略见 [`../modules/logging.md`](../modules/logging.md) §4–§5。
 
@@ -443,7 +444,7 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 | 运行中开启引擎日志没有新分段 | 当前是否仍 IsRunning/IsStarting，且 `_logFileRunId` 是当前会话；新分段必须复用 RunId |
 | 导出内容突然只剩 2000 行 | 当前 RunId 没有磁盘分段，已回退到 UI 缓冲；先确认引擎磁盘日志开启且该次运行已落盘 |
 | 状态栏显示「已关闭」但 `logs/` 有旧文件 | 关闭只停止后续写入，不删除历史；状态栏描述当前 sink，不代表目录为空 |
-| 打开日志目录报路径不存在 | 当前实现不创建 `AppRoot/logs`，也没有回退；先启用任一日志并产生事件，或手动建目录 |
+| 打开日志目录报路径不存在 | 当前实现不创建日志根目录，也没有回退；确认「日志 → 文件夹」配置，先启用任一日志并产生事件，或手动建目录 |
 | 日志空态提示不显示 | 叠在 `ListBox` 上的空态 `TextBlock.IsVisible` 绑定是否正确；不要试图自绘（Avalonia 叠层用 Panel） |
 | 高速日志时界面卡顿 | 是否仍在每条 `LineAdded` 里 `Dispatcher.UIThread.Post`；应只置脏标记并由 80ms `DispatcherTimer` 批量取 |
 | 切过滤后行少了 / 清空后旧行又冒回来 | 是否从 `_displayStartSeq` 之后的 Hub 记录重建；清空边界是否只前进不后退 |

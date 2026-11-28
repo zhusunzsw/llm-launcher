@@ -3,7 +3,7 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="LlmLauncher.Dialogs.LoggingSettingsDialog">
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
-    <arc:Dialog x:Name="Dlg" Width="720" Height="780"
+    <arc:Dialog x:Name="Dlg" Width="720" Height="860"
                 Title="日志设置"
                 Description="分别控制引擎、软件与崩溃日志；容量以 MiB 计。"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
@@ -16,6 +16,28 @@
                 <arc:Alert Tone="Warning" Title="保留策略"
                            Content="关闭时对应日志不落盘；实际保留受容量和文件数限制；当前运行不会因修改设置被删除"
                            IsOpen="True" />
+
+                <Border Classes="panel">
+                    <Grid RowDefinitions="Auto,Auto" RowSpacing="12">
+                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="日志文件夹" Classes="section-title" />
+                                <TextBlock x:Name="LogFolderHint" Text="三类日志统一写入此根目录；留空使用程序目录下的 logs。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                        <Grid Grid.Row="1" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="根目录" VerticalAlignment="Center" FontSize="12" />
+                            <arc:Input x:Name="LogFolderBox" Grid.Column="1"
+                                       AutomationProperties.Name="日志文件夹"
+                                       Placeholder="留空 = 程序目录\logs"
+                                       FontFamily="Consolas,monospace" FontSize="12"
+                                       TextChanged="OnSettingsTextChanged" />
+                            <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseFolder" />
+                            <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenFolder" />
+                        </Grid>
+                    </Grid>
+                </Border>
 
                 <Border Classes="panel">
                     <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="12">

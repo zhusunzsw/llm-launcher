@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-11-28 — 日志设置支持自定义文件夹
+
+- 来源：用户要求「日志的设置框再优化一下，加上日志文件夹的自定义」。
+- `LoggingConfig` 新增「文件夹」键（三类日志共用根目录），留空为 `AppRoot/logs`，相对路径按 AppRoot 解析、绝对路径原样使用；设置对话框顶部新增根目录输入框、浏览…与打开按钮，保存时拒绝对准已有文件的路径。
+- `LogStorage.ResolveLogsRoot` 统一解析根目录；引擎 / 软件 / 崩溃 sink 与「打开日志目录」、状态栏路径都跟随新根目录，根目录变化时立即重建软件/崩溃 sink、结束当前引擎分段，旧文件不迁移但仍参与清理。
+- 同步更新模板 `config.json.example` 与 `modules/logging.md`、`reference/config.md`、`ui/main-form.md`、`plan/manual-check.md`；补充根目录解析、配置持久化与清理 selftest。
+- 验证：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；`--selftest` 全绿；手工清单新增 11a。
+
+---
+
 ## 2026-11-27 — 日志体系评审修订
 
 - 修复 `02de259` 最终评审发现的边界问题：RunId 改为进程级时间/PID 种子，避免常规重启碰撞；同 RunId 多 Session 的 Part 连续递增；

@@ -33,10 +33,11 @@ public partial class App : Application
         // ArcTheme.Manager 在 UseArc 配置完成前访问会抛异常；BuildAvaloniaApp 已注册 Arc，
         // 到这里才安全。Arc 不读系统偏好，动效级别只能自己从 ui-state.json 恢复。
         var cfg = new Core.ConfigService();
-        // 先装崩溃落盘：之后任何未处理异常都会在 AppRoot\logs\software\crash 留堆栈（需启用）。
-        CrashLog.Install(cfg.AppRoot, cfg.GetLoggingSettings().Crash);
+        var logging = cfg.GetLoggingSettings();
+        // 先装崩溃落盘：之后任何未处理异常都会在日志根目录下留堆栈（需启用）。
+        CrashLog.Install(cfg.AppRoot, logging.Crash, logging.Folder);
         var softwareLog = new Core.SoftwareLog();
-        softwareLog.Configure(cfg.AppRoot, cfg.GetLoggingSettings().Software);
+        softwareLog.Configure(cfg.AppRoot, logging.Software, logging.Folder);
         _softwareLog = softwareLog;
         Audit("app.starting",
             $"version={typeof(App).Assembly.GetName().Version?.ToString() ?? "—"}; pid={Environment.ProcessId}; " +

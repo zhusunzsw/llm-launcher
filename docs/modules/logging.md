@@ -7,7 +7,8 @@
 ## 0. 一句话
 
 引擎、软件、崩溃三类日志各有独立开关，**默认全部关闭**；UI 实时引擎日志不依赖磁盘开关。
-设置保存在 `runtime-overrides.json` 的「日志」节点，`config.json` 始终只读。
+三类日志共用一个可自定义的根目录（「日志 → 文件夹」，默认 `AppRoot/logs`），设置保存在
+`runtime-overrides.json` 的「日志」节点，`config.json` 始终只读。
 
 ## 1. 三类日志与默认值
 
@@ -17,7 +18,8 @@
 | 软件 | 启动器自身的生命周期、关键操作、诊断与降级事件 | 关 | 30 天；单文件 8 MiB；总计 128 MiB；最多 128 文件 |
 | 崩溃 | UI、AppDomain、未观察 Task 的未处理异常堆栈，以及退出超时备注 | 关 | 全局最近 5 份 |
 
-对应 JSON 结构固定为「日志 → 引擎 / 软件 / 崩溃」。引擎与软件都含
+对应 JSON 结构固定为「日志 → 文件夹 / 引擎 / 软件 / 崩溃」。「文件夹」是三类日志共用的根目录：
+留空（或省略）用 `AppRoot/logs`；相对路径按 `AppRoot` 解析，绝对路径原样使用。引擎与软件都含
 `启用`、`保留天数`、`单文件字节`、`总容量字节`、`文件数上限`；崩溃只含
 `启用`、`保留份数`。字节数以整数保存，设置对话框用 MiB 展示与编辑。
 
@@ -47,19 +49,23 @@
 
 - 设置对话框：保留天数 1–365；单文件 1–1024 MiB；总容量 1–65536 MiB 且不得小于单文件；
   文件数 1–100000；崩溃保留 1–10000 份。MiB 可输入小数，未编辑的原字节值不会被显示舍入反向改写。
+- 「文件夹」在对话框里只能填目录路径（指向已有文件时拒绝保存），可留空；手写 JSON 会去掉首尾空白，
+  空白归一有配置诊断，但空串与绝对路径都保持原样（不校验存在性，不创建目录）。
 - 手写 JSON 的保留天数归一化范围为 1–36500；单文件 1–1073741824 字节；总容量
   1–68719476736 字节；文件数 1–100000。非法值回落对应默认值，总容量小于单文件时抬到单文件值。
 - 对话框比 JSON 更窄的天数范围是当前 UI 约束；不要据此推断手写配置也只能用 365 天。
 
 ## 3. 设置入口与运行时切换
 
-入口是左侧导航栏「设置 → 日志设置…」。对话框分别提供三类开关与保留参数，以及
-「取消 / 恢复默认 / 保存」；「恢复默认」只重置表单，点「保存」后才持久化并应用。
+入口是左侧导航栏「设置 → 日志设置…」。顶部是共用的「日志文件夹」（输入框 + 浏览… + 打开），
+其余分别提供三类开关与保留参数，以及「取消 / 恢复默认 / 保存」；
+「恢复默认」只重置表单，点「保存」后才持久化并应用。
 
 保存成功后，`MainViewModel.ApplyLoggingSettings` 在当前进程立即重新配置三个 sink：
 
 | 变更 | 当前进程行为 |
 |---|---|
+| 日志文件夹 | 立即重建软件日志会话与崩溃 sink；引擎正在运行则结束当前分段，下一次启动/开启时写入新根目录。旧文件留在原处不迁移 |
 | 软件开关或参数 | 立即重建软件日志会话；关闭后停止后续写入 |
 | 崩溃开关或份数 | 立即更新异常 sink；关闭后后续崩溃事件与退出超时备注都不落盘 |
 | 引擎关→开，且当前会话仍在启动/运行 | 以**同一 RunId** 新建磁盘分段；实时 Hub 会话不变 |
@@ -72,13 +78,17 @@
 
 ## 4. 目录、文件名与轮转
 
-所有路径相对 **AppRoot**（`config.json` 所在目录），均不进仓库：
+根目录由「日志 → 文件夹」决定：留空时用 `AppRoot/logs`；相对路径按 `AppRoot` 解析，
+绝对路径原样使用。下面表格中的 `logs` 即该根目录（默认位置），均不进仓库：
 
-| 类别 | 目录 | 文件名形状 |
+| 类别 | 目录（相对日志根目录） | 文件名形状 |
 |---|---|---|
-| 引擎 | `logs/engine/yyyy/MM/` | `engine-yyyyMMdd-HHmmss-fff-pid{PID}-r{RunId}-s{part}.log` |
-| 软件 | `logs/software/yyyy/MM/` | `software-yyyyMMdd-HHmmss-fff-pid{PID}-s{part}.log` |
-| 崩溃 | `logs/software/crash/yyyy/MM/` | `crash-yyyyMMdd-HHmmss-fff-pid{PID}-{sequence}.log` |
+| 引擎 | `engine/yyyy/MM/` | `engine-yyyyMMdd-HHmmss-fff-pid{PID}-r{RunId}-s{part}.log` |
+| 软件 | `software/yyyy/MM/` | `software-yyyyMMdd-HHmmss-fff-pid{PID}-s{part}.log` |
+| 崩溃 | `software/crash/yyyy/MM/` | `crash-yyyyMMdd-HHmmss-fff-pid{PID}-{sequence}.log` |
+
+自定义根目录后，旧默认目录里的既有文件不迁移：保留策略仍枚举默认根下旧文件，
+但新写入只发生在当前配置的根目录。
 
 - 引擎按 **RunId 建会话**，RunId 使用进程启动时间与 PID 生成工程上跨进程去重的种子，常规重启不会从 1 复用。
   达到单文件上限或文件名冲突时递增 `part`；同一 RunId 的设置切换 Session 继承已有最大 Part，保证顺序不交错。
@@ -155,7 +165,7 @@
 | 关注点 | 入口 |
 |---|---|
 | 默认值、JSON 键、归一化、深拷贝 | `LlmLauncher.Core/Logging/LoggingConfig.cs:LoggingConfig` |
-| 路径、有界队列、RunId 分组、清理 | `LlmLauncher.Core/Logging/LogStorage.cs:LogStorage` |
+| 根目录解析、路径、有界队列、RunId 分组、清理 | `LlmLauncher.Core/Logging/LogStorage.cs:LogStorage.ResolveLogsRoot`、`LlmLauncher.Core/Logging/LogStorage.cs:LogStorage` |
 | 跨进程去重 RunId 与无 token 审计摘要 | `LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs:LogArgumentNames` |
 | 引擎分段与健康状态 | `LlmLauncher.Core/Launch/LogFile.cs:LogFile` |
 | 软件会话、按天/大小轮转 | `LlmLauncher.Core/Logging/SoftwareLog.cs:SoftwareLog` |

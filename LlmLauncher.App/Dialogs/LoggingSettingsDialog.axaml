@@ -3,7 +3,7 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              x:Class="LlmLauncher.Dialogs.LoggingSettingsDialog">
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
-    <arc:Dialog x:Name="Dlg" Width="880" Height="860"
+    <arc:Dialog x:Name="Dlg" Size="Large" Height="860"
                 Title="日志设置"
                 Description="分别控制引擎、软件与崩溃日志；容量以 MiB 计。"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">

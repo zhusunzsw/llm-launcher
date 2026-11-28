@@ -27,6 +27,16 @@ static class Program
             return;
         }
 
+        // 无界面测速入口：LlmLauncher.exe --bench ...，同样在 Avalonia 初始化与单实例锁之前，
+        // 带退出码结束；WinExe 默认不挂控制台，先挂回调用方控制台（与 --selftest 同一路径）。
+        if (args.Length > 0 && args[0] == "--bench")
+        {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+            try { Console.OutputEncoding = Encoding.UTF8; } catch (Exception) { }
+            Environment.Exit(Core.BenchCli.Run(args[1..], Console.Out, Console.Error));
+            return;
+        }
+
         // 单实例：按 exe 路径算 id —— 同一个 exe 只许跑一个，另建副本互不影响。
         // Mutex / EventWaitHandle 必须活到 lifetime 结束，所以用 using var 包住 Main 整体。
         var id = InstanceId();
@@ -87,8 +97,9 @@ static class Program
             Core.EngineOutputHub.RunSelfTest();
             Core.LogFeed.RunSelfTest();
             Core.LauncherService.RunSelfTest();
+            Core.BenchCli.RunSelfTest();
             Services.CrashLog.RunSelfTest();
-            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、引擎/软件/崩溃日志、输出 Hub 与运行会话断言全部通过");
+            Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、引擎/软件/崩溃日志、输出 Hub、运行会话与无界面测速参数断言全部通过");
             return 0;
         }
         catch (TypeInitializationException e)

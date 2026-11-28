@@ -2,11 +2,12 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using TKCode.Arc;
 
 namespace LlmLauncher.Views;
 
 /// <summary>
-/// 测试页：展示 AI 调参任务书并提供一键复制。只读页面，不新建 VM，
+/// 测试页：调参任务书与本地模型题集两个分区。只读页面，不新建 VM，
 /// 引擎/模型直接绑定主窗 DataContext；任务书常量同源用于显示与复制。
 /// </summary>
 public partial class TestPanel : UserControl
@@ -48,7 +49,29 @@ public partial class TestPanel : UserControl
     {
         InitializeComponent();
         PromptTextBlock.Text = PromptText;
-        TestCategoryList.ItemsSource = LocalModelTestBank.Categories;
+        CategoryAccordion.ItemsSource = LocalModelTestBank.Categories;
+    }
+
+    /// <summary>切换任务书与题集；两个分区各自滚动，切换不重置对方的滚动位置。</summary>
+    private void OnSectionChanged(object? sender, ToggleGroupValueChangedEventArgs e)
+    {
+        var showTests = false;
+        foreach (var value in e.Values)
+        {
+            if (string.Equals(value as string, "tests", StringComparison.Ordinal))
+            {
+                showTests = true;
+                break;
+            }
+        }
+
+        PromptScroll.IsVisible = !showTests;
+        TestScroll.IsVisible = showTests;
+    }
+
+    private void OnCollapseCategories(object? sender, RoutedEventArgs e)
+    {
+        CategoryAccordion.CollapseAll();
     }
 
     /// <summary>复制任务书：显示与复制共用 <see cref="PromptText"/>，失败只提示不抛出。</summary>
@@ -59,16 +82,16 @@ public partial class TestPanel : UserControl
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard is null)
             {
-                ShowCopyStatus(false, "复制失败：剪贴板不可用");
+                Toast.Show(this, "复制失败：剪贴板不可用", ToastKind.Error);
                 return;
             }
 
             await clipboard.SetTextAsync(PromptText);
-            ShowCopyStatus(true, "已复制");
+            Toast.Show(this, "已复制任务书", ToastKind.Success);
         }
         catch (Exception ex)
         {
-            ShowCopyStatus(false, "复制失败：" + ex.Message);
+            Toast.Show(this, "复制失败：" + ex.Message, ToastKind.Error);
         }
     }
 
@@ -85,30 +108,16 @@ public partial class TestPanel : UserControl
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard is null)
             {
-                ShowQuestionCopyStatus(false, "复制失败：剪贴板不可用");
+                Toast.Show(this, "复制失败：剪贴板不可用", ToastKind.Error);
                 return;
             }
 
             await clipboard.SetTextAsync(question.Title + "\n\n" + question.Prompt);
-            ShowQuestionCopyStatus(true, "已复制：" + question.Title);
+            Toast.Show(this, "已复制：" + question.Title, ToastKind.Success);
         }
         catch (Exception ex)
         {
-            ShowQuestionCopyStatus(false, "复制失败：" + ex.Message);
+            Toast.Show(this, "复制失败：" + ex.Message, ToastKind.Error);
         }
-    }
-
-    private void ShowCopyStatus(bool ok, string text)
-    {
-        CopyStatusText.Text = text;
-        CopyStatusText.Classes.Set("error", !ok);
-        CopyStatusText.IsVisible = true;
-    }
-
-    private void ShowQuestionCopyStatus(bool ok, string text)
-    {
-        QuestionCopyStatusText.Text = text;
-        QuestionCopyStatusText.Classes.Set("error", !ok);
-        QuestionCopyStatusText.IsVisible = true;
     }
 }

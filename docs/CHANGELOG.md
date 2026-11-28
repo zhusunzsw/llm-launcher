@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-28 — 测试页 UI 重构：分区、手风琴与 Toast
+
+- 来源：用户要求「优化一下测试页的UI布局和操作逻辑」。
+- `TestPanel` 顶部改为固定上下文条（当前引擎/模型）+ `arc:ToggleGroup` 两分区：调参任务书 / 能力题集；两个分区各自滚动，不再把长任务书和题集纵向堆在一起。
+- 任务书卡右上「复制任务书」；题集把原生 `Expander` 换成 `arc:Accordion`（`Multiple`/`Medium`，默认展开第一类），新增「收起全部」；单题按钮改为「复制题面」。
+- 复制成功/失败统一改用 Arc `Toast.Show`，不再依赖卡片顶部的状态文本；仍无 VM、不自动执行/评分、不启动引擎、不改 config。
+- 同步更新 `docs/ui/main-form.md`、`docs/README.md`、`AGENTS.md`、`docs/plan/manual-check.md`。
+- 验证：`dotnet build LlmLauncher.slnx -t:Rebuild` 0 警告 0 错误；`scripts/verify.ps1` 全绿；UIA 实测分区切换、题集默认展开第一类、复制任务书写回剪贴板并出现 Toast；1360 / 最小宽度 / 1920 宽下顶部上下文不溢出，最小宽度自动换行。
+
+---
+
 ## 2026-11-28 — 测试页加入本地模型固定题集
 
 - 来源：用户要求「上网调研一下哪些适合本地模型的测试题，分类加入其中」。

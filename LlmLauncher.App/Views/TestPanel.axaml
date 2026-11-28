@@ -18,152 +18,169 @@
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <Style Selector="TextBlock.section-title">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        </Style>
         <Style Selector="Border.card">
             <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="10" />
         </Style>
-        <Style Selector="TextBlock.status">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
-        </Style>
-        <Style Selector="TextBlock.status.error">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
-        </Style>
     </UserControl.Styles>
 
-    <!-- 页面身份由左侧导航承担：无页内标题条，整页滚动。 -->
-    <ScrollViewer Background="{arc:ArcDesignTokenResource Background}"
-                  VerticalScrollBarVisibility="Auto"
-                  HorizontalScrollBarVisibility="Disabled">
-        <StackPanel MaxWidth="1040"
-                    Margin="24"
-                    HorizontalAlignment="Center"
-                    Spacing="14">
-            <!-- 顶部一行：当前引擎 / 当前模型（继承主窗 DataContext）+ 复制任务书 -->
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <StackPanel Orientation="Horizontal"
-                            Spacing="24"
-                            VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+    <!-- 页面身份由左侧导航承担：顶部是上下文与分区切换，内容区各自滚动。 -->
+    <Grid RowDefinitions="Auto,*"
+          Background="{arc:ArcDesignTokenResource Background}">
+        <Border Padding="24,12"
+                Background="{arc:ArcDesignTokenResource Surface}"
+                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                BorderThickness="0,0,0,1">
+            <Grid MaxWidth="1040"
+                  HorizontalAlignment="Stretch"
+                  ColumnDefinitions="*,Auto"
+                  ColumnSpacing="16">
+                <WrapPanel Orientation="Horizontal"
+                           HorizontalAlignment="Left"
+                           VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,2,24,2">
                         <TextBlock Classes="field-label" Text="当前引擎" VerticalAlignment="Center" />
                         <TextBlock Classes="value"
                                    Text="{Binding CurrentEngineDisplay}"
                                    FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
+                                   MaxWidth="220"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   ToolTip.Tip="{Binding CurrentEngineDisplay}" />
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,2,0,2">
                         <TextBlock Classes="field-label" Text="当前模型" VerticalAlignment="Center" />
                         <TextBlock Classes="value"
                                    Text="{Binding SelectedModelFile}"
                                    Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                                   MaxWidth="380"
+                                   MaxWidth="360"
                                    TextTrimming="CharacterEllipsis"
                                    VerticalAlignment="Center"
                                    ToolTip.Tip="{Binding SelectedModelFile}" />
                     </StackPanel>
-                </StackPanel>
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            Spacing="10"
-                            VerticalAlignment="Center">
-                    <TextBlock x:Name="CopyStatusText"
-                               Classes="status"
-                               IsVisible="False"
-                               VerticalAlignment="Center"
-                               AutomationProperties.LiveSetting="Polite" />
-                    <arc:Button Variant="Secondary"
-                                Click="OnCopyPrompt"
-                                AutomationProperties.Name="复制调参提示词">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <lucide:LucideIcon Kind="Copy" Size="13" />
-                            <TextBlock Text="复制提示词" FontSize="12" VerticalAlignment="Center" />
+                </WrapPanel>
+
+                <arc:ToggleGroup Grid.Column="1"
+                                Mode="Single"
+                                Size="Small"
+                                SelectedValues="prompt"
+                                Label="测试页分区"
+                                ValueChanged="OnSectionChanged"
+                                VerticalAlignment="Center">
+                    <arc:ToggleGroupOption Value="prompt" Label="调参任务书" />
+                    <arc:ToggleGroupOption Value="tests" Label="能力题集" />
+                </arc:ToggleGroup>
+            </Grid>
+        </Border>
+
+        <ScrollViewer x:Name="PromptScroll"
+                      Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <Grid MaxWidth="1040"
+                  Margin="24"
+                  HorizontalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <Border Classes="card" Padding="16,14">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Spacing="3">
+                                    <TextBlock Classes="section-title" Text="调参任务书" />
+                                    <TextBlock Classes="hint"
+                                               Text="先读 docs/plan/ai-tuning-protocol.md；把【】替换成实际值再复制。" />
+                                </StackPanel>
+                                <arc:Button Grid.Column="1"
+                                            Variant="Secondary"
+                                            Click="OnCopyPrompt"
+                                            AutomationProperties.Name="复制调参任务书">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <lucide:LucideIcon Kind="Copy" Size="13" />
+                                        <TextBlock Text="复制任务书" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </arc:Button>
+                            </Grid>
+                            <SelectableTextBlock x:Name="PromptTextBlock"
+                                                 FontFamily="Consolas,monospace"
+                                                 FontSize="12"
+                                                 LineHeight="20"
+                                                 TextWrapping="Wrap"
+                                                 Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                                 AutomationProperties.Name="调参任务书正文" />
                         </StackPanel>
-                    </arc:Button>
+                    </Border>
+
+                    <TextBlock Classes="hint"
+                               Text="复制后直接发给 AI；本页只提供任务书，调参由 AI 用 --bench 执行。" />
                 </StackPanel>
             </Grid>
+        </ScrollViewer>
 
-            <Border Classes="card" Padding="16,14">
-                <StackPanel Spacing="10">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="调参提示词"
-                                   FontSize="13"
-                                   FontWeight="SemiBold"
-                                   Foreground="{arc:ArcDesignTokenResource Foreground}" />
-                        <TextBlock Classes="hint" Text="只读 · 可选中复制" VerticalAlignment="Center" />
-                    </StackPanel>
-                    <SelectableTextBlock x:Name="PromptTextBlock"
-                                         FontFamily="Consolas,monospace"
-                                         FontSize="12"
-                                         LineHeight="20"
-                                         TextWrapping="Wrap"
-                                         Foreground="{arc:ArcDesignTokenResource TextSecondary}"
-                                         AutomationProperties.Name="调参提示词任务书" />
-                </StackPanel>
-            </Border>
+        <ScrollViewer x:Name="TestScroll"
+                      Grid.Row="1"
+                      IsVisible="False"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <Grid MaxWidth="1040"
+                  Margin="24"
+                  HorizontalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <Border Classes="card" Padding="16,14">
+                        <StackPanel Spacing="10">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Spacing="3">
+                                    <TextBlock Classes="section-title" Text="模型能力题集" />
+                                    <TextBlock Classes="hint"
+                                               Text="8 类 · 16 题 · 人工判读，不自动评分；改参数前后各跑一次，比较正确率与稳定性。" />
+                                </StackPanel>
+                                <arc:Button Grid.Column="1"
+                                            Variant="Ghost"
+                                            Size="Small"
+                                            Click="OnCollapseCategories"
+                                            AutomationProperties.Name="收起全部题目分类">
+                                    <TextBlock Text="收起全部" FontSize="11" />
+                                </arc:Button>
+                            </Grid>
 
-            <TextBlock Classes="hint"
-                       Text="把【】替换成实际值，复制后发给 AI；本页只提供任务书，调参由 AI 用 --bench 执行。" />
+                            <arc:Accordion x:Name="CategoryAccordion"
+                                           ExpandMode="Multiple"
+                                           ExpandedIndex="0"
+                                           Size="Medium">
+                                <arc:Accordion.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid ColumnDefinitions="*,Auto"
+                                              ColumnSpacing="12"
+                                              Margin="0,1">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="{Binding Name}"
+                                                           FontSize="12.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                                                <TextBlock Classes="hint" Text="{Binding Goal}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Classes="hint"
+                                                       Text="{Binding CountText}"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </arc:Accordion.ItemTemplate>
 
-            <!-- 固定题集：按公开基准的题型自拟，只展示题面与检查点，暂不自动执行。 -->
-            <Border Classes="card" Padding="16,14">
-                <StackPanel Spacing="10">
-                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="模型能力测试（本地题集）"
-                                       FontSize="13"
-                                       FontWeight="SemiBold"
-                                       Foreground="{arc:ArcDesignTokenResource Foreground}" />
-                            <TextBlock Classes="hint"
-                                       Text="按公开基准的题型自拟：短、可规则核对、单机可跑、不需要裁判模型。展开分类看题；同一题集在改参数前后各跑一次，比较正确率与稳定性。" />
-                        </StackPanel>
-                        <StackPanel Grid.Column="1" Spacing="4" HorizontalAlignment="Right">
-                            <TextBlock x:Name="QuestionCopyStatusText"
-                                       Classes="status"
-                                       IsVisible="False"
-                                       HorizontalAlignment="Right"
-                                       AutomationProperties.LiveSetting="Polite" />
-                            <TextBlock Classes="hint"
-                                       Text="人工判读 · 不自动评分"
-                                       HorizontalAlignment="Right" />
-                        </StackPanel>
-                    </Grid>
-
-                    <ItemsControl x:Name="TestCategoryList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border BorderBrush="{arc:ArcDesignTokenResource Border}"
-                                        BorderThickness="0,1,0,0"
-                                        Padding="0,8,0,0"
-                                        Margin="0,2,0,0">
-                                    <Expander IsExpanded="False"
-                                              HorizontalAlignment="Stretch"
-                                              HorizontalContentAlignment="Stretch">
-                                        <Expander.Header>
-                                            <Grid ColumnDefinitions="*,Auto"
-                                                  ColumnSpacing="10"
-                                                  Margin="0,2,6,2">
-                                                <StackPanel Spacing="2">
-                                                    <TextBlock Text="{Binding Name}"
-                                                               FontSize="12"
-                                                               FontWeight="SemiBold"
-                                                               Foreground="{arc:ArcDesignTokenResource Foreground}" />
-                                                    <TextBlock Classes="hint" Text="{Binding Goal}" />
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="1"
-                                                           Classes="hint"
-                                                           Text="{Binding CountText}"
-                                                           VerticalAlignment="Center" />
-                                            </Grid>
-                                        </Expander.Header>
-                                        <ItemsControl ItemsSource="{Binding Questions}" Margin="0,4,0,0">
+                                <arc:Accordion.ContentTemplate>
+                                    <DataTemplate>
+                                        <ItemsControl ItemsSource="{Binding Questions}">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border BorderBrush="{arc:ArcDesignTokenResource Border}"
                                                             BorderThickness="0,0,0,1"
-                                                            Padding="0,6,0,8">
-                                                        <StackPanel Spacing="5">
+                                                            Padding="0,8,0,10">
+                                                        <StackPanel Spacing="6">
                                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                 <TextBlock Text="{Binding Title}"
                                                                            FontSize="12"
@@ -171,9 +188,10 @@
                                                                            Foreground="{arc:ArcDesignTokenResource Foreground}" />
                                                                 <arc:Button Grid.Column="1"
                                                                             Variant="Secondary"
+                                                                            Size="Small"
                                                                             Click="OnCopyQuestion"
                                                                             AutomationProperties.Name="复制本题题面">
-                                                                    <TextBlock Text="复制" FontSize="11" />
+                                                                    <TextBlock Text="复制题面" FontSize="11" />
                                                                 </arc:Button>
                                                             </Grid>
                                                             <SelectableTextBlock Text="{Binding Prompt}"
@@ -183,22 +201,24 @@
                                                                                  TextWrapping="Wrap"
                                                                                  Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
                                                             <TextBlock Classes="hint" Text="{Binding CheckText}" />
-                                                            <TextBlock Classes="hint" Text="{Binding SourceText}" Opacity="0.8" />
+                                                            <TextBlock Classes="hint"
+                                                                       Text="{Binding SourceText}"
+                                                                       Opacity="0.8" />
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
-                                    </Expander>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                                    </DataTemplate>
+                                </arc:Accordion.ContentTemplate>
+                            </arc:Accordion>
+                        </StackPanel>
+                    </Border>
 
                     <TextBlock Classes="hint"
                                Text="题面依据公开基准的题型自拟，不复制原题；检查点是人工核对标准，不代表自动评分。后续由 TestRunner 执行代码/JSON 题时再补自动判分。" />
                 </StackPanel>
-            </Border>
-        </StackPanel>
-    </ScrollViewer>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

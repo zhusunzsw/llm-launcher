@@ -353,6 +353,7 @@
                                Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、decode 中位速度与备注"
                                EmptyMessage="{Binding EmptyMessageText}"
                                IsStriped="True"
+                               IsSelectable="True"
                                SelectionChanged="OnTableSelectionChanged">
                         <arc:DataTableColumn Header="场景"
                                              Width="150"

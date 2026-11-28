@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-28 — 新增测试页：AI 调参任务书
+
+- 来源：用户要求「在边栏再加一个测试页面的按钮，把调参的提示词放进去，后续再加本地模型能力测试题」。
+- 左侧导航增加第五项「测试」（FlaskConical，TabIndex 4，设置顺延到 5）；主窗模式增加 test / IsTestView，第五页 host 继承主窗 DataContext。
+- 新增 `LlmLauncher.App/Views/TestPanel.axaml` + `.axaml.cs`：只读、可选中、可一键复制的调参任务书；顶部显示当前引擎/模型，底部预留「模型能力测试（后续）」；不新增 VM、不改 Core、不加依赖。
+- 任务书要求先读 `docs/plan/ai-tuning-protocol.md`，写清目标/显存/预算/约束/产出；扫参加 `--no-history`、每轮 `--out JSON`，交付 Pareto、推荐档与被否方案。
+- 同步更新 `docs/ui/main-form.md`、`docs/README.md`、`AGENTS.md`、`docs/plan/manual-check.md`。
+- 验证：`dotnet build LlmLauncher.slnx -t:Rebuild` 0 警告 0 错误；`scripts/verify.ps1` 通过（构建 + selftest 全绿）。切页/复制/窄窗滚动路径列入手工冒烟清单。
+
+---
+
 ## 2026-11-28 — 日志设置支持自定义文件夹
 
 - 来源：用户要求「日志的设置框再优化一下，加上日志文件夹的自定义」。

@@ -1,0 +1,122 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             x:Class="LlmLauncher.Views.TestPanel">
+    <UserControl.Styles>
+        <Style Selector="TextBlock.field-label">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+        <Style Selector="TextBlock.value">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        </Style>
+        <Style Selector="TextBlock.hint">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="TextBlock.status">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
+        </Style>
+        <Style Selector="TextBlock.status.error">
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
+        </Style>
+    </UserControl.Styles>
+
+    <!-- 页面身份由左侧导航承担：无页内标题条，整页滚动。 -->
+    <ScrollViewer Background="{arc:ArcDesignTokenResource Background}"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="1040"
+                    Margin="24"
+                    HorizontalAlignment="Center"
+                    Spacing="14">
+            <!-- 顶部一行：当前引擎 / 当前模型（继承主窗 DataContext）+ 复制任务书 -->
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                <StackPanel Orientation="Horizontal"
+                            Spacing="24"
+                            VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Classes="field-label" Text="当前引擎" VerticalAlignment="Center" />
+                        <TextBlock Classes="value"
+                                   Text="{Binding CurrentEngineDisplay}"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Classes="field-label" Text="当前模型" VerticalAlignment="Center" />
+                        <TextBlock Classes="value"
+                                   Text="{Binding SelectedModelFile}"
+                                   Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                   MaxWidth="380"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"
+                                   ToolTip.Tip="{Binding SelectedModelFile}" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="10"
+                            VerticalAlignment="Center">
+                    <TextBlock x:Name="CopyStatusText"
+                               Classes="status"
+                               IsVisible="False"
+                               VerticalAlignment="Center"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <arc:Button Variant="Secondary"
+                                Click="OnCopyPrompt"
+                                AutomationProperties.Name="复制调参提示词">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <lucide:LucideIcon Kind="Copy" Size="13" />
+                            <TextBlock Text="复制提示词" FontSize="12" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </arc:Button>
+                </StackPanel>
+            </Grid>
+
+            <Border Classes="card" Padding="16,14">
+                <StackPanel Spacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="调参提示词"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                        <TextBlock Classes="hint" Text="只读 · 可选中复制" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <SelectableTextBlock x:Name="PromptTextBlock"
+                                         FontFamily="Consolas,monospace"
+                                         FontSize="12"
+                                         LineHeight="20"
+                                         TextWrapping="Wrap"
+                                         Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                         AutomationProperties.Name="调参提示词任务书" />
+                </StackPanel>
+            </Border>
+
+            <TextBlock Classes="hint"
+                       Text="把【】替换成实际值，复制后发给 AI；本页只提供任务书，调参由 AI 用 --bench 执行。" />
+
+            <!-- 预留：后续加入固定题集的能力测试，当前不放按钮/空表。 -->
+            <Border Classes="card" Padding="16,14">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="模型能力测试"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                    <TextBlock Classes="hint"
+                               Text="后续在这里加入简单测试题（指令跟随、结构化输出、长上下文针），用同一套固定题集比较不同参数档的质量。当前版本只预留位置，暂无测试题。" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

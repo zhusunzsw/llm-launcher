@@ -259,7 +259,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         NextErrorCommand = new RelayCommand(_ => NextErrorRequested?.Invoke());
         OpenMonitorWindowCommand = new RelayCommand(_ => OpenMonitorWindow());
         ToggleRailCommand = new RelayCommand(_ => IsRailExpanded = !IsRailExpanded);
-        // 左侧栏的四个页签：统一一个带参数的切换命令，避免为每档各写一条。
+        // 左侧栏的五个页签：统一一个带参数的切换命令，避免为每档各写一条。
         SwitchModeCommand = new RelayCommand(p =>
         {
             if (p is string mode) MainViewMode = mode;
@@ -508,6 +508,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             Raise(nameof(IsRunView));
             Raise(nameof(IsBenchView));
             Raise(nameof(IsMonitorView));
+            Raise(nameof(IsTestView));
         }
     }
 
@@ -515,6 +516,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
     public bool IsRunView => MainViewMode == "run";
     public bool IsBenchView => MainViewMode == "bench";
     public bool IsMonitorView => MainViewMode == "monitor";
+    public bool IsTestView => MainViewMode == "test";
     /// <summary>独立监控壳已开：主窗监控页的「独立窗口」入口据此隐藏，壳关掉再出现。</summary>
     public bool IsMonitorStandaloneOpen { get => _monitorStandaloneOpen; private set => SetProperty(ref _monitorStandaloneOpen, value); }
 

@@ -865,9 +865,14 @@
                 </arc:Button>
             </Grid>
 
+            <!-- 测试页：只读调参任务书，继承主窗 DataContext；能力测试后续再补。 -->
+            <Grid IsVisible="{Binding IsTestView}">
+                <views:TestPanel />
+            </Grid>
+
         </Grid>
 
-        <!-- 左侧导航栏：四个模式页签。Arc 没有 NavigationRail，SegmentedControl 只有水平排布；
+        <!-- 左侧导航栏：五个模式页签。Arc 没有 NavigationRail，SegmentedControl 只有水平排布；
                竖排按钮直接复用主题、能放图标与激活态，也不用为垂直 TabStrip 另写模板。 -->
         <Border Grid.Column="0"
                 Grid.Row="0"
@@ -937,6 +942,17 @@
                             <TextBlock Text="监控" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
                         </StackPanel>
                     </arc:Button>
+                    <arc:Button Classes="rail-tab"
+                                Classes.active="{Binding IsTestView}"
+                                Command="{Binding SwitchModeCommand}"
+                                CommandParameter="test"
+                                AutomationProperties.Name="测试"
+                                KeyboardNavigation.TabIndex="4">
+                        <StackPanel Spacing="4" HorizontalAlignment="Center">
+                            <lucide:LucideIcon Kind="FlaskConical" Size="18" />
+                            <TextBlock Text="测试" Classes="rail-label" FontSize="11" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </arc:Button>
                 </StackPanel>
                 <!-- 设置：低频的文件/日志入口原来散在命令头「更多」与摘要区，收进导航栏底部一个常驻出口。 -->
                 <arc:DropdownMenu Grid.Row="2"
@@ -944,7 +960,7 @@
                     <arc:DropdownMenu.Trigger>
                         <arc:Button Classes="rail-tab"
                                     AutomationProperties.Name="设置"
-                                    KeyboardNavigation.TabIndex="4"
+                                    KeyboardNavigation.TabIndex="5"
                                     ToolTip.Tip="设置与文件">
                             <StackPanel Spacing="4" HorizontalAlignment="Center">
                                 <lucide:LucideIcon Kind="Settings" Size="18" />

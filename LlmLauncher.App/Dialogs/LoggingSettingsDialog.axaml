@@ -13,9 +13,6 @@
                 <arc:Alert x:Name="ValidationAlert"
                            Tone="Danger" Title="无法保存"
                            IsOpen="False" />
-                <arc:Alert Tone="Warning" Title="保留策略"
-                           Content="关闭时对应日志不落盘；实际保留受容量和文件数限制；当前运行不会因修改设置被删除"
-                           IsOpen="True" />
 
                 <Border Classes="panel">
                     <Grid RowDefinitions="Auto,Auto" RowSpacing="12">

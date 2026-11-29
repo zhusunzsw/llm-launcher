@@ -95,7 +95,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
 | ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
-| ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
+| ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；长行不折行，底部横向滚动条查看完整内容；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 AppRoot 的写入路径（自定义日志根目录在 AppRoot 之外则显示绝对路径）；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
 | 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含共用日志文件夹（浏览 / 打开）、三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |

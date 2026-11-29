@@ -698,6 +698,7 @@
                                          ItemsSource="{Binding LogLines}"
                                          Background="Transparent"
                                          BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
                                          FontFamily="Consolas,monospace"
                                          FontSize="13">
                                     <ListBox.ItemsPanel>
@@ -709,6 +710,7 @@
                                         <DataTemplate>
                                             <TextBlock Text="{Binding Text}"
                                                        Foreground="{Binding Brush}"
+                                                       TextWrapping="NoWrap"
                                                        FontFamily="Consolas,monospace"
                                                        FontSize="13"
                                                        LineHeight="17" />

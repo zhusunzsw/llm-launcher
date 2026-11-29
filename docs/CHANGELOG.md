@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-11-29 — 运行日志支持横向滚动
+
+- 来源：用户反馈「现在日志没法往右拉看全信息」。
+- `MainView.axaml` 的 `LogBox` 启用 `ScrollViewer.HorizontalScrollBarVisibility="Auto"`，日志行显式 `TextWrapping="NoWrap"`；长行底部出现横向滚动条，不再被右侧裁掉。
+- 垂直滚动与「跟随日志末尾」不变；日志仍是 2000 行封顶的 `ListBox`。
+- 同步更新 `docs/ui/main-form.md`、`docs/plan/manual-check.md`。
+- 验证：`dotnet build LlmLauncher.slnx` 0 警告 0 错误；`scripts/verify.ps1` 全绿；用真实 `MainView` 的临时探针确认 extent 2941 > viewport 962、横向滚动条 `IsVisible=true`、`Offset.X` 可从 0 设为 100。
+
+---
+
 ## 2026-11-28 — 测试页 UI 重构：分区、手风琴与 Toast
 
 - 来源：用户要求「优化一下测试页的UI布局和操作逻辑」。

@@ -94,7 +94,7 @@
                                 <StackPanel Spacing="3">
                                     <TextBlock Classes="section-title" Text="调参任务书" />
                                     <TextBlock Classes="hint"
-                                               Text="先读 docs/plan/ai-tuning-protocol.md；把【】替换成实际值再复制。" />
+                                               Text="先读 docs/plan/ai-tuning-protocol.md；选好下方选项即可复制，无需手改。" />
                                 </StackPanel>
                                 <arc:Button Grid.Column="1"
                                             Variant="Secondary"
@@ -106,6 +106,57 @@
                                     </StackPanel>
                                 </arc:Button>
                             </Grid>
+                            <StackPanel Spacing="8" Margin="0,2,0,0">
+                                <TextBlock Classes="field-label"
+                                           Text="任务书选项（选中即填入下方任务书，复制前无需手改）" />
+                                <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                                      ColumnSpacing="12" RowSpacing="6">
+                                    <TextBlock Grid.Row="0" Classes="field-label" Text="目标" VerticalAlignment="Center" />
+                                    <arc:ToggleGroup x:Name="GoalGroup" Grid.Row="0" Grid.Column="1"
+                                                    Mode="Single" Size="Small" SelectedValues="decode10"
+                                                    Label="调参目标" ValueChanged="OnOptionChanged">
+                                        <arc:ToggleGroupOption Value="decode10" Label="decode +10%" />
+                                        <arc:ToggleGroupOption Value="stable" Label="稳定优先" />
+                                        <arc:ToggleGroupOption Value="ctx" Label="长上下文" />
+                                        <arc:ToggleGroupOption Value="quality" Label="质量优先" />
+                                    </arc:ToggleGroup>
+                                    <TextBlock Grid.Row="1" Classes="field-label" Text="新档名" VerticalAlignment="Center" />
+                                    <arc:ToggleGroup x:Name="TierGroup" Grid.Row="1" Grid.Column="1"
+                                                    Mode="Single" Size="Small" SelectedValues="tuned"
+                                                    Label="新参数档名" ValueChanged="OnOptionChanged">
+                                        <arc:ToggleGroupOption Value="tuned" Label="tuned" />
+                                        <arc:ToggleGroupOption Value="fast" Label="fast" />
+                                        <arc:ToggleGroupOption Value="stable" Label="stable" />
+                                        <arc:ToggleGroupOption Value="best" Label="best" />
+                                    </arc:ToggleGroup>
+                                    <TextBlock Grid.Row="2" Classes="field-label" Text="加载次数" VerticalAlignment="Center" />
+                                    <arc:ToggleGroup x:Name="LoadsGroup" Grid.Row="2" Grid.Column="1"
+                                                    Mode="Single" Size="Small" SelectedValues="5"
+                                                    Label="最多加载次数" ValueChanged="OnOptionChanged">
+                                        <arc:ToggleGroupOption Value="3" Label="3 次" />
+                                        <arc:ToggleGroupOption Value="5" Label="5 次" />
+                                        <arc:ToggleGroupOption Value="8" Label="8 次" />
+                                    </arc:ToggleGroup>
+                                    <TextBlock Grid.Row="3" Classes="field-label" Text="墙钟预算" VerticalAlignment="Center" />
+                                    <arc:ToggleGroup x:Name="MinutesGroup" Grid.Row="3" Grid.Column="1"
+                                                    Mode="Single" Size="Small" SelectedValues="20"
+                                                    Label="总墙钟分钟" ValueChanged="OnOptionChanged">
+                                        <arc:ToggleGroupOption Value="10" Label="10 分钟" />
+                                        <arc:ToggleGroupOption Value="20" Label="20 分钟" />
+                                        <arc:ToggleGroupOption Value="40" Label="40 分钟" />
+                                    </arc:ToggleGroup>
+                                    <TextBlock Grid.Row="4" Classes="field-label" Text="显存备选" VerticalAlignment="Center" />
+                                    <arc:ToggleGroup x:Name="VramGroup" Grid.Row="4" Grid.Column="1"
+                                                    Mode="Single" Size="Small" SelectedValues="12"
+                                                    Label="显存备选（读到读数时以读数为准）" ValueChanged="OnOptionChanged">
+                                        <arc:ToggleGroupOption Value="8" Label="8 GB" />
+                                        <arc:ToggleGroupOption Value="12" Label="12 GB" />
+                                        <arc:ToggleGroupOption Value="16" Label="16 GB" />
+                                        <arc:ToggleGroupOption Value="24" Label="24 GB" />
+                                    </arc:ToggleGroup>
+                                </Grid>
+                            </StackPanel>
+
                             <SelectableTextBlock x:Name="PromptTextBlock"
                                                  FontFamily="Consolas,monospace"
                                                  FontSize="12"

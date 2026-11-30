@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -10,11 +12,11 @@ namespace LlmLauncher.Views;
 
 /// <summary>
 /// 测试页：调参任务书与本地模型题集两个分区。只读页面，不新建 VM，
-/// 引擎/模型直接绑定主窗 DataContext；任务书常量同源用于显示与复制。
+/// 引擎/模型/显存直接绑定主窗 DataContext；任务书模板 + 选项同源用于显示与复制。
 /// </summary>
 public partial class TestPanel : UserControl
 {
-    // 任务书唯一模板源：客观项（引擎/模型/显存）由 RefreshPrompt 从 VM 填入，主观项保留占位符由用户填。
+    // 任务书唯一模板源：引擎/模型/显存取 VM、目标/档名/次数/分钟/显存备选由选项填入，复制时无需手改。
     private const string PromptText = """
         你是本地推理引擎的调参助手。动手前先完整读一遍仓库里的 docs/plan/ai-tuning-protocol.md（AI 调参协议），按它的阶段 0..5 执行，不要跳步。
 
@@ -48,6 +50,22 @@ public partial class TestPanel : UserControl
         结论要能被别人复现；不要只回一句“这个配置更快”。
         """;
 
+    // 目标选项值 → 写进任务书的完整描述。
+    private static readonly Dictionary<string, string> GoalTexts = new()
+    {
+        ["decode10"] = "标准测档 decode tok/s 提升 10%，质量不降",
+        ["stable"] = "连续加载稳定 5/5、CV ≤ 5%，不追求峰值速度",
+        ["ctx"] = "在验收 ctx 下拉满可加载上下文，速度退化不超过 20%",
+        ["quality"] = "质量题集全对，速度保持当前档位不回退",
+    };
+
+    // 选项默认值与 XAML 的 SelectedValues 对齐；ValueChanged 只由人点击触发，代码赋值不触发。
+    private string _goal = "decode10";
+    private string _tier = "tuned";
+    private string _loads = "5";
+    private string _minutes = "20";
+    private string _vramOverride = "12";
+
     private string _promptText = string.Empty;
 
     public TestPanel()
@@ -76,7 +94,19 @@ public partial class TestPanel : UserControl
         }
     }
 
-    /// <summary>用当前选择填入客观项；显存尚无读数时保留原占位符文案。</summary>
+    /// <summary>任一选项被点选：更新对应字段并重填任务书。</summary>
+    private void OnOptionChanged(object? sender, ToggleGroupValueChangedEventArgs e)
+    {
+        if (e.Value is not string value) return;
+        if (ReferenceEquals(sender, GoalGroup)) _goal = value;
+        else if (ReferenceEquals(sender, TierGroup)) _tier = value;
+        else if (ReferenceEquals(sender, LoadsGroup)) _loads = value;
+        else if (ReferenceEquals(sender, MinutesGroup)) _minutes = value;
+        else if (ReferenceEquals(sender, VramGroup)) _vramOverride = value;
+        RefreshPrompt();
+    }
+
+    /// <summary>用当前选择与选项填入所有占位符；显存无读数时用「显存备选」选项值。</summary>
     private void RefreshPrompt()
     {
         var engine = (DataContext as ViewModels.MainViewModel)?.CurrentEngineDisplay;
@@ -86,17 +116,24 @@ public partial class TestPanel : UserControl
             .Replace("【引擎名】", string.IsNullOrWhiteSpace(engine) ? "【引擎名】" : engine)
             .Replace("【模型文件名】", string.IsNullOrWhiteSpace(model) || model == "—" ? "【模型文件名】" : model)
             // VramText 形如 "12.3 / 24.00 GB 可用"（余量/需求）：只取第一个数当"可用显存"，
-            // 避免把整句塞进 "【显存 GB】GB" 造成单位重复；没有读数则保留占位符。
-            .Replace("【显存 GB】", VramNumber(vram));
+            // 避免把整句塞进 "【显存 GB】GB" 造成单位重复；没有读数时用「显存备选」选项值。
+            .Replace("【显存 GB】", VramNumber(vram, _vramOverride))
+            .Replace("【目标，例：标准测档 decode tok/s 提升 10%，质量不降】",
+                     GoalTexts.TryGetValue(_goal, out var goal) ? goal : _goal)
+            .Replace("【模型名】", string.IsNullOrWhiteSpace(model) || model == "—"
+                         ? "【模型名】" : Path.GetFileNameWithoutExtension(model))
+            .Replace("【档名】", _tier)
+            .Replace("【次数】", _loads)
+            .Replace("【分钟】", _minutes);
         PromptTextBlock.Text = _promptText;
     }
 
-    /// <summary>从 VramText 取可用显存（GB）；无读数时保留占位符。</summary>
-    private static string VramNumber(string? vram)
+    /// <summary>从 VramText 取可用显存（GB）；无读数时用选项备选值。</summary>
+    private static string VramNumber(string? vram, string fallback)
     {
-        if (string.IsNullOrWhiteSpace(vram) || vram == "—") return "【显存 GB】";
+        if (string.IsNullOrWhiteSpace(vram) || vram == "—") return fallback;
         var match = Regex.Match(vram, @"[0-9]+(?:\.[0-9]+)?");
-        return match.Success ? match.Value : "【显存 GB】";
+        return match.Success ? match.Value : fallback;
     }
 
     /// <summary>切换任务书与题集；两个分区各自滚动，切换不重置对方的滚动位置。</summary>

@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/ViewModels/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：ca9eff7（测试页三处优化）
+> 校对：8558916（测试页选项化）
 
 ## 0. 一句话
 
@@ -54,7 +54,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
   点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 5），菜单向上弹出，四项：电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录只在准备页「目录…」（就近），日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到运行覆盖并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则挪到准备页的引擎行与模型标题行（一件事实一处）。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
   **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
-- **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定只读显示 `CurrentEngineDisplay` / `SelectedModelFile`，并用 `arc:ToggleGroup` 在「调参任务书 / 能力题集」两个分区之间切换；任务书卡右上「复制任务书」把与正文同一份填充结果（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` + 当前引擎/模型/显存）写进剪贴板，目标等仍为占位待用户填，正文是只读可选中复制的调参任务书（协议单一来源见 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)）；「能力题集」用 `arc:Accordion` 按分类折叠展示固定题集（`LocalModelTestBank`，默认展开第一类、可多开、可全部收起，题面 + 检查点 + 依据，逐题可复制），不自动执行/评分；复制成功/失败用 Arc `Toast.Show` 提示；顶部上下文条固定，内容区 `ScrollViewer`，`MaxWidth=1040`，窄窗纵向滚动。
+- **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定只读显示 `CurrentEngineDisplay` / `SelectedModelFile`，并用 `arc:ToggleGroup` 在「调参任务书 / 能力题集」两个分区之间切换；任务书卡右上「复制任务书」把与正文同一份填充结果（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` + 当前引擎/模型/显存/模型名 + 目标/档名/次数/分钟/显存备选单选选项）写进剪贴板，所有占位项均由选择或当前上下文自动填入、无需手改，正文是只读可选中复制的调参任务书（协议单一来源见 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)）；「能力题集」用 `arc:Accordion` 按分类折叠展示固定题集（`LocalModelTestBank`，默认展开第一类、可多开、可全部收起，题面 + 检查点 + 依据，逐题可复制），不自动执行/评分；复制成功/失败用 Arc `Toast.Show` 提示；顶部上下文条固定，内容区 `ScrollViewer`，`MaxWidth=1040`，窄窗纵向滚动。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
 以下旧四区说明保留为后续排查历史：
@@ -103,7 +103,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
-| 测试页 | `TestPanel` | `LlmLauncher.App/Views/TestPanel.axaml` + `.cs`、`LocalModelTestBank.cs`（**无 VM**） | 左侧导航「测试」档；继承主窗 `DataContext`，只读显示 `CurrentEngineDisplay` / `SelectedModelFile`；`arc:ToggleGroup` 切换「调参任务书 / 能力题集」，任务书以 `TestPanel.axaml.cs:PromptText` 为模板，填入当前引擎/模型/显存后同时用于显示与「复制任务书」；题集用 `arc:Accordion` 分类折叠、逐题可复制；复制结果用 Arc Toast 提示；不自动执行/评分 |
+| 测试页 | `TestPanel` | `LlmLauncher.App/Views/TestPanel.axaml` + `.cs`、`LocalModelTestBank.cs`（**无 VM**） | 左侧导航「测试」档；继承主窗 `DataContext`，只读显示 `CurrentEngineDisplay` / `SelectedModelFile`；`arc:ToggleGroup` 切换「调参任务书 / 能力题集」，任务书以 `TestPanel.axaml.cs:PromptText` 为模板，填入当前引擎/模型/显存/模型名与目标/档名/次数/分钟/显存备选单选选项后同时用于显示与「复制任务书」（选中选项即时重填，复制无需手改）；题集用 `arc:Accordion` 分类折叠、逐题可复制；复制结果用 Arc Toast 提示；不自动执行/评分 |
 
 命令头按钮（右起）：启动/停止 一个位次 + 网页对话 —— 原「更多」菜单已整体移入左侧导航栏「设置」。启动与停止**共用一个位次**：未运行时是 Primary「启动服务」，会话活着（启动中 / 运行中）换成 Danger「停止服务」，两者永不同时出现。启动不可用时按钮禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
 测速与监控**只由左侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
@@ -246,9 +246,9 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 
 只读页，两个分区：顶部固定一条「当前引擎 / 模型 + 调参任务书/能力题集切换」上下文条，下方内容区各自滚动。
 
-- **没有 VM**：视图直接继承主窗 `DataContext`，读 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText`；`TestPanel` 是单实例、靠 `IsVisible` 切换，任务书在 `DataContext` 选择变化时重新填充（不只在构造时填一次）；未选引擎/模型时前两项分别是「未选择」与「—」，显存行只在 `VramText` 有读数时填充、未跑过引擎（「—」）时保留占位让用户自填；页面照常显示、复制照常可用。
-- **分区切换**：`arc:ToggleGroup`（`Mode=Single`、`Size=Small`）的 `ValueChanged` 只控制两个 `ScrollViewer` 的 `IsVisible`；初始显示任务书，题集不预加载引擎，也不启动任何测试，两个分区各自保留滚动位置。
-- **任务书单一来源**：`LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` 是一份可填充模板：引擎/模型/显存三行在选择变化时由 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText` 填入，目标/次数/分钟仍留占位由用户填；同一份填好的文本喂 `SelectableTextBlock` 与剪贴板，显示与复制不会漂移（不再声称是「同一份常量」）；协议正文只在 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)，本页不抄写。只读，不写参数档、不碰 `config.json`。
+- **没有 VM**：视图直接继承主窗 `DataContext`，读 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText`；`TestPanel` 是单实例、靠 `IsVisible` 切换，任务书在 `DataContext` 选择变化时重新填充（不只在构造时填一次）；未选引擎/模型时前两项分别是「未选择」与「—」，显存行在 `VramText` 有读数时填入读数；目标/档名/次数/分钟/显存备选由任务书卡内五个 `arc:ToggleGroup` 单选选项自动填入（显存备选仅在无读数时启用）、模型名由当前模型名自动填入，选项变更即重填任务书，复制时无需手改；页面照常显示、复制照常可用。
+- **分区切换**：`arc:ToggleGroup`（`Mode=Single`、`Size=Small`）的 `ValueChanged` 只控制两个 `ScrollViewer` 的 `IsVisible`，任务书卡内五个选项 ToggleGroup 的 `ValueChanged` 走 `OnOptionChanged` 重填任务书；初始显示任务书，题集不预加载引擎，也不启动任何测试，两个分区各自保留滚动位置。
+- **任务书单一来源**：`LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` 是一份可填充模板：引擎/模型/显存/模型名在选择变化时由 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText` 填入，目标/档名/次数/分钟/显存备选由任务书卡内五个 `arc:ToggleGroup` 单选选项（`GoalGroup` / `TierGroup` / `LoadsGroup` / `MinutesGroup` / `VramGroup`）在选中时即时填入，同一份填好的文本喂 `SelectableTextBlock` 与剪贴板，显示与复制不会漂移（不再声称是「同一份常量」）；协议正文只在 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)，本页不抄写。只读，不写参数档、不碰 `config.json`。
 - **复制任务书**：任务书卡右上 `OnCopyPrompt` 取 `TopLevel.GetTopLevel(this)?.Clipboard`；成功/失败都走 Arc `Toast.Show`，不再维护卡片顶部的状态文本，也不抛异常。
 - **固定题集**：`LlmLauncher.App/Views/LocalModelTestBank.cs` 按指令遵循 / 结构化输出 / 数学推理 / 代码 / 长上下文 / 中文知识 / 工具调用 / 可靠性八类组织，共 16 题；`arc:Accordion` 用 `ExpandMode=Multiple`、`Size=Medium`、`ExpandedIndex=0`，默认展开第一类、可同时展开多类，右上「收起全部」调用 `CollapseAll()`；题面、检查点、依据都可选中复制，单题「复制题面」把标题 + 空行 + 题面 + 检查点写进剪贴板，便于不切回本页即可判读答案。题面按公开基准的题型自拟（IFEval、GSM8K、HumanEval、RULER、C-Eval、BFCL、JSONSchemaBench、TruthfulQA/SimpleQA），不直接复制原题；当前只供人工判读，不自动执行/评分、不启动引擎。
 - **布局**：根 `Grid RowDefinitions="Auto,*"`，顶部上下文条固定；两个分区各一个 `ScrollViewer`（纵向 `Auto`、横向禁用，内容 `MaxWidth=1040`），窄窗只纵向滚动，切换分区不互相重置滚动位置。切到「测试」档不启动、不停止引擎，也不建测速 VM。

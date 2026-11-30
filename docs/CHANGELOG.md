@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-11-30 — 测试页任务书占位改为单选选项：复制即全填充
+
+- 来源：用户要求把任务书里要手填的占位改成可选项，复制出来就是填好的任务书。
+- `TestPanel.axaml` 任务书卡新增五行 `arc:ToggleGroup`（`Mode=Single`）：目标（decode +10% / 稳定优先 / 长上下文 / 质量优先）、新档名（tuned / fast / stable / best）、加载次数（3 / 5 / 8）、墙钟分钟（10 / 20 / 40）、显存备选（8 / 12 / 16 / 24 GB，读到读数时以读数为准）；选中经 `OnOptionChanged` 即时重填任务书。
+- `TestPanel.axaml.cs:PromptText`：模型名由当前模型名自动填入（与引擎/模型/显存同为客观项）；目标/档名/次数/分钟/显存由选项值替换，复制结果不再需要手填占位符。显示与复制仍共用同一份填充结果。
+- 同步更新 `docs/ui/main-form.md`、`docs/plan/manual-check.md`。
+- 验证：`dotnet build LlmLauncher.slnx` 0 错误 0 警告；`scripts/verify.ps1` 全绿。
+
+---
+
 ## 2026-11-30 — 测试页三处优化：任务书自动填充、复制题面带检查点、分区切换取单值
 
 - 来源：用户要求「优化点都可以做，开始吧，利用团队提高效率」。

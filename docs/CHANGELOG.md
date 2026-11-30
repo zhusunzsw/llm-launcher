@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-11-30 — 测试页三处优化：任务书自动填充、复制题面带检查点、分区切换取单值
+
+- 来源：用户要求「优化点都可以做，开始吧，利用团队提高效率」。
+- `TestPanel.axaml.cs:PromptText` 从固定常量改为可填充模板：引擎/模型/显存三行由 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText` 在选择变化时填充（`TestPanel` 单实例靠 `IsVisible` 切换，不能只在构造时填一次）；目标/次数/分钟仍留占位；未跑过引擎（`VramText` 为「—」）时显存行保留占位。显示与复制仍共用同一份填充结果。
+- `TestPanel.axaml.cs:OnCopyQuestion` 复制内容由「标题 + 题面」改为「标题 + 空行 + 题面 + 检查点」，便于不切回本页判读答案。
+- `TestPanel.axaml.cs:OnSectionChanged` 在 `Mode=Single` 下改用 `e.Value`，不再遍历 `e.Values`。
+- 同步更新 `docs/ui/main-form.md`、`docs/plan/manual-check.md`。
+- 验证：`dotnet build LlmLauncher.slnx` 0 错误 0 警告；`scripts/verify.ps1` 全绿。
+
+---
+
 ## 2026-11-29 — 运行日志支持横向滚动
 
 - 来源：用户反馈「现在日志没法往右拉看全信息」。

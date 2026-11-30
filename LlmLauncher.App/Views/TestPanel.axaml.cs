@@ -1,4 +1,6 @@
 using System;
+using System.ComponentModel;
+using System.Text.RegularExpressions;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
@@ -12,6 +14,7 @@ namespace LlmLauncher.Views;
 /// </summary>
 public partial class TestPanel : UserControl
 {
+    // 任务书唯一模板源：客观项（引擎/模型/显存）由 RefreshPrompt 从 VM 填入，主观项保留占位符由用户填。
     private const string PromptText = """
         你是本地推理引擎的调参助手。动手前先完整读一遍仓库里的 docs/plan/ai-tuning-protocol.md（AI 调参协议），按它的阶段 0..5 执行，不要跳步。
 
@@ -45,26 +48,61 @@ public partial class TestPanel : UserControl
         结论要能被别人复现；不要只回一句“这个配置更快”。
         """;
 
+    private string _promptText = string.Empty;
+
     public TestPanel()
     {
         InitializeComponent();
-        PromptTextBlock.Text = PromptText;
         CategoryAccordion.ItemsSource = LocalModelTestBank.Categories;
+        RefreshPrompt();
+    }
+
+    /// <summary>DataContext 由 MainView.Initialize 稍后注入，订阅属性变化以便选择变更时刷新任务书。</summary>
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (DataContext is INotifyPropertyChanged old) old.PropertyChanged -= OnVmPropertyChanged;
+        if (DataContext is INotifyPropertyChanged vm) vm.PropertyChanged += OnVmPropertyChanged;
+        RefreshPrompt();
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ViewModels.MainViewModel.CurrentEngineDisplay)
+            or nameof(ViewModels.MainViewModel.SelectedModelFile)
+            or nameof(ViewModels.MainViewModel.VramText))
+        {
+            RefreshPrompt();
+        }
+    }
+
+    /// <summary>用当前选择填入客观项；显存尚无读数时保留原占位符文案。</summary>
+    private void RefreshPrompt()
+    {
+        var engine = (DataContext as ViewModels.MainViewModel)?.CurrentEngineDisplay;
+        var model = (DataContext as ViewModels.MainViewModel)?.SelectedModelFile;
+        var vram = (DataContext as ViewModels.MainViewModel)?.VramText;
+        _promptText = PromptText
+            .Replace("【引擎名】", string.IsNullOrWhiteSpace(engine) ? "【引擎名】" : engine)
+            .Replace("【模型文件名】", string.IsNullOrWhiteSpace(model) || model == "—" ? "【模型文件名】" : model)
+            // VramText 形如 "12.3 / 24.00 GB 可用"（余量/需求）：只取第一个数当"可用显存"，
+            // 避免把整句塞进 "【显存 GB】GB" 造成单位重复；没有读数则保留占位符。
+            .Replace("【显存 GB】", VramNumber(vram));
+        PromptTextBlock.Text = _promptText;
+    }
+
+    /// <summary>从 VramText 取可用显存（GB）；无读数时保留占位符。</summary>
+    private static string VramNumber(string? vram)
+    {
+        if (string.IsNullOrWhiteSpace(vram) || vram == "—") return "【显存 GB】";
+        var match = Regex.Match(vram, @"[0-9]+(?:\.[0-9]+)?");
+        return match.Success ? match.Value : "【显存 GB】";
     }
 
     /// <summary>切换任务书与题集；两个分区各自滚动，切换不重置对方的滚动位置。</summary>
     private void OnSectionChanged(object? sender, ToggleGroupValueChangedEventArgs e)
     {
-        var showTests = false;
-        foreach (var value in e.Values)
-        {
-            if (string.Equals(value as string, "tests", StringComparison.Ordinal))
-            {
-                showTests = true;
-                break;
-            }
-        }
-
+        var showTests = string.Equals(e.Value as string, "tests", StringComparison.Ordinal);
         PromptScroll.IsVisible = !showTests;
         TestScroll.IsVisible = showTests;
     }
@@ -74,7 +112,7 @@ public partial class TestPanel : UserControl
         CategoryAccordion.CollapseAll();
     }
 
-    /// <summary>复制任务书：显示与复制共用 <see cref="PromptText"/>，失败只提示不抛出。</summary>
+    /// <summary>复制任务书：显示与复制共用同一份填充后的 <see cref="_promptText"/>，失败只提示不抛出。</summary>
     private async void OnCopyPrompt(object? sender, RoutedEventArgs e)
     {
         try
@@ -86,7 +124,7 @@ public partial class TestPanel : UserControl
                 return;
             }
 
-            await clipboard.SetTextAsync(PromptText);
+            await clipboard.SetTextAsync(_promptText);
             Toast.Show(this, "已复制任务书", ToastKind.Success);
         }
         catch (Exception ex)
@@ -112,7 +150,8 @@ public partial class TestPanel : UserControl
                 return;
             }
 
-            await clipboard.SetTextAsync(question.Title + "\n\n" + question.Prompt);
+            // 检查点一并复制：实际流程是"复制题面→问模型→回界面核对"，带上检查点省去来回切换。
+            await clipboard.SetTextAsync(question.Title + "\n\n" + question.Prompt + "\n\n" + question.CheckText);
             Toast.Show(this, "已复制：" + question.Title, ToastKind.Success);
         }
         catch (Exception ex)

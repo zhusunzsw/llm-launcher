@@ -45,7 +45,6 @@
 | [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | **测速/监控并入主窗方案（待实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
 | [`plan/ai-tuning-protocol.md`](plan/ai-tuning-protocol.md) | **AI 调参协议**：新引擎 / 新模型 → 参数档的阶段 0..5（准备 / 探针 / 预算 / 基线 / 搜索 / 验收）、失败归因表、任务契约与 CLI 契约 | （无对应源码；方法与流程） |
 | [`research/feature-opportunities-2026-11-30.md`](research/feature-opportunities-2026-11-30.md) | **功能机会调研**：16 条想法的在线调研快照，每条带一手 URL、成本与用户价值 | （无对应源码；带日期快照，冻结） |
-| [`research/feature-plan-2026-11-30.md`](research/feature-plan-2026-11-30.md) | **方案筛选**：逐条核对源码后剔除已实现项，给出 F1..F8 分级与最小可交付批次 | （无对应源码；带日期快照，冻结） |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 

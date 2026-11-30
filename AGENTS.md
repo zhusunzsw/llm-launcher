@@ -55,7 +55,6 @@
 - [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md) — 实现复核报告（带日期快照，冻结）：12 张票 IR-01..12 + 实施顺序
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/research/feature-opportunities-2026-11-30.md`](docs/research/feature-opportunities-2026-11-30.md) — 在线功能机会调研（16 条想法 + 一手出处，带日期快照，冻结）
-- [`docs/research/feature-plan-2026-11-30.md`](docs/research/feature-plan-2026-11-30.md) — 调研方案的筛选与实施建议（剔除已实现项，F1..F8 分级）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）
 
 ## 当前状态

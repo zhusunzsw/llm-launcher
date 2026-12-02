@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-02 — Basalt 引擎升级 0.6.0 → 0.6.1
+
+- 来源：用户要求把 Basalt 引擎更新到上游最新版，并同步更新启动器配置。
+- 引擎：`C:\Local_Llm\engines\basalt-v0.6.0-windows-x64` 就地改名为 `basalt-v0.6.1-windows-x64`，用官方 release 包 `basalt-v0.6.1-windows-x64.zip` 覆盖（`bin/basalt.exe` 172 MB → 221 MB）；目录里的 `control-vectors/` 是本地资产，release 包不带，覆盖时原样保留。`bin\basalt.exe --version` 读回 `v0.6.1`。
+- 配置（`LlmLauncher.App/config.json`，不进 git）：`显示名` 改 `Basalt 0.6.1`、`引擎版本` 改 `0.6.1`（进入启动指纹，测速历史据此区分版本）、`exe路径` 与 `--control-vector-scaled` 里的目录名同步改为 `basalt-v0.6.1-windows-x64`。默认参数一行未改：0.6.1 的更新说明写明「No flag or config key is removed or renamed」。
+- 验证：`scripts/verify.ps1` 全绿（构建 0 错误 0 警告 + `--selftest`）；用配置里的完整默认参数（含 `--resident-experts` / `--expert-cache` / `--prefill` / `--spec` / `--vision cpu` / 控制向量四个 flag）对 `Qwen3.8-FN-UD-IQ3_XXS.basalt` 起 serve 实测：`[server] ready` 打出，权重 51.7 GiB 载入（cuda0 13.5 GiB + ram 38.2 GiB），ctx 与 KV 按参数生效。
+
+---
+
 ## 2026-11-30 — 测试页任务书占位改为单选选项：复制即全填充
 
 - 来源：用户要求把任务书里要手填的占位改成可选项，复制出来就是填好的任务书。

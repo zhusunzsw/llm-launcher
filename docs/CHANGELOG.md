@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-04 — llama.cpp CUDA b12973 落地（接续上一条）
+
+- 来源：上一条记录时 CUDA 包还在慢速下载（直连 ~70 KB/s），用户自行下载后放置完成。
+- 引擎：`llama-b12973-bin-win-cuda-13.5-x64.zip`（234,761,071 字节，用户提供）解压覆盖 `llama-b12359-bin-win-cuda-13.5-x64` → 改名 `llama-b12973-bin-win-cuda-13.5-x64`；`llama-server.exe --version` 读回 `1.1.0-dev (build 12973)`，与 CPU 包同构建（commit 59b716523）。
+- 验证：`scripts/verify.ps1` 全绿（构建 0 错误 0 警告 + `--selftest`）；CUDA 引擎用配置默认参数（`--metrics -ngl 99 -fa on -np 1 -c 16384 --api-key 1111`）对 `LFM/voltron-1.1-mini.Q4_K_M.gguf` 实测 `listening on http://127.0.0.1:8093`。
+
+---
+
 ## 2026-12-04 — llama.cpp 引擎升级 b12359 → b12973（v1.1.0-dev）
 
 - 来源：用户要求把 llama.cpp 更新到上游最新版。

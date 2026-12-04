@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-04 — llama.cpp 引擎升级 b12359 → b12973（v1.1.0-dev）
+
+- 来源：用户要求把 llama.cpp 更新到上游最新版。
+- 引擎：`llama-b12359-bin-win-cpu-x64` 就地改名 `llama-b12973-bin-win-cpu-x64`，用官方 release 包覆盖；`llama-server.exe --version` 读回 `1.1.0-dev (build 12973)`。CUDA 包（`llama-b12973-bin-win-cuda-13.5-x64.zip`，223.9 MB）下载较慢，下载完同样就地覆盖 `llama-b12359-bin-win-cuda-13.5-x64`。
+- 配置（`LlmLauncher.App/config.json`，不进 git）：两个 llama 引擎的 `显示名` 改 `llama.cpp b12973 CUDA/CPU`、`exe路径` 指向 `llama-b12973-bin-win-*`。默认参数一行未改：`--metrics` / `-ngl` / `-fa` / `-np` / `--api-key` / `-m` 在 1.1.0-dev 的 `--help` 里全部有效。
+- 模板：`config.json.example` 的两条 `exe路径` 同步改为 b12973 目录（模板进 git）。
+- 验证：`scripts/verify.ps1` 全绿（构建 0 错误 0 警告 + `--selftest`；构建时有一个闲置的 `LlmLauncher.exe` 锁着 DLL，已确认后停止）；CPU 引擎用配置默认参数对 `LFM/voltron-1.1-mini.Q4_K_M.gguf` 实测 `listening on http://127.0.0.1:8094`。
+
+---
+
 ## 2026-12-02 — Basalt 引擎升级 0.6.0 → 0.6.1
 
 - 来源：用户要求把 Basalt 引擎更新到上游最新版，并同步更新启动器配置。

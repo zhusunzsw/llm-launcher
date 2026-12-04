@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-04 — llama.cpp CUDA 再升级 b12973 → b12977
+
+- 来源：上游又发新构建（b12977，2026-12-04 07:46 UTC），用户下载放置后完成安装。
+- 引擎：`llama-b12977-bin-win-cuda-13.5-x64.zip`（234,761,095 字节）解压覆盖旧的 b12973 CUDA 目录（旧目录先改名 llama-b12972-bin-win-cuda-13.5-x64 留作回退）；`llama-server.exe --version` 读回 `1.1.1-dev (build 12977, commit 1579b0254)`。
+- 配置（`config.json`）：CUDA 引擎 `显示名` → `llama.cpp b12977 CUDA`、`exe路径` 指向 `llama-b12977-bin-win-cuda-13.5-x64`；模板 `config.json.example` 同步。CPU 引擎仍是 b12973（本轮只更新 CUDA）。
+- 验证：`scripts/verify.ps1` 全绿（构建 0 错误 0 警告 + `--selftest`；构建前有一个 14:48 启动、无引擎子进程的闲置 LlmLauncher GUI 锁着 DLL，已停止）；CUDA 引擎用配置默认参数对 `LFM/voltron-1.1-mini.Q4_K_M.gguf` 实测 `listening on http://127.0.0.1:8093`。
+
+---
+
 ## 2026-12-04 — llama.cpp CUDA b12973 落地（接续上一条）
 
 - 来源：上一条记录时 CUDA 包还在慢速下载（直连 ~70 KB/s），用户自行下载后放置完成。

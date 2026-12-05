@@ -23,6 +23,10 @@ public sealed class MetricBar : Control
     public static readonly StyledProperty<double?[]?> SeriesProperty =
         AvaloniaProperty.Register<MetricBar, double?[]?>(nameof(Series));
 
+    /// <summary>没有历史时也画一条基线：卡片空态需要「这里有个趋势位」，而不是整块消失。</summary>
+    public static readonly StyledProperty<bool> ShowBaselineProperty =
+        AvaloniaProperty.Register<MetricBar, bool>(nameof(ShowBaseline));
+
     public static readonly StyledProperty<Color> FillProperty =
         AvaloniaProperty.Register<MetricBar, Color>(nameof(Fill), Color.FromRgb(0x3f, 0xb9, 0x50));
 
@@ -40,6 +44,13 @@ public sealed class MetricBar : Control
     {
         get => GetValue(SeriesProperty);
         set => SetValue(SeriesProperty, value);
+    }
+
+    /// <summary>没有历史时也画一条基线（卡片空态保留趋势位）。</summary>
+    public bool ShowBaseline
+    {
+        get => GetValue(ShowBaselineProperty);
+        set => SetValue(ShowBaselineProperty, value);
     }
 
     /// <summary>条 / 线颜色。有折线时填充压暗到 alpha 70，让线浮在上面。</summary>
@@ -77,7 +88,11 @@ public sealed class MetricBar : Control
             return;
         }
 
-        if (Series is not { Length: >= 2 } s) return;
+        if (Series is not { Length: >= 2 } s)
+        {
+            if (ShowBaseline) context.DrawLine(BaselinePen, new Point(0, h - 1.5), new Point(w, h - 1.5));
+            return;
+        }
 
         var pen = GetBrushSet(Fill).Pen;
         var area = GetBrushSet(Fill).Area;

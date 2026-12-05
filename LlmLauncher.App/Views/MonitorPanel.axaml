@@ -158,6 +158,7 @@
                                    Margin="0,2,0,0" />
                         <controls:MetricBar Height="8"
                                             Margin="0,3,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[0].Fill}"
                                             Series="{Binding Tiles[0].Series}" />
                     </StackPanel>
@@ -187,6 +188,7 @@
                                    Margin="0,2,0,0" />
                         <controls:MetricBar Height="8"
                                             Margin="0,3,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[10].Fill}"
                                             Series="{Binding Tiles[10].Series}" />
                     </StackPanel>
@@ -216,6 +218,7 @@
                                    Margin="0,2,0,0" />
                         <controls:MetricBar Height="8"
                                             Margin="0,3,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[11].Fill}"
                                             Series="{Binding Tiles[11].Series}" />
                     </StackPanel>
@@ -245,6 +248,7 @@
                                    Margin="0,2,0,0" />
                         <controls:MetricBar Height="8"
                                             Margin="0,3,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[12].Fill}"
                                             Series="{Binding Tiles[12].Series}" />
                     </StackPanel>
@@ -283,6 +287,7 @@
                         </Grid>
                         <controls:MetricBar Height="8"
                                             Margin="0,3,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[13].Fill}"
                                             Series="{Binding Tiles[13].Series}" />
                     </StackPanel>
@@ -332,6 +337,7 @@
                         <controls:MetricBar Grid.Row="3"
                                             Height="18"
                                             Margin="0,2,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[1].Fill}"
                                             Series="{Binding Tiles[1].Series}" />
                     </Grid>
@@ -365,6 +371,7 @@
                         <controls:MetricBar Grid.Row="3"
                                             Height="18"
                                             Margin="0,2,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[3].Fill}"
                                             Series="{Binding Tiles[3].Series}" />
                     </Grid>
@@ -398,6 +405,7 @@
                         <controls:MetricBar Grid.Row="3"
                                             Height="18"
                                             Margin="0,2,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[2].Fill}"
                                             Series="{Binding Tiles[2].Series}" />
                     </Grid>
@@ -431,6 +439,7 @@
                         <controls:MetricBar Grid.Row="3"
                                             Height="18"
                                             Margin="0,2,0,0"
+                                            ShowBaseline="True"
                                             Fill="{Binding Tiles[7].Fill}"
                                             Series="{Binding Tiles[7].Series}" />
                     </Grid>

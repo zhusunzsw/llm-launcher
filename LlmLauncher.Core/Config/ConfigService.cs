@@ -947,8 +947,7 @@ public sealed class ConfigService
             Check(File.ReadAllBytes(loggingConfigPath).SequenceEqual(loggingConfigBefore),
                   "config unchanged after logging failure");
 
-        // 电费积分（EnergyMeter）：瓦 × 小时 = Wh。采样按 10 s 一次（未超 30 s 断档阈值）；
-        // 某一路没读数就不计那一路；间隔超阈值的断档整段不计。
+        // 电量积分（EnergyMeter）：瓦 × 小时 = Wh，进程级累计、不持久化。
         var meter = new EnergyMeter();
         var t0 = new DateTime(2026, 1, 1, 12, 0, 0);
         meter.Sample(200, 100, t0);   // 首帧只定基线，不累加
@@ -958,14 +957,6 @@ public sealed class ConfigService
         for (var i = 1; i <= 6; i++) meter.Sample(200, null, t0.AddSeconds(3600 + 10 * i));
         Check(Math.Abs(meter.GpuWh - (200 + 200 / 60.0)) < 0.001 && Math.Abs(meter.CpuWh - 100) < 0.001,
             "energy: cpu without reading is not counted");
-        meter.Sample(200, 100, t0.AddSeconds(4200));
-        Check(meter.Gaps == 1 && Math.Abs(meter.GpuWh - (200 + 200 / 60.0)) < 0.001,
-            "energy: sampling gap is not counted");
-        meter.Restore(12.5, 3.5, 60, 2);
-        Check(Math.Abs(meter.TotalWh - 16) < 0.001 && meter.HasReading && meter.Gaps == 2,
-            "energy: restore last session");
-        meter.Sample(200, 100, t0.AddSeconds(4240));   // 重启后首帧只定基线，不把停机期间算进去
-        Check(Math.Abs(meter.TotalWh - 16) < 0.001, "energy: restore does not continue gap");
         }
         finally
         {

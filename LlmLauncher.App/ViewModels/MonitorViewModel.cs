@@ -111,9 +111,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
     private readonly EnergyMeter _meter = new();
     /// <summary>当前读数来自 ui-state 的上次计量（还没开始新的计量）。</summary>
-    private bool _energyFromLastSession;
     /// <summary>本次累计确实由启动中的会话贡献过（决定显示「启动以来」还是「累计」）。</summary>
-    private bool _meterStartedWithSession;
 
     private EngineMetrics? _engine;
     private EngineTarget? _engineTarget;
@@ -173,12 +171,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         _activeRun = _launch.CurrentRun;
         _sessionLive = _activeRun?.State is RunState.Starting or RunState.Running or RunState.Stopping;
-        // 上次会话的电量在停止/退出时写进 ui-state：重开程序仍显示「上次会话」，新会话开始再归零。
-        if (_activeRun is null && _ui.LastEnergy is { } last && last.CoveredSeconds > 0 && last.GpuWh + last.CpuWh > 0)
-        {
-            _meter.Restore(last.GpuWh, last.CpuWh, last.CoveredSeconds, last.Gaps);
-            _energyFromLastSession = true;
-        }
         WindowTitle = _activeRun?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
         SessionContextText = _activeRun?.Plan is { } initialPlan
             ? $"{initialPlan.ModelDisplay} · {initialPlan.EngineDisplay}"
@@ -212,10 +204,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private string _energyText = string.Empty;
     /// <summary>页头一行：启动以来的电量与电费（只有采样到读数才出现）。</summary>
     public string EnergyText { get => _energyText; set => SetProperty(ref _energyText, value); }
-
-    private string _energyNote = string.Empty;
-    /// <summary>电量的构成与覆盖时长（悬停显示）：显卡 / CPU 各多少、覆盖多久、断档几段。</summary>
-    public string EnergyNote { get => _energyNote; set => SetProperty(ref _energyNote, value); }
 
     private bool _hasEnergy;
     /// <summary>没有读数（传感器没通、引擎没自报）就整行不显示，不写 0。</summary>
@@ -265,11 +253,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _activeRun = run;
         if (switched)
         {
-            PersistEnergy();             // 旧会话的读数先落盘，再按新会话归零
-            _meter.Reset();              // 「启动以来」按会话算：换会话从 0 起
-            _energyFromLastSession = false;
-            _meterStartedWithSession = false;
-        }
+            }
         _sessionLive = run?.State is RunState.Starting or RunState.Running or RunState.Stopping;
         UpdateSampling();
         if (switched)
@@ -285,7 +269,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             ? $"{currentPlan.ModelDisplay} · {currentPlan.EngineDisplay}"
             : "无运行会话 · 硬件指标仍可用";
         Refresh();
-        if (!_sessionLive) PersistEnergy();   // 停止后立即落盘，退出/重启都不再丢
     }
 
     private void UiPost(Action action)
@@ -345,7 +328,6 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _closing = true;
-        PersistEnergy();   // 退出前把最后读数落盘
         _timer.Stop();
         _launch.Output.LineAdded -= OnOutputLine;
         _launch.RunChanged -= OnRunChanged;
@@ -361,60 +343,28 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _notifications.Show("性能监控", "本轮峰值已清零");
     }
 
-    // ---------- 电费（会话级积分，见 Core/EnergyMeter）----------
+    // ---------- 电量（进程级累计，见 Core/EnergyMeter）----------
 
-    /// <summary>
-    /// 电费口径与 Strata 一致：只算显卡与 CPU 的**实际功耗读数**，不推算整机与电源损耗。
-    /// 某一路这一秒没读数就不计那一路 —— 所以金额是下限估计，覆盖时长与断档都写在悬停里。
-    /// </summary>
+    /// <summary>只算显卡与 CPU 的实际功耗读数，不推算整机与电源损耗；进程退出即清零，不做持久化。</summary>
     private void UpdateEnergy(double? gpuW, double? cpuW, bool live, DateTime now)
     {
-        if (live)
-        {
-            _meter.Sample(gpuW, cpuW, now);
-            if (_sessionLive) _meterStartedWithSession = true;
-            _energyFromLastSession = false;
-        }
+        if (live) _meter.Sample(gpuW, cpuW, now);
         if (!_meter.HasReading)
         {
             HasEnergy = false;
             EnergyText = string.Empty;
-            EnergyNote = string.Empty;
             return;
         }
-
-        var rate = _ui.Electricity;
-        var price = rate?.PricePerKwh ?? 0;
-        var total = _meter.TotalWh;
-        var energy = WhText(total);
-        var prefix = _energyFromLastSession ? "上次计量" : _meterStartedWithSession ? "启动以来" : "累计";
-        EnergyText = price > 0
-            ? $"{prefix} {energy} · {Money(total / 1000 * price, rate?.Currency)}"
-            : $"{prefix} {energy}";
-        var note = $"显卡 {WhText(_meter.GpuWh)} · CPU {WhText(_meter.CpuWh)} · 覆盖 {Fmt(TimeSpan.FromSeconds(_meter.CoveredSeconds))}";
-        if (_meter.Gaps > 0) note += $" · 有 {_meter.Gaps} 段没读数";
-        if (_energyFromLastSession && _ui.LastEnergy is { } saved && saved.At != default(DateTime))
-            note += $" · 记于 {saved.At:MM-dd HH:mm}";
-        EnergyNote = note;
+        EnergyText = $"累计 {WhText(_meter.TotalWh)}";
         HasEnergy = true;
     }
 
-    /// <summary>把当前累计写进 ui-state（会话结束或退出时调用）；来自 ui-state 的旧读数不重复写。</summary>
-    private void PersistEnergy()
+    private static string WhText(double wh) => wh switch
     {
-        if (_energyFromLastSession || !_meter.HasReading) return;
-        _ui.LastEnergy = new UiState.EnergyUsage
-        {
-            GpuWh = _meter.GpuWh,
-            CpuWh = _meter.CpuWh,
-            CoveredSeconds = _meter.CoveredSeconds,
-            Gaps = _meter.Gaps,
-            At = DateTime.Now,
-        };
-        _ui.Save(_appRoot);
-    }
-
-    private static string WhText(double wh) => wh >= 1000 ? $"{wh / 1000:F2} kWh" : $"{wh:F1} Wh";
+        >= 1000 => $"{wh / 1000:F2} kWh",
+        >= 10 => $"{wh:F1} Wh",
+        _ => $"{wh:F2} Wh",   // 刚开几分钟只有零点几 Wh，F1 会一直显示 0.0
+    };
 
     /// <summary>金额按量级给小数位：一元以上 2 位、一分以上 3 位，再小给 4 位（一次会话常常只有几厘）。</summary>
     private static string Money(double amount, string? currency)

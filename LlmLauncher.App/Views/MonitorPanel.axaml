@@ -78,8 +78,8 @@
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
             Classes="status-pill running"
-            IsVisible="{Binding HasEnergy}"
-            ToolTip.Tip="{Binding EnergyNote}">
+            ToolTip.Tip="本进程累计：显卡 + CPU 的实际功耗读数积分，退出即清零"
+            IsVisible="{Binding HasEnergy}">
         <StackPanel Orientation="Horizontal" Spacing="7">
             <lucide:LucideIcon Kind="Zap"
                                Size="15"

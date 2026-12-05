@@ -133,7 +133,7 @@
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9"
+                        Padding="12,7"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[0].Title}">
                     <StackPanel Spacing="0">
@@ -149,15 +149,15 @@
                                    Text="{Binding Tiles[0].Value}"
                                    Foreground="{Binding Tiles[0].ValueBrush}"
                                    Classes="metric-value"
-                                   Margin="0,4,0,0"
+                                   Margin="0,2,0,0"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NoteM0"
                                    Text="{Binding Tiles[0].Note}"
                                    Classes="metric-note"
-                                   MinHeight="16"
+                                   MinHeight="13"
                                    Margin="0,2,0,0" />
-                        <controls:MetricBar Height="12"
-                                            Margin="0,6,0,0"
+                        <controls:MetricBar Height="8"
+                                            Margin="0,3,0,0"
                                             Fill="{Binding Tiles[0].Fill}"
                                             Series="{Binding Tiles[0].Series}" />
                     </StackPanel>
@@ -167,7 +167,7 @@
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9"
+                        Padding="12,7"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[10].Title}">
                     <StackPanel Spacing="0">
@@ -178,15 +178,15 @@
                                    Text="{Binding Tiles[10].Value}"
                                    Foreground="{Binding Tiles[10].ValueBrush}"
                                    Classes="metric-value"
-                                   Margin="0,4,0,0"
+                                   Margin="0,2,0,0"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NoteM10"
                                    Text="{Binding Tiles[10].Note}"
                                    Classes="metric-note"
-                                   MinHeight="16"
+                                   MinHeight="13"
                                    Margin="0,2,0,0" />
-                        <controls:MetricBar Height="12"
-                                            Margin="0,6,0,0"
+                        <controls:MetricBar Height="8"
+                                            Margin="0,3,0,0"
                                             Fill="{Binding Tiles[10].Fill}"
                                             Series="{Binding Tiles[10].Series}" />
                     </StackPanel>
@@ -196,7 +196,7 @@
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9"
+                        Padding="12,7"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[11].Title}">
                     <StackPanel Spacing="0">
@@ -207,15 +207,15 @@
                                    Text="{Binding Tiles[11].Value}"
                                    Foreground="{Binding Tiles[11].ValueBrush}"
                                    Classes="metric-value"
-                                   Margin="0,4,0,0"
+                                   Margin="0,2,0,0"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NoteM11"
                                    Text="{Binding Tiles[11].Note}"
                                    Classes="metric-note"
-                                   MinHeight="16"
+                                   MinHeight="13"
                                    Margin="0,2,0,0" />
-                        <controls:MetricBar Height="12"
-                                            Margin="0,6,0,0"
+                        <controls:MetricBar Height="8"
+                                            Margin="0,3,0,0"
                                             Fill="{Binding Tiles[11].Fill}"
                                             Series="{Binding Tiles[11].Series}" />
                     </StackPanel>
@@ -225,7 +225,7 @@
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9"
+                        Padding="12,7"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[12].Title}">
                     <StackPanel Spacing="0">
@@ -236,15 +236,15 @@
                                    Text="{Binding Tiles[12].Value}"
                                    Foreground="{Binding Tiles[12].ValueBrush}"
                                    Classes="metric-value"
-                                   Margin="0,4,0,0"
+                                   Margin="0,2,0,0"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NoteM12"
                                    Text="{Binding Tiles[12].Note}"
                                    Classes="metric-note"
-                                   MinHeight="16"
+                                   MinHeight="13"
                                    Margin="0,2,0,0" />
-                        <controls:MetricBar Height="12"
-                                            Margin="0,6,0,0"
+                        <controls:MetricBar Height="8"
+                                            Margin="0,3,0,0"
                                             Fill="{Binding Tiles[12].Fill}"
                                             Series="{Binding Tiles[12].Series}" />
                     </StackPanel>
@@ -254,7 +254,7 @@
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"
                         CornerRadius="8"
-                        Padding="12,9"
+                        Padding="12,7"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[13].Title}">
                     <StackPanel Spacing="0">
@@ -262,12 +262,11 @@
                             <TextBlock Grid.Column="0" Text="{Binding Tiles[13].Title}" Classes="metric-label" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" Margin="0,2,0,0">
-                            <arc:Gauge Width="64"
-                                       Height="64"
+                            <arc:Gauge Width="52"
+                                       Height="52"
                                        Minimum="0"
                                        Maximum="1"
                                        Value="{Binding Tiles[13].Fraction}"
-                                       IsVisible="{Binding Tiles[13].HasValue}"
                                        VerticalAlignment="Center"
                                        AutomationProperties.Name="上下文占用" />
                             <StackPanel Grid.Column="1" Spacing="2" Margin="10,0,0,0" VerticalAlignment="Center">
@@ -282,8 +281,8 @@
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
-                        <controls:MetricBar Height="12"
-                                            Margin="0,6,0,0"
+                        <controls:MetricBar Height="8"
+                                            Margin="0,3,0,0"
                                             Fill="{Binding Tiles[13].Fill}"
                                             Series="{Binding Tiles[13].Series}" />
                     </StackPanel>

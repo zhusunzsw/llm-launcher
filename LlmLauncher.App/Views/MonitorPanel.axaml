@@ -24,6 +24,13 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
+        <Style Selector="TextBlock.strip-note">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
         <Style Selector="TextBlock.tbl-cell">
             <Setter Property="FontSize" Value="12" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
@@ -483,90 +490,16 @@
             </arc:TilePanel>
 
             <!-- 紧凑带：一格一个事实，宽度不足就换行 -->
-                        <arc:TilePanel x:Name="CompactTilePanel"
+                                    <!-- 紧凑带分两栏：上栏显卡（温度/显存温/功耗/频率/PCIe），下栏系统（CPU/存储）。
+                 每栏独立等分，列数按宽度算 —— 9 格挤一行时单格只剩 168，读数几乎贴边。 -->
+            <arc:TilePanel x:Name="CompactGpuPanel"
                            Columns="0"
                            Rows="1"
                            Height="60"
                            MinCellSize="150"
-                           Spacing="8"
+                           Spacing="6"
                            HorizontalAlignment="Stretch">
 <Border Classes="metric-cell"
-                        Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,7"
-                        AutomationProperties.Name="{Binding Tiles[4].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding Tiles[4].Title}"
-                                       Classes="compact-label"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1"
-                                       x:Name="StripValue4"
-                                       Text="{Binding Tiles[4].Value}"
-                                       Foreground="{Binding Tiles[4].ValueBrush}"
-                                       Classes="strip-value"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <StackPanel Grid.Row="1"
-                                   Orientation="Horizontal"
-                                   Spacing="4"
-                                   Margin="0,2,0,0">
-                            <lucide:LucideIcon Kind="Lock"
-                                               Size="10"
-                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                               IsVisible="{Binding Tiles[4].NeedsAdmin}"
-                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
-                                               AutomationProperties.Name="需管理员" />
-                            <TextBlock x:Name="StripNote4"
-                                       Text="{Binding Tiles[4].Note}"
-                                       Classes="compact-note"
-                                       MaxLines="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="{Binding !Tiles[4].NeedsAdmin}" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-                <Border Classes="metric-cell"
-                        Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,7"
-                        AutomationProperties.Name="{Binding Tiles[5].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding Tiles[5].Title}"
-                                       Classes="compact-label"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1"
-                                       x:Name="StripValue5"
-                                       Text="{Binding Tiles[5].Value}"
-                                       Foreground="{Binding Tiles[5].ValueBrush}"
-                                       Classes="strip-value"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <StackPanel Grid.Row="1"
-                                   Orientation="Horizontal"
-                                   Spacing="4"
-                                   Margin="0,2,0,0">
-                            <lucide:LucideIcon Kind="Lock"
-                                               Size="10"
-                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                               IsVisible="{Binding Tiles[5].NeedsAdmin}"
-                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
-                                               AutomationProperties.Name="需管理员" />
-                            <TextBlock x:Name="StripNote5"
-                                       Text="{Binding Tiles[5].Note}"
-                                       Classes="compact-note"
-                                       MaxLines="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="{Binding !Tiles[5].NeedsAdmin}" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-                <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -587,6 +520,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -597,14 +531,14 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote6"
                                        Text="{Binding Tiles[6].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[6].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Classes="metric-cell"
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -625,6 +559,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -635,7 +570,7 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote16"
                                        Text="{Binding Tiles[16].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[16].NeedsAdmin}" />
@@ -662,6 +597,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -672,14 +608,14 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock
                                        Text="{Binding Tiles[8].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[8].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Classes="metric-cell"
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -700,6 +636,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -710,14 +647,14 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote18"
                                        Text="{Binding Tiles[18].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[18].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Classes="metric-cell"
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -738,6 +675,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -748,14 +686,100 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote14"
                                        Text="{Binding Tiles[14].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[14].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-            <Border Classes="metric-cell"
+            </arc:TilePanel>
+            <arc:TilePanel x:Name="CompactSysPanel"
+                           Columns="0"
+                           Rows="1"
+                           Height="60"
+                           MinCellSize="150"
+                           Spacing="6"
+                           HorizontalAlignment="Stretch">
+<Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
+                        AutomationProperties.Name="{Binding Tiles[4].Title}">
+                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Tiles[4].Title}"
+                                       Classes="compact-label"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       x:Name="StripValue4"
+                                       Text="{Binding Tiles[4].Value}"
+                                       Foreground="{Binding Tiles[4].ValueBrush}"
+                                       Classes="strip-value"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Grid.Row="1"
+                                   Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
+                                   Spacing="4"
+                                   Margin="0,2,0,0">
+                            <lucide:LucideIcon Kind="Lock"
+                                               Size="10"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               IsVisible="{Binding Tiles[4].NeedsAdmin}"
+                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
+                                               AutomationProperties.Name="需管理员" />
+                            <TextBlock x:Name="StripNote4"
+                                       Text="{Binding Tiles[4].Note}"
+                                       Classes="strip-note"
+                                       MaxLines="1"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding !Tiles[4].NeedsAdmin}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+<Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
+                        AutomationProperties.Name="{Binding Tiles[5].Title}">
+                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Tiles[5].Title}"
+                                       Classes="compact-label"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       x:Name="StripValue5"
+                                       Text="{Binding Tiles[5].Value}"
+                                       Foreground="{Binding Tiles[5].ValueBrush}"
+                                       Classes="strip-value"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Grid.Row="1"
+                                   Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
+                                   Spacing="4"
+                                   Margin="0,2,0,0">
+                            <lucide:LucideIcon Kind="Lock"
+                                               Size="10"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               IsVisible="{Binding Tiles[5].NeedsAdmin}"
+                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
+                                               AutomationProperties.Name="需管理员" />
+                            <TextBlock x:Name="StripNote5"
+                                       Text="{Binding Tiles[5].Note}"
+                                       Classes="strip-note"
+                                       MaxLines="1"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding !Tiles[5].NeedsAdmin}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -776,6 +800,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -786,14 +811,14 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote19"
                                        Text="{Binding Tiles[19].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[19].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Classes="metric-cell"
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -814,6 +839,7 @@
                         </Grid>
                         <StackPanel Grid.Row="1"
                                    Orientation="Horizontal"
+                                   HorizontalAlignment="Right"
                                    Spacing="4"
                                    Margin="0,2,0,0">
                             <lucide:LucideIcon Kind="Lock"
@@ -824,14 +850,14 @@
                                                AutomationProperties.Name="需管理员" />
                             <TextBlock x:Name="StripNote9"
                                        Text="{Binding Tiles[9].Note}"
-                                       Classes="compact-note"
+                                       Classes="strip-note"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[9].NeedsAdmin}" />
                         </StackPanel>
                     </Grid>
                 </Border>
-                </arc:TilePanel>
+            </arc:TilePanel>
 
 
             <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。

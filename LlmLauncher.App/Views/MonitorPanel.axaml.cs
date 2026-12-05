@@ -72,18 +72,24 @@ public partial class MonitorPanel : UserControl
         HardwareTilePanel.Rows = rows;
         HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
 
-        // 紧凑带：8 个事实等分一行；不足一格最小宽就折成两行，绝不把某一格挤成半格再留一片空白。
-        const int stripCells = 9;   // CPU 温/CPU 功/GPU 温/显存温/GPU 功/频率/PCIe/SSD 温/磁盘
-        const double stripSpacing = 6;
-        const double stripMinCell = 150;
-        const double stripHeight = 60;
-        var stripColumns = stripCells;
-        while (stripColumns > 2 && contentWidth < stripMinCell * stripColumns + stripSpacing * (stripColumns - 1))
-            stripColumns--;
-        var stripRows = (int)Math.Ceiling(stripCells / (double)stripColumns);
-        CompactTilePanel.Width = contentWidth;
-        CompactTilePanel.Columns = stripColumns;
-        CompactTilePanel.Rows = stripRows;
-        CompactTilePanel.Height = stripRows * stripHeight + (stripRows - 1) * stripSpacing;
+        // 紧凑带分两栏，每栏各自等分：上栏显卡 5 格、下栏系统 4 格。
+        // 每栏独立算列数 —— 9 格挤一行时单格只剩 168 DIP，读数会贴边。
+        LayoutStrip(CompactGpuPanel, 5, contentWidth);
+        LayoutStrip(CompactSysPanel, 4, contentWidth);
+    }
+
+    private static void LayoutStrip(TilePanel panel, int cells, double contentWidth)
+    {
+        const double spacing = 6;
+        const double minCell = 150;
+        const double height = 60;
+        var columns = cells;
+        while (columns > 2 && contentWidth < minCell * columns + spacing * (columns - 1))
+            columns--;
+        var rows = (int)Math.Ceiling(cells / (double)columns);
+        panel.Width = contentWidth;
+        panel.Columns = columns;
+        panel.Rows = rows;
+        panel.Height = rows * height + (rows - 1) * spacing;
     }
 }

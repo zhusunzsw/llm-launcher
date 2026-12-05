@@ -294,8 +294,9 @@
                 </Border>
             </Grid>
 
-            <!-- 硬件占用：每卡 = 左上标题 + 居中环 + 环下一行小字 + 火花条（无大字、无进度条）。
-                 四张卡只放硬件：CPU / GPU / 内存 / 显存；上下文与存活已移到上方模型栏。 -->
+            <!-- 硬件占用：每卡 = 左上标题 + 居中环 + 环下一行小字 + 火花条。
+                 只放能算成百分比的五个硬件量：CPU / GPU / 内存 / 显存 / 风扇。
+                 温度、功耗（瓦数）、频率、磁盘、PCIe 没有「占上限多少」的直觉，留在紧凑带用数字。 -->
             <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
                 <TextBlock Grid.Column="0" Text="硬件占用" Classes="section-title" />
                 <TextBlock Grid.Column="1" Text="1 秒刷新" Classes="meta" />
@@ -328,7 +329,6 @@
                                    VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[1].Title}" />
                         <TextBlock Grid.Row="2"
-                                   x:Name="Note01"
                                    Text="{Binding Tiles[1].Note}"
                                    Classes="compact-note"
                                    HorizontalAlignment="Center"
@@ -362,7 +362,6 @@
                                    VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[3].Title}" />
                         <TextBlock Grid.Row="2"
-                                   x:Name="Note03"
                                    Text="{Binding Tiles[3].Note}"
                                    Classes="compact-note"
                                    HorizontalAlignment="Center"
@@ -396,7 +395,6 @@
                                    VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[2].Title}" />
                         <TextBlock Grid.Row="2"
-                                   x:Name="Note02"
                                    Text="{Binding Tiles[2].Note}"
                                    Classes="compact-note"
                                    HorizontalAlignment="Center"
@@ -430,7 +428,6 @@
                                    VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[7].Title}" />
                         <TextBlock Grid.Row="2"
-                                   x:Name="Note07"
                                    Text="{Binding Tiles[7].Note}"
                                    Classes="compact-note"
                                    HorizontalAlignment="Center"
@@ -444,178 +441,184 @@
                                             Series="{Binding Tiles[7].Series}" />
                     </Grid>
                 </Border>
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[17].Title}">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
+                        <TextBlock Text="{Binding Tiles[17].Title}"
+                                   Classes="metric-label"
+                                   HorizontalAlignment="Left" />
+                        <arc:Gauge Grid.Row="1"
+                                   Width="92"
+                                   Height="92"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[17].Fraction}"
+                                   IsVisible="{Binding Tiles[17].HasValue}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[17].Title}" />
+                        <TextBlock Grid.Row="2"
+                                   Text="{Binding Tiles[17].Note}"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center"
+                                   MinHeight="14" />
+                        <controls:MetricBar Grid.Row="3"
+                                            Height="18"
+                                            Margin="0,2,0,0"
+                                            ShowBaseline="True"
+                                            Fill="{Binding Tiles[17].Fill}"
+                                            Series="{Binding Tiles[17].Series}" />
+                    </Grid>
+                </Border>
             </arc:TilePanel>
 
+            <!-- 紧凑带：一格一个事实，宽度不足就换行 -->
             <arc:TilePanel x:Name="CompactTilePanel"
                            Columns="0"
                            Rows="1"
+                           Height="72"
                            MinCellSize="150"
-                           Spacing="6"
+                           Spacing="8"
                            HorizontalAlignment="Stretch">
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[4].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[4].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact4"
+                        <TextBlock x:Name="StripValue4"
                                    Text="{Binding Tiles[4].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[4].AutomationId}"
                                    Foreground="{Binding Tiles[4].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[4].Note}"
+                        <TextBlock x:Name="StripNote4"
+                                   Text="{Binding Tiles[4].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[5].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[5].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact5"
+                        <TextBlock x:Name="StripValue5"
                                    Text="{Binding Tiles[5].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[5].AutomationId}"
                                    Foreground="{Binding Tiles[5].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[5].Note}"
+                        <TextBlock x:Name="StripNote5"
+                                   Text="{Binding Tiles[5].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[6].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[6].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact6"
+                        <TextBlock x:Name="StripValue6"
                                    Text="{Binding Tiles[6].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[6].AutomationId}"
                                    Foreground="{Binding Tiles[6].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[6].Note}"
+                        <TextBlock x:Name="StripNote6"
+                                   Text="{Binding Tiles[6].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[16].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[16].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact16"
+                        <TextBlock x:Name="StripValue16"
                                    Text="{Binding Tiles[16].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[16].AutomationId}"
                                    Foreground="{Binding Tiles[16].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[16].Note}"
+                        <TextBlock x:Name="StripNote16"
+                                   Text="{Binding Tiles[16].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
-                        AutomationProperties.Name="{Binding Tiles[8].Title}">
-                    <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Tiles[8].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact8"
-                                   Text="{Binding Tiles[8].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[8].AutomationId}"
-                                   Foreground="{Binding Tiles[8].ValueBrush}"
-                                   Classes="compact-value"
-                                   TextWrapping="Wrap"
-                                   MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[8].Note}"
-                                   Classes="compact-note"
-                                   MinHeight="14" />
-                    </StackPanel>
-                </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
-                        AutomationProperties.Name="{Binding Tiles[17].Title}">
-                    <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Tiles[17].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact17"
-                                   Text="{Binding Tiles[17].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[17].AutomationId}"
-                                   Foreground="{Binding Tiles[17].ValueBrush}"
-                                   Classes="compact-value"
-                                   TextWrapping="Wrap"
-                                   MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[17].Note}"
-                                   Classes="compact-note"
-                                   MinHeight="14" />
-                    </StackPanel>
-                </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[18].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[18].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact18"
+                        <TextBlock x:Name="StripValue18"
                                    Text="{Binding Tiles[18].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[18].AutomationId}"
                                    Foreground="{Binding Tiles[18].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[18].Note}"
+                        <TextBlock x:Name="StripNote18"
+                                   Text="{Binding Tiles[18].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[9].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[9].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact9"
+                        <TextBlock x:Name="StripValue9"
                                    Text="{Binding Tiles[9].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[9].AutomationId}"
                                    Foreground="{Binding Tiles[9].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[9].Note}"
+                        <TextBlock x:Name="StripNote9"
+                                   Text="{Binding Tiles[9].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[14].Title}">
-                    <StackPanel Spacing="1">
+                    <StackPanel Spacing="1" Margin="11,8">
                         <TextBlock Text="{Binding Tiles[14].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact14"
+                        <TextBlock x:Name="StripValue14"
                                    Text="{Binding Tiles[14].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[14].AutomationId}"
                                    Foreground="{Binding Tiles[14].ValueBrush}"
                                    Classes="compact-value"
                                    TextWrapping="Wrap"
                                    MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[14].Note}"
+                        <TextBlock x:Name="StripNote14"
+                                   Text="{Binding Tiles[14].Note}"
                                    Classes="compact-note"
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                
             </arc:TilePanel>
+
 
             <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。
                  独立壳不显示（页矮，一屏看硬件即可），由 MonitorPanel.ShowRequestTable 关掉。 -->

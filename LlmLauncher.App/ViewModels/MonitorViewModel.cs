@@ -600,6 +600,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_FAN, s.GpuFanPct is { } fan ? $"{fan:F0} %" : "—", s.GpuFanPct is null ? DimBrush : TextBrush);
         // 风扇 0 % 是真读数（停转），不是「读不到」—— 单独标出来，免得被当成坏了。
         SetNote(T_FAN, s.GpuFanPct switch { null => string.Empty, 0 => "停转", _ => string.Empty });
+        SetBar(T_FAN, s.GpuFanPct is { } fanPct ? Math.Clamp(fanPct, 0, 100) / 100.0 : null,
+            LoadFill(s.GpuFanPct ?? 0), T_FAN, s.GpuFanPct, 100);
 
         SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : TextBrush);
         SetNote(T_CLK, string.Empty);
@@ -742,9 +744,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var rate = prx is { } rx ? $"{rx:F1} MB/s" : ptx is { } tx ? $"{tx:F1} MB/s" : null;
         SetValue(T_PCIE, rate ?? link ?? "—", rate is null && link is null ? DimBrush : TextBrush);
         SetBar(T_PCIE, null, Green, T_PCIE, prx, null);
-        var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F1} · ↓{rx2:F1} MB/s"
-                : prx is { } rx3 ? $"↓{rx3:F1} MB/s"
-                : ptx is { } tx3 ? $"↑{tx3:F1} MB/s" : string.Empty;
+        // 窄格里不再重复单位：值那行已经有 MB/s
+        var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F0} · ↓{rx2:F0}"
+                : prx is { } rx3 ? $"↓{rx3:F0}"
+                : ptx is { } tx3 ? $"↑{tx3:F0}" : string.Empty;
         SetNote(T_PCIE, Append(dir, link ?? string.Empty));
 
         // ── 空态归因：没有 /metrics 时，只靠引擎那一路的四格把原因写在读数同一行 ──

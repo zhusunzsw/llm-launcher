@@ -226,7 +226,7 @@ public readonly record struct Snapshot(
 |---|---|
 | 主读数 | `Grid ColumnDefinitions="1.5*,*,*,*"` 四格包在一张 `Border`（Surface + 圆角 8）里，格间分隔由 `Border.metric-cell` 自带的右侧 1px 提供：模型状态（状态文字与进度条分两行）/ 解码速度 / Prefill 速度 / Draft 命中 |
 | 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 **5 张卡**（CPU 占用 / GPU 利用率 / 内存 / 显存 / 上下文），每卡 = **左上标题** + **居中 92 px `arc:Gauge` 环**（0..1，`MetricTile.Fraction`，`HasValue=false` 时不画环、用「—」占位）+ 环下一行小字（只放环表达不了的那个量：峰值 / 占用总量 / 上下文 `17.0K / 256K`）+ **火花条**（只绑 `Series`：面填充 + 折线 + 末点，`MetricBar` 自绘，null 断线）；卡高 162、列数 `ApplyLayout` 在 1～5 列间取 |
-| 紧凑带 | 7 格单行：CPU 温度 / CPU 功耗 / **GPU 温度**（小字附显存结温）/ **GPU 功耗**（小字附风扇 % 与核心 MHz）/ 磁盘 I/O / PCIe / 模型存活时间；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
+| 紧凑带 | `arc:TilePanel`，**一格只放一个事实**、共 10 格：CPU 温度 / CPU 功耗 / GPU 温度 / **显存结温** / GPU 功耗 / **GPU 风扇** / **GPU 频率** / 磁盘 I/O / PCIe / 模型存活时间。列数按「每格至少 150 DIP」推（`MonitorPanel.axaml.cs`），宽窗一行、窄窗自动换行——等宽列里把「峰 W · 风扇 % · MHz」塞进一格必然挤成一团，所以宁可加格也不压字。风扇 0 % 是真读数（停转），小字写明，不当故障 |
 | 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |
 | 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 

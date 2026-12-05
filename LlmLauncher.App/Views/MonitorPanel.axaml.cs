@@ -13,6 +13,9 @@ public partial class MonitorPanel : UserControl
     private const double HardwareCellHeight = 162;
     private const double HardwareSpacing = 8;
     private const int HardwareCards = 5;   // CPU / GPU / 内存 / 显存 / 上下文
+    private const int CompactCards = 10;   // 温度 / 功耗 / 结温 / 风扇 / 频率 / 磁盘 / PCIe / 存活
+    private const double CompactCellWidth = 150;
+    private const double CompactCellHeight = 72;
     private const double ContentHorizontalMargin = 24;
 
     /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
@@ -71,5 +74,15 @@ public partial class MonitorPanel : UserControl
         HardwareTilePanel.Columns = columns;
         HardwareTilePanel.Rows = rows;
         HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
+
+        // 紧凑带：按「一格至少 CompactCellWidth」推列数，列数不够就换行，绝不把 10 个事实压进一行。
+        var compactColumns = 2;
+        while (compactColumns < CompactCards && contentWidth >= CompactCellWidth * compactColumns + 6 * (compactColumns - 1))
+            compactColumns++;
+        var compactRows = (int)Math.Ceiling(CompactCards / (double)compactColumns);
+        CompactTilePanel.Width = contentWidth;
+        CompactTilePanel.Columns = compactColumns;
+        CompactTilePanel.Rows = compactRows;
+        CompactTilePanel.Height = compactRows * CompactCellHeight + (compactRows - 1) * 6;
     }
 }

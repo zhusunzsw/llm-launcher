@@ -71,7 +71,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private const int T_STATE = 0, T_CPU = 1, T_MEM = 2, T_GPUL = 3, T_CPUT = 4, T_CPUP = 5;
     private const int T_GPUT = 6, T_VRAM = 7, T_GPUP = 8, T_DISK = 9, T_TPS = 10;
     private const int T_PREFILL = 11, T_DRAFT = 12, T_CTX = 13, T_PCIE = 14, T_UP = 15;
-    private const int TileCount = 16;
+    private const int T_VMTEMP = 16, T_FAN = 17, T_CLK = 18;
+    private const int TileCount = 19;
 
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
 
@@ -153,6 +154,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             new MetricTile(T_CTX, "上下文"),
             new MetricTile(T_PCIE, "PCIe"),
             new MetricTile(T_UP, "模型存活时间"),
+            new MetricTile(T_VMTEMP, "显存结温"),
+            new MetricTile(T_FAN, "GPU 风扇"),
+            new MetricTile(T_CLK, "GPU 频率"),
         });
         _hist = History.Make(TileCount);
 
@@ -577,21 +581,28 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
         SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempFill(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
-        SetNote(T_GPUT, Append(Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty,
-            s.GpuMemTempC is { } jt ? $"显存 {jt:F0} °C" : string.Empty));
+        SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
+
+        // 一格里只放一个事实：结温、风扇、频率拆成独立格（等宽列里塞多个值必然挤成一团）。
+        SetValue(T_VMTEMP, s.GpuMemTempC is { } jt ? $"{jt:F0} °C" : "—",
+            s.GpuMemTempC is { } jt2 ? TempColor(jt2) : DimBrush);
+        SetNote(T_VMTEMP, s.GpuMemTempC is null ? "NVIDIA 才给" : string.Empty);
 
         var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
         var gpLimit = e.GpuPowerLimitW;
         SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
         SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
             gpLimit is { } lim3 ? LoadFill((gpuPower ?? 0) / lim3 * 100) : Green, T_GPUP, gpuPower, gpLimit);
-        // 风扇与频率没有独立格子（瓷砖下标 0..15 已满，加格要动 TileCount、峰值数组与整段 XAML），
-        // 先并进功耗格的小字：同一张卡、同一行读，扫一眼就够。
-        var gpuClock = Append(s.GpuFanPct is { } fan ? $"风扇 {fan:F0} %" : string.Empty,
-            s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : string.Empty);
-        SetNote(T_GPUP, Append(Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
+        SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
             Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
-            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty), gpuClock));
+            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
+
+        SetValue(T_FAN, s.GpuFanPct is { } fan ? $"{fan:F0} %" : "—", s.GpuFanPct is null ? DimBrush : TextBrush);
+        // 风扇 0 % 是真读数（停转），不是「读不到」—— 单独标出来，免得被当成坏了。
+        SetNote(T_FAN, s.GpuFanPct switch { null => string.Empty, 0 => "停转", _ => string.Empty });
+
+        SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : TextBrush);
+        SetNote(T_CLK, string.Empty);
 
         // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
         // 没启动模型也要能看电费：监控页开着就按本机功率积分（「累计」），有会话时才是「启动以来」。

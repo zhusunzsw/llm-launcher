@@ -490,7 +490,7 @@
                            MinCellSize="150"
                            Spacing="8"
                            HorizontalAlignment="Stretch">
-                <Border Classes="metric-cell"
+<Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
@@ -685,6 +685,44 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         Padding="10,7"
+                        AutomationProperties.Name="{Binding Tiles[14].Title}">
+                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Tiles[14].Title}"
+                                       Classes="compact-label"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       x:Name="StripValue14"
+                                       Text="{Binding Tiles[14].Value}"
+                                       Foreground="{Binding Tiles[14].ValueBrush}"
+                                       Classes="strip-value"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Grid.Row="1"
+                                   Orientation="Horizontal"
+                                   Spacing="4"
+                                   Margin="0,2,0,0">
+                            <lucide:LucideIcon Kind="Lock"
+                                               Size="10"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               IsVisible="{Binding Tiles[14].NeedsAdmin}"
+                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
+                                               AutomationProperties.Name="需管理员" />
+                            <TextBlock x:Name="StripNote14"
+                                       Text="{Binding Tiles[14].Note}"
+                                       Classes="compact-note"
+                                       MaxLines="1"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding !Tiles[14].NeedsAdmin}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[19].Title}">
                     <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
                         <Grid ColumnDefinitions="*,Auto">
@@ -756,45 +794,7 @@
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Classes="metric-cell"
-                        Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,7"
-                        AutomationProperties.Name="{Binding Tiles[14].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding Tiles[14].Title}"
-                                       Classes="compact-label"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1"
-                                       x:Name="StripValue14"
-                                       Text="{Binding Tiles[14].Value}"
-                                       Foreground="{Binding Tiles[14].ValueBrush}"
-                                       Classes="strip-value"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <StackPanel Grid.Row="1"
-                                   Orientation="Horizontal"
-                                   Spacing="4"
-                                   Margin="0,2,0,0">
-                            <lucide:LucideIcon Kind="Lock"
-                                               Size="10"
-                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                                               IsVisible="{Binding Tiles[14].NeedsAdmin}"
-                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
-                                               AutomationProperties.Name="需管理员" />
-                            <TextBlock x:Name="StripNote14"
-                                       Text="{Binding Tiles[14].Note}"
-                                       Classes="compact-note"
-                                       MaxLines="1"
-                                       TextTrimming="CharacterEllipsis"
-                                       IsVisible="{Binding !Tiles[14].NeedsAdmin}" />
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </arc:TilePanel>
+                </arc:TilePanel>
 
 
             <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。

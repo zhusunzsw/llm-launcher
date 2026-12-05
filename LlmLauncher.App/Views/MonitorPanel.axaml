@@ -642,6 +642,43 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+<Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
+                        AutomationProperties.Name="{Binding Tiles[8].Title}">
+                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Tiles[8].Title}"
+                                       Classes="compact-label"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1"
+                                       Text="{Binding Tiles[8].Value}"
+                                       Foreground="{Binding Tiles[8].ValueBrush}"
+                                       Classes="strip-value"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel Grid.Row="1"
+                                   Orientation="Horizontal"
+                                   Spacing="4"
+                                   Margin="0,2,0,0">
+                            <lucide:LucideIcon Kind="Lock"
+                                               Size="10"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               IsVisible="{Binding Tiles[8].NeedsAdmin}"
+                                               ToolTip.Tip="需以管理员运行（依赖 PawnIO / SMART）"
+                                               AutomationProperties.Name="需管理员" />
+                            <TextBlock
+                                       Text="{Binding Tiles[8].Note}"
+                                       Classes="compact-note"
+                                       MaxLines="1"
+                                       TextTrimming="CharacterEllipsis"
+                                       IsVisible="{Binding !Tiles[8].NeedsAdmin}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
                 <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"

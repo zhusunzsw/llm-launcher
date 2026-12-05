@@ -56,7 +56,7 @@ public readonly record struct Snapshot(
 
 **读不到的项一律 `null`，绝不用 0 顶替**。`Read()` 不阻塞（采样线程没跟上时给的是上一帧）。
 
-**GPU 风扇 / 核心频率 / 显存结温**（`GpuFanPct` / `GpuClockMhz` / `GpuMemTempC`）在同一只 `_pc` 上读，
+**GPU 风扇 / 核心频率 / 显存温度**（`GpuFanPct` / `GpuClockMhz` / `GpuMemTempC`）在同一只 `_pc` 上读，
 分别取 `SensorType.Fan` 名字含 `Fan`、`Clock` 精确 `GPU Core`（不是 `GPU Memory`）、
 `Temperature` 含 `Memory Junction`（没有退 `Hot Spot`）。**风扇的 0 是真值**（停转），
 不能套 CPU 温度那条 `>0` 守卫 —— 这是本项目「0 不顶替 null」规则的第二个例外，理由不同：
@@ -226,7 +226,7 @@ public readonly record struct Snapshot(
 |---|---|
 | 主读数（模型栏） | 六格 `Grid ColumnDefinitions="1.4*,*,*,*,*,*"`：模型状态（状态文字与进度条）/ 解码速度 / Prefill 速度 / Draft 命中 / **上下文**（72 px 环 + `17.0K / 256K`）/ **模型存活时间**。上下文与存活是「会话」事实，不跟硬件混排 |
 | 硬件占用 | 标题 + 右侧「1 秒刷新」；`arc:TilePanel` 内 **4 张卡**（CPU 占用 / GPU 利用率 / 内存 / 显存），每卡 = 左上标题 + 居中 92 px 环 + 环下一行小字（峰值 / 占用总量）+ 火花条（`Series` 才画：面填充 + 折线 + 末点）；卡高 176、列数 1～4 |
-| 紧凑带 | 紧凑带 | `arc:TilePanel`，**一格只放一个事实**、共 8 格（权限不足时不写「需管理员」文案，改画小锁图标 + 悬停说明，八格不重复同一句）：CPU 温度 / CPU 功耗 / GPU 温度 / 显存结温 / GPU 频率 / PCIe / **SSD 温度** / 磁盘 I/O。列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按「每格 ≥150 DIP」推，并显式设 `Width=contentWidth`：够宽就 8 等分一行（填满不流白），否则折行。**别让 TilePanel 自己按 MinCellSize 推列数** —— 它会把 8 个事实排成 10 列，右边留两块空。列数按「每格至少 150 DIP」推，宽窗一行、窄窗换行。**瓦数、温度、频率、吞吐不进环**——它们没有「占上限多少」的直觉，环里放百分比反而绕 | |
+| 紧凑带 | 紧凑带 | `arc:TilePanel`，**一格只放一个事实**、共 8 格（权限不足时不写「需管理员」文案，改画小锁图标 + 悬停说明，八格不重复同一句）：CPU 温度 / CPU 功耗 / GPU 温度 / 显存温度 / GPU 频率 / PCIe / **SSD 温度** / 磁盘 I/O。列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按「每格 ≥150 DIP」推，并显式设 `Width=contentWidth`：够宽就 8 等分一行（填满不流白），否则折行。**别让 TilePanel 自己按 MinCellSize 推列数** —— 它会把 8 个事实排成 10 列，右边留两块空。列数按「每格至少 150 DIP」推，宽窗一行、窄窗换行。**瓦数、温度、频率、吞吐不进环**——它们没有「占上限多少」的直觉，环里放百分比反而绕 | |
 | 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |
 | 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 

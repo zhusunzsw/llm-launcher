@@ -164,7 +164,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             new MetricTile(T_CTX, "上下文"),
             new MetricTile(T_PCIE, "PCIe"),
             new MetricTile(T_UP, "模型存活时间"),
-            new MetricTile(T_VMTEMP, "显存结温"),
+            new MetricTile(T_VMTEMP, "显存温度"),
             new MetricTile(T_FAN, "GPU 风扇"),
             new MetricTile(T_CLK, "GPU 频率"),
             new MetricTile(T_SSD, "SSD 温度"),

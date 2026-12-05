@@ -76,7 +76,7 @@ public partial class MonitorPanel : UserControl
         const int stripCells = 8;   // CPU 温/CPU 功/GPU 温/结温/频率/SSD 温/磁盘/PCIe
         const double stripSpacing = 6;
         const double stripMinCell = 150;
-        const double stripHeight = 72;
+        const double stripHeight = 60;
         var stripColumns = stripCells;
         while (stripColumns > 2 && contentWidth < stripMinCell * stripColumns + stripSpacing * (stripColumns - 1))
             stripColumns--;

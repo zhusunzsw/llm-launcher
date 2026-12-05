@@ -82,7 +82,7 @@ public partial class MonitorPanel : UserControl
     {
         const double spacing = 6;
         const double minCell = 150;
-        const double height = 60;
+        const double height = 78;   // 两行文字 + 14 px 火花条
         var columns = cells;
         while (columns > 2 && contentWidth < minCell * columns + spacing * (columns - 1))
             columns--;

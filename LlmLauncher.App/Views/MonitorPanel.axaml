@@ -505,7 +505,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[6].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[6].Title}"
@@ -536,6 +536,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[6].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[6].Fill}"
+
+                                            Series="{Binding Tiles[6].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -544,7 +555,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[16].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[16].Title}"
@@ -575,6 +586,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[16].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[16].Fill}"
+
+                                            Series="{Binding Tiles[16].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -583,7 +605,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[8].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[8].Title}"
@@ -613,6 +635,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[8].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[8].Fill}"
+
+                                            Series="{Binding Tiles[8].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -621,7 +654,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[18].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[18].Title}"
@@ -652,6 +685,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[18].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[18].Fill}"
+
+                                            Series="{Binding Tiles[18].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -660,7 +704,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[14].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[14].Title}"
@@ -691,6 +735,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[14].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[14].Fill}"
+
+                                            Series="{Binding Tiles[14].Series}" />
                     </Grid>
                 </Border>
             </arc:TilePanel>
@@ -707,7 +762,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[4].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[4].Title}"
@@ -738,6 +793,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[4].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[4].Fill}"
+
+                                            Series="{Binding Tiles[4].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -746,7 +812,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[5].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[5].Title}"
@@ -777,6 +843,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[5].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[5].Fill}"
+
+                                            Series="{Binding Tiles[5].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -785,7 +862,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[19].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[19].Title}"
@@ -816,6 +893,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[19].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[19].Fill}"
+
+                                            Series="{Binding Tiles[19].Series}" />
                     </Grid>
                 </Border>
 <Border Classes="metric-cell"
@@ -824,7 +912,7 @@
                         CornerRadius="8"
                         Padding="10,7"
                         AutomationProperties.Name="{Binding Tiles[9].Title}">
-                    <Grid RowDefinitions="Auto,Auto" VerticalAlignment="Center">
+                    <Grid RowDefinitions="Auto,Auto,*">
                         <Grid ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0"
                                        Text="{Binding Tiles[9].Title}"
@@ -855,6 +943,17 @@
                                        TextTrimming="CharacterEllipsis"
                                        IsVisible="{Binding !Tiles[9].NeedsAdmin}" />
                         </StackPanel>
+                        <controls:MetricBar Grid.Row="2"
+
+                                            Height="14"
+
+                                            Margin="0,3,0,0"
+
+                                            ShowBaseline="True"
+
+                                            Fill="{Binding Tiles[9].Fill}"
+
+                                            Series="{Binding Tiles[9].Series}" />
                     </Grid>
                 </Border>
             </arc:TilePanel>

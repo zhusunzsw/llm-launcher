@@ -598,6 +598,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_VMTEMP, s.GpuMemTempC is { } jt ? $"{jt:F0} °C" : "—",
             s.GpuMemTempC is { } jt2 ? TempColor(jt2) : DimBrush);
         SetNote(T_VMTEMP, s.GpuMemTempC is null ? "NVIDIA 才给" : string.Empty);
+        SetBar(T_VMTEMP, s.GpuMemTempC is { } vmt ? vmt / 100.0 : null, TempFill(s.GpuMemTempC ?? 0),
+            T_VMTEMP, s.GpuMemTempC, 100);
 
         var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
         var gpLimit = e.GpuPowerLimitW;
@@ -616,10 +618,13 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : TextBrush);
         SetNote(T_CLK, string.Empty);
+        SetBar(T_CLK, null, Green, T_CLK, s.GpuClockMhz, null);
 
         // SSD 温度：SMART 走物理盘句柄，非管理员枚举不到盘 → null
         SetValue(T_SSD, s.SsdTempC is { } ssdT ? $"{ssdT:F0} °C" : "—", s.SsdTempC is { } ssdT2 ? TempColor(ssdT2) : DimBrush);
         SetNote(T_SSD, s.SsdTempC is null ? "需管理员" : string.Empty);
+        SetBar(T_SSD, s.SsdTempC is { } sst ? sst / 100.0 : null, TempFill(s.SsdTempC ?? 0),
+            T_SSD, s.SsdTempC, 100);
 
         // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
         // 没启动模型也要能看电费：监控页开着就按本机功率积分（「累计」），有会话时才是「启动以来」。

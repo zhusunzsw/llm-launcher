@@ -209,6 +209,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     /// <summary>没有读数（传感器没通、引擎没自报）就整行不显示，不写 0。</summary>
     public bool HasEnergy { get => _hasEnergy; set => SetProperty(ref _hasEnergy, value); }
 
+    private string _energyNote = string.Empty;
+    public string EnergyNote { get => _energyNote; set => SetProperty(ref _energyNote, value); }
+
     private string _statusText = string.Empty;
     public string StatusText { get => _statusText; set => SetProperty(ref _statusText, value); }
 
@@ -355,7 +358,17 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             EnergyText = string.Empty;
             return;
         }
-        EnergyText = $"累计 {WhText(_meter.TotalWh)}";
+        var wh = _meter.TotalWh;
+        var price = _ui.Electricity.PricePerKwh;
+        var cost = wh / 1000.0 * price;
+        // 几厘钱时写四位小数会一直显示 0.0000，不如直说「不到一分」
+        var money = price <= 0 ? string.Empty
+            : cost >= 0.01 ? $" · {Money(cost, _ui.Electricity.Currency)}"
+            : cost > 0 ? " · ＜¥0.01" : string.Empty;
+        EnergyText = $"累计 {WhText(wh)}{money}";
+        EnergyNote = price > 0
+            ? $"电价 {Money(price, _ui.Electricity.Currency)}/kWh · 按显卡与 CPU 的实际功耗积分，不含整机损耗 · 进程内累计，退出清零"
+            : "按显卡与 CPU 的实际功耗积分，不含整机损耗 · 进程内累计，退出清零（未设电价，只显示 Wh）";
         HasEnergy = true;
     }
 

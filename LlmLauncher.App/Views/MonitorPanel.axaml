@@ -70,7 +70,7 @@
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
-    <!-- 会话级电量与电费：面板在、主窗页与独立壳都在这里看；没采到功率读数时不占位。
+    <!-- 会话级电量与电费：进程级累计（打开软件开始、退出清零），不持久化。
          做成高亮胶囊而不是一行小字 —— 本页唯一带钱的数字，混在 11 DIP 灰字里没人看见。 -->
     <Border Grid.Row="0"
             Margin="12,10,12,0"
@@ -78,7 +78,7 @@
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
             Classes="status-pill running"
-            ToolTip.Tip="本进程累计：显卡 + CPU 的实际功耗读数积分，退出即清零"
+            ToolTip.Tip="{Binding EnergyNote}"
             IsVisible="{Binding HasEnergy}">
         <StackPanel Orientation="Horizontal" Spacing="7">
             <lucide:LucideIcon Kind="Zap"

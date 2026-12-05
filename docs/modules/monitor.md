@@ -225,7 +225,7 @@ public readonly record struct Snapshot(
 | 带 | 内容 |
 |---|---|
 | 主读数 | `Grid ColumnDefinitions="1.5*,*,*,*"` 四格包在一张 `Border`（Surface + 圆角 8）里，格间分隔由 `Border.metric-cell` 自带的右侧 1px 提供：模型状态（状态文字与进度条分两行）/ 解码速度 / Prefill 速度 / Draft 命中 |
-| 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 4 张卡（CPU 占用 / GPU 利用率 / 内存 / 显存），列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取（阈值按 `MinCellSize × 列数 + Spacing` 推导） |
+| 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 4 张卡（CPU 占用 / GPU 利用率 / 内存 / 显存），每张卡 = 96 px `arc:Gauge` 环（0..1，`MetricTile.Fraction`，`HasValue=false` 时不画环 —— 空环会被读成 0 %）+ 右侧「标题 / 大数字 / 小字 / 12 px 趋势条」；列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取 |
 | 紧凑带 | 7 格单行：CPU 温度 / CPU 功耗 / **GPU 温度**（小字附显存结温）/ **GPU 功耗**（小字附风扇 % 与核心 MHz）/ 磁盘 I/O / PCIe / 模型存活时间；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
 | 会话带 | **主窗页与独立壳共用**（上下文控件在壳里也要看得见）：左 `arc:Gauge`（0..100，按阈值着色）+ 中「上下文占用 / 已用…上限…」两行字 + 右「已用 / 上限 / 剩余」三段数字。**无读数时不画 0 % 环**（会被读成「上下文空了」），改用同尺寸「—」占位；系统内存只在硬件「内存」卡出现，这里不重复 |
 | 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |

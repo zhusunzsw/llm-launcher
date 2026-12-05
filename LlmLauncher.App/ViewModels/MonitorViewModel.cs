@@ -39,7 +39,17 @@ public sealed class MetricTile : ObservableObject
     public string Note { get => _note; set => SetProperty(ref _note, value); }
 
     private double? _fraction;
-    public double? Fraction { get => _fraction; set => SetProperty(ref _fraction, value); }
+    public double? Fraction
+    {
+        get => _fraction;
+        set
+        {
+            if (SetProperty(ref _fraction, value)) Raise(nameof(HasValue));
+        }
+    }
+
+    /// <summary>环只在有读数时画：没读到时空环会被读成「0 %」。</summary>
+    public bool HasValue => _fraction is not null;
 
     private double?[]? _series;
     public double?[]? Series { get => _series; set => SetProperty(ref _series, value); }

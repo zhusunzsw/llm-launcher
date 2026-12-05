@@ -243,22 +243,35 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[1].Title}">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Tiles[1].Title}" Classes="metric-label" />
-                        <TextBlock x:Name="Value01"
-                                   Text="{Binding Tiles[1].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[1].AutomationId}"
-                                   Foreground="{Binding Tiles[1].ValueBrush}"
-                                   Classes="metric-value" />
-                        <TextBlock x:Name="Note01"
-                                   Text="{Binding Tiles[1].Note}"
-                                   Classes="metric-note"
-                                   MinHeight="27" />
-                        <controls:MetricBar Height="12"
-                                            Fraction="{Binding Tiles[1].Fraction}"
-                                            Fill="{Binding Tiles[1].Fill}"
-                                            Series="{Binding Tiles[1].Series}" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <arc:Gauge Width="96"
+                                   Height="96"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[1].Fraction}"
+                                   IsVisible="{Binding Tiles[1].HasValue}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[1].Title}" />
+                        <StackPanel Grid.Column="1"
+                                    Spacing="2"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Tiles[1].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value01"
+                                       Text="{Binding Tiles[1].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[1].AutomationId}"
+                                       Foreground="{Binding Tiles[1].ValueBrush}"
+                                       Classes="metric-value" />
+                            <TextBlock x:Name="Note01"
+                                       Text="{Binding Tiles[1].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="27" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[1].Fraction}"
+                                                Fill="{Binding Tiles[1].Fill}"
+                                                Series="{Binding Tiles[1].Series}" />
+                        </StackPanel>
+                    </Grid>
                 </Border>
 
                 <Border Classes="metric-cell"
@@ -266,22 +279,35 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[3].Title}">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Tiles[3].Title}" Classes="metric-label" />
-                        <TextBlock x:Name="Value03"
-                                   Text="{Binding Tiles[3].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[3].AutomationId}"
-                                   Foreground="{Binding Tiles[3].ValueBrush}"
-                                   Classes="metric-value" />
-                        <TextBlock x:Name="Note03"
-                                   Text="{Binding Tiles[3].Note}"
-                                   Classes="metric-note"
-                                   MinHeight="27" />
-                        <controls:MetricBar Height="12"
-                                            Fraction="{Binding Tiles[3].Fraction}"
-                                            Fill="{Binding Tiles[3].Fill}"
-                                            Series="{Binding Tiles[3].Series}" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <arc:Gauge Width="96"
+                                   Height="96"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[3].Fraction}"
+                                   IsVisible="{Binding Tiles[3].HasValue}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[3].Title}" />
+                        <StackPanel Grid.Column="1"
+                                    Spacing="2"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Tiles[3].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value03"
+                                       Text="{Binding Tiles[3].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[3].AutomationId}"
+                                       Foreground="{Binding Tiles[3].ValueBrush}"
+                                       Classes="metric-value" />
+                            <TextBlock x:Name="Note03"
+                                       Text="{Binding Tiles[3].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="27" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[3].Fraction}"
+                                                Fill="{Binding Tiles[3].Fill}"
+                                                Series="{Binding Tiles[3].Series}" />
+                        </StackPanel>
+                    </Grid>
                 </Border>
 
                 <Border Classes="metric-cell"
@@ -289,22 +315,35 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[2].Title}">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Tiles[2].Title}" Classes="metric-label" />
-                        <TextBlock x:Name="Value02"
-                                   Text="{Binding Tiles[2].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[2].AutomationId}"
-                                   Foreground="{Binding Tiles[2].ValueBrush}"
-                                   Classes="metric-value" />
-                        <TextBlock x:Name="Note02"
-                                   Text="{Binding Tiles[2].Note}"
-                                   Classes="metric-note"
-                                   MinHeight="27" />
-                        <controls:MetricBar Height="12"
-                                            Fraction="{Binding Tiles[2].Fraction}"
-                                            Fill="{Binding Tiles[2].Fill}"
-                                            Series="{Binding Tiles[2].Series}" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <arc:Gauge Width="96"
+                                   Height="96"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[2].Fraction}"
+                                   IsVisible="{Binding Tiles[2].HasValue}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[2].Title}" />
+                        <StackPanel Grid.Column="1"
+                                    Spacing="2"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Tiles[2].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value02"
+                                       Text="{Binding Tiles[2].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[2].AutomationId}"
+                                       Foreground="{Binding Tiles[2].ValueBrush}"
+                                       Classes="metric-value" />
+                            <TextBlock x:Name="Note02"
+                                       Text="{Binding Tiles[2].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="27" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[2].Fraction}"
+                                                Fill="{Binding Tiles[2].Fill}"
+                                                Series="{Binding Tiles[2].Series}" />
+                        </StackPanel>
+                    </Grid>
                 </Border>
 
                 <Border x:Name="VramTile"
@@ -313,22 +352,35 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[7].Title}">
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="{Binding Tiles[7].Title}" Classes="metric-label" />
-                        <TextBlock x:Name="Value07"
-                                   Text="{Binding Tiles[7].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[7].AutomationId}"
-                                   Foreground="{Binding Tiles[7].ValueBrush}"
-                                   Classes="metric-value" />
-                        <TextBlock x:Name="Note07"
-                                   Text="{Binding Tiles[7].Note}"
-                                   Classes="metric-note"
-                                   MinHeight="27" />
-                        <controls:MetricBar Height="12"
-                                            Fraction="{Binding Tiles[7].Fraction}"
-                                            Fill="{Binding Tiles[7].Fill}"
-                                            Series="{Binding Tiles[7].Series}" />
-                    </StackPanel>
+                    <Grid ColumnDefinitions="Auto,*">
+                        <arc:Gauge Width="96"
+                                   Height="96"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[7].Fraction}"
+                                   IsVisible="{Binding Tiles[7].HasValue}"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[7].Title}" />
+                        <StackPanel Grid.Column="1"
+                                    Spacing="2"
+                                    Margin="12,0,0,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Tiles[7].Title}" Classes="metric-label" />
+                            <TextBlock x:Name="Value07"
+                                       Text="{Binding Tiles[7].Value}"
+                                       AutomationProperties.AutomationId="{Binding Tiles[7].AutomationId}"
+                                       Foreground="{Binding Tiles[7].ValueBrush}"
+                                       Classes="metric-value" />
+                            <TextBlock x:Name="Note07"
+                                       Text="{Binding Tiles[7].Note}"
+                                       Classes="metric-note"
+                                       MinHeight="27" />
+                            <controls:MetricBar Height="12"
+                                                Fraction="{Binding Tiles[7].Fraction}"
+                                                Fill="{Binding Tiles[7].Fill}"
+                                                Series="{Binding Tiles[7].Series}" />
+                        </StackPanel>
+                    </Grid>
                 </Border>
             </arc:TilePanel>
 
@@ -618,3 +670,4 @@
         </ScrollViewer>
     </Grid>
 </UserControl>
+

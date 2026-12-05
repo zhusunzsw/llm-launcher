@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：d208273
+> 校对：24c8143
 
 ## 0. 一句话
 
@@ -226,7 +226,7 @@ public readonly record struct Snapshot(
 |---|---|
 | 主读数（模型栏） | 六格 `Grid ColumnDefinitions="1.4*,*,*,*,*,*"`：模型状态（状态文字与进度条）/ 解码速度 / Prefill 速度 / Draft 命中 / **上下文**（72 px 环 + `17.0K / 256K`）/ **模型存活时间**。上下文与存活是「会话」事实，不跟硬件混排 |
 | 硬件占用 | 标题 + 右侧「1 秒刷新」；`arc:TilePanel` 内 **4 张卡**（CPU 占用 / GPU 利用率 / 内存 / 显存），每卡 = 左上标题 + 居中 92 px 环 + 环下一行小字（峰值 / 占用总量）+ 火花条（`Series` 才画：面填充 + 折线 + 末点）；卡高 176、列数 1～4 |
-| 紧凑带 | `arc:TilePanel`，**一格只放一个事实**、共 9 格（全是硬件）：CPU 温度 / CPU 功耗 / GPU 温度 / 显存结温 / GPU 功耗 / GPU 风扇 / GPU 频率 / 磁盘 I/O / PCIe。列数按「每格至少 150 DIP」推，宽度不够就换行——不压字号。风扇 0 % 标「停转」，与「读不到」区分 |
+| 紧凑带 | `arc:TilePanel`，**一格只放一个事实**、共 7 格：CPU 温度 / CPU 功耗 / GPU 温度 / 显存结温 / GPU 频率 / 磁盘 I/O / PCIe。列数按「每格至少 150 DIP」推，宽窗一行、窄窗换行。**瓦数、温度、频率、吞吐不进环**——它们没有「占上限多少」的直觉，环里放百分比反而绕 |
 | 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |
 | 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 

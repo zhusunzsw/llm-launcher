@@ -27,6 +27,10 @@ public sealed class SystemSampler : IDisposable
     /// <summary>没有视图时只服务电费积分：2–5 秒一帧即可，EnergyMeter 按时间戳差积分，精度不受影响。</summary>
     private const int IdleIntervalMs = 3000;
 
+    /// <summary>只有「有视图 + 会话在跑」才值得 1 秒全量 Update（要跟 tok/s 对齐）；
+    /// 只是开着监控页看硬件时降到 2 秒 —— 实测 1 秒节拍的 LHM 全量 Update 占单核 12~14 个点。</summary>
+    private const int WatchIntervalMs = 2000;
+
     /// <summary>一帧读数。null = 本机读不到该项。</summary>
     public readonly record struct Snapshot(
         double? CpuLoadPct,
@@ -145,7 +149,9 @@ public sealed class SystemSampler : IDisposable
                 Publish(Fail(ex.Message));
             }
 
-            _wake.WaitOne(_viewActive ? ActiveIntervalMs : IdleIntervalMs);
+            _wake.WaitOne(_viewActive
+                ? _sessionActive ? ActiveIntervalMs : WatchIntervalMs
+                : IdleIntervalMs);
         }
 
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }

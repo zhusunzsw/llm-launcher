@@ -219,7 +219,7 @@ public readonly record struct Snapshot(
 
 面板是**主窗监控页与独立壳共用的 `UserControl`**：最外一层 `Grid RowDefinitions="Auto,*"` —— 第 0 行是
 「置顶 / 清峰值 / 复位」三个工具按钮（`x:Name="WindowActions"`，只有独立壳用 `ShowWindowActions="True"` 打开，
-主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下五条带。几何只属于独立壳
+主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下四条带（模型栏 / 硬件 / 紧凑带 / 最近请求）。几何只属于独立壳
 （`WindowGeometry` 写 `ui-state.json` 的「监控窗」键），主窗页不存几何；瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
 
 | 带 | 内容 |

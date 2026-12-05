@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-12-05 — Basalt 两模型启动参数按上游重定（0.6.2/Qwen4-35B + 0.6.1/3.8FN），默认值全量写出
+
+- 来源：用户反馈上一轮适配的 Basalt 参数不对，要求上网重查后按引擎实测重填，有默认值的也一并写出。
+- 调研（一手）：引擎 `basalt --help` 全旗表（0.6.2 main 构建与 0.6.1 发行版各一份）、`basalt --list-flags`（server 启动时的旗校验来源）、上游 `docs/configuration/index.md`（逐旗默认值）、`docs/configuration/examples.md`（单卡 + RAM 的推荐组合）、`docs/models/qwen4-35b-a3b.md`、`docs/models/qwen38-flash-next.md`、`docs/models/index.md`（逐模型 --kv / --vision / 槽位支持表）、basalt.jgulfo.com 与 GitHub main 文档。
+- 定档（两条统一显式写全，与引擎默认一致）：host 127.0.0.1、gpu 0、kv int8（两模型文档均允许且推荐）、max-context 262144（原生 1M 的四分之一，64 槽 elastic KV 实测 4,096 cells/session）、vision dynamic、prefill auto、prefill-cpu-share 0.6、short-read 64、spec 8、suffix-draft 3、mtp-window 32768、expert-cache auto、vram-reserve-mib 700、ram-reserve-mib 2048、resident-experts、adapt-every 1、adapt-decay 0.85、adapt-swaps 96、prompt-cache 6、checkpoint-pool-mib 4096；0.6.2 另有 stall-seconds 60。端口 basalt-main 8097 / basalt 8092。
+- 修正的四处错：①0.6.1 条目的拒绝向量路径指向 `模型目录\basalt` 下并不存在的文件 → 改引擎包内 `control-vectors\` 绝对路径，并补 `--control-vector-layer-range 1 47`（GGUF 里就是 direction.1..47，启动日志同步确认 47 steered）；②Qwen4 条目 `--vision cpu` → `dynamic`（该模型文档只给 dynamic，cpu 仅慢不省常驻显存）；③0.6.1 的 `--list-flags` 没有 `--stall-seconds`，照抄 0.6.2 的旗会直接启动失败 → 该旗只留 0.6.2 条目；④模板里 basalt-main 与 basalt 都写 8092 撞端口 → main 改 8097。
+- 验证：按启动器拼装形状（转发壳 serve + 模型 + 默认参数）实跑两条 —— Qwen4-35B 20 s 内 `loaded`、3.8FN 50 s 内 `loaded`；`/health` 200、`/v1/chat/completions` 200、`/metrics` 200；引擎日志 `control vector mode = project, dir = per-layer, layers 8..33 (26 steered)` / `layers 1..47 (47 steered)`、`vision=gpu0`（dynamic）、`ram-experts=17.5GB` / `50.2GB` 与文档的 16 GB 卡方案一致；另按 server 的 `--list-flags` 逐条核过 0.6.1 不认的旗。
+- 教训：引擎旗不是"0.6.1 更新说明说没删没改"就能照抄的 —— 要拿 `--list-flags` 对；控制向量文件的层范围要照 GGUF 实际张量算，不能沿用别的模型的值。
+- 改动：`config.json`（不进 git）与 `config.json.example` 里两条 basalt 条目的 默认参数。
+
+---
+
 ## 2026-12-05 — 修复 basalt 条目覆盖事故（恢复 3.8FN 的 v0.6.1 条目）
 
 - 事故：加 basalt-main 条目时用整文件重写 config.json，把原有 basalt（v0.6.1，跑 Qwen3.8-Flash-Next）条目连同另外 5 条引擎（llama-kvmem_cpp / Kvmem_NInfer_SSS / Kvmem_NInfer / strata / cyber-strata）一起覆盖丢失；无备份、无 git 副本（config.json 不进仓库）、启动日志为空，旧参数无法原样恢复。

@@ -127,7 +127,7 @@
       "模型参数模式": "positional",
       "日志族": "basalt",
       "metrics格式": "basalt",
-      "默认参数": ["--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144"]
+      "默认参数": ["--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144", "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-35b-cvec.gguf:1.0", "--control-vector-layer-range", "8", "33", "--cvec-mode", "project", "--vision", "cpu"]
     }
   },
   // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。

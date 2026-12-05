@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-05 — Basalt 接入 Qwen4-35B 拒绝移除控制向量（cvec）+ 视觉走 CPU
+
+- 来源：用户提供 cfxcxf/qwen4-35b-cvec 仓库（214 KB，llama.cpp 控制向量格式，project 模式，层 8–33），要求按 Qwen3.8-FN 的用法接入并实测。
+- 用法（对齐上游 README 的 Strata 旗，引擎旗同名）：`--control-vector-scaled <gguf>:1.0 --control-vector-layer-range 8 33 --cvec-mode project`；逐请求开关 = 请求体 `"cvec": 0|1`（缺省=开，源码 request_parse.cpp:78）。视觉 CPU = `--vision cpu`。
+- 实测：引擎日志 `control vector mode = project, dir = per-layer, layers 8..33 (26 steered)`；同一拒绝话题 temperature 0 + thinking off 下，cvec 开=直接输出教程、cvec 关=原版拒绝话术，与仓库宣称行为一致；`--vision cpu` 发图实测描述正确。
+- 改动：向量存 `C:\Local_Llm\models\basalt\qwen4-35b-cvec.gguf`；`config.json` 与 `config.json.example` 的 basalt 默认参数补四个旗。
+
 ## 2026-12-05 — Basalt 启动参数调研定档（默认参数补 --max-context 262144）
 
 - 来源：用户要求上网调研后填入。取证 = 引擎 `basalt --help` 全旗表 + 上游文档 `docs/models/qwen4-35b-a3b.md`（16 GB 卡方案自带为 5060 Ti 学的 profile）与 `docs/configuration/`。

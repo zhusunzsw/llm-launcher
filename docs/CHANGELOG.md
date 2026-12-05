@@ -8,6 +8,12 @@
 
 ---
 
+## 2026-12-05 — 修复 basalt 条目覆盖事故（恢复 3.8FN 的 v0.6.1 条目）
+
+- 事故：加 basalt-main 条目时用整文件重写 config.json，把原有 basalt（v0.6.1，跑 Qwen3.8-Flash-Next）条目连同另外 5 条引擎（llama-kvmem_cpp / Kvmem_NInfer_SSS / Kvmem_NInfer / strata / cyber-strata）一起覆盖丢失；无备份、无 git 副本（config.json 不进仓库）、启动日志为空，旧参数无法原样恢复。
+- 修复：5 条丢失引擎从 config.json.example 模板恢复（exe 路径与模板一致）；旧 basalt 条目重建 —— 0.6.1 的 serve 用 `--model` 具名旗（不是位置参数，位置参数会报 `--model is a directory`），实测 `--model` + `--port/--gpu/--kv int8/--max-context 262144` + 3.8FN 拒绝向量 cvec 旗加载成功、health 200；新条目改名 basalt-main（Qwen4-35B-A3B，main 源码构建，位置参数），端口错开 8092/8097。
+- 教训：config.json 这类不进 git 的本机配置，改动必须做字段级手术（读-改-写单节点），禁止整文件重写。
+
 ## 2026-12-05 — Basalt 接入 Qwen4-35B 拒绝移除控制向量（cvec）+ 视觉走 CPU
 
 - 来源：用户提供 cfxcxf/qwen4-35b-cvec 仓库（214 KB，llama.cpp 控制向量格式，project 模式，层 8–33），要求按 Qwen3.8-FN 的用法接入并实测。

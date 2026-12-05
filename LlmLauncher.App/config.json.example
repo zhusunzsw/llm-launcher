@@ -116,9 +116,10 @@
       "日志族": "strata",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
     },
-    // Basalt（Blackwell 专用引擎，源码构建；模型格式 .basalt，模型路径是位置参数，
-    // run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
-    "basalt": {
+    // Basalt-main（Blackwell 专用引擎 main 源码构建，Qwen4-35B-A3B 用；模型格式 .basalt，
+    // 模型路径是位置参数，run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
+    // 旧 basalt v0.6.1（3.8FN 用）条目按用户实测参数另建，见 config.json。
+    "basalt-main": {
       "显示名": "Basalt",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
@@ -128,6 +129,18 @@
       "日志族": "basalt",
       "metrics格式": "basalt",
       "默认参数": ["--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144", "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-35b-cvec.gguf:1.0", "--control-vector-layer-range", "8", "33", "--cvec-mode", "project", "--vision", "cpu"]
+    },
+    // Basalt v0.6.1（发行版压缩包解压；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，
+    // --model 具名旗传模型路径，run-basalt.bat 转发壳补 serve 子命令）。
+    "basalt": {
+      "显示名": "Basalt v0.6.1",
+      "模型格式": "basalt",
+      "exe名": "run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.6.1-windows-x64\\run-basalt.bat",
+      "模型参数": "--model",
+      "日志族": "basalt",
+      "metrics格式": "basalt",
+      "默认参数": ["--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144", "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0", "--cvec-mode", "project"]
     }
   },
   // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。

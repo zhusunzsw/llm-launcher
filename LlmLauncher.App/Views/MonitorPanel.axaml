@@ -225,7 +225,8 @@
                 </Grid>
             </Border>
 
-            <!-- 硬件占用：TilePanel 按内容宽度自动选择列数 -->
+            <!-- 硬件占用：每卡 = 左上标题 + 居中环 + 环下一行小字 + 火花条（无大字、无进度条）。
+                 顺序按「谁在跑」排：CPU / GPU / 内存 / 显存 / 上下文。 -->
             <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
                 <TextBlock Grid.Column="0" Text="硬件占用" Classes="section-title" />
                 <TextBlock Grid.Column="1" Text="1 秒刷新" Classes="meta" />
@@ -243,131 +244,170 @@
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[1].Title}">
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
                         <TextBlock Text="{Binding Tiles[1].Title}"
                                    Classes="metric-label"
-                                   HorizontalAlignment="Right" />
+                                   HorizontalAlignment="Left" />
                         <arc:Gauge Grid.Row="1"
                                    Width="92"
                                    Height="92"
-                                   Margin="0,2,0,0"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[1].Fraction}"
                                    IsVisible="{Binding Tiles[1].HasValue}"
                                    HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[1].Title}" />
                         <TextBlock Grid.Row="2"
                                    x:Name="Note01"
                                    Text="{Binding Tiles[1].Note}"
-                                   Classes="metric-note"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
                                    TextAlignment="Center"
-                                   MaxLines="2" />
+                                   MinHeight="14" />
                         <controls:MetricBar Grid.Row="3"
-                                            Height="12"
-                                            Margin="0,6,0,0"
+                                            Height="18"
+                                            Margin="0,2,0,0"
                                             Fill="{Binding Tiles[1].Fill}"
                                             Series="{Binding Tiles[1].Series}" />
                     </Grid>
                 </Border>
-
                 <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[3].Title}">
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
                         <TextBlock Text="{Binding Tiles[3].Title}"
                                    Classes="metric-label"
-                                   HorizontalAlignment="Right" />
+                                   HorizontalAlignment="Left" />
                         <arc:Gauge Grid.Row="1"
                                    Width="92"
                                    Height="92"
-                                   Margin="0,2,0,0"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[3].Fraction}"
                                    IsVisible="{Binding Tiles[3].HasValue}"
                                    HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[3].Title}" />
                         <TextBlock Grid.Row="2"
                                    x:Name="Note03"
                                    Text="{Binding Tiles[3].Note}"
-                                   Classes="metric-note"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
                                    TextAlignment="Center"
-                                   MaxLines="2" />
+                                   MinHeight="14" />
                         <controls:MetricBar Grid.Row="3"
-                                            Height="12"
-                                            Margin="0,6,0,0"
+                                            Height="18"
+                                            Margin="0,2,0,0"
                                             Fill="{Binding Tiles[3].Fill}"
                                             Series="{Binding Tiles[3].Series}" />
                     </Grid>
                 </Border>
-
                 <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[2].Title}">
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
                         <TextBlock Text="{Binding Tiles[2].Title}"
                                    Classes="metric-label"
-                                   HorizontalAlignment="Right" />
+                                   HorizontalAlignment="Left" />
                         <arc:Gauge Grid.Row="1"
                                    Width="92"
                                    Height="92"
-                                   Margin="0,2,0,0"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[2].Fraction}"
                                    IsVisible="{Binding Tiles[2].HasValue}"
                                    HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[2].Title}" />
                         <TextBlock Grid.Row="2"
                                    x:Name="Note02"
                                    Text="{Binding Tiles[2].Note}"
-                                   Classes="metric-note"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
                                    TextAlignment="Center"
-                                   MaxLines="2" />
+                                   MinHeight="14" />
                         <controls:MetricBar Grid.Row="3"
-                                            Height="12"
-                                            Margin="0,6,0,0"
+                                            Height="18"
+                                            Margin="0,2,0,0"
                                             Fill="{Binding Tiles[2].Fill}"
                                             Series="{Binding Tiles[2].Series}" />
                     </Grid>
                 </Border>
-
-                <Border x:Name="VramTile"
-                        Classes="metric-cell"
+                <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"
                         CornerRadius="8"
                         AutomationProperties.Name="{Binding Tiles[7].Title}">
-                    <Grid RowDefinitions="Auto,Auto,Auto,Auto">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
                         <TextBlock Text="{Binding Tiles[7].Title}"
                                    Classes="metric-label"
-                                   HorizontalAlignment="Right" />
+                                   HorizontalAlignment="Left" />
                         <arc:Gauge Grid.Row="1"
                                    Width="92"
                                    Height="92"
-                                   Margin="0,2,0,0"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[7].Fraction}"
                                    IsVisible="{Binding Tiles[7].HasValue}"
                                    HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[7].Title}" />
                         <TextBlock Grid.Row="2"
                                    x:Name="Note07"
                                    Text="{Binding Tiles[7].Note}"
-                                   Classes="metric-note"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
                                    TextAlignment="Center"
-                                   MaxLines="2" />
+                                   MinHeight="14" />
                         <controls:MetricBar Grid.Row="3"
-                                            Height="12"
-                                            Margin="0,6,0,0"
+                                            Height="18"
+                                            Margin="0,2,0,0"
                                             Fill="{Binding Tiles[7].Fill}"
                                             Series="{Binding Tiles[7].Series}" />
+                    </Grid>
+                </Border>
+                <Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[13].Title}">
+                    <Grid RowDefinitions="Auto,*,Auto,Auto">
+                        <TextBlock Text="{Binding Tiles[13].Title}"
+                                   Classes="metric-label"
+                                   HorizontalAlignment="Left" />
+                        <arc:Gauge Grid.Row="1"
+                                   Width="92"
+                                   Height="92"
+                                   Minimum="0"
+                                   Maximum="1"
+                                   Value="{Binding Tiles[13].Fraction}"
+                                   IsVisible="{Binding Tiles[13].HasValue}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   AutomationProperties.Name="{Binding Tiles[13].Title}" />
+                        <TextBlock Grid.Row="1"
+                                   Text="—"
+                                   Classes="metric-value"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding !Tiles[13].HasValue}" />
+                        <TextBlock Grid.Row="2"
+                                   x:Name="Note13"
+                                   Text="{Binding Tiles[13].Note}"
+                                   Classes="compact-note"
+                                   HorizontalAlignment="Center"
+                                   TextAlignment="Center"
+                                   MinHeight="14" />
+                        <controls:MetricBar Grid.Row="3"
+                                            Height="18"
+                                            Margin="0,2,0,0"
+                                            Fill="{Binding Tiles[13].Fill}"
+                                            Series="{Binding Tiles[13].Series}" />
                     </Grid>
                 </Border>
             </arc:TilePanel>
@@ -522,62 +562,6 @@
                                    MinHeight="24" />
                     </StackPanel>
 
-                </Grid>
-            </Border>
-
-            <!-- 会话带：主窗页与独立壳共用（上下文控件在壳里也要看得见）。
-                 系统内存只在硬件「内存」卡显示，这里不重复；右侧是 T_CTX 的 60 点趋势。 -->
-            <Border Background="{arc:ArcDesignTokenResource Surface}"
-                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    Padding="14,10">
-                <Grid ColumnDefinitions="Auto,Auto,*,*,*">
-                    <arc:Gauge Grid.Column="0"
-                               x:Name="ContextGauge"
-                               Width="112"
-                               Height="112"
-                               Minimum="0"
-                               Maximum="100"
-                               Value="{Binding ContextValue}"
-                               Label="{Binding ContextLabel}"
-                               Detail="{Binding ContextDetail}"
-                               VerticalAlignment="Center"
-                               IsVisible="{Binding HasContext}"
-                               AutomationProperties.Name="上下文占用" />
-                    <TextBlock Grid.Column="0"
-                               Width="112"
-                               Height="112"
-                               Text="—"
-                               Classes="metric-value"
-                               HorizontalAlignment="Center"
-                               VerticalAlignment="Center"
-                               TextAlignment="Center"
-                               IsVisible="{Binding !HasContext}" />
-                    <StackPanel Grid.Column="1"
-                                Spacing="3"
-                                Margin="16,0,0,0"
-                                VerticalAlignment="Center"
-                                MinWidth="260">
-                        <TextBlock Text="上下文占用" Classes="section-title" />
-                        <TextBlock Text="{Binding ContextUsedLine}" Classes="metric-note" />
-                        <TextBlock Text="{Binding ContextNote}" Classes="compact-note" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="2" Spacing="2" Margin="8,0" VerticalAlignment="Center">
-                        <TextBlock Text="已用" Classes="compact-label" />
-                        <TextBlock Text="{Binding ContextUsedText}" Classes="compact-value" />
-                        <TextBlock Text="tok" Classes="compact-note" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="3" Spacing="2" Margin="8,0" VerticalAlignment="Center">
-                        <TextBlock Text="上限" Classes="compact-label" />
-                        <TextBlock Text="{Binding ContextMaxText}" Classes="compact-value" />
-                        <TextBlock Text="tok" Classes="compact-note" />
-                    </StackPanel>
-                    <StackPanel Grid.Column="4" Spacing="2" Margin="8,0" VerticalAlignment="Center">
-                        <TextBlock Text="剩余" Classes="compact-label" />
-                        <TextBlock Text="{Binding ContextFreeText}" Classes="compact-value" />
-                        <TextBlock Text="tok" Classes="compact-note" />
-                    </StackPanel>
                 </Grid>
             </Border>
 

@@ -524,7 +524,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
         SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadFill(s.CpuLoadPct ?? 0),
             T_CPU, s.CpuLoadPct, 100);
-        SetNote(T_CPU, string.Empty);
+        SetNote(T_CPU, Peak(T_CPU, s.CpuLoadPct) is { } cpk ? $"峰 {cpk:F0} %" : string.Empty);
 
         var memUsed = s.MemUsedGb;
         var memTotal = s.MemTotalGb;
@@ -552,7 +552,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextBrush);
         SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadFill(s.GpuLoadPct ?? 0),
             T_GPUL, s.GpuLoadPct, 100);
-        SetNote(T_GPUL, string.Empty);
+        SetNote(T_GPUL, Peak(T_GPUL, s.GpuLoadPct) is { } gpk ? $"峰 {gpk:F0} %" : string.Empty);
 
         var vramUsed = s.GpuMemUsedMib;
         var vramTotal = s.GpuMemTotalMib;
@@ -721,7 +721,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             : "—",
             ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
-        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{(cf2 * 100):F0} %" : isLive ? "读不到上下文" : "服务未运行");
+        SetNote(T_CTX, e.MaxContext is { } mcc && ctxTokens is { } ucc
+            ? $"{ShortTokens(ucc)} / {ShortTokens(mcc)}"
+            : isLive ? "读不到上下文" : "服务未运行");
 
         // 会话带：环取 0..100，中心只放短串（17.0K），完整数字放右侧两行。
         HasContext = ctxFrac is not null;

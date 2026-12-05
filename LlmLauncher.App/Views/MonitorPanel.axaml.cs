@@ -12,6 +12,7 @@ public partial class MonitorPanel : UserControl
     private const double HardwareMinCellWidth = 220;
     private const double HardwareCellHeight = 162;
     private const double HardwareSpacing = 8;
+    private const int HardwareCards = 5;   // CPU / GPU / 内存 / 显存 / 上下文
     private const double ContentHorizontalMargin = 24;
 
     /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
@@ -62,14 +63,13 @@ public partial class MonitorPanel : UserControl
         if (contentWidth <= 0) return;
 
         HardwareTilePanel.Width = contentWidth;
-        // 列数由「每列至少 HardwareMinCellWidth + 列间留白」推导，阈值不再写死：1→2→3→4 逐档试。
+        // 列数由「每列至少 HardwareMinCellWidth + 列间留白」推导，阈值不再写死：1→2→3→4→5 逐档试。
         var columns = 1;
-        while (columns < 4 && contentWidth >= HardwareMinCellWidth * (columns + 1) + HardwareSpacing * columns)
+        while (columns < HardwareCards && contentWidth >= HardwareMinCellWidth * (columns + 1) + HardwareSpacing * columns)
             columns++;
-        var rows = (int)Math.Ceiling(4.0 / columns);
+        var rows = (int)Math.Ceiling(HardwareCards / (double)columns);
         HardwareTilePanel.Columns = columns;
         HardwareTilePanel.Rows = rows;
-        TilePanel.SetColumnSpan(VramTile, columns == 4 ? 1 : columns);
         HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
     }
 }

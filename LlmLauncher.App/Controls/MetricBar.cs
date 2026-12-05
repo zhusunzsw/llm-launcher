@@ -68,20 +68,20 @@ public sealed class MetricBar : Control
         var h = Bounds.Height;
         if (w <= 0 || h <= 0) return;
 
-        context.FillRectangle(TrackBrush, new Rect(0, 0, w, h));
-
-        if (Fraction is { } f)
+        // 只有 fraction、没有历史时才是「进度条」形态（主窗运行页那一排还在用）；有历史就只画火花线。
+        if (Series is null && Fraction is { } f)
         {
+            context.FillRectangle(TrackBrush, new Rect(0, 0, w, h));
             var fw = Math.Clamp(f, 0.0, 1.0) * w;
-            if (fw > 0)
-                context.FillRectangle(
-                    Series is null ? GetBrushSet(Fill).Solid : GetBrushSet(Fill).Dimmed,
-                    new Rect(0, 0, fw, h));
+            if (fw > 0) context.FillRectangle(GetBrushSet(Fill).Solid, new Rect(0, 0, fw, h));
+            return;
         }
 
         if (Series is not { Length: >= 2 } s) return;
 
         var pen = GetBrushSet(Fill).Pen;
+        var area = GetBrushSet(Fill).Area;
+        context.DrawLine(BaselinePen, new Point(0, h - 1.5), new Point(w, h - 1.5));
         Point? prev = null;
         var last = s.Length - 1;
         var span = Math.Max(1.0, w - 1.0);
@@ -96,8 +96,30 @@ public sealed class MetricBar : Control
             var pt = new Point(i * span / last, (h - 1.0) - Math.Clamp(v, 0.0, 1.0) * rise - 1.0);
             if (prev is { } p0) context.DrawLine(pen, p0, pt);
             prev = pt;
+            _points[i] = pt;
         }
+
+        // 面积填充（线下方到基线）读起来是「这段时间的用量体积」，比一条 1.4 px 细线更容易看出趋势。
+        var geo = new StreamGeometry();
+        using (var gc = geo.Open())
+        {
+            var started = false;
+            for (var i = 0; i <= last; i++)
+            {
+                if (s[i] is null) { started = false; continue; }
+                if (!started) { gc.BeginFigure(new Point(_points[i].X, h - 1.5), true); started = true; }
+                else gc.LineTo(_points[i]);
+            }
+            if (started && s[last] is not null) gc.LineTo(new Point(_points[last].X, h - 1.5));
+        }
+        context.DrawGeometry(area, null, geo);
+
+        // 末端点：一眼看出「现在在哪」，60 个点的图也需要一个落点。
+        if (s[last] is not null)
+            context.DrawEllipse(GetBrushSet(Fill).Solid, null, _points[last], 2.4, 2.4);
     }
+
+    private readonly Point[] _points = new Point[120];
 
     private static BrushSet GetBrushSet(Color color)
     {
@@ -105,10 +127,13 @@ public sealed class MetricBar : Control
         set = new BrushSet(
             new SolidColorBrush(color),
             new SolidColorBrush(Color.FromArgb(70, color.R, color.G, color.B)),
-            new Pen(new SolidColorBrush(color), 1.4));
+            new Pen(new SolidColorBrush(color), 1.4),
+            new SolidColorBrush(Color.FromArgb(38, color.R, color.G, color.B)));
         BrushCache[color] = set;
         return set;
     }
 
-    private sealed record BrushSet(IBrush Solid, IBrush Dimmed, Pen Pen);
+    private static readonly Pen BaselinePen = new(new SolidColorBrush(Color.FromArgb(46, 0x8b, 0x94, 0xa3)), 1);
+
+    private sealed record BrushSet(IBrush Solid, IBrush Dimmed, Pen Pen, IBrush Area);
 }

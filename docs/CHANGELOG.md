@@ -8,6 +8,13 @@
 
 ---
 
+## 2026-12-05 — Basalt 启动参数调研定档（默认参数补 --max-context 262144）
+
+- 来源：用户要求上网调研后填入。取证 = 引擎 `basalt --help` 全旗表 + 上游文档 `docs/models/qwen4-35b-a3b.md`（16 GB 卡方案自带为 5060 Ti 学的 profile）与 `docs/configuration/`。
+- 结论：引擎默认即「无需机器知识的最快设置」——`--gpu 0`、`--kv int8`（文档推荐）、`--spec`/`--vision dynamic`/自适应专家层全部默认开启，profile `data/profiles/qwen4exp-40x256.prof` 就是为这张卡学的，均无需显式给。唯一值得上调的是 `--max-context`：qwen4exp 只有 10/40 层做注意力，KV 池极小（262144 时实测仅 4.2 GiB、64 槽），按 5090 基准配置定为 262144（原生 1,048,576 的四分之一）。
+- 验证：`basalt serve … --max-context 262144` 实测加载 19.4 GiB（cuda0 11.4 + RAM 8.0）、`[server] ready`、`/health` 200。
+- 改动：`config.json` 与 `config.json.example` 的 basalt 默认参数补 `--max-context 262144`；其余旗保持引擎默认。
+
 ## 2026-12-05 — Basalt 引擎升级 0.6.1 → main 源码构建（新增 Qwen4-35B-A3B 支持）
 
 - 来源：用户已下载 `Qwen4-35B-A3B-NVFP4.basalt`（43 GiB），要求从上游取适配该模型的引擎版本。

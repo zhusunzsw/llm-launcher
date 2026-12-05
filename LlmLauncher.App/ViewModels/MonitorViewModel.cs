@@ -36,7 +36,17 @@ public sealed class MetricTile : ObservableObject
     public IBrush ValueBrush { get => _valueBrush; set => SetProperty(ref _valueBrush, value); }
 
     private string _note = string.Empty;
-    public string Note { get => _note; set => SetProperty(ref _note, value); }
+    public string Note
+    {
+        get => _note;
+        set
+        {
+            if (SetProperty(ref _note, value)) Raise(nameof(NeedsAdmin));
+        }
+    }
+
+    /// <summary>「需管理员」这类缺失不是没数据，是权限；视图层换成锁图标，省掉八格重复文案。</summary>
+    public bool NeedsAdmin => _note == "需管理员";
 
     private double? _fraction;
     public double? Fraction

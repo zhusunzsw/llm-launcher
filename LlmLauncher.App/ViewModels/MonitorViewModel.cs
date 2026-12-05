@@ -699,7 +699,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             : "—",
             ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
-        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : string.Empty);
+        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : isLive ? "读不到上下文" : "服务未运行");
 
         // ── 14 PCIe（宽格）──
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
@@ -718,7 +718,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
                 if (Tiles[ti].Value == "—") SetNote(ti, "该引擎无 /metrics");
         else if (!isLive)
             foreach (var idleTile in new[] { T_CTX, T_PREFILL, T_DRAFT })
-                if (Tiles[idleTile].Value == "—") SetNote(idleTile, "服务未运行");
+                if (Tiles[idleTile].Value == "—" || Tiles[idleTile].Note.Length == 0) SetNote(idleTile, "服务未运行");
 
         // ── 底栏 ──
         StatusText = s.Error is { } err ? "硬件采样异常：" + err

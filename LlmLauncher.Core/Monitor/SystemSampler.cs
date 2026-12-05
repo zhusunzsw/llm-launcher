@@ -41,6 +41,7 @@ public sealed class SystemSampler : IDisposable
         double? GpuFanPct,
         double? GpuClockMhz,
         double? GpuMemTempC,
+    double? SsdTempC,
         string? GpuName,
         double? DiskReadMbs,
         double? DiskWriteMbs,
@@ -151,6 +152,7 @@ public sealed class SystemSampler : IDisposable
     private static Snapshot Fail(string error) => new(
         null, null, null, null, null, null, null, null, null, null, null,         // CPU+内存(6) / GPU 占用/显存/温度/功耗(5)
         null, null, null,                                                         // 风扇 / 核心频率 / 显存结温
+        null,                                                                     // SSD 温度
         null,                                                                     // GPU 名字
         null, null, null, null,                                                   // 磁盘读写 / PCIe 收发
         false, error);
@@ -161,6 +163,7 @@ public sealed class SystemSampler : IDisposable
         double? memUsed = null, memTotal = null, memAvail = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
         double? gpuFan = null, gpuClock = null, gpuMemTemp = null;
+        double? ssdTemp = null;
         string? gpuName = null;
         // 以下是 LHM 的 Throughput 传感器原值，单位 **字节/秒**（不是 MiB/s，换算放在返回处）。
         double? diskReadBps = null, diskWriteBps = null, pcieRxBps = null, pcieTxBps = null;
@@ -220,6 +223,10 @@ public sealed class SystemSampler : IDisposable
                     // 非管理员时 LHM 枚举不到盘，这里恒 null，面板退回引擎自报（strata）或显「—」。
                     if (Sensor(hw, SensorType.Throughput, "Read Rate") is { } rr) diskReadBps = (diskReadBps ?? 0) + rr;
                     if (Sensor(hw, SensorType.Throughput, "Write Rate") is { } ww) diskWriteBps = (diskWriteBps ?? 0) + ww;
+                    // SSD 温度：LHM 的 Storage 组给 Temperature（SMART，需要管理员）。多盘取最热的那个 —— 要盯的是过热的盘。
+                    foreach (var ts in hw.Sensors)
+                        if (ts.SensorType == SensorType.Temperature && ts.Value is { } tv && (ssdTemp is null || tv > ssdTemp))
+                            ssdTemp = tv;
                     break;
             }
         }
@@ -227,7 +234,7 @@ public sealed class SystemSampler : IDisposable
         // B/s → MiB/s（面板按「MB/s」显示；strata 自报也是 KB/1024 折出来的同一量级）。
         return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memAvail,
                             gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower,
-                            gpuFan, gpuClock, gpuMemTemp, gpuName,
+                            gpuFan, gpuClock, gpuMemTemp, ssdTemp, gpuName,
                             diskReadBps / 1048576.0, diskWriteBps / 1048576.0,
                             pcieRxBps / 1048576.0, pcieTxBps / 1048576.0,
                             cpuLoad != null || memUsed != null, null);

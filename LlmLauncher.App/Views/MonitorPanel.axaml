@@ -579,6 +579,25 @@
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
+<Border Classes="metric-cell"
+                        Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        AutomationProperties.Name="{Binding Tiles[19].Title}">
+                    <StackPanel Spacing="1" Margin="11,8">
+                        <TextBlock Text="{Binding Tiles[19].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="StripValue18Ssd"
+                                   Text="{Binding Tiles[19].Value}"
+                                   Foreground="{Binding Tiles[19].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="StripNote18Ssd"
+                                   Text="{Binding Tiles[19].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="14" />
+                    </StackPanel>
+                </Border>
                 <Border Classes="metric-cell"
                         Background="{arc:ArcDesignTokenResource Surface}"
                         BorderThickness="1"

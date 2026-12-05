@@ -71,8 +71,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private const int T_STATE = 0, T_CPU = 1, T_MEM = 2, T_GPUL = 3, T_CPUT = 4, T_CPUP = 5;
     private const int T_GPUT = 6, T_VRAM = 7, T_GPUP = 8, T_DISK = 9, T_TPS = 10;
     private const int T_PREFILL = 11, T_DRAFT = 12, T_CTX = 13, T_PCIE = 14, T_UP = 15;
-    private const int T_VMTEMP = 16, T_FAN = 17, T_CLK = 18;
-    private const int TileCount = 19;
+    private const int T_VMTEMP = 16, T_FAN = 17, T_CLK = 18, T_SSD = 19;
+    private const int TileCount = 20;
 
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
 
@@ -157,6 +157,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             new MetricTile(T_VMTEMP, "显存结温"),
             new MetricTile(T_FAN, "GPU 风扇"),
             new MetricTile(T_CLK, "GPU 频率"),
+            new MetricTile(T_SSD, "SSD 温度"),
         });
         _hist = History.Make(TileCount);
 
@@ -605,6 +606,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : TextBrush);
         SetNote(T_CLK, string.Empty);
+
+        // SSD 温度：SMART 走物理盘句柄，非管理员枚举不到盘 → null
+        SetValue(T_SSD, s.SsdTempC is { } ssdT ? $"{ssdT:F0} °C" : "—", s.SsdTempC is { } ssdT2 ? TempColor(ssdT2) : DimBrush);
+        SetNote(T_SSD, s.SsdTempC is null ? "需管理员" : string.Empty);
 
         // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
         // 没启动模型也要能看电费：监控页开着就按本机功率积分（「累计」），有会话时才是「启动以来」。

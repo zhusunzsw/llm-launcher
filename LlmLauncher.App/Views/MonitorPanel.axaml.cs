@@ -75,6 +75,18 @@ public partial class MonitorPanel : UserControl
         HardwareTilePanel.Rows = rows;
         HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
 
+        // 紧凑带：8 个事实等分一行；不足一格最小宽就折成两行，绝不把某一格挤成半格再留一片空白。
+        const int stripCells = 8;
+        const double stripMinCell = 150;
+        const double stripHeight = 72;
+        var stripColumns = stripCells;
+        while (stripColumns > 2 && contentWidth < stripMinCell * stripColumns + HardwareSpacing * (stripColumns - 1))
+            stripColumns--;
+        var stripRows = (int)Math.Ceiling(stripCells / (double)stripColumns);
+        CompactTilePanel.Columns = stripColumns;
+        CompactTilePanel.Rows = stripRows;
+        CompactTilePanel.Height = stripRows * stripHeight + (stripRows - 1) * HardwareSpacing;
+
         // 紧凑带：按「一格至少 CompactCellWidth」推列数，列数不够就换行，绝不把 10 个事实压进一行。
         var compactColumns = 2;
         while (compactColumns < CompactCards && contentWidth >= CompactCellWidth * compactColumns + 6 * (compactColumns - 1))

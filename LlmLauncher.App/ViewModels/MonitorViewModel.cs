@@ -706,7 +706,23 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             : "—",
             ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
-        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{cf2 * 100:F0} %" : isLive ? "读不到上下文" : "服务未运行");
+        SetNote(T_CTX, ctxFrac is { } cf2 ? $"{(cf2 * 100):F0} %" : isLive ? "读不到上下文" : "服务未运行");
+
+        // 会话带：环取 0..100，中心只放短串（17.0K），完整数字放右侧两行。
+        HasContext = ctxFrac is not null;
+        ContextValue = ctxFrac is { } cv ? cv * 100 : 0;
+        ContextUsedText = ctxTokens is { } cu3 ? cu3.ToString("N0", CultureInfo.InvariantCulture) : "—";
+        ContextMaxText = e.MaxContext is { } mxd ? mxd.ToString("N0", CultureInfo.InvariantCulture) : "—";
+        ContextFreeText = ctxTokens is { } cu4 && e.MaxContext is { } mxf
+            ? Math.Max(0, mxf - cu4).ToString("N0", CultureInfo.InvariantCulture) : "—";
+        ContextLabel = ctxTokens is { } cu ? ShortTokens(cu) : "—";
+        ContextDetail = e.MaxContext is { } mxc ? "/ " + ShortTokens(mxc) : string.Empty;
+        ContextUsedLine = ctxTokens is { } cu2 && e.MaxContext is { } mxc2
+            ? $"已用 {cu2:N0} tok · 上限 {mxc2:N0} tok"
+            : isLive ? "该引擎未报 max_context，只有 KV 计数器" : "服务未运行，启动后按请求刷新";
+        ContextNote = ctxFrac is { } cv2
+            ? $"剩余 {ShortTokens(Math.Max(0, (e.MaxContext ?? 0) - (ctxTokens ?? 0)))} · {(cv2 * 100):F1} %"
+            : string.Empty;
 
         // ── 14 PCIe（宽格）──
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
@@ -760,6 +776,37 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     public bool HasRequestRows { get => _hasRequestRows; private set => SetProperty(ref _hasRequestRows, value); }
 
     public string RequestsNote { get => _requestsNote; private set => SetProperty(ref _requestsNote, value); }
+
+    // 会话带（主窗页与独立壳共用）：上下文环 + 用/上限两行字。
+    private double _contextValue;
+    private string _contextLabel = "—";
+    private string _contextDetail = string.Empty;
+    private string _contextUsedLine = "服务未运行";
+    private string _contextNote = string.Empty;
+
+    public double ContextValue { get => _contextValue; private set => SetProperty(ref _contextValue, value); }
+
+    public string ContextLabel { get => _contextLabel; private set => SetProperty(ref _contextLabel, value); }
+
+    public string ContextDetail { get => _contextDetail; private set => SetProperty(ref _contextDetail, value); }
+
+    public string ContextUsedLine { get => _contextUsedLine; private set => SetProperty(ref _contextUsedLine, value); }
+
+    public string ContextNote { get => _contextNote; private set => SetProperty(ref _contextNote, value); }
+
+    private bool _hasContext;
+    private string _contextUsedText = "—";
+    private string _contextMaxText = "—";
+    private string _contextFreeText = "—";
+
+    /// <summary>环只在真有上下文读数时显示 —— 空跑时 0 % 会被读成「上下文空了」。</summary>
+    public bool HasContext { get => _hasContext; private set => SetProperty(ref _hasContext, value); }
+
+    public string ContextUsedText { get => _contextUsedText; private set => SetProperty(ref _contextUsedText, value); }
+
+    public string ContextMaxText { get => _contextMaxText; private set => SetProperty(ref _contextMaxText, value); }
+
+    public string ContextFreeText { get => _contextFreeText; private set => SetProperty(ref _contextFreeText, value); }
 
     /// <summary>只在引擎给出新的一帧请求列表时重建行（引用不同 = 引擎侧 1s 轮询换过帧，内容未必变）。</summary>
     private void UpdateRequests(EngineMetrics.Snapshot e, bool isLive)
@@ -861,6 +908,11 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private static Color CtxFill(double pct) => pct >= 95 ? Red : pct >= 85 ? Warn : Green;
 
     private static string Pct(double? v) => v is { } x ? $"{x:F1} %" : "—";
+
+    /// <summary>短串：17,408 → 17.0K（环中心放不下完整数字，右侧两行给全量）。</summary>
+    private static string ShortTokens(long tokens) => tokens >= 1_000_000
+        ? $"{tokens / 1_000_000.0:F1}M"
+        : tokens >= 1_000 ? $"{tokens / 1000.0:F1}K" : tokens.ToString("N0", CultureInfo.InvariantCulture);
     private static string Fmt(TimeSpan t) => t.TotalDays >= 1
         ? $"{(int)t.TotalDays}天 {t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}"
         : $"{t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}";

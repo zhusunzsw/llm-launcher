@@ -337,7 +337,7 @@
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8">
-                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*,1,*,1,*">
+                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*,1,*">
                     <StackPanel Grid.Column="0"
                                 Spacing="1"
                                 Margin="11,8"
@@ -481,27 +481,62 @@
                                    Classes="compact-note"
                                    MinHeight="24" />
                     </StackPanel>
-                    <Border Grid.Column="13"
-                            Margin="0,7"
-                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
 
-                    <!-- 上下文占用：T_CTX 一直有值，此前没有任何一处绑定（运行页页头那个是声明的窗口大小，不是占用） -->
-                    <StackPanel Grid.Column="14"
-                                Spacing="1"
-                                Margin="11,8"
-                                AutomationProperties.Name="{Binding Tiles[13].Title}">
-                        <TextBlock Text="{Binding Tiles[13].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Value13"
-                                   Text="{Binding Tiles[13].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[13].AutomationId}"
-                                   Foreground="{Binding Tiles[13].ValueBrush}"
-                                   Classes="compact-value"
-                                   TextWrapping="Wrap"
-                                   MaxLines="2" />
-                        <TextBlock x:Name="Note13"
-                                   Text="{Binding Tiles[13].Note}"
-                                   Classes="compact-note"
-                                   MinHeight="24" />
+                </Grid>
+            </Border>
+
+            <!-- 会话带：主窗页与独立壳共用（上下文控件在壳里也要看得见）。
+                 系统内存只在硬件「内存」卡显示，这里不重复；右侧是 T_CTX 的 60 点趋势。 -->
+            <Border Background="{arc:ArcDesignTokenResource Surface}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="14,10">
+                <Grid ColumnDefinitions="Auto,Auto,*,*,*">
+                    <arc:Gauge Grid.Column="0"
+                               x:Name="ContextGauge"
+                               Width="112"
+                               Height="112"
+                               Minimum="0"
+                               Maximum="100"
+                               Value="{Binding ContextValue}"
+                               Label="{Binding ContextLabel}"
+                               Detail="{Binding ContextDetail}"
+                               VerticalAlignment="Center"
+                               IsVisible="{Binding HasContext}"
+                               AutomationProperties.Name="上下文占用" />
+                    <TextBlock Grid.Column="0"
+                               Width="112"
+                               Height="112"
+                               Text="—"
+                               Classes="metric-value"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextAlignment="Center"
+                               IsVisible="{Binding !HasContext}" />
+                    <StackPanel Grid.Column="1"
+                                Spacing="3"
+                                Margin="16,0,0,0"
+                                VerticalAlignment="Center"
+                                MinWidth="260">
+                        <TextBlock Text="上下文占用" Classes="section-title" />
+                        <TextBlock Text="{Binding ContextUsedLine}" Classes="metric-note" />
+                        <TextBlock Text="{Binding ContextNote}" Classes="compact-note" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Spacing="2" Margin="8,0" VerticalAlignment="Center">
+                        <TextBlock Text="已用" Classes="compact-label" />
+                        <TextBlock Text="{Binding ContextUsedText}" Classes="compact-value" />
+                        <TextBlock Text="tok" Classes="compact-note" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" Spacing="2" Margin="8,0" VerticalAlignment="Center">
+                        <TextBlock Text="上限" Classes="compact-label" />
+                        <TextBlock Text="{Binding ContextMaxText}" Classes="compact-value" />
+                        <TextBlock Text="tok" Classes="compact-note" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="4" Spacing="2" Margin="8,0" VerticalAlignment="Center">
+                        <TextBlock Text="剩余" Classes="compact-label" />
+                        <TextBlock Text="{Binding ContextFreeText}" Classes="compact-value" />
+                        <TextBlock Text="tok" Classes="compact-note" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -513,6 +548,7 @@
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
+                    MinHeight="272"
                     Padding="12,9,12,10">
                 <StackPanel Spacing="5">
                     <Grid ColumnDefinitions="*,Auto">
@@ -533,6 +569,12 @@
                         <TextBlock Grid.Column="6" Text="首字" Classes="tbl-head" />
                         <TextBlock Grid.Column="7" Text="时长" Classes="tbl-head" />
                     </Grid>
+                    <TextBlock Text="还没有请求记录 · 启动服务并完成一次对话后，这里按请求累积（需引擎提供 /metrics 请求记录）"
+                               Classes="compact-note"
+                               Margin="0,26,0,0"
+                               MaxWidth="620"
+                               TextWrapping="Wrap"
+                               IsVisible="{Binding !HasRequestRows}" />
                     <ItemsControl ItemsSource="{Binding RequestRows}"
                                   IsVisible="{Binding HasRequestRows}">
                         <ItemsControl.ItemTemplate>

@@ -219,15 +219,16 @@ public readonly record struct Snapshot(
 
 面板是**主窗监控页与独立壳共用的 `UserControl`**：最外一层 `Grid RowDefinitions="Auto,*"` —— 第 0 行是
 「置顶 / 清峰值 / 复位」三个工具按钮（`x:Name="WindowActions"`，只有独立壳用 `ShowWindowActions="True"` 打开，
-主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下五条带。几何只属于独立壳
+主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下六条带。几何只属于独立壳
 （`WindowGeometry` 写 `ui-state.json` 的「监控窗」键），主窗页不存几何；瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
 
 | 带 | 内容 |
 |---|---|
 | 主读数 | `Grid ColumnDefinitions="1.5*,*,*,*"` 四格包在一张 `Border`（Surface + 圆角 8）里，格间分隔由 `Border.metric-cell` 自带的右侧 1px 提供：模型状态（状态文字与进度条分两行）/ 解码速度 / Prefill 速度 / Draft 命中 |
 | 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 4 张卡（CPU 占用 / GPU 利用率 / 内存 / 显存），列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取（阈值按 `MinCellSize × 列数 + Spacing` 推导） |
-| 紧凑带 | 8 格单行：CPU 温度 / CPU 功耗 / **GPU 温度**（小字附显存结温）/ **GPU 功耗**（小字附风扇 % 与核心 MHz）/ 磁盘 I/O / PCIe / 模型存活时间 / **上下文占用**（`T_CTX`，此前无任何一处绑定；运行页页头那个是声明的窗口大小，不是占用）；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
-| 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无 `requests` 的引擎整表换成一行原因 |
+| 紧凑带 | 7 格单行：CPU 温度 / CPU 功耗 / **GPU 温度**（小字附显存结温）/ **GPU 功耗**（小字附风扇 % 与核心 MHz）/ 磁盘 I/O / PCIe / 模型存活时间；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
+| 会话带 | **主窗页与独立壳共用**（上下文控件在壳里也要看得见）：左 `arc:Gauge`（0..100，按阈值着色）+ 中「上下文占用 / 已用…上限…」两行字 + 右「已用 / 上限 / 剩余」三段数字。**无读数时不画 0 % 环**（会被读成「上下文空了」），改用同尺寸「—」占位；系统内存只在硬件「内存」卡出现，这里不重复 |
+| 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |
 | 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 
 **字号与颜色不再本地覆盖**：`.section-title` / `.metric-value` / `.meta` / `.metric-label` /

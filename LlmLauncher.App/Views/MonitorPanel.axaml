@@ -124,109 +124,170 @@
                         Spacing="12"
                         HorizontalAlignment="Stretch">
 
-            <!-- 主读数：模型状态 / 解码 / Prefill / Draft。分隔由 Border.metric-cell 自带。 -->
+            <!-- 主读数（模型栏）：模型状态 / 解码 / Prefill / Draft / 上下文 / 存活时间 —— 全是「会话」事实，下面整段只放硬件。 -->
             <Border Background="{arc:ArcDesignTokenResource Surface}"
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8">
-                <Grid ColumnDefinitions="1.5*,*,*,*">
+                <Grid ColumnDefinitions="1.4*,*,*,*,*,*">
                     <Border Grid.Column="0"
                             Classes="metric-cell"
                             AutomationProperties.Name="{Binding Tiles[0].Title}">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Tiles[0].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value00"
-                                       Text="{Binding Tiles[0].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[0].AutomationId}"
-                                       Foreground="{Binding Tiles[0].ValueBrush}"
-                                       Classes="metric-value"
-                                       MinHeight="31"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="Note00"
-                                       Text="{Binding Tiles[0].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="30" />
-                            <controls:MetricBar Height="12"
-                                                Fraction="{Binding Tiles[0].Fraction}"
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[0].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM0"
+                                               Text="{Binding Tiles[0].Value}"
+                                               Foreground="{Binding Tiles[0].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM0"
+                                               Text="{Binding Tiles[0].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
                                                 Fill="{Binding Tiles[0].Fill}"
                                                 Series="{Binding Tiles[0].Series}" />
                         </StackPanel>
                     </Border>
-
                     <Border Grid.Column="1"
                             Classes="metric-cell"
                             AutomationProperties.Name="{Binding Tiles[10].Title}">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Tiles[10].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value10"
-                                       Text="{Binding Tiles[10].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[10].AutomationId}"
-                                       Foreground="{Binding Tiles[10].ValueBrush}"
-                                       Classes="metric-value"
-                                       MinHeight="31"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="Note10"
-                                       Text="{Binding Tiles[10].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="30" />
-                            <controls:MetricBar Height="12"
-                                                Fraction="{Binding Tiles[10].Fraction}"
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[10].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM10"
+                                               Text="{Binding Tiles[10].Value}"
+                                               Foreground="{Binding Tiles[10].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM10"
+                                               Text="{Binding Tiles[10].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
                                                 Fill="{Binding Tiles[10].Fill}"
                                                 Series="{Binding Tiles[10].Series}" />
                         </StackPanel>
                     </Border>
-
                     <Border Grid.Column="2"
                             Classes="metric-cell"
                             AutomationProperties.Name="{Binding Tiles[11].Title}">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Tiles[11].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value11"
-                                       Text="{Binding Tiles[11].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[11].AutomationId}"
-                                       Foreground="{Binding Tiles[11].ValueBrush}"
-                                       Classes="metric-value"
-                                       MinHeight="31"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="Note11"
-                                       Text="{Binding Tiles[11].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="30" />
-                            <controls:MetricBar Height="12"
-                                                Fraction="{Binding Tiles[11].Fraction}"
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[11].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM11"
+                                               Text="{Binding Tiles[11].Value}"
+                                               Foreground="{Binding Tiles[11].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM11"
+                                               Text="{Binding Tiles[11].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
                                                 Fill="{Binding Tiles[11].Fill}"
                                                 Series="{Binding Tiles[11].Series}" />
                         </StackPanel>
                     </Border>
-
                     <Border Grid.Column="3"
                             Classes="metric-cell"
-                            BorderThickness="0"
                             AutomationProperties.Name="{Binding Tiles[12].Title}">
-                        <StackPanel Spacing="3">
-                            <TextBlock Text="{Binding Tiles[12].Title}" Classes="metric-label" />
-                            <TextBlock x:Name="Value12"
-                                       Text="{Binding Tiles[12].Value}"
-                                       AutomationProperties.AutomationId="{Binding Tiles[12].AutomationId}"
-                                       Foreground="{Binding Tiles[12].ValueBrush}"
-                                       Classes="metric-value"
-                                       MinHeight="31"
-                                       TextWrapping="Wrap" />
-                            <TextBlock x:Name="Note12"
-                                       Text="{Binding Tiles[12].Note}"
-                                       Classes="metric-note"
-                                       MinHeight="30" />
-                            <controls:MetricBar Height="12"
-                                                Fraction="{Binding Tiles[12].Fraction}"
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[12].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM12"
+                                               Text="{Binding Tiles[12].Value}"
+                                               Foreground="{Binding Tiles[12].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM12"
+                                               Text="{Binding Tiles[12].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
                                                 Fill="{Binding Tiles[12].Fill}"
                                                 Series="{Binding Tiles[12].Series}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="4"
+                            Classes="metric-cell"
+                            AutomationProperties.Name="{Binding Tiles[13].Title}">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <arc:Gauge Width="72"
+                                           Height="72"
+                                           Minimum="0"
+                                           Maximum="1"
+                                           Value="{Binding Tiles[13].Fraction}"
+                                           IsVisible="{Binding Tiles[13].HasValue}"
+                                           Margin="0,0,10,0"
+                                           VerticalAlignment="Top"
+                                           AutomationProperties.Name="上下文占用" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[13].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM13"
+                                               Text="{Binding Tiles[13].Value}"
+                                               Foreground="{Binding Tiles[13].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM13"
+                                               Text="{Binding Tiles[13].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
+                                                Fill="{Binding Tiles[13].Fill}"
+                                                Series="{Binding Tiles[13].Series}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="5"
+                            Classes="metric-cell"
+                            AutomationProperties.Name="{Binding Tiles[15].Title}">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="Auto,*">
+                                <StackPanel Grid.Column="0" Spacing="2">
+                                    <TextBlock Text="{Binding Tiles[15].Title}" Classes="metric-label" />
+                                    <TextBlock x:Name="ValueM15"
+                                               Text="{Binding Tiles[15].Value}"
+                                               Foreground="{Binding Tiles[15].ValueBrush}"
+                                               Classes="metric-value"
+                                               MinHeight="28"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock x:Name="NoteM15"
+                                               Text="{Binding Tiles[15].Note}"
+                                               Classes="metric-note"
+                                               MinHeight="26" />
+                                </StackPanel>
+                            </Grid>
+                            <controls:MetricBar Height="10"
+                                                Fill="{Binding Tiles[15].Fill}"
+                                                Series="{Binding Tiles[15].Series}" />
                         </StackPanel>
                     </Border>
                 </Grid>
             </Border>
 
             <!-- 硬件占用：每卡 = 左上标题 + 居中环 + 环下一行小字 + 火花条（无大字、无进度条）。
-                 顺序按「谁在跑」排：CPU / GPU / 内存 / 显存 / 上下文。 -->
+                 四张卡只放硬件：CPU / GPU / 内存 / 显存；上下文与存活已移到上方模型栏。 -->
             <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
                 <TextBlock Grid.Column="0" Text="硬件占用" Classes="section-title" />
                 <TextBlock Grid.Column="1" Text="1 秒刷新" Classes="meta" />
@@ -235,7 +296,7 @@
             <arc:TilePanel x:Name="HardwareTilePanel"
                            Columns="0"
                            Rows="1"
-                           Height="162"
+                           Height="176"
                            MinCellSize="220"
                            Spacing="8"
                            HorizontalAlignment="Stretch">
@@ -369,45 +430,6 @@
                                             Margin="0,2,0,0"
                                             Fill="{Binding Tiles[7].Fill}"
                                             Series="{Binding Tiles[7].Series}" />
-                    </Grid>
-                </Border>
-                <Border Classes="metric-cell"
-                        Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        AutomationProperties.Name="{Binding Tiles[13].Title}">
-                    <Grid RowDefinitions="Auto,*,Auto,Auto">
-                        <TextBlock Text="{Binding Tiles[13].Title}"
-                                   Classes="metric-label"
-                                   HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
-                                   Height="92"
-                                   Minimum="0"
-                                   Maximum="1"
-                                   Value="{Binding Tiles[13].Fraction}"
-                                   IsVisible="{Binding Tiles[13].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   AutomationProperties.Name="{Binding Tiles[13].Title}" />
-                        <TextBlock Grid.Row="1"
-                                   Text="—"
-                                   Classes="metric-value"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   IsVisible="{Binding !Tiles[13].HasValue}" />
-                        <TextBlock Grid.Row="2"
-                                   x:Name="Note13"
-                                   Text="{Binding Tiles[13].Note}"
-                                   Classes="compact-note"
-                                   HorizontalAlignment="Center"
-                                   TextAlignment="Center"
-                                   MinHeight="14" />
-                        <controls:MetricBar Grid.Row="3"
-                                            Height="18"
-                                            Margin="0,2,0,0"
-                                            Fill="{Binding Tiles[13].Fill}"
-                                            Series="{Binding Tiles[13].Series}" />
                     </Grid>
                 </Border>
             </arc:TilePanel>
@@ -580,24 +602,7 @@
                                    MinHeight="14" />
                     </StackPanel>
                 </Border>
-                <Border Background="{arc:ArcDesignTokenResource Surface}"
-                        CornerRadius="6"
-                        Padding="11,8"
-                        AutomationProperties.Name="{Binding Tiles[15].Title}">
-                    <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Tiles[15].Title}" Classes="compact-label" />
-                        <TextBlock x:Name="Compact15"
-                                   Text="{Binding Tiles[15].Value}"
-                                   AutomationProperties.AutomationId="{Binding Tiles[15].AutomationId}"
-                                   Foreground="{Binding Tiles[15].ValueBrush}"
-                                   Classes="compact-value"
-                                   TextWrapping="Wrap"
-                                   MaxLines="2" />
-                        <TextBlock Text="{Binding Tiles[15].Note}"
-                                   Classes="compact-note"
-                                   MinHeight="14" />
-                    </StackPanel>
-                </Border>
+                
             </arc:TilePanel>
 
             <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。

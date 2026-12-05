@@ -12,7 +12,7 @@ public partial class MonitorPanel : UserControl
     private const double HardwareMinCellWidth = 220;
     private const double HardwareCellHeight = 162;
     private const double HardwareSpacing = 8;
-    private const int HardwareCards = 5;   // CPU / GPU / 内存 / 显存 / 上下文
+    private const int HardwareCards = 4;   // CPU / GPU / 内存 / 显存（上下文与存活在模型栏）
     private const int CompactCards = 10;   // 温度 / 功耗 / 结温 / 风扇 / 频率 / 磁盘 / PCIe / 存活
     private const double CompactCellWidth = 150;
     private const double CompactCellHeight = 72;

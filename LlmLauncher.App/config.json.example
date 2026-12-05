@@ -115,6 +115,19 @@
       "模型参数": "--config",
       "日志族": "strata",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
+    },
+    // Basalt（Blackwell 专用引擎，源码构建；模型格式 .basalt，模型路径是位置参数，
+    // run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
+    "basalt": {
+      "显示名": "Basalt",
+      "模型格式": "basalt",
+      "exe名": "run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt\\run-basalt.bat",
+      "模型参数": "",
+      "模型参数模式": "positional",
+      "日志族": "basalt",
+      "metrics格式": "basalt",
+      "默认参数": ["--port", "8092", "--gpu", "0", "--kv", "int8"]
     }
   },
   // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。

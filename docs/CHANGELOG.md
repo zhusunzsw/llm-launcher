@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-05 — Basalt 引擎升级 0.6.1 → main 源码构建（新增 Qwen4-35B-A3B 支持）
+
+- 来源：用户已下载 `Qwen4-35B-A3B-NVFP4.basalt`（43 GiB），要求从上游取适配该模型的引擎版本。
+- 调研：Qwen4-35B-A3B 于 2026-12-04 经 PR #1263 合入 main（架构 id `qwen4exp`）；v0.6.2 release（12-02）早于该合并，预编译包不含此模型，故从 main 源码构建。仓库内 qwen4-* 分支均落后 main 且内容已被吸收，q4-speed 分支多 175 个提速提交但缺 12 个最新修复，完成度取 main。
+- 引擎：`C:\Local_Llm\engines\basalt`（git clone main @ a52b5798）；winget 补装 CMake 4.4.4 + Ninja 1.13.2；VS Community 2026（MSVC 14.52）与 CUDA 13.4 本机已有；`cmake -DBASALT_MODELS=qwen4exp` 构建，`bin\basalt.exe --version` 读回 `v0.6.2`（216 MB）；serve 的 Python 依赖 `pip install -r requirements.txt` 已装。
+- 配置（`config.json`，不进 git）：`显示名` → `Basalt 0.6.2 (Qwen4-35B)`、`引擎版本` → `0.6.2`、`exe路径` → 源码构建目录的转发壳 `run-basalt.bat`（模型是位置参数，壳补 `serve` 子命令）、`模型参数模式` → `positional`，并补上此前缺失的 `日志族: basalt` 与 `metrics格式: basalt`；默认参数收敛为 `--port 8092 --gpu 0 --kv int8`（旧条目的 `--api-key` / `--vram-reserve-mib` / `--expert-cache` / `--prefill` / 控制向量等 flag 属旧引擎或旧模型，未带入）。模板 `config.json.example` 同步加 basalt 条目。
+- 验证：`dotnet build LlmLauncher.slnx` 0 错误 0 警告（构建时有一个运行中的 LlmLauncher GUI 锁 DLL，停止后重跑全绿）；按启动器拼装方式（positional 模型 + 默认参数）对 `Qwen4-35B-A3B-NVFP4.basalt` 起 serve 实测：`[server] ready http://127.0.0.1:8092/v1`，权重 19.4 GiB 载入（cuda0 11.4 + ram 8.0，与文档 16 GB 卡方案一致），chat 请求 200，`GET /metrics` 正常返回 Basalt schema。
+
+---
 ## 2026-12-05 — 性能监控页优化方案（对标 Strata）
 
 - 来源：用户提供 Strata v0.2.27 监控页截图，要求对标后先出方案。

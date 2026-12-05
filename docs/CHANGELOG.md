@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-05 — 性能监控页优化方案（对标 Strata）
+
+- 来源：用户提供 Strata v0.2.27 监控页截图，要求对标后先出方案。
+- 调研：反编译 `host/dist/assets/Monitor-*.js` 与 `control/serve/server.py:metrics`（Strata 的 `/metrics` 直接返回最近 12 条 `requests`）、盘点本项目 `MonitorViewModel` / `MonitorPanel.axaml`、联网核对 llama.cpp / vLLM / Ollama / LM Studio / Grafana / nvtop 的口径与图表惯例；另用独立探针进程实测 LHM 0.9.6 在本机的传感器可见性。
+- 结论：本项目三路数据源、每格写原因、峰值/清零/电费与断档均强于 Strata；真缺口只有「上下文占用算了没画」（`T_CTX`）与「无请求级历史」两项，其余是刷新路径白做与传感器未读。
+- 产出：`docs/plan/monitor-optimization.md`（MO-01..07 + 不做清单 + 取证），`docs/README.md` 与 `AGENTS.md` 索引同步。
+- 实测：GPU 风扇/频率/显存结温在现有 `IsGpuEnabled` 组内即可读（零新依赖）；SSD 温度需管理员；主板风扇需新增 `System.Management` 且缺包时 `Computer.Open()` 直接抛 —— 列入不做。
+
+---
+
 ## 2026-12-04 — llama.cpp CUDA 再升级 b12973 → b12977
 
 - 来源：上游又发新构建（b12977，2026-12-04 07:46 UTC），用户下载放置后完成安装。

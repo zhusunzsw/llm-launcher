@@ -50,6 +50,7 @@
 - [`docs/plan/ui-redesign.md`](docs/plan/ui-redesign.md) — 已实施并冻结的 Arc 操作台视觉、准备/运行双视图、附属窗规格与 UR-00..07 记录
 - [`docs/plan/architecture-optimization.md`](docs/plan/architecture-optimization.md) — 架构与资源优化基线、AO-00..08 实施结果与 AO-09 冻结项
 - [`docs/plan/bench-optimization.md`](docs/plan/bench-optimization.md) — 测速优化方案（调研结论 + 12 项差距 + BO-00..07 + 题集规格）
+- [`docs/plan/monitor-optimization.md`](docs/plan/monitor-optimization.md) — 性能监控页优化方案（对标 Strata；MO-01..07，P0 三项 + 不做清单）
 - [`docs/plan/ai-tuning-protocol.md`](docs/plan/ai-tuning-protocol.md) — AI 调参协议（新引擎 / 新模型 → 参数档：阶段 0..5、失败归因、任务与 CLI 契约）
 - [`docs/plan/ui-review-2026-11-26.md`](docs/plan/ui-review-2026-11-26.md) — UI 复核报告（带日期快照，冻结）：15 条问题 + 专家裁决 + 实施顺序
 - [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md) — 实现复核报告（带日期快照，冻结）：12 张票 IR-01..12 + 实施顺序

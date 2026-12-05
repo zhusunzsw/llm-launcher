@@ -10,7 +10,7 @@ namespace LlmLauncher.Views;
 public partial class MonitorPanel : UserControl
 {
     private const double HardwareMinCellWidth = 220;
-    private const double HardwareCellHeight = 104;
+    private const double HardwareCellHeight = 162;
     private const double HardwareSpacing = 8;
     private const double ContentHorizontalMargin = 24;
 

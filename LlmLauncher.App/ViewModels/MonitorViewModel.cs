@@ -524,7 +524,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
         SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadFill(s.CpuLoadPct ?? 0),
             T_CPU, s.CpuLoadPct, 100);
-        SetNote(T_CPU, "—");
+        SetNote(T_CPU, string.Empty);
 
         var memUsed = s.MemUsedGb;
         var memTotal = s.MemTotalGb;
@@ -534,7 +534,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetBar(T_MEM, memFrac, LoadFill(memFrac is { } mf ? mf * 100 : 0), T_MEM, memFrac * 100, 100);
         var memFree = s.MemAvailGb
                    ?? (memTotal is { } mt2 && memUsed is { } mu2 ? mt2 - mu2 : (double?)null);
-        SetNote(T_MEM, memFree is { } mf2 ? $"余 {mf2:F1} GB" : string.Empty);
+        // 大字撤掉后，占用/总量挪进小字行（环里只剩百分比）。
+        SetNote(T_MEM, memUsed is { } mu3 && memTotal is { } mt3
+            ? $"{mu3:F1}/{mt3:F1} GB · 余 {(memFree ?? mt3 - mu3):F1} GB"
+            : string.Empty);
 
         // ── 4 CPU 温度 / 5 CPU 功耗（传感器 null 不写 0，读不到显示「—」+ 归因）──
         SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimBrush);
@@ -549,7 +552,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextBrush);
         SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadFill(s.GpuLoadPct ?? 0),
             T_GPUL, s.GpuLoadPct, 100);
-        SetNote(T_GPUL, "—");
+        SetNote(T_GPUL, string.Empty);
 
         var vramUsed = s.GpuMemUsedMib;
         var vramTotal = s.GpuMemTotalMib;
@@ -565,6 +568,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             vramNote = e.ExpertTotal is { } et ? $"{es2:N0}/{et:N0} slots" : $"{es2:N0} slots";
         else
             vramNote = vramFrac is { } ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+        if (vramUsed is { } v3 && vramTotal is { } v4)
+            vramNote = Append($"{v3 / 1024.0:F1}/{v4 / 1024.0:F1} GB", vramNote);
         if (e.SpillMib is { } spill) vramNote = Append(vramNote, $"落盘 {spill / 1024.0:F1} GB");
         if (liveHit is { } hit) vramNote = Append(vramNote, $"命中 {hit:F0} %");
         SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk

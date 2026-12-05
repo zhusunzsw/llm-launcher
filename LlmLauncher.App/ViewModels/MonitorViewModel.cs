@@ -166,7 +166,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _launch.Output.LineAdded += OnOutputLine;
         _launch.RunChanged += OnRunChanged;
         _timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnTick);
-        Refresh();                       // 首帧先画上（否则头一秒是空白）
+        // 首帧由 AttachView 负责（进监控页 / 开独立壳都会调）；这里再刷一次会把同一条曲线推两遍。
         UpdateSampling();                // 会话已在跑就直接起表（电费从会话开始积）
     }
 
@@ -562,16 +562,21 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
         SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempFill(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
-        SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
+        SetNote(T_GPUT, Append(Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty,
+            s.GpuMemTempC is { } jt ? $"显存 {jt:F0} °C" : string.Empty));
 
         var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
         var gpLimit = e.GpuPowerLimitW;
         SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
         SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
             gpLimit is { } lim3 ? LoadFill((gpuPower ?? 0) / lim3 * 100) : Green, T_GPUP, gpuPower, gpLimit);
-        SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
+        // 风扇与频率没有独立格子（瓷砖下标 0..15 已满，加格要动 TileCount、峰值数组与整段 XAML），
+        // 先并进功耗格的小字：同一张卡、同一行读，扫一眼就够。
+        var gpuClock = Append(s.GpuFanPct is { } fan ? $"风扇 {fan:F0} %" : string.Empty,
+            s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : string.Empty);
+        SetNote(T_GPUP, Append(Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
             Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
-            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
+            s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty), gpuClock));
 
         // 电费：只有会话在跑才积分；哪一路没读数就不计那一路（CPU 功耗要管理员，读不到是常态）。
         // 没启动模型也要能看电费：监控页开着就按本机功率积分（「累计」），有会话时才是「启动以来」。
@@ -656,11 +661,13 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         {
             case LiveGenParser.Freshness.Live:
                 SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : GreenBrush);
-                SetNote(T_PREFILL, pfStale ? (prefill is null ? string.Empty : "上次") : TtftNote(ttft, pfTok, null));
+                SetNote(T_PREFILL, pfStale
+                    ? prefill is null ? string.Empty : "上次"
+                    : TtftNote(ttft, pfTok, ReuseText(e.ReusedTokens)));
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", InfoBrush);
-                SetNote(T_PREFILL, TtftNote(ttft, pfTok, "上一请求"));
+                SetNote(T_PREFILL, TtftNote(ttft, pfTok, ReuseText(e.ReusedTokens) is { Length: > 0 } rs ? "上一请求 · " + rs : "上一请求"));
                 break;
             default:
                 SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : GreenBrush);
@@ -861,6 +868,9 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private static string TtftNote(double? ms, long? tokens, string? prefix) =>
         Append(Append(prefix ?? string.Empty, ms is { } m ? $"首 token {FmtTtft(m)}" : string.Empty),
                tokens is { } tk ? $"{tk:N0} tok" : string.Empty);
+    /// <summary>本请求被 prefix 缓存复用的词元数（strata 的 live.reused）；拿不到就空串，不写 0。</summary>
+    private static string ReuseText(long? reused) => reused is > 0 ? $"复用 {reused:N0} tok" : string.Empty;
+
     private static string Append(string head, string tail) =>
         head.Length == 0 ? tail : tail.Length == 0 ? head : head + " · " + tail;
 

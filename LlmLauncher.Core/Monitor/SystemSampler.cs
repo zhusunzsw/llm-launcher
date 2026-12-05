@@ -38,6 +38,9 @@ public sealed class SystemSampler : IDisposable
         double? GpuMemTotalMib,
         double? GpuTempC,
         double? GpuPowerW,
+        double? GpuFanPct,
+        double? GpuClockMhz,
+        double? GpuMemTempC,
         string? GpuName,
         double? DiskReadMbs,
         double? DiskWriteMbs,
@@ -146,7 +149,9 @@ public sealed class SystemSampler : IDisposable
     }
 
     private static Snapshot Fail(string error) => new(
-        null, null, null, null, null, null, null, null, null, null, null, null,   // CPU/内存(3)/GPU + 名字
+        null, null, null, null, null, null, null, null, null, null, null,         // CPU+内存(6) / GPU 占用/显存/温度/功耗(5)
+        null, null, null,                                                         // 风扇 / 核心频率 / 显存结温
+        null,                                                                     // GPU 名字
         null, null, null, null,                                                   // 磁盘读写 / PCIe 收发
         false, error);
 
@@ -155,6 +160,7 @@ public sealed class SystemSampler : IDisposable
         double? cpuLoad = null, cpuTemp = null, cpuPower = null;
         double? memUsed = null, memTotal = null, memAvail = null;
         double? gpuLoad = null, gpuMemUsed = null, gpuMemTotal = null, gpuTemp = null, gpuPower = null;
+        double? gpuFan = null, gpuClock = null, gpuMemTemp = null;
         string? gpuName = null;
         // 以下是 LHM 的 Throughput 传感器原值，单位 **字节/秒**（不是 MiB/s，换算放在返回处）。
         double? diskReadBps = null, diskWriteBps = null, pcieRxBps = null, pcieTxBps = null;
@@ -200,6 +206,13 @@ public sealed class SystemSampler : IDisposable
                               ?? Sensor(hw, SensorType.Power, "GPU Power");
                     pcieRxBps ??= Sensor(hw, SensorType.Throughput, "GPU PCIe Rx");
                     pcieTxBps ??= Sensor(hw, SensorType.Throughput, "GPU PCIe Tx");
+                    // 风扇：NVIDIA 的 Fan 传感器值本身是百分比。**0 是合法读数**（风扇停转），不套 CPU 那条 >0 守卫。
+                    gpuFan ??= SensorLike(hw, SensorType.Fan, "Fan");
+                    // 核心频率只认 "GPU Core"，"GPU Memory" 是显存时钟，差一个数量级。
+                    gpuClock ??= Sensor(hw, SensorType.Clock, "GPU Core");
+                    // 显存结温（GDDR6X 才有）；没有就退到热点温度，再没有留 null。
+                    gpuMemTemp ??= SensorLike(hw, SensorType.Temperature, "Memory Junction")
+                                ?? SensorLike(hw, SensorType.Temperature, "Hot Spot");
                     break;
 
                 case HardwareType.Storage:
@@ -213,7 +226,8 @@ public sealed class SystemSampler : IDisposable
 
         // B/s → MiB/s（面板按「MB/s」显示；strata 自报也是 KB/1024 折出来的同一量级）。
         return new Snapshot(cpuLoad, cpuTemp, cpuPower, memUsed, memTotal, memAvail,
-                            gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower, gpuName,
+                            gpuLoad, gpuMemUsed, gpuMemTotal, gpuTemp, gpuPower,
+                            gpuFan, gpuClock, gpuMemTemp, gpuName,
                             diskReadBps / 1048576.0, diskWriteBps / 1048576.0,
                             pcieRxBps / 1048576.0, pcieTxBps / 1048576.0,
                             cpuLoad != null || memUsed != null, null);
@@ -224,6 +238,17 @@ public sealed class SystemSampler : IDisposable
     {
         foreach (var s in hw.Sensors)
             if (s.SensorType == type && s.Name == name && s.Value is { } v && !float.IsNaN(v))
+                return v;
+        return null;
+    }
+
+    /// <summary>按「类型 + 名称包含子串」取传感器值：风扇/热点这类名字带序号或平台差异（"GPU Fan"、"Hot Spot"），
+    /// 用全等匹配会整天读不到。仍只在本机传感器上做一次线性扫描，不新增反射。</summary>
+    private static double? SensorLike(IHardware hw, SensorType type, string fragment)
+    {
+        foreach (var s in hw.Sensors)
+            if (s.SensorType == type && s.Name.Contains(fragment, StringComparison.OrdinalIgnoreCase)
+                && s.Value is { } v && !float.IsNaN(v))
                 return v;
         return null;
     }

@@ -56,6 +56,12 @@ public readonly record struct Snapshot(
 
 **读不到的项一律 `null`，绝不用 0 顶替**。`Read()` 不阻塞（采样线程没跟上时给的是上一帧）。
 
+**GPU 风扇 / 核心频率 / 显存结温**（`GpuFanPct` / `GpuClockMhz` / `GpuMemTempC`）在同一只 `_pc` 上读，
+分别取 `SensorType.Fan` 名字含 `Fan`、`Clock` 精确 `GPU Core`（不是 `GPU Memory`）、
+`Temperature` 含 `Memory Junction`（没有退 `Hot Spot`）。**风扇的 0 是真值**（停转），
+不能套 CPU 温度那条 `>0` 守卫 —— 这是本项目「0 不顶替 null」规则的第二个例外，理由不同：
+CPU 那个 0 是 PawnIO 不通的假零，风扇这个 0 是显卡真的停转。
+
 ### 1.1 磁盘与 PCIe —— 本机就能采，不必等引擎
 
 这两项原先只有引擎自报（`GET /metrics`），于是非 strata 引擎、或引擎没启动时恒「—」。
@@ -220,7 +226,7 @@ public readonly record struct Snapshot(
 |---|---|
 | 主读数 | `Grid ColumnDefinitions="1.5*,*,*,*"` 四格包在一张 `Border`（Surface + 圆角 8）里，格间分隔由 `Border.metric-cell` 自带的右侧 1px 提供：模型状态（状态文字与进度条分两行）/ 解码速度 / Prefill 速度 / Draft 命中 |
 | 硬件占用 | 标题 `TextBlock.section-title` + 右侧「1 秒刷新」`TextBlock.meta`；`arc:TilePanel` 内 4 张卡（CPU 占用 / GPU 利用率 / 内存 / 显存），列数由 `MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取（阈值按 `MinCellSize × 列数 + Spacing` 推导） |
-| 紧凑带 | 8 格单行：CPU 温度 / CPU 功耗 / GPU 温度 / GPU 功耗 / 磁盘 I/O / PCIe / 模型存活时间 / **上下文占用**（`T_CTX`，此前无任何一处绑定；运行页页头那个是声明的窗口大小，不是占用）；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
+| 紧凑带 | 8 格单行：CPU 温度 / CPU 功耗 / **GPU 温度**（小字附显存结温）/ **GPU 功耗**（小字附风扇 % 与核心 MHz）/ 磁盘 I/O / PCIe / 模型存活时间 / **上下文占用**（`T_CTX`，此前无任何一处绑定；运行页页头那个是声明的窗口大小，不是占用）；取值 `MaxLines="2"` 允许折行，窄窗不硬截断 |
 | 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无 `requests` 的引擎整表换成一行原因 |
 | 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
 

@@ -167,4 +167,16 @@ Strata 不照抄的几处：`76.5 % +7.9 % PCIe` 把命中率与 PCIe 占比并�
 - 联网调研（口径与图表惯例）：llama.cpp server README、vLLM Per-Request Metrics / Production Metrics、
   Ollama `/api/ps`、LM Studio REST endpoints、Grafana Stat 面板与 Thresholds、nvtop 的采样间隔说明。
 
+## 8. 实施记录（2026-12-05）
+
+| 票 | 结果 | 落点 / 偏差 |
+|---|---|---|
+| MO-01 | ✅ | 紧凑带第 8 格；空态在格内写原因（`读不到上下文` / `服务未运行`） |
+| MO-02 | ✅ | Core 读 `requests[]`；12 行表只在主窗页（`ShowRequestTable`，壳传 `False`）；无该字段的引擎整表降级成一行原因 |
+| MO-03 | 部分 | 删掉构造里的首帧双刷；**「先比较再写」作废** —— `ObservableObject.SetProperty` 本身就比较相等，原票按「无条件写」描述是误判；曲线数组必须换新实例绑定才会重绘，复用缓冲不做 |
+| MO-04 | ✅（改形态） | 瓷砖下标 0..15 已满，加格要动 `TileCount`、峰值数组与整段 XAML → 改为并进「GPU 温度（显存 ℃）」「GPU 功耗（风扇 % · MHz）」两格小字；实测风扇 0 %、2,722 MHz、显存 42 ℃ |
+| MO-05 | 取消 | 阈值着色（`LoadColor`/`TempColor`/`CtxColor`：70/85/90/95）本来就有；再叠一条页脚横幅属于重复信息 |
+| MO-06 | ✅ | Prefill 小字带「复用 N tok」（`live.reused`），0 或缺失时不写 |
+| MO-07 | 未做 | 仍按条件触发 |
+
 > AI生成

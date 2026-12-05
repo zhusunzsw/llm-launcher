@@ -13,9 +13,6 @@ public partial class MonitorPanel : UserControl
     private const double HardwareCellHeight = 162;
     private const double HardwareSpacing = 8;
     private const int HardwareCards = 5;   // CPU / GPU / 内存 / 显存 / 风扇
-    private const int CompactCards = 10;   // 温度 / 功耗 / 结温 / 风扇 / 频率 / 磁盘 / PCIe / 存活
-    private const double CompactCellWidth = 150;
-    private const double CompactCellHeight = 72;
     private const double ContentHorizontalMargin = 24;
 
     /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
@@ -76,25 +73,17 @@ public partial class MonitorPanel : UserControl
         HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
 
         // 紧凑带：8 个事实等分一行；不足一格最小宽就折成两行，绝不把某一格挤成半格再留一片空白。
-        const int stripCells = 8;
+        const int stripCells = 8;   // CPU 温/CPU 功/GPU 温/结温/频率/SSD 温/磁盘/PCIe
+        const double stripSpacing = 6;
         const double stripMinCell = 150;
         const double stripHeight = 72;
         var stripColumns = stripCells;
-        while (stripColumns > 2 && contentWidth < stripMinCell * stripColumns + HardwareSpacing * (stripColumns - 1))
+        while (stripColumns > 2 && contentWidth < stripMinCell * stripColumns + stripSpacing * (stripColumns - 1))
             stripColumns--;
         var stripRows = (int)Math.Ceiling(stripCells / (double)stripColumns);
+        CompactTilePanel.Width = contentWidth;
         CompactTilePanel.Columns = stripColumns;
         CompactTilePanel.Rows = stripRows;
-        CompactTilePanel.Height = stripRows * stripHeight + (stripRows - 1) * HardwareSpacing;
-
-        // 紧凑带：按「一格至少 CompactCellWidth」推列数，列数不够就换行，绝不把 10 个事实压进一行。
-        var compactColumns = 2;
-        while (compactColumns < CompactCards && contentWidth >= CompactCellWidth * compactColumns + 6 * (compactColumns - 1))
-            compactColumns++;
-        var compactRows = (int)Math.Ceiling(CompactCards / (double)compactColumns);
-        CompactTilePanel.Width = contentWidth;
-        CompactTilePanel.Columns = compactColumns;
-        CompactTilePanel.Rows = compactRows;
-        CompactTilePanel.Height = compactRows * CompactCellHeight + (compactRows - 1) * 6;
+        CompactTilePanel.Height = stripRows * stripHeight + (stripRows - 1) * stripSpacing;
     }
 }

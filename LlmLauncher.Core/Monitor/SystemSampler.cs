@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using LibreHardwareMonitor.Hardware;
 
@@ -223,10 +225,15 @@ public sealed class SystemSampler : IDisposable
                     // 非管理员时 LHM 枚举不到盘，这里恒 null，面板退回引擎自报（strata）或显「—」。
                     if (Sensor(hw, SensorType.Throughput, "Read Rate") is { } rr) diskReadBps = (diskReadBps ?? 0) + rr;
                     if (Sensor(hw, SensorType.Throughput, "Write Rate") is { } ww) diskWriteBps = (diskWriteBps ?? 0) + ww;
-                    // SSD 温度：LHM 的 Storage 组给 Temperature（SMART，需要管理员）。多盘取最热的那个 —— 要盯的是过热的盘。
-                    foreach (var ts in hw.Sensors)
-                        if (ts.SensorType == SensorType.Temperature && ts.Value is { } tv && (ssdTemp is null || tv > ssdTemp))
-                            ssdTemp = tv;
+                    // SSD 温度：**只取复合温度**。LHM 的 Storage 组把 SMART 里几路温度都摊成传感器：
+                    // 「Composite Temperature」（真实读数）、「Temperature 2」（第二路，驱动未初始化时常是怪值）、
+                    // 以及「Warning / Critical Temperature」—— 那是**告警阈值**不是读数。
+                    // 曾按「所有 Temperature 取最大」实现，于是 WD SN770 报出 87 ℃（= 它的告警阈值），
+                    // 而 CrystalDiskInfo 同时只显示 45 ℃。多盘仍然取最热的盘：要盯的是过热的那个。
+                    var driveTemp = PickDriveTemp(hw.Sensors
+                        .Where(x => x.SensorType == SensorType.Temperature)
+                        .Select(x => (x.Name, (double?)x.Value)));
+                    if (driveTemp is { } dt && (ssdTemp is null || dt > ssdTemp)) ssdTemp = dt;
                     break;
             }
         }
@@ -251,6 +258,58 @@ public sealed class SystemSampler : IDisposable
 
     /// <summary>按「类型 + 名称包含子串」取传感器值：风扇/热点这类名字带序号或平台差异（"GPU Fan"、"Hot Spot"），
     /// 用全等匹配会整天读不到。仍只在本机传感器上做一次线性扫描，不新增反射。</summary>
+    /// <summary>
+    /// 从一台盘的若干温度传感器里挑出「当前温度」。优先复合温度，其次叫 Temperature 的那一路；
+    /// 都缺时退化为「非阈值传感器里的最低值」—— 宁可少报，也不能把未初始化的传感器当成过热。
+    /// </summary>
+    internal static double? PickDriveTemp(IEnumerable<(string Name, double? Value)> sensors)
+    {
+        double? fallback = null;
+        foreach (var (name, value) in sensors)
+        {
+            if (value is not { } v) continue;
+            if (string.Equals(name, "Composite Temperature", StringComparison.OrdinalIgnoreCase)) return v;
+            if (string.Equals(name, "Temperature", StringComparison.OrdinalIgnoreCase)) return v;
+            if (IsThresholdSensor(name)) continue;
+            if (fallback is null || v < fallback) fallback = v;
+        }
+        return fallback;
+    }
+
+    /// <summary>自检：SN770 同时给 Composite 45 与 Warning 87，必须取 45。</summary>
+    internal static void RunSelfTest()
+    {
+        static void Check(bool ok, string message)
+        {
+            if (!ok) throw new InvalidOperationException("SystemSampler selftest " + message);
+        }
+
+        Check(PickDriveTemp(new[] { ("Composite Temperature", (double?)45), ("Warning Temperature", (double?)87) }) == 45,
+            "复合温度优先于告警阈值");
+        Check(PickDriveTemp(new[] { ("Temperature", (double?)41), ("Temperature 2", (double?)87) }) == 41,
+            "宁可取 Temperature 也不取 Temperature 2");
+        Check(PickDriveTemp(new[] { ("Warning Temperature", (double?)87), ("Critical Temperature", (double?)92) }) is null,
+            "只有阈值传感器时返回 null 而不是 87");
+        Check(PickDriveTemp(new[] { ("Temperature 2", (double?)38), ("Temperature 3", (double?)41) }) == 38,
+            "退化路径取最低值");
+        Check(PickDriveTemp(Array.Empty<(string, double?)>()) is null, "空输入");
+    }
+
+    /// <summary>名字完全相等（忽略大小写）才命中 —— 用来区分「Temperature」与「Temperature 2」。</summary>
+    private static double? SensorExact(IHardware hardware, SensorType type, string name)
+    {
+        foreach (var s in hardware.Sensors)
+            if (s.SensorType == type && s.Value is { } v && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
+                return v;
+        return null;
+    }
+
+    /// <summary>SMART 里的告警/临界阈值是「传感器」，但它是限值不是当前读数。</summary>
+    private static bool IsThresholdSensor(string name) =>
+        name.Contains("Warning", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Critical", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("Threshold", StringComparison.OrdinalIgnoreCase);
+
     private static double? SensorLike(IHardware hw, SensorType type, string fragment)
     {
         foreach (var s in hw.Sensors)

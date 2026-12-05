@@ -69,6 +69,7 @@ CPU 那个 0 是 PawnIO 不通的假零，风扇这个 0 是显卡真的停转�
 
 | 读数 | LHM 传感器 | 权限 | 口径 |
 |---|---|---|---|
+| SSD 温度 | Storage 组 `SensorType.Temperature` 的 **`Composite Temperature`** | **需要管理员** | 只取复合温度；`Warning` / `Critical Temperature` 是**告警阈值不是读数**（SN770 的 87 ℃ 就是阈值，实测 CrystalDiskInfo 同机为 45 ℃），名字带 Warning/Critical/Threshold 一律跳过，退化路径取最低值。多盘取最热 |
 | 磁盘读/写 | `HardwareType.Storage` 的 `SensorType.Throughput`：`Read Rate` / `Write Rate` | **需要管理员**（SMART 走物理盘句柄，非管理员枚举不到盘） | 每个物理盘一条，**全盘相加** = `psutil.disk_io_counters()` 的合计口径 |
 | PCIe 收发 | GPU 的 `SensorType.Throughput`：`GPU PCIe Rx` / `GPU PCIe Tx` | 不需要 | 单卡；多卡只取第一张 |
 

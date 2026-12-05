@@ -98,6 +98,7 @@ static class Program
             Core.LogFeed.RunSelfTest();
             Core.LauncherService.RunSelfTest();
             Core.BenchCli.RunSelfTest();
+        Core.SystemSampler.RunSelfTest();
             Services.CrashLog.RunSelfTest();
             Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、引擎/软件/崩溃日志、输出 Hub、运行会话与无界面测速参数断言全部通过");
             return 0;

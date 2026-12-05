@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：ad7de5e
+> 校对：95e50a9
 
 ## 0. 一句话
 
@@ -361,11 +361,7 @@ VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随
 **采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
 最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
 **唯一例外是会话在跑**：`MonitorViewModel.UpdateSampling` 在有运行会话时保持 1 秒表（没人看也采），
-因为电量与电费按「启动以来」积分，停表就等于那段钱凭空消失。
-
-**电量与电费**（`Core/Monitor/EnergyMeter.cs`；显示是 `MonitorPanel` 顶部一枚 Accent 胶囊，主窗页与独立壳共用 —— 放顶部摘要行独立壳就看不到）：逐次采样把功率按「瓦 × 秒 ÷ 3600」累进 Wh，
-显卡与 CPU 分开积分。哪一路这一秒没有读数就不计那一路（CPU 功耗要管理员，读不到是常态），
-所以金额是「有读数的时段」的下限；间隔超 30 s 视为断档（切走、休眠），整段不计并在悬停里说明。
+因为电量（进程级）（切走、休眠），整段不计并在悬停里说明。
 单价与币种存 `ui-state.json` 的「电费」，单价 0 = 关闭金额显示。口径与 Strata 一致：只算显卡与 CPU 的**实测功耗**，不推算整机与电源损耗。会话停止或程序退出时读数另存「上次电量」，重启后显示「上次计量」（悬停带记录时间），新会话开始即清零，不会因关窗/重启凭空消失。没启动模型时监控页开着也照常积分，胶囊显示「累计」。
 主窗不再传日志数组；VM 常驻并订阅 `RunChanged`，解析数据始终查同一个
 `EngineOutputHub.Snapshot()`。新 `RunId` 到达时只更新 UI 一次：清峰值/曲线、

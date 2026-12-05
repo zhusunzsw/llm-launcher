@@ -24,6 +24,16 @@ public partial class MonitorPanel : UserControl
         set => SetValue(ShowWindowActionsProperty, value);
     }
 
+    /// <summary>最近请求表只在主窗监控页显示；独立壳（页矮，一屏看硬件）关掉。</summary>
+    public static readonly StyledProperty<bool> ShowRequestTableProperty =
+        AvaloniaProperty.Register<MonitorPanel, bool>(nameof(ShowRequestTable), defaultValue: true);
+
+    public bool ShowRequestTable
+    {
+        get => GetValue(ShowRequestTableProperty);
+        set => SetValue(ShowRequestTableProperty, value);
+    }
+
     public MonitorPanel()
     {
         InitializeComponent();
@@ -36,6 +46,8 @@ public partial class MonitorPanel : UserControl
         base.OnPropertyChanged(change);
         if (change.Property == ShowWindowActionsProperty)
             WindowActions.IsVisible = change.GetNewValue<bool>();
+        else if (change.Property == ShowRequestTableProperty)
+            RequestTableBand.IsVisible = change.GetNewValue<bool>();
     }
 
     private void OnLoaded(object? sender, RoutedEventArgs e) => ApplyLayout(Bounds.Width);

@@ -24,6 +24,14 @@
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
+        <Style Selector="TextBlock.tbl-cell">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        </Style>
+        <Style Selector="TextBlock.tbl-head">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
         <Style Selector="TextBlock.compact-note">
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
@@ -329,7 +337,7 @@
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8">
-                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*,1,*">
+                <Grid ColumnDefinitions="*,1,*,1,*,1,*,1,*,1,*,1,*,1,*">
                     <StackPanel Grid.Column="0"
                                 Spacing="1"
                                 Margin="11,8"
@@ -473,7 +481,76 @@
                                    Classes="compact-note"
                                    MinHeight="24" />
                     </StackPanel>
+                    <Border Grid.Column="13"
+                            Margin="0,7"
+                            Background="{arc:ArcDesignTokenResource BorderSubtle}" />
+
+                    <!-- 上下文占用：T_CTX 一直有值，此前没有任何一处绑定（运行页页头那个是声明的窗口大小，不是占用） -->
+                    <StackPanel Grid.Column="14"
+                                Spacing="1"
+                                Margin="11,8"
+                                AutomationProperties.Name="{Binding Tiles[13].Title}">
+                        <TextBlock Text="{Binding Tiles[13].Title}" Classes="compact-label" />
+                        <TextBlock x:Name="Value13"
+                                   Text="{Binding Tiles[13].Value}"
+                                   AutomationProperties.AutomationId="{Binding Tiles[13].AutomationId}"
+                                   Foreground="{Binding Tiles[13].ValueBrush}"
+                                   Classes="compact-value"
+                                   TextWrapping="Wrap"
+                                   MaxLines="2" />
+                        <TextBlock x:Name="Note13"
+                                   Text="{Binding Tiles[13].Note}"
+                                   Classes="compact-note"
+                                   MinHeight="24" />
+                    </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。
+                 独立壳不显示（页矮，一屏看硬件即可），由 MonitorPanel.ShowRequestTable 关掉。 -->
+            <Border x:Name="RequestTableBand"
+                    Background="{arc:ArcDesignTokenResource Surface}"
+                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Padding="12,9,12,10">
+                <StackPanel Spacing="5">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="最近请求" Classes="section-title" />
+                        <TextBlock Grid.Column="1"
+                                   Text="{Binding RequestsNote}"
+                                   Classes="tbl-head"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnDefinitions="64,58,66,54,54,66,58,58"
+                          IsVisible="{Binding HasRequestRows}">
+                        <TextBlock Grid.Column="0" Text="时间" Classes="tbl-head" />
+                        <TextBlock Grid.Column="1" Text="状态" Classes="tbl-head" />
+                        <TextBlock Grid.Column="2" Text="提示词" Classes="tbl-head" />
+                        <TextBlock Grid.Column="3" Text="复用" Classes="tbl-head" />
+                        <TextBlock Grid.Column="4" Text="输出" Classes="tbl-head" />
+                        <TextBlock Grid.Column="5" Text="词元/秒" Classes="tbl-head" />
+                        <TextBlock Grid.Column="6" Text="首字" Classes="tbl-head" />
+                        <TextBlock Grid.Column="7" Text="时长" Classes="tbl-head" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding RequestRows}"
+                                  IsVisible="{Binding HasRequestRows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnDefinitions="64,58,66,54,54,66,58,58" Margin="0,1">
+                                    <TextBlock Grid.Column="0" Text="{Binding Time}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="2" Text="{Binding Prompt}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="3" Text="{Binding Reused}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="4" Text="{Binding Output}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="5" Text="{Binding Tps}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="6" Text="{Binding Ttft}" Classes="tbl-cell" />
+                                    <TextBlock Grid.Column="7" Text="{Binding Duration}" Classes="tbl-cell" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
             </Border>
 
             <!-- 页脚：硬件归因、GPU 名与管理员/权限提示。上下文填充已由主窗页头摘要行承接，面板不再显示。 -->

@@ -442,6 +442,7 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         var output = _launch.Output.Snapshot();
         var logLive = output.RunId == (run?.RunId ?? 0) ? output.Live : EngineLiveSnapshot.Empty;
         var now = DateTime.Now;
+        UpdateRequests(e, isLive);
 
         // ── 0 模型状态：状态 + 阶段 + 进度 ──
         double? liveLoadPct = logLive.LoadPercent, liveLoadGib = logLive.LoadGib;
@@ -734,6 +735,79 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
                 : run is null ? " · 服务未运行时仅显示硬件读数"
                 : !isLive ? " · 引擎未运行"
                 : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
+    }
+
+    // ---------- MO-02 最近请求表：strata 的 /metrics.requests，其他引擎整表降级 ----------
+
+    private IReadOnlyList<EngineMetrics.RequestRecord>? _lastRequests;
+    private IReadOnlyList<RequestRow> _requestRows = Array.Empty<RequestRow>();
+    private string _requestsNote = "服务未运行";
+    private bool _hasRequestRows;
+
+    public IReadOnlyList<RequestRow> RequestRows
+    {
+        get => _requestRows;
+        private set => SetProperty(ref _requestRows, value);
+    }
+
+    public bool HasRequestRows { get => _hasRequestRows; private set => SetProperty(ref _hasRequestRows, value); }
+
+    public string RequestsNote { get => _requestsNote; private set => SetProperty(ref _requestsNote, value); }
+
+    /// <summary>只在引擎给出新的一帧请求列表时重建行（引用不同 = 引擎侧 1s 轮询换过帧，内容未必变）。</summary>
+    private void UpdateRequests(EngineMetrics.Snapshot e, bool isLive)
+    {
+        if (e.Requests is null)
+        {
+            _lastRequests = null;
+            if (_requestRows.Count > 0) RequestRows = Array.Empty<RequestRow>();
+            HasRequestRows = false;
+            RequestsNote = isLive
+                ? e.Available ? "该引擎的 /metrics 不提供请求记录" : "该引擎无 /metrics"
+                : "服务未运行";
+            return;
+        }
+
+        if (ReferenceEquals(e.Requests, _lastRequests)) return;
+        _lastRequests = e.Requests;
+
+        var rows = new List<RequestRow>(e.Requests.Count);
+        for (var i = 0; i < e.Requests.Count; i++) rows.Add(RequestRow.From(e.Requests[i]));
+        RequestRows = rows;
+        HasRequestRows = rows.Count > 0;
+        RequestsNote = rows.Count > 0 ? $"{rows.Count} 条 · 最近在前" : "还没有完成的请求";
+    }
+
+    /// <summary>表格一行：只放已格式化的显示串，XAML 直接绑，不在视图层做换算。</summary>
+    public sealed class RequestRow
+    {
+        public string Time { get; init; } = "—";
+        public string Status { get; init; } = "—";
+        public string Prompt { get; init; } = "—";
+        public string Reused { get; init; } = "—";
+        public string Output { get; init; } = "—";
+        public string Tps { get; init; } = "—";
+        public string Ttft { get; init; } = "—";
+        public string Duration { get; init; } = "—";
+
+        public static RequestRow From(EngineMetrics.RequestRecord r) => new()
+        {
+            Time = r.StartedAt == default ? "—" : r.StartedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            Status = r.Finish switch
+            {
+                "stop" or "eos" => "完成",
+                "length" => "最大词元",
+                "cancel" => "取消",
+                null or "" => "—",
+                var other => other,
+            },
+            Prompt = r.PromptTokens is { } p ? p.ToString("N0", CultureInfo.InvariantCulture) : "—",
+            Reused = r.Reused is { } ru ? ru.ToString("N0", CultureInfo.InvariantCulture) : "—",
+            Output = r.OutputTokens is { } o ? o.ToString("N0", CultureInfo.InvariantCulture) : "—",
+            Tps = r.DecodeTokSPerSec is { } t ? t.ToString("F1", CultureInfo.InvariantCulture) : "—",
+            Ttft = r.PromptMs is { } ms ? FmtTtft(ms) : "—",
+            Duration = r.DurationS > 0 ? r.DurationS.ToString("F1", CultureInfo.InvariantCulture) + " s" : "—",
+        };
     }
 
     // ---------- 瓦片写入助手 ----------

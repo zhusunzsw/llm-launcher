@@ -30,6 +30,18 @@ namespace LlmLauncher.Core;
 /// 带上 Accept: application/json 是为了不走 Prometheus 文本分支。</summary>
 public sealed class EngineMetrics : IDisposable
 {
+    /// <summary>一条已完成的请求（strata 家族的 <c>/metrics.requests[]</c>，最近 12 条，最新在前）。
+    /// 其他引擎没有这张表 → <see cref="Snapshot.Requests"/> 为 null，面板整表降级而不是逐格「—」。</summary>
+    public readonly record struct RequestRecord(
+        DateTimeOffset StartedAt,
+        double DurationS,
+        string? Finish,
+        long? PromptTokens,
+        long? Reused,
+        long? OutputTokens,
+        double? PromptMs,
+        double? DecodeTokSPerSec);
+
     /// <summary>一帧读数。null = 该项本次没有读数。</summary>
     public readonly record struct Snapshot(
         string? State,
@@ -58,7 +70,8 @@ public sealed class EngineMetrics : IDisposable
         double? DiskReadMbs,
         double? DiskWriteMbs,
         bool Available,
-        string? Error = null)
+        string? Error = null,
+        IReadOnlyList<RequestRecord>? Requests = null)
     {
         public static readonly Snapshot None = default;
     }
@@ -173,6 +186,7 @@ public sealed class EngineMetrics : IDisposable
         var load = Obj(live, "load");
         var weights = _schema == MetricsSchema.Basalt && Str(load, "kind") == "weights";
         var spill = Obj(eng, "spill");
+        var reqs = Arr(root, "requests");
 
         return new Snapshot(
             State: Str(live, "state"),
@@ -201,7 +215,31 @@ public sealed class EngineMetrics : IDisposable
             PcieTxMbs: Num(gpu, "pcie_tx_mb") ?? Num(hw, "gpu_pcie_tx_mb"),
             DiskReadMbs: Num(hw, "disk_read_mb"),
             DiskWriteMbs: Num(hw, "disk_write_mb"),
-            Available: true);
+            Available: true,
+            Requests: ReadRequests(reqs));
+    }
+
+    private static IReadOnlyList<RequestRecord>? ReadRequests(JsonElement array)
+    {
+        if (array.ValueKind != JsonValueKind.Array) return null;
+        var list = new List<RequestRecord>(array.GetArrayLength());
+        foreach (var r in array.EnumerateArray())
+        {
+            if (r.ValueKind != JsonValueKind.Object) continue;
+            var seconds = Num(r, "time");
+            list.Add(new RequestRecord(
+                StartedAt: seconds is { } sec && sec > 0
+                    ? DateTimeOffset.FromUnixTimeSeconds((long)sec).ToLocalTime()
+                    : default,
+                DurationS: Num(r, "duration_s") ?? 0,
+                Finish: Str(r, "finish"),
+                PromptTokens: Int(r, "prompt_tokens"),
+                Reused: Int(r, "reused"),
+                OutputTokens: Int(r, "output_tokens"),
+                PromptMs: Num(r, "prompt_ms"),
+                DecodeTokSPerSec: Num(r, "decode_tok_s")));
+        }
+        return list;
     }
 
     // ── JSON 取值：缺项 / 类型不符一律 null，不抛 ──

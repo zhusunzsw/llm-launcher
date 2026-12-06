@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-06 — Qwen4-35B-A3B 启动参数按官方模型卡补齐（采样 / 思考档 / n-gram 表进内存）
+
+- 来源：用户已开始下载上游新 pack（34.4 GB，int8 dense/head + FP8 超连接 + IQ4_NL n-gram 表），要求照模型卡与引擎卡把 Qwen4 的启动参数写完，含温度等采样项。
+- 取证：HF 模型卡 `jesdga/Qwen4-35B-A3B-Basalt`（要求引擎 ≥0.7.0；`--ple-io ram` 让 n-gram 表常驻内存；单卡默认 DFlash 2 drafter）、Qwen 官方卡 `Qwen/Qwen4-35B-A3B`（采样推荐：思考模式 temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 / presence 0 / repetition 1.0；非思考 temp 0.7 / top_p 0.80 / top_k 20 / presence 1.5；默认 `reasoning_effort=high`）、引擎 `docs/configuration/sampling.md`、`serve --help` 与 `basalt --help`（`--ple-io direct|ram`）。
+- 定档（`basalt-main` 默认参数）：补 `--ple-io ram`、`--reasoning-effort high`、`--temperature 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --presence-penalty 0.0 --repetition-penalty 1.0`；非思考档按请求覆盖（服务端是「请求留空才用默认值」）。
+- 验证（旧 43 GiB pack 上先验旗面与默认值生效）：启动无未知旗；日志 `ple-io=ram`、n-gram 表 20.3 GiB 读入内存、`loaded 19.4GiB`、64 槽；`/props` 回读 `temperature 1.0 / top_p 0.95 / top_k 20 / min_p 0.0 / presence_penalty 0.0 / repeat_penalty 1.0`；`/health`、`/metrics` 200。
+- 待办：新 pack（32 GiB，与旧包**同名** `Qwen4-35B-A3B-NVFP4.basalt`）下载完成后按同一组参数复跑，n-gram 表占用应降到约 11 GiB；覆盖前先给旧包改名备份。
+
+---
+
 ## 2026-12-06 — Basalt 升级到 0.7.0 发行版，两条 basalt 条目并到同一份安装
 
 - 来源：用户要求更新 Basalt 引擎并同步配置。上游最新 release = **v0.7.0**（2026-12-06 发布，自 `main` 切出，含 0.6.2 的 DeepSeek 修复 #1134）。

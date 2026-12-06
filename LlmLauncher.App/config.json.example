@@ -129,9 +129,12 @@
       "模型参数模式": "positional",
       "日志族": "basalt",
       "metrics格式": "basalt",
-      // 默认参数 = 引擎旗全量显式值（0.7.0 + Qwen4-35B-A3B-NVFP4；默认值也写出来，见 docs/CHANGELOG 2026-12-05）。
+      // 默认参数 = 引擎旗全量显式值（0.7.0 + Qwen4-35B-A3B-NVFP4 新包；默认值也写出来，见 docs/CHANGELOG 2026-12-05/06）。
       // --vision dynamic：Qwen4 文档只认 dynamic（引擎内编码，不占常驻显存）；--stall-seconds 自 0.6.2 起有。
       // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建（--max-running 封顶 64），槽位不用写。
+      // --ple-io ram：把 20.5B 的 n-gram 表（该 pack 约 11 GiB）锁进内存，按行查表比走 SSD 快；内存不够就去掉。
+      // 采样 = Qwen4 官方模型卡「思考模式」推荐值（temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 / presence 0 / rep 1.0）；
+      // 非思考模式官方给的是 temp 0.7 / top_p 0.80 / top_k 20 / presence_penalty 1.5，按请求覆盖。
       "默认参数": [
         "--host", "127.0.0.1", "--port", "8097", "--gpu", "0", "--kv", "int8", "--max-context", "262144",
         "--vision", "dynamic", "--prefill", "auto", "--prefill-cpu-share", "0.6", "--short-read", "64",
@@ -139,6 +142,9 @@
         "--vram-reserve-mib", "700", "--ram-reserve-mib", "2048", "--resident-experts",
         "--adapt-every", "1", "--adapt-decay", "0.85", "--adapt-swaps", "96",
         "--prompt-cache", "6", "--checkpoint-pool-mib", "4096", "--stall-seconds", "60",
+        "--ple-io", "ram", "--reasoning-effort", "high",
+        "--temperature", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
+        "--presence-penalty", "0.0", "--repetition-penalty", "1.0",
         "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-35b-cvec.gguf:1.0",
         "--control-vector-layer-range", "8", "33", "--cvec-mode", "project"
       ]

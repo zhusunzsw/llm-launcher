@@ -145,8 +145,10 @@
         "--ple-io", "ram", "--reasoning-effort", "high",
         "--temperature", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
         "--presence-penalty", "0.0", "--repetition-penalty", "1.0",
-        "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-35b-cvec.gguf:1.0",
-        "--control-vector-layer-range", "8", "33", "--cvec-mode", "project"
+        // 拒答投影向量：Cudecnik/Qwen4-35B-A3B-steering-matrix 的 refusal-projection.unit.gguf，
+        // 每层一个单位范数方向、只含 direction.12..29（18 层），故层范围必须是 12 29；模式 project、缩放 1.0。
+        "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-refusal-projection.gguf:1.0",
+        "--control-vector-layer-range", "12", "29", "--cvec-mode", "project"
       ]
     },
     // Basalt v0.7.0（与上一条同一份发行版安装；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，

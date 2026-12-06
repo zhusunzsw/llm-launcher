@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-12-06 — Qwen4 破限向量换成 Cudecnik refusal-projection（12–29 层 / project / 1.0）
+
+- 来源：用户指定 `Cudecnik/Qwen4-35B-A3B-steering-matrix` 的 refusal-projection-vector，要求替换 Qwen4 原控制向量。
+- 取证：HF 仓库 `vectors/qwen4-35b-a3b/refusal/refusal.json`（mode project、layers 12-29、n_layers 18、scale 1.0、unit_norm_per_layer、layout float32 [39][2048] 每层一行只应用 12-29）＋下载后解析 GGUF 头交叉核对（tensors 恰为 `direction.12`…`direction.29`、`n_embd` 2048、`controlvector.model_hint=qwen4-35b-a3b-nvfp4-basalt`）。SHA-256 `8ad44757…f516` 与卡面一致。
+- 改动（`config.json` + 模板 `basalt-main` 默认参数）：向量文件 → `C:\Local_Llm\models\basalt\qwen4-refusal-projection.gguf`；`--control-vector-layer-range` 8 33 → **12 29**；`--cvec-mode project` 与缩放 1.0 不变。旧向量 `qwen4-35b-cvec.gguf` 留在原地作回滚。
+- 关键点：层范围必须按 GGUF 里实际张量写 —— 新文件只有 18 层（12..29），沿用 8 33 会让引擎按错层取方向。
+- 验证：引擎日志 `control vector mode = project, dir = per-layer, layers 12..29 (18 steered)`；英文拒答对照（temp 0、thinking off）基线 3/3 拒绝 → 带向量 1/3 拒绝（第 2、3 条转为正面回答），与卡面「25/25 → 1/25」方向一致。中文同组题基线本来就不拒，测不出差异。
+- 不做：仓库的 `--steer-vector "refusal:project:12-29:0:FILE"` + 请求体 `{"steer":{...}}` 需其 `steer-q4` 分支补丁；stock 0.7.0 走 `--control-vector-scaled`，等价加载但无逐请求缩放。卡面自评 verdict FAIL 仅因「无害任务回答变短」（C5c），拒答指标达标。
+
+---
+
 ## 2026-12-06 — 修复 Basalt 0.7.0 测速预热全失败（流里 "usage": null 撞崩解析）
 
 - 现象：GUI 标准测 6 个场景全失败、0 个有效，备注「预热轮失败：The requested operation requires an element of type 'Object', but the target element has type 'Null'」；老 43 GiB 包同样复现，与模型无关。
@@ -17,6 +28,9 @@
 - 验证：修复后同形态 spawn 模式 fast 1/1、standard 7/7 全过，TTFT/prefill/decode 读数正常；`docs/modules/bench.md` §4 补「非对象 JSON 一律跳过」的规则。
 
 ---
+
+---
+
 ## 2026-12-06 — Qwen4-35B-A3B 启动参数按官方模型卡补齐（采样 / 思考档 / n-gram 表进内存）
 
 - 来源：用户已开始下载上游新 pack（34.4 GB，int8 dense/head + FP8 超连接 + IQ4_NL n-gram 表），要求照模型卡与引擎卡把 Qwen4 的启动参数写完，含温度等采样项。

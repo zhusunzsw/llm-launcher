@@ -8,6 +8,19 @@
 
 ---
 
+## 2026-12-06 — Basalt 升级到 0.7.0 发行版，两条 basalt 条目并到同一份安装
+
+- 来源：用户要求更新 Basalt 引擎并同步配置。上游最新 release = **v0.7.0**（2026-12-06 发布，自 `main` 切出，含 0.6.2 的 DeepSeek 修复 #1134）。
+- 旧状态：`basalt-main`（0.6.2 源码构建，Qwen4-35B 用）的 `exe路径` 指向 `C:\Local_Llm\engines\basalt`，该目录已不存在 → 该条目实际不可用；`basalt`（v0.6.1 发行版，3.8FN 用）仍在跑。
+- 引擎：`basalt-v0.7.0-windows-x64.zip` 解压到 `C:\Local_Llm\engines\basalt-v0.7.0-windows-x64`（`bin\basalt.exe --version` → `v0.7.0`）。发行包**不带** Python 环境、控制向量目录与转发壳，故补齐：`.venv` 从 0.6.1 安装整份拷入（Python 3.14.7；0.7.0 的 requirements 钉的版本与 0.6.1 完全一致，numpy 2.5.3 / jinja2 3.1.6 / markupsafe 3.0.3 / regex 2026.9.10 / pyyaml 6.0.3 / tqdm 4.70.1 / pillow 12.3.0 / pypdf 7.0.1 / psutil 7.2.2）；`control-vectors\` 两个 483 KB gguf 拷入；补回 0.6.x 同款转发壳 `run-basalt.bat`（`bin\basalt.exe serve %*`）。
+- 配置：两条 basalt 条目的 `exe路径` 都指向新安装；`显示名` → `Basalt v0.7.0 (Qwen4-35B)` / `Basalt v0.7.0 (Qwen3.8-FN)`；两条都补 `引擎版本: 0.7.0`（包装壳路径不变，靠它进启动指纹）；3.8FN 条目的控制向量路径改指新安装的 `control-vectors\`。默认参数逐旗对过 0.7.0 的 `basalt --list-flags`：0.7.0 删了 `--batch` / `--slots`（本机两条都没写，无需迁移），用到的其余 22 个旗仍在，**参数值一律不动**（用户已实测调过）。
+- 行为变化（0.7.0，看日志/监控时对照）：槽位改由 KV 池自建、默认最多 64 并发（`--max-running` 封顶），启动日志从 `slots N` 变为 `slots 64 × up to <ctx> ctx`，`/metrics` 多出 `continuous` / `batch_slots` / `slot_cache` 等键；`basalt serve` 先绑端口再后台校验模型，`[server] ready` 不再等于「模型已载」；`--stall-seconds` 转正（默认 60）。
+- 验证（按启动器拼装形状实跑两条，均为 0.7.0 引擎）：Qwen4-35B-NVFP4 — `loaded 19.4GiB 23.8s`（cuda0 9.8 / ram 9.6）、`kv 4.2/194.5GiB`、`slots 64 × 262144`、cvec `project:8-33`、`/v1/models` 200、chat 200（`acc=90%`）、`/metrics` 200（`version: 0.7.0`）；Qwen3.8-FN-UD-IQ3_XXS — `loaded 51.7GiB 25.5s`（cuda0 11.6 / ram 40.1）、`kv 7.6/238.2GiB`、cvec `project:1-47`、chat 200（`acc=92%`）、`/metrics` 200。
+- 未做：上游 0.7.0 配套的新 Qwen4 打包（34.4 GB；质量 KLD 0.072 对旧包的 0.089）没换 —— 现有 43 GiB NVFP4 包在 0.7.0 仍按包内既有形式读取（文档明确「older pack still runs」），换包属可选精度优化，要换单独做。
+- 教训：Basalt 发行包这几版起不再自带 `.venv` / `control-vectors` / `run-basalt.bat`，升级必须三样一起补，否则 `serve` 起不来或控制向量静默失效。
+
+---
+
 ## 2026-12-05 — Basalt 两模型启动参数按上游重定（0.6.2/Qwen4-35B + 0.6.1/3.8FN），默认值全量写出
 
 - 来源：用户反馈上一轮适配的 Basalt 参数不对，要求上网重查后按引擎实测重填，有默认值的也一并写出。

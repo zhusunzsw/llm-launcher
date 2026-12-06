@@ -86,6 +86,10 @@ public sealed class BenchmarkService
 `EngineCapabilities.SupportsStreamUsage=true` 才加 `stream_options.include_usage=true`；
 日志解析族不参与这个判断。
 
+**非对象 JSON 一律跳过**：`include_usage` 下 OpenAI 语义允许正文块写 `"usage": null`、真正的 usage 放末尾
+`choices: []` 的单独块（Basalt 0.7.0 正是如此）；`JsonElement.TryGetProperty` 撞上 Non-Object 元素会**抛异常**
+而不是返回 false，所以 `choices[i]`/`delta`/`usage`/`timings` 每层取值前都先验 `ValueKind`，顶层不是对象的心跳行直接跳过。
+
 **防缓存命中**：prompt 首部拼随机盐 `【随机编号 NNNNNNNNN】` —— KV 前缀复用会让第二轮起 TTFT 塌到毫秒级，
 测的就成了缓存命中而不是 prefill。`cache% ≥ 5%` 时结果行追加警告。
 **复用测试两轮不加盐**（前缀必须逐字节一致，那正是要测的东西）。

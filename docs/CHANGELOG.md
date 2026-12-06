@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-06 — 修复 Basalt 0.7.0 测速预热全失败（流里 "usage": null 撞崩解析）
+
+- 现象：GUI 标准测 6 个场景全失败、0 个有效，备注「预热轮失败：The requested operation requires an element of type 'Object', but the target element has type 'Null'」；老 43 GiB 包同样复现，与模型无关。
+- 取证：引擎源码 `serve/api/openai.py:156` —— 请求带 `stream_options.include_usage` 时，正文块写 `"usage": null`，真正的 usage 放在末尾 `choices: []` 的单独块（OpenAI 语义本就允许）。Basalt 能力声明 `SupportsStreamUsage=true`，所以 GUI 每次测速都带这个旗；而 `JsonElement.TryGetProperty` 撞上 Non-Object 元素是**抛异常**、不返回 false，于是流里第一个 `"usage": null` 就把整场测速打掉。
+- 复现链（同一份配置、同一引擎）：`--bench --attach`（无启动计划 → 不发 stream_options）7/7 通过；`--bench --engine basalt-main`（发 stream_options）6/6 失败且错误串与 GUI 逐字一致 —— 证实根因是请求形态，不是引擎、模型或参数。
+- 修复：`BenchmarkService` 流式解析每层取值前先验 `ValueKind`（顶层 / `choices[i]` / `delta` / `usage` / `timings`），非对象一律跳过；顶层非对象（`data: null` 心跳）直接 continue。引擎参数与模型不动。
+- 验证：修复后同形态 spawn 模式 fast 1/1、standard 7/7 全过，TTFT/prefill/decode 读数正常；`docs/modules/bench.md` §4 补「非对象 JSON 一律跳过」的规则。
+
+---
 ## 2026-12-06 — Qwen4-35B-A3B 启动参数按官方模型卡补齐（采样 / 思考档 / n-gram 表进内存）
 
 - 来源：用户已开始下载上游新 pack（34.4 GB，int8 dense/head + FP8 超连接 + IQ4_NL n-gram 表），要求照模型卡与引擎卡把 Qwen4 的启动参数写完，含温度等采样项。

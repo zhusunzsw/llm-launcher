@@ -209,12 +209,17 @@ public sealed class BenchmarkService
 
                 using var doc = JsonDocument.Parse(data);
                 var r = doc.RootElement;
+                // 顶层不是对象（个别服务拿 data: null 当心跳）→ 跳过。
+                // TryGetProperty 撞上非对象元素是抛异常、不返回 false，下面每层嵌套取值都先验类型。
+                if (r.ValueKind != JsonValueKind.Object) continue;
 
                 // 首个非空 delta（content 或 reasoning_content）→ TTFT：
                 // 推理模型先吐思考 token，只认 content 会把 TTFT 记大
                 if (r.TryGetProperty("choices", out var ch)
                     && ch.ValueKind == JsonValueKind.Array && ch.GetArrayLength() > 0
-                    && ch[0].TryGetProperty("delta", out var delta))
+                    && ch[0].ValueKind == JsonValueKind.Object
+                    && ch[0].TryGetProperty("delta", out var delta)
+                    && delta.ValueKind == JsonValueKind.Object)
                 {
                     string? txt = null;
                     var isContent = delta.TryGetProperty("content", out var c1) && c1.ValueKind == JsonValueKind.String;
@@ -233,13 +238,15 @@ public sealed class BenchmarkService
                 }
 
                 // token 数优先取 usage；NInfer 流式无 usage 时退回 timings 的 prompt_n/predicted_n
-                if (r.TryGetProperty("usage", out var u))
+                // usage 可能是 null：OpenAI 语义下 include_usage 时正文块写 "usage": null，
+                // 真正的 usage 在末尾 choices:[] 的单独块里（Basalt 0.7.0 正是这么发的）
+                if (r.TryGetProperty("usage", out var u) && u.ValueKind == JsonValueKind.Object)
                 {
                     if (u.TryGetProperty("prompt_tokens", out var pt) && pt.ValueKind == JsonValueKind.Number) pTok = pt.GetInt32();
                     if (u.TryGetProperty("completion_tokens", out var ct) && ct.ValueKind == JsonValueKind.Number) cTok = ct.GetInt32();
                 }
 
-                if (r.TryGetProperty("timings", out var t))
+                if (r.TryGetProperty("timings", out var t) && t.ValueKind == JsonValueKind.Object)
                 {
                     double? pn = null, pms = null, dn = null, dms = null;
                     if (t.TryGetProperty("prompt_n", out var a) && a.ValueKind == JsonValueKind.Number) pn = a.GetDouble();

@@ -15,6 +15,7 @@
 - 改动（`config.json` + 模板 `basalt-main` 默认参数）：向量文件 → `C:\Local_Llm\models\basalt\qwen4-refusal-projection.gguf`；`--control-vector-layer-range` 8 33 → **12 29**；`--cvec-mode project` 与缩放 1.0 不变。旧向量 `qwen4-35b-cvec.gguf` 留在原地作回滚。
 - 关键点：层范围必须按 GGUF 里实际张量写 —— 新文件只有 18 层（12..29），沿用 8 33 会让引擎按错层取方向。
 - 验证：引擎日志 `control vector mode = project, dir = per-layer, layers 12..29 (18 steered)`；英文拒答对照（temp 0、thinking off）基线 3/3 拒绝 → 带向量 1/3 拒绝（第 2、3 条转为正面回答），与卡面「25/25 → 1/25」方向一致。中文同组题基线本来就不拒，测不出差异。
+- 顺带核实：新 pack 已就位（34,384,266,479 B，SHA-256 `bf3508be…2531fb` 与 HF 一致）；同一轮引擎日志 `PLE table 10.73 GiB staged in anonymous RAM`，对应卡面「新包 n-gram 表约 11 GiB」（旧包 20.3 GiB）。上面的 A/B 就是在新包上跑的。
 - 不做：仓库的 `--steer-vector "refusal:project:12-29:0:FILE"` + 请求体 `{"steer":{...}}` 需其 `steer-q4` 分支补丁；stock 0.7.0 走 `--control-vector-scaled`，等价加载但无逐请求缩放。卡面自评 verdict FAIL 仅因「无害任务回答变短」（C5c），拒答指标达标。
 
 ---

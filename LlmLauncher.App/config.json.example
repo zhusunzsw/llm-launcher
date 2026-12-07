@@ -116,20 +116,20 @@
       "日志族": "strata",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
     },
-    // Basalt（Blackwell 专用引擎 v0.7.0 发行版，Qwen4-35B-A3B 用；模型格式 .basalt，
+    // Basalt（Blackwell 专用引擎 v0.7.1 发行版，Qwen4-35B-A3B 用；模型格式 .basalt，
     // 模型路径是位置参数，run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
-    // Qwen3.8-Flash-Next 的条目与之共用同一份 v0.7.0 安装，差别只在控制向量与显存预留。
+    // Qwen3.8-Flash-Next 的条目与之共用同一份 v0.7.1 安装，差别只在控制向量与显存预留。
     "basalt-main": {
-      "显示名": "Basalt v0.7.0 (Qwen4-35B)",
-      "引擎版本": "0.7.0",
+      "显示名": "Basalt v0.7.1 (Qwen4-35B)",
+      "引擎版本": "0.7.1",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.0-windows-x64\\run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\run-basalt.bat",
       "模型参数": "",
       "模型参数模式": "positional",
       "日志族": "basalt",
       "metrics格式": "basalt",
-      // 默认参数 = 引擎旗全量显式值（0.7.0 + Qwen4-35B-A3B-NVFP4 新包；默认值也写出来，见 docs/CHANGELOG 2026-12-05/06）。
+      // 默认参数 = 引擎旗全量显式值（0.7.1 + Qwen4-35B-A3B-NVFP4 新包；默认值也写出来，见 docs/CHANGELOG 2026-12-05/06）。
       // --vision dynamic：Qwen4 文档只认 dynamic（引擎内编码，不占常驻显存）；--stall-seconds 自 0.6.2 起有。
       // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建（--max-running 封顶 64），槽位不用写。
       // --ple-io ram：把 20.5B 的 n-gram 表（该 pack 约 11 GiB）锁进内存，按行查表比走 SSD 快；内存不够就去掉。
@@ -151,19 +151,19 @@
         "--control-vector-layer-range", "12", "29", "--cvec-mode", "project"
       ]
     },
-    // Basalt v0.7.0（与上一条同一份发行版安装；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，
+    // Basalt v0.7.1（与上一条同一份发行版安装；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，
     // --model 具名旗传模型路径，run-basalt.bat 转发壳补 serve 子命令）。
     "basalt": {
-      "显示名": "Basalt v0.7.0 (Qwen3.8-FN)",
-      "引擎版本": "0.7.0",
+      "显示名": "Basalt v0.7.1 (Qwen3.8-FN)",
+      "引擎版本": "0.7.1",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.0-windows-x64\\run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\run-basalt.bat",
       "模型参数": "--model",
       "日志族": "basalt",
       "metrics格式": "basalt",
-      // 默认参数 = 引擎旗全量显式值（0.7.0 + Qwen3.8-FN-UD-IQ3_XXS）。
-      // 控制向量文件放在引擎目录 control-vectors/（0.7.0 发行包不带，从 0.6.1 安装拷入），故写绝对路径；
+      // 默认参数 = 引擎旗全量显式值（0.7.1 + Qwen3.8-FN-UD-IQ3_XXS）。
+      // 控制向量文件放在引擎目录 control-vectors/（0.7.x 发行包不带，从 0.6.1 安装拷入），故写绝对路径；
       // --control-vector-layer-range 1 47 = 该向量自带的 47 层（Flash-Next 共 48 层，索引 1..47）。
       "默认参数": [
         "--host", "127.0.0.1", "--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144",
@@ -172,7 +172,7 @@
         "--vram-reserve-mib", "700", "--ram-reserve-mib", "2048", "--resident-experts",
         "--adapt-every", "1", "--adapt-decay", "0.85", "--adapt-swaps", "96",
         "--prompt-cache", "6", "--checkpoint-pool-mib", "4096",
-        "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.0-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
+        "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
         "--control-vector-layer-range", "1", "47", "--cvec-mode", "project"
       ]
     }

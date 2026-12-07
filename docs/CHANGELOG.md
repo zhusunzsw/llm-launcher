@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-12-07 — Basalt 升级 0.7.1（0.7.0 的补丁版），两条 basalt 条目同步
+
+- 来源：上游 2026-12-06 发布 v0.7.1（0.7.0 发布 10 小时后）。读完 release notes：修 Qwen4 首版 NVFP4 包长 prompt 掉尾（#1540/#1564）、Inkling 专家在 RAM 时回 "!!!!"、64 请求突发崩引擎、启动多算的内存；Qwen4 单请求解码回到 0.7.0 之前、多请求更快且单独/并批 token 一致；Qwen3.8-Flash-Next 专家流式读更长 chunk；新增 `--conversation-cache-eviction lru|value`，**无旗被删或改名**。
+- 引擎：解压 `basalt-v0.7.1-windows-x64`（113,947,537 B），照 0.7.0 的做法补三样发行包不带的东西 —— `.venv`（从 0.7.0 拷）、`control-vectors\`、转发壳 `run-basalt.bat`；`--version` 回 `v0.7.1`，`serve --help`（python 起了）正常。
+- 旗面校验：config 里两条条目的引擎旗逐个对 0.7.1 的 `--list-flags`，全部在；只被 `--list-flags` 排除的 `--host/--port/--api-key` 与采样三旗（`--min-p/--presence-penalty/--repetition-penalty`）在 `serve --help` 里都在。**参数值一个没动。**
+- 配置：两条条目 `exe路径` → `engines\basalt-v0.7.1-windows-x64\run-basalt.bat`、`引擎版本` → `0.7.1`、显示名 → `Basalt v0.7.1 (...)`；Qwen3.8-FN 的控制向量路径跟到新目录 `control-vectors\`。模板同步。
+- 验证（按启动器拼装形状实跑两条，均来自本机 config.json）：Qwen4-35B → `/health` 3.5 s、`loaded 19.6GiB 31.9s`（cuda 12.5 / ram 7.1）、`slots 2 × 524288`、cvec `project:12-29`、`/props` 采样值与本机默认参数一致、`/metrics` `version 0.7.1`、chat 200；Qwen3.8-FN → `loaded 51.7GiB 32.3s`（cuda 11.7 / ram 40.0）、`slots 64 × 262144`、cvec `project:1-47`、chat 200。
+- 回滚：0.7.0 目录原样保留，改两行路径即可退回。
+- 不做：0.7.1 重新发布了 Qwen4 的 n-gram 表（同尺寸、KLD 0.0721→0.0711），本机 34.4 GB 包未重下；要换可再下一份或 `convert.py --splice PACK --ple-q iq4_nl`。
+
+---
+
 ## 2026-12-06 — Qwen4 破限向量换成 Cudecnik refusal-projection（12–29 层 / project / 1.0）
 
 - 来源：用户指定 `Cudecnik/Qwen4-35B-A3B-steering-matrix` 的 refusal-projection-vector，要求替换 Qwen4 原控制向量。

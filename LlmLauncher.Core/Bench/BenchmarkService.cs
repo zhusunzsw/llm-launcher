@@ -276,6 +276,17 @@ public sealed class BenchmarkService
             // NInfer 权威读数在控制台 req#N done 行（llama.cpp 不打这种行 → 不等待、零开销）
             var done = rq.UseEngineLine ? WaitEngineDone(watermark) : null;
 
+            // Basalt / llama.cpp 的投机接受率与窗口长度只在引擎自己的末行（acc= / dl=），
+            // 与社区表的 accept_*_pct / draft_len_* 同一口径 —— 从 Hub 的实时解析快照取，
+            // 不另写一份正则。LastRequest 才算数：Live 是生成中途的读数，不能当整轮结论。
+            var specAccepted = done?.SpecAccepted ?? "";
+            if (specAccepted.Length == 0 && rq.UseEngineLine)
+            {
+                var live = _output.Snapshot().Live;
+                if (live.DraftFreshness == LiveGenParser.Freshness.LastRequest && live.DraftPct is { } accPct)
+                    specAccepted = $"acc {accPct:N1}%" + (live.DraftLength is { } dlLen ? $" · dl {dlLen:N1}" : "");
+            }
+
             // 三级合并：控制台行 > 响应 timings > 客户端估算
             var ttftMs = done is { TtftMs: > 0 } ? done.TtftMs : (ttft > 0 ? ttft : total);
             var pTokF  = done is { PromptTokens: > 0 } ? done.PromptTokens : pTok;
@@ -304,7 +315,7 @@ public sealed class BenchmarkService
                 TpotMs = SingleBenchResult.TpotMsOf(ttftMs, total, cTokF),
                 CachePct = done?.CachePct ?? -1,
                 FinishReason = done?.FinishReason ?? "",
-                SpecAccepted = done?.SpecAccepted ?? "",
+                SpecAccepted = specAccepted,
                 Source = source,
                 OutputText = outText.ToString(),
                 Curve = BuildCurve(timeline, cTokF),

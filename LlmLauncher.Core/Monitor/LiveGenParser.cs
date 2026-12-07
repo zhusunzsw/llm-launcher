@@ -68,6 +68,9 @@ public sealed class LiveGenParser
         @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bacc=([\d.]+)%", RegexOptions.Compiled);
     private static readonly Regex RxBasaltHit = new(
         @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bhit=([\d.]+)%", RegexOptions.Compiled);
+    // dl= 每个投机窗口命中的 token 数（引擎 legend：dl=tokens per window；社区表的 draft_len_* 同一口径）
+    private static readonly Regex RxBasaltDl = new(
+        @"\[server\]\s+\S+\s+done\b[^\r\n]*?\bdl=([\d.]+)", RegexOptions.Compiled);
     // loading：TTY 带方括号、非 TTY 不带；总量后面必须有 GiB，才不会被 TTY 的 per-card 小字（3.1/12.5，无 GiB）冒充
     private static readonly Regex RxBasaltLoad = new(
         @"\[server\]\s+loading model weights[^\r\n]*?([\d.]+)\s*/\s*([\d.]+)\s*GiB", RegexOptions.Compiled);
@@ -109,6 +112,8 @@ public sealed class LiveGenParser
     public double? DraftPct { get; private set; }
     public long? DraftAccepted { get; private set; }
     public long? DraftGenerated { get; private set; }
+    /// <summary>每个投机窗口的 token 数（Basalt 末行 dl=，社区表 draft_len_* 同口径）；null = 没读到。</summary>
+    public double? DraftLength { get; private set; }
     public Freshness DraftFreshness { get; private set; } = Freshness.None;
 
     /// <summary>prefill（提示词处理）速度（tok/s）；null = 还没读到过。
@@ -339,6 +344,8 @@ public sealed class LiveGenParser
             DraftFreshness = Freshness.LastRequest;
             // 只有百分比，没有 accepted/offered 计数 → 计数保持 null，别编。
         }
+        if (RxBasaltDl.Match(line) is { Success: true } dl && D(dl.Groups[1].Value) is { } dlv)
+            DraftLength = dlv;
         if (RxBasaltHit.Match(line) is { Success: true } hit && D(hit.Groups[1].Value) is { } hitPct)
             ExpertCacheHitPct = hitPct;
     }
@@ -470,6 +477,7 @@ public sealed class LiveGenParser
         Check("basalt done draft 接受率", p.DraftPct is { } da && Math.Abs(da - 0.0) < 0.001);
         Check("basalt acc 只是百分比，不编计数", p.DraftAccepted == null && p.DraftGenerated == null);
         Check("basalt done 专家命中率", p.ExpertCacheHitPct is { } bh && Math.Abs(bh - 60.3) < 0.01);
+        Check("basalt done 每窗口 token（dl=，社区表 draft_len 同口径）", p.DraftLength is { } bdl && Math.Abs(bdl - 2.4) < 0.001);
 
         // 带读速率的 done 行（短 prompt 才有 t/s）
         p = new LiveGenParser(LogParserFamily.Basalt);

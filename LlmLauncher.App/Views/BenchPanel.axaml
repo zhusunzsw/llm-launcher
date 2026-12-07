@@ -350,7 +350,7 @@
                                Grid.Row="2"
                                ItemsSource="{Binding Rows}"
                                FontSize="12"
-                               Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、decode 中位速度与备注"
+                               Caption="测速结果：场景、输入 token、输出 token、并发、轮数、首字延迟、prefill 中位速度、decode 中位速度、投机接受率 / 每窗口 token 数与备注"
                                EmptyMessage="{Binding EmptyMessageText}"
                                IsStriped="True"
                                IsSelectable="True"
@@ -376,7 +376,9 @@
                         <arc:DataTableColumn Header="并发" Width="64" Binding="{Binding Concurrency}" IsSortable="False" />
                         <arc:DataTableColumn Header="轮" Width="50" Binding="{Binding Rounds}" IsSortable="False" />
                         <arc:DataTableColumn Header="首字ms" Width="76" Binding="{Binding TtftMed}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="prefill" Width="80" Binding="{Binding PrefillMed}" IsSortable="False" IsNumeric="True" />
                         <arc:DataTableColumn Header="Decode" Width="80" Binding="{Binding DecodeMed}" IsSortable="False" IsNumeric="True" />
+                        <arc:DataTableColumn Header="接受 / dl" Width="104" Binding="{Binding SpecAccepted}" IsSortable="False" />
                         <arc:DataTableColumn Header="备注" Width="180" Binding="{Binding NoteText}" IsSortable="False" TextWrapping="Wrap">
                             <arc:DataTableColumn.CellTemplate>
                                 <DataTemplate>

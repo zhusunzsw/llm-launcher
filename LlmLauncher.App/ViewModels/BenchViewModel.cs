@@ -18,7 +18,7 @@ using LlmLauncher.Services;
 
 namespace LlmLauncher.ViewModels;
 
-/// <summary>测速结果表的一行。13 列的文本在构造时按旧 WinForms 的 F()/格式化口径定格，
+/// <summary>测速结果表的一行。各列文本在构造时按旧 WinForms 的 F()/格式化口径定格，
 /// 视图只负责把字符串画出来，避免 Arc 自绘表格的格式化差异。</summary>
 public sealed class BenchRow
 {

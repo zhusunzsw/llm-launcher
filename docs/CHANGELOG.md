@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-12-07 — 测速口径对齐上游 Basalt 社区表（补接受率/窗口长度/prefill 列）
+
+- 来源：用户看到上游仓库里大量社区测速行，问它们是不是同一套标准口径、我们的测速能否对齐。
+- 调研（一手）：上游 `docs/community.md`、`docs/community/preset.json`（preset `community-1`）、公开行 JSON（`qwen4-35b-a3b/*.json` 抽样）、`bin/basalt-bench.exe --help` 全文、`data/bench/{conv,struct,prose,prefill}.ids`。协议要点：固定 token id 题面、16K/64K 两档预填、**每次测量新引擎进程（冷）**、专家必须全在 RAM 才出数、行长 `decode_tps`（三族 token 加权）+ `decode_{conv,struct,prose}_tps` + `accept_*_pct` + `draft_len_*` + `prefill_{16k,64k}_tps` + 硬件行。
+- 改动（不动语料/采样/冷热，只补读数口径）：①`LiveGenParser` 解析 Basalt 末行 `dl=`（每投机窗口 token 数）→ `DraftLength`；②`EngineLiveSnapshot` 透出该值；③`BenchmarkService` 在 NInfer `req#` 行缺失时从 Hub 实时快照取 `acc=`/`dl=`（`LastRequest` 才算），填进既有的「投机接受」字段（CSV 第 14 列与选中详情本来就有这一列，不加列）；④结果表新增 `prefill` 与 `接受 / dl` 两列（prefill 值本来就有，只是只能看详情）。
+- 文档：`docs/modules/bench.md` 新增 §6.8「与上游 Basalt 社区口径的对照」（逐项对照表 + 哪里可比、哪里不可比 + 要逐行对上就跑 `basalt-bench --community` 的说明），§3 读数表补 ①b 行，排查清单补一条。
+- 验证：`--bench --engine basalt-main --model basalt/Qwen4-35B-A3B-NVFP4 --profile fast --rounds 2` 实跑（0.7.1）：场景行 `specAccepted = "acc 95.0% · dl 7.6"`、`prefillMed = 4075.3`、`decodeMed = 401.9`、source=响应 timings；构建 0 错误 0 警告、`--selftest` 全绿（含新增 dl= 断言）。
+- 不做：不代跑 `--community`（它会起 3 次引擎、约 5 分钟起，且拒绝额外引擎旗，行才可比）；不改语料/采样/冷热口径——这三项与社区表本就不一致，文档写明，别拿我们的稳态中位直接对社区冷单次数字。
+
+---
+
 ## 2026-12-07 — Basalt 升级 0.7.1（0.7.0 的补丁版），两条 basalt 条目同步
 
 - 来源：上游 2026-12-06 发布 v0.7.1（0.7.0 发布 10 小时后）。读完 release notes：修 Qwen4 首版 NVFP4 包长 prompt 掉尾（#1540/#1564）、Inkling 专家在 RAM 时回 "!!!!"、64 请求突发崩引擎、启动多算的内存；Qwen4 单请求解码回到 0.7.0 之前、多请求更快且单独/并批 token 一致；Qwen3.8-Flash-Next 专家流式读更长 chunk；新增 `--conversation-cache-eviction lru|value`，**无旗被删或改名**。

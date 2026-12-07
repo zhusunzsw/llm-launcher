@@ -36,6 +36,7 @@ public sealed record EngineLiveSnapshot(
     long? PrefillTokens,
     double? PrefillMs,
     double? DraftPct,
+    double? DraftLength,
     long? DraftAccepted,
     long? DraftGenerated,
     LiveGenParser.Freshness DraftFreshness,
@@ -49,7 +50,7 @@ public sealed record EngineLiveSnapshot(
     public static EngineLiveSnapshot Empty { get; } = new(
         null, LiveGenParser.Freshness.None, default,
         null, LiveGenParser.Freshness.None, default, null, null,
-        null, null, null, LiveGenParser.Freshness.None,
+        null, null, null, null, LiveGenParser.Freshness.None,
         null, null, null, null, null, null);
 }
 
@@ -144,7 +145,7 @@ public sealed class EngineOutputHub
                     live.TokSPerSec, live.TokSFreshness, live.TokSAt,
                     live.PrefillTokSPerSec, live.PrefillFreshness, live.PrefillAt,
                     live.PrefillTokens, live.PrefillMs,
-                    live.DraftPct, live.DraftAccepted, live.DraftGenerated, live.DraftFreshness,
+                    live.DraftPct, live.DraftLength, live.DraftAccepted, live.DraftGenerated, live.DraftFreshness,
                     live.LoadPercent, live.LoadGib, live.PromptRead, live.PromptTotal,
                     live.Generated, live.ExpertCacheHitPct), session.TrimmedErrors);
         }

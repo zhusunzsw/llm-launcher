@@ -75,6 +75,7 @@ public sealed class BenchmarkService
 | 级 | 来源 | 覆盖字段 | 引擎 |
 |---|---|---|---|
 | ① | 控制台 `req#N done` 行 | TTFT / prefill / decode / prompt / output / cache% / 结束原因 / 投机接受率 | NInfer |
+| ①b | 引擎末行的 `acc=` / `dl=`（Hub 实时解析快照） | 投机接受率%、每窗口 token 数（`Slots 32..`） | Basalt / llama.cpp |
 | ② | 响应 `timings` 字段 | `prompt_n`/`prompt_ms` → prefill；`predicted_n`/`predicted_ms`、`predicted_per_second` → decode | llama.cpp / NInfer |
 | ③ | 客户端计时估算 | TTFT ≈ prefill；总时长 − TTFT ≈ decode | 兜底 |
 
@@ -302,11 +303,41 @@ llama.cpp 家族带 `--metrics` 启动时，`GET /metrics` 是一份 Prometheus 
   不假装有读数）。
 - 验收口径：`/metrics` 关闭时零异常、①②③ 读数与改前逐位一致；差分值与 `/slots` / 引擎自报值同量级才算对上。
 
+### 6.8 与上游 Basalt 社区口径的对照
+
+上游把「标准测速」固定成一条命令：`basalt-bench --community`（preset `community-1`）。协议写死在工具里，
+所以公开表里的每一行都可比：
+
+| 项 | 上游 `basalt-bench --community` |
+|---|---|
+| 语料 | 固定 token id 文件 `data/bench/{conv,struct,prose}.ids`（已过聊天模板、thinking off），每人同一份 |
+| 三族 | conv（1200 tok 解释题，采样 temp 0.6 + `--seed`）、struct（JSON 数组题，贪心）、prose（散文，采样） |
+| 预填 | 两个固定深度：16K 与 64K，题面由 40k 字填充 + 4 个随机 id 打散提示缓存 |
+| 冷热 | **每次测量一个新引擎进程**（三族与两个深度各起一次），每个数都是冷的 |
+| 前置条件 | 专家必须全在 RAM（有任何专家读盘就拒绝出数），并记录硬件行（CPU/RAM 读速/每卡 PCIe 与 H2D） |
+| 出数 | `decode_tps`（三族按 token 加权）、`decode_{conv,struct,prose}_tps`、`accept_*_pct`、`draft_len_*`、`prefill_16k_tps`、`prefill_64k_tps` |
+
+**我们与它的关系（改前/改后）**：
+
+| 维度 | 本启动器 | 与上游可比性 |
+|---|---|---|
+| 投机接受率 / 每窗口 token | 改前：只有 NInfer 的 `mtp accepted` 进 `投机接受` 列；Basalt 的 `acc=`/`dl=` 只喂监控页指标条 | 改后：Basalt/llama.cpp 的末行 `acc=..% dl=..` 也进 `接受 / dl` 列与 CSV 的「投机接受」列 —— 与 `accept_*_pct` / `draft_len_*` 同口径 |
+| prefill | 阶梯行 pp≈16384 / pp≈65536 的 **prefill 中位**（值本来就有，但只能看选中详情） | 改后：结果表新增 `prefill` 列，这两行的值直接对应 `prefill_16k_tps` / `prefill_64k_tps` |
+| 冷热 | 预热 1 轮丢弃 + 正式 3 轮取中位（**稳态**） | 不一致：上游是冷单次。稳态数字一般更高，不能直接与社区表并列 |
+| 语料 | 数数字 / 随机四位数 / 散文 / 题集（自造 + 随机盐防缓存） | 不一致：题面不同，绝对值不可逐行比 |
+| 采样 | 固定 `temperature=0`（复现） | 不一致：上游 conv/prose 是 temp 0.6 采样 |
+| 硬件行 | 不采集 | 不一致：对比硬件请用监控页或上游 `basalt-bench --hardware` |
+
+**要逐行对上社区表**，只能跑上游工具本身（它会拒绝我们的额外旗，行才可比）：
+`basalt-bench --community --model <PACK> --submitter <名> --community-dir <目录>`，跑完在该目录
+`runs/<模型>/<id>.json`。启动器不代跑它——它要 3 次冷启动（约 5 分钟起）且改不了引擎参数。
+
 ## 7. 排查清单
 
 | 现象 | 查什么 |
 |---|---|
 | cache% / 投机接受 / 结束原因全是空 | 正则是否被 `^` 锚定了（必须不锚） |
+| Basalt 行的「接受 / dl」是「-」 | 引擎末行是否带 `acc=`/`dl=`（0.7.x 的 `s1 done` 才有）；并发场景按设计不取 |
 | decode 显示「-」 | 是否全部轮早停；看备注里的 finish 原因 |
 | 数数字场景 output 只有几百 token | 续数指令是否带终点 |
 | 第二轮 TTFT 塌到毫秒级 | 随机盐是否还在拼 |

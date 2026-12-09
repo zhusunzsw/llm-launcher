@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-09 — Qwen4 全部切到 --max-running 1，并清掉旧引擎安装
+
+- 来源：上一条实测（1 槽位比 4 槽位 prefill 快 25-30%）后用户要求把 max-running 全部改成 1，并删除旧引擎。
+- 改动：`config.json` 的 `basalt-main` 默认参数 `--max-running 4 → 1`；两份参数档（MTP·写作 / DFlash·结构化，整份参数副本）同步改 1，文件头注释从「并发档」改写为「单流档」并给出回到并发的做法；`config.json.example` 的注释补「0.7.2 起默认就是 1」。`basalt`（3.8FN）本来没写这个旗，不动。
+- 机制与验证（0.7.2 实跑，走启动器拼装）：引擎日志 `max-running=1`、`kv 0.7/6.7GiB cuda0 elastic slots=1 ceiling=524288`、`slots 1 × up to 524288 ctx, others queue` —— KV 池从 4 槽位的量级缩到 6.7 GiB 上限，省下的 VRAM 全给专家缓存。fast 2 轮：prefill **4428.6** tok/s、TTFT **278 ms**、decode 378.6 tok/s，与改前的对照测量（4519 / 273 / 385）一致。
+- 代价：并发请求排队（`others queue`）。要恢复并发把该行改 N（2-4 常用）。
+- 清理：删除 `basalt-v0.6.1-windows-x64`、`basalt-v0.7.0-windows-x64`、`basalt-v0.7.1-windows-x64` 三个旧安装与 0.7.0/0.7.1 的 zip（共约 1.3 GB）；保留 `basalt-v0.7.2-windows-x64` 及其 zip（回滚靠重新解压即可）。
+
+---
+
 ## 2026-12-09 — Basalt 升级 0.7.2，并按新实测复核 Qwen4 启动参数
 
 - 来源：用户要求升级引擎，并按更新项与模型卡复查启动参数。

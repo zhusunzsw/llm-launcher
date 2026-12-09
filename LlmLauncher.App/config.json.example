@@ -131,7 +131,7 @@
       "metrics格式": "basalt",
       // 默认参数 = 引擎旗全量显式值（0.7.1 + Qwen4-35B-A3B-NVFP4 新包；默认值也写出来，见 docs/CHANGELOG 2026-12-05/06）。
       // --vision dynamic：Qwen4 文档只认 dynamic（引擎内编码，不占常驻显存）；--stall-seconds 自 0.6.2 起有。
-      // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建（--max-running 封顶 64），槽位不用写。
+      // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建（--max-running 封顶 64）；0.7.2 起默认就是 1，单流最快，要并发才显式写 N。
       // --drafter mtp：单卡默认是 pack 自带的 DFlash 2，显式切到模型自己的 MTP 头（2026-12-07 新权重）。
       // --ple-io ram：把 20.5B 的 n-gram 表（该 pack 约 11 GiB）锁进内存，按行查表比走 SSD 快；内存不够就去掉。
       // 采样 = Qwen4 官方模型卡「思考模式」推荐值（temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 / presence 0 / rep 1.0）；

@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-09 — Qwen4 切到 MTP drafter（新 pack 的 MTP 头，2026-12-07 权重）
+
+- 来源：用户更新了 HF 的 `Qwen4-35B-A3B-NVFP4.basalt` 并要求按模型卡开启 MTP。
+- 卡面（一手）：该 pack 的 MTP drafter 换成 Qwen 2026-12-07 的新权重，其余张量不变；SHA-256 `09bc931b…d07c0`（本机实测一致，34,384,266,513 B）。卡面「Drafters」：单卡默认 DFlash 2，多卡默认 MTP，`--drafter mtp` 在单卡也切到 MTP。卡面速度（5090/400W）：Conversation 关 312 / MTP 433 / DFlash 2 469；Structured 313 / 593 / 1,060；Prose 312 / **385** / 346 —— 即 MTP 只在前者之外赢散文，结构化仍不如 DFlash 2；新 MTP 权重相对旧权重（同构建 A B B A）conversation 460→529、structured 636→1,052、prose 399→437。
+- 改动：`basalt-main` 默认参数加 `--drafter mtp`（紧跟 `--spec 8`）；模板同步并写明取舍。`basalt`（3.8FN）不动。
+- 验证（本机 5060 Ti 16 GB，fast 2 轮，同 pack 同参数 A/B）：DFlash 2 decode 388.4 tok/s、acc 93.0%/dl 7.4；MTP decode 377.3、acc 98.0%/dl 7.8。改成配置后再跑一次（走启动器拼装）：decode 389.1、prefill 3609、acc 98.0%/dl 7.8，plan 里带 `--drafter mtp`。
+- 结论与取舍：本卡上两类 drafter 在「数数字」这类结构化题上差异在噪声内（389 vs 388），MTP 的接受率更高（98% vs 93%）；卡面的 5090 数据说结构化 MTP 明显落后（593 vs 1,060）、散文 MTP 领先（385 vs 346）。要按用途切：长文写作留 MTP，结构化/JSON 密集可临时换回 `--drafter dflash2`。
+
+---
+
 ## 2026-12-07 — 测速口径对齐上游 Basalt 社区表（补接受率/窗口长度/prefill 列）
 
 - 来源：用户看到上游仓库里大量社区测速行，问它们是不是同一套标准口径、我们的测速能否对齐。

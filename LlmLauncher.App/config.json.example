@@ -120,11 +120,11 @@
     // 模型路径是位置参数，run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
     // Qwen3.8-Flash-Next 的条目与之共用同一份 v0.7.1 安装，差别只在控制向量与显存预留。
     "basalt-main": {
-      "显示名": "Basalt v0.7.1 (Qwen4-35B)",
-      "引擎版本": "0.7.1",
+      "显示名": "Basalt v0.7.2 (Qwen4-35B)",
+      "引擎版本": "0.7.2",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\run-basalt.bat",
       "模型参数": "",
       "模型参数模式": "positional",
       "日志族": "basalt",
@@ -155,11 +155,11 @@
     // Basalt v0.7.1（与上一条同一份发行版安装；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，
     // --model 具名旗传模型路径，run-basalt.bat 转发壳补 serve 子命令）。
     "basalt": {
-      "显示名": "Basalt v0.7.1 (Qwen3.8-FN)",
-      "引擎版本": "0.7.1",
+      "显示名": "Basalt v0.7.2 (Qwen3.8-FN)",
+      "引擎版本": "0.7.2",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\run-basalt.bat",
       "模型参数": "--model",
       "日志族": "basalt",
       "metrics格式": "basalt",
@@ -173,7 +173,7 @@
         "--vram-reserve-mib", "700", "--ram-reserve-mib", "2048", "--resident-experts",
         "--adapt-every", "1", "--adapt-decay", "0.85", "--adapt-swaps", "96",
         "--prompt-cache", "6", "--checkpoint-pool-mib", "4096",
-        "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.1-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
+        "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
         "--control-vector-layer-range", "1", "47", "--cvec-mode", "project"
       ]
     }

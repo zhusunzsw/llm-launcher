@@ -8,6 +8,22 @@
 
 ---
 
+## 2026-12-09 — Basalt 升级 0.7.2，并按新实测复核 Qwen4 启动参数
+
+- 来源：用户要求升级引擎，并按更新项与模型卡复查启动参数。
+- 更新项（一手，release 0.7.2）：新增 8-bit **MXFP8** 包（61.9 GB，KLD 0.0390 / top-1 95.37%，比 NVFP4 的 0.0711 / 93.67% 明显准，但慢：5090 上 432/863/346 vs NVFP4 的 555/1,187/431）；Qwen4 长上下文 decode 变快（200K +16%、500K +31%、800K +30%，`--max-context` 越大越明显）；**单流 + 专家在 RAM 的解码变快（#1248，修复 8-18% 的损失）**——正是本机形态；**`--max-running` 默认改为 1**（旧默认按模型最大值，起服务只按给定槽位付开销）；新增 `--drafter dmtp`（需包里带 dmtp 段，我们的包没有）、`--script-filter`、`--thinking-max-codeblocks`、`--conversation-cache-*disk*`、`--vision-exe`；**无旗被删除或改名**。
+- 引擎：`C:\Local_Llm\engines\basalt-v0.7.2-windows-x64`（`bin\basalt.exe --version` → `v0.7.2`；发行包仍不带 `.venv`/`control-vectors`/`run-basalt.bat`，三者从 0.7.1 拷入；`requirements.txt` 与 0.7.1 逐行相同）。0.7.1 目录保留可回滚。
+- 配置：两条 basalt 条目 `exe路径` → 0.7.2、`引擎版本` 0.7.2、显示名 v0.7.2；3.8FN 控制向量路径跟到新目录。24 个引擎旗在 0.7.2 的 `--list-flags` 里逐个核过，都在；**没有删旗，参数值未改**。
+- 参数复核（本机 5060 Ti 16 GB，0.7.2，fast 2 轮，mtp 默认，数数字 1000 出）：
+  - `--max-running 4` → `1`：prefill **3465 / 3724 → 4519 / 4521 tok/s**、TTFT **363 / 338 → 273 / 273 ms**，decode 3465→（376/384 vs 387/386）基本不变。两轮独立复现，机制是 1 个槽位的 KV 池更小、专家缓存更大。代价：没有并发。**暂不默认改**（用户当前跑 4 槽并发档），写进两个参数档的文件头。
+  - `--prefill-cpu-share` 0.4 / 0.6 / 0.8：381.7 / 376.1 / 369.0 tok/s，prefill 3729 / 3465 / 3300 —— 差异在噪声内，**保持 0.6**。
+  - drafter：DFlash 2 结构化 **443.7** vs MTP **376.1-387.1**（+10~18%）；散文 MTP **116.4** vs DFlash 2 **105.1**（+11%）。0.7.1 时两者在噪声内，0.7.2 的 solo 路径修复把差距拉开了，方向与卡面一致。
+  - 其它：`--mtp-window` 现在对 Qwen4 生效（我们靠默认 32768）；`--kv-resident` 也支持 Qwen4（本机 16 GB 不需要）。
+- 验证：basalt-main 以 0.7.2 起服务（`drafter=mtp`、`ctx=524288`、cvec `project:12-29`、`/v1/models` 200、bench fast 全部完成）；3.8FN 以 0.7.2 起服务（`loaded`、chat 200、`/metrics` 200）。
+- 不做：不换 MXFP8 包（61.9 GB 且更慢，本机 16 GB 卡收益为负）；不加 `--drafter dmtp`（包里没有 dmtp 段）。
+
+---
+
 ## 2026-12-09 — Qwen4 拆两个参数档（MTP·写作 / DFlash·结构化）
 
 - 来源：用户要求把 drafter 取舍做成两个参数档。依据是模型卡三方对比（Structured DFlash 2 1,060 vs MTP 593；Prose MTP 385 vs DFlash 2 346）与本机 spec 实测。

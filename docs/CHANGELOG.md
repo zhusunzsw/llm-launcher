@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-12-09 — Qwen4 拆两个参数档（MTP·写作 / DFlash·结构化）
+
+- 来源：用户要求把 drafter 取舍做成两个参数档。依据是模型卡三方对比（Structured DFlash 2 1,060 vs MTP 593；Prose MTP 385 vs DFlash 2 346）与本机 spec 实测。
+- 做法：模型目录下建参数档文件（`模型名.档名.txt`，与模型同目录，按 `docs/reference/params.md` §1.1 自动进主窗「参数档」下拉）：
+  `C:\Local_Llm\models\basalt\Qwen4-35B-A3B-NVFP4.MTP·写作.txt`、`…DFlash·结构化.txt`。
+- 内容：两份都是 `config.json` 里 `basalt-main` 默认参数的**完整副本**（参数文件是「整份替换、不叠加」），只差 `--drafter mtp` / `--drafter dflash2` 一行；文件头写明取舍与本机实测。
+- 验证：`--bench --dry-run --tier` 两档各拼一次（67 个 token、模型位置参数、控制向量与 cvec 层范围 12 29 都在，只有 drafter 不同）；再用 `--tier "DFlash·结构化"` 实跑 fast：引擎日志 `drafter=dflash2`、`ctx=524288`、`max-running=4`、cvec `project:12-29`，decode 408.8 / prefill 3878 / acc 94.0%·dl 7.5。
+- 代价（已知）：参数文件整份替换默认参数 —— 以后改端口/显存/控制向量要同时改 `config.json` 与两份档文件；只改一处会出现「切档后参数静默不同」。
+- 用法：启动器点「重新扫描」（或重开）后，模型卡片显示参数档数，主窗「启动命令」标题行的参数档下拉出现 `默认` / `MTP·写作` / `DFlash·结构化`。
+
+---
+
 ## 2026-12-09 — Qwen4 切到 MTP drafter（新 pack 的 MTP 头，2026-12-07 权重）
 
 - 来源：用户更新了 HF 的 `Qwen4-35B-A3B-NVFP4.basalt` 并要求按模型卡开启 MTP。

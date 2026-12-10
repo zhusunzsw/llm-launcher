@@ -8,6 +8,20 @@
 
 ---
 
+## 2026-12-10 — 接入 Gemma 4 26B A4B（NVFP4+FP8），破限向量在本版本无法加载
+
+- 来源：用户下载 `Gemma-4-26B-A4B-it-NVFP4-F8.basalt`（18,425,226,881 B）与 `glp.gemma-4-26B-A4B-it-GLP-27-L3-29-a0.5.gguf`，要求按模型卡与引擎仓库配置参数。
+- 引擎侧取证：`docs/models/gemma4.md`（26B A4B 架构、16 GB 卡方案、`--kv` 表、`data/profiles/gemma4-30x128.prof`）、`docs/models/index.md` 支持表、逐旗实跑探测。
+- **关键结论：Basalt 0.7.2 不能给 Gemma 4 挂控制向量。** 逐旗探测：`--control-vector` / `--control-vector-scaled` / `--control-vector-layer-range` / `--cvec-mode` / `--cvec-dir` **全部报 `unknown argument`**；`docs/configuration/index.md` 与 main 分支均标 "Flash-Next only"；二进制的 `--list-flags` 里这几个旗存在但按模型校验拒收；`src/models/*/adapter.cpp` 无 cvec 实现。向量文件本身合法（GGUF v3、27 个 `direction.3..29` 单位向量、`glp.mode=project`、`alpha 0.5`、`model_hint=gemma4`），是引擎侧不支持，不是文件问题。
+- **Gemma 4 还会拒收这些 Qwen 专属旗**（同样 `unknown argument`）：`--prefill`、`--prefill-cpu-share`、`--short-read`、`--resident-experts`、`--adapt-every`、`--adapt-decay`、`--adapt-swaps`、`--ple-io`、`--mtp-window`、`--drafter`。接受：`--vision`、`--spec`、`--expert-cache`、`--prompt-cache`、`--checkpoint-pool-mib`、`--stall-seconds`、`--vram-reserve-mib`、`--ram-reserve-mib`、`--suffix-draft`、`--kv-pool`、`--expert-profile`、`--no-kv-pool`。
+- 配置：不新建引擎条目 —— 与 Qwen4/3.8FN 共用 `basalt-main`（同一份 0.7.2 安装、同一套 basalt 日志与 metrics 解析），Gemma 的参数走模型同名参数档 `C:\Local_Llm\models\basalt\Gemma-4-26B-A4B-it-NVFP4-F8.txt`（按 `docs/reference/params.md` §1.1 自动出现在参数档下拉）。这样切模型即切参数，不需要第五个引擎条目。
+- 参数定档：`--kv fp8`（Gemma 4 默认且本卡最优：262144 下 fp8 驻 83/128 专家，fp16 只 71/128）、`--max-context 262144`、`--max-running 1`、`--vision dynamic`、`--spec 7`（引擎默认）、`--expert-cache auto`（自带 gemma4-30x128.prof 自适应）、采样用检查点推荐值 temp 1.0 / top_p 0.95 / top_k 64、端口 8094。
+- 验证（走启动器拼装，basalt-main + 该 .txt）：`loaded 16.0GiB 5.1s cuda0=10.4GiB ram=5.6GiB`、`slots 1 × 262144`、`images=on`、chat 200、metrics 200；prefill 4,659-4,732 tok/s、TTFT 259-264 ms；decode 600 token × 3 次中位（reasoning_effort=none）：解释 131.4 / JSON 172.7 / 散文 115.3 tok/s，投机接受 66% / 81% / 62%。
+- 已知：数数字语料会被 Gemma 判成一问一答（~200 token 就 EOS），测速页该场景 decode 显示「-」并给早停备注 —— 换散文或自定义语料即可。
+- 待办：控制向量要等上游给 Gemma 4 加上 cvec 支持（目前仅 Flash-Next 与 Qwen4 系列可用）。
+
+---
+
 ## 2026-12-09 — Qwen4 全部切到 --max-running 1，并清掉旧引擎安装
 
 - 来源：上一条实测（1 槽位比 4 槽位 prefill 快 25-30%）后用户要求把 max-running 全部改成 1，并删除旧引擎。

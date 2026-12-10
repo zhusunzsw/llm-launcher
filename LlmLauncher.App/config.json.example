@@ -176,7 +176,7 @@
         "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
         "--control-vector-layer-range", "1", "47", "--cvec-mode", "project"
       ]
-    }
+    },
   },
   // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。
   // 键 = 相对 模型目录 的路径（/ 分隔、含扩展名）。

@@ -8,6 +8,18 @@
 
 ---
 
+## 2026-12-11 — Basalt 升级 0.7.3，引擎接入配置
+
+- 来源：用户下载并放好 0.7.3（`C:\Local_Llm\engines\basalt-v0.7.3-windows-x64`），要求「先更新配置文件，将引擎接入，不要停现有的引擎」。
+- 引擎：`bin\basalt.exe --version` → `v0.7.3`。发行包与之前一样**不带** `.venv` / `run-basalt.bat` / `control-vectors`，三者从 0.7.2 拷入；拷入后又把 `.venv\pyvenv.cfg` 的 `command` 行从 `basalt-v0.5.7-windows-x64` 改成 0.7.3（venv 本身可移动，只是这行元信息过期）。`requirements.txt` 与 0.7.2 逐行相同，依赖无需重装（`.venv\Scripts\python.exe` 导入 numpy/jinja2/regex/pyyaml/tqdm/PIL/pypdf/psutil 全部通过）。
+- 旗：对 `serve --help` 做集合差分，0.7.3 **只多** `--health-loading {200,503}` 与 `--thinking-temperature N`，**没有删除或改名任何旗**，所以现有参数档不用动。
+- 配置：`config.json` 与模板 `config.json.example` 的 `basalt-main` 三项跟进 —— `显示名` Basalt v0.7.3、`引擎版本` 0.7.3、`exe路径` 指向 0.7.3 的 `run-basalt.bat`。**默认参数与参数档一字未改**（0.7.3 没删旗，无需调整）。模板注释补一句「0.7.3 新增两旗，未删改旧旗」。
+- 不停现有引擎：0.7.2 进程（pid 13108/18656，占 8092）原样留着，只改配置；**当前在跑的会话仍是 0.7.2，下次启动才走 0.7.3**。0.7.2 目录暂不删（回滚 = 把 `exe路径` 指回去，或等新引擎跑通后再清）。
+- 验证（未动在跑的服务）：
+  - 0.7.3 以 `serve --mock-engine --port 8099` 独立起停成功，`GET /v1/models` 返回 200，日志三家（legend / ready / weights）格式与 basalt 日志族一致。
+  - `--dry-run` 三条 .basalt 模型全部拼出 `binary = basalt-v0.7.3-windows-x64\run-basalt.bat`、`workingDirectory = 同名目录`，参数与各自 `.txt` 逐项对得上（Qwen4 67 token / Gemma 37 token）。
+- 顺带发现（未处理，等用户定）：磁盘上多了一个 `Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.basalt`（35.9 GB，今日 10:06 落地），**没有同名 `.txt`**，dry-run 里 `tier=引擎默认`、`paramSource=""`，会落到 30 token 最小集（无 drafter、无采样、无控制向量）。
+
 ## 2026-12-11 — 合并重复的 basalt 引擎条目（方案 B：一个引擎 + 参数档驱动多模型）
 
 - 来源：用户发现配置里同一份引擎出现两次（`basalt-main` 与 `basalt` 指向同一个 `run-basalt.bat`），要求做到「同一个引擎用不同参数文档驱动不同模型与参数档」。先出方案再实施，用户选定方案 B（不碰代码）。

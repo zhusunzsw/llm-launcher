@@ -116,11 +116,12 @@
       "日志族": "strata",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
     },
-    // Basalt（Blackwell 专用引擎 v0.7.1 发行版，Qwen4-35B-A3B 用；模型格式 .basalt，
-    // 模型路径是位置参数，run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
-    // Qwen3.8-Flash-Next 的条目与之共用同一份 v0.7.1 安装，差别只在控制向量与显存预留。
+    // Basalt（Blackwell 专用引擎 v0.7.2 发行版；模型格式 .basalt，模型路径是位置参数，
+    // run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
+    // 一个引擎条目驱动全部 .basalt 模型：模型专属参数一律写进「模型同名 .txt / .档名.txt」，
+    // 这里的默认参数只留所有 basalt 模型都接受的通用最小集（Qwen4 / Gemma 4 都认这些旗）。
     "basalt-main": {
-      "显示名": "Basalt v0.7.2 (Qwen4-35B)",
+      "显示名": "Basalt v0.7.2",
       "引擎版本": "0.7.2",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
@@ -129,54 +130,19 @@
       "模型参数模式": "positional",
       "日志族": "basalt",
       "metrics格式": "basalt",
-      // 默认参数 = 引擎旗全量显式值（0.7.1 + Qwen4-35B-A3B-NVFP4 新包；默认值也写出来，见 docs/CHANGELOG 2026-12-05/06）。
-      // --vision dynamic：Qwen4 文档只认 dynamic（引擎内编码，不占常驻显存）；--stall-seconds 自 0.6.2 起有。
-      // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建（--max-running 封顶 64）；0.7.2 起默认就是 1，单流最快，要并发才显式写 N。
-      // --drafter mtp：单卡默认是 pack 自带的 DFlash 2，显式切到模型自己的 MTP 头（2026-12-07 新权重）。
-      // --ple-io ram：把 20.5B 的 n-gram 表（该 pack 约 11 GiB）锁进内存，按行查表比走 SSD 快；内存不够就去掉。
-      // 采样 = Qwen4 官方模型卡「思考模式」推荐值（temp 1.0 / top_p 0.95 / top_k 20 / min_p 0 / presence 0 / rep 1.0）；
-      // 非思考模式官方给的是 temp 0.7 / top_p 0.80 / top_k 20 / presence_penalty 1.5，按请求覆盖。
+      // 默认参数 = 通用最小集（只在模型没有同名 .txt 时兜底使用）。
+      // 模型专属旗（--prefill / --resident-experts / --adapt-* / --ple-io / --drafter /
+      // --control-vector-* 等）不进这里 —— 它们按模型校验，Gemma 4 会直接拒收其中大半。
+      // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建；0.7.2 起 --max-running 默认就是 1。
       "默认参数": [
-        "--host", "127.0.0.1", "--port", "8097", "--gpu", "0", "--kv", "int8", "--max-context", "262144",
-        "--vision", "dynamic", "--prefill", "auto", "--prefill-cpu-share", "0.6", "--short-read", "64",
-        "--spec", "8", "--drafter", "mtp", "--suffix-draft", "3", "--mtp-window", "32768", "--expert-cache", "auto",
-        "--vram-reserve-mib", "700", "--ram-reserve-mib", "2048", "--resident-experts",
-        "--adapt-every", "1", "--adapt-decay", "0.85", "--adapt-swaps", "96",
-        "--prompt-cache", "6", "--checkpoint-pool-mib", "4096", "--stall-seconds", "60",
-        "--ple-io", "ram", "--reasoning-effort", "high",
-        "--temperature", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
-        "--presence-penalty", "0.0", "--repetition-penalty", "1.0",
-        // 拒答投影向量：Cudecnik/Qwen4-35B-A3B-steering-matrix 的 refusal-projection.unit.gguf，
-        // 每层一个单位范数方向、只含 direction.12..29（18 层），故层范围必须是 12 29；模式 project、缩放 1.0。
-        "--control-vector-scaled", "C:\\Local_Llm\\models\\basalt\\qwen4-refusal-projection.gguf:1.0",
-        "--control-vector-layer-range", "12", "29", "--cvec-mode", "project"
+        "--host", "127.0.0.1", "--port", "8092", "--api-key", "1111", "--gpu", "0",
+        "--kv", "int8", "--max-context", "262144", "--max-running", "1", "--vision", "dynamic",
+        "--spec", "8", "--expert-cache", "auto",
+        "--vram-reserve-mib", "512", "--ram-reserve-mib", "2048",
+        "--prompt-cache", "6", "--checkpoint-pool-mib", "4096", "--stall-seconds", "60"
       ]
     },
-    // Basalt v0.7.1（与上一条同一份发行版安装；跑 Qwen3.8-Flash-Next 用；模型格式 .basalt，
-    // --model 具名旗传模型路径，run-basalt.bat 转发壳补 serve 子命令）。
-    "basalt": {
-      "显示名": "Basalt v0.7.2 (Qwen3.8-FN)",
-      "引擎版本": "0.7.2",
-      "模型格式": "basalt",
-      "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\run-basalt.bat",
-      "模型参数": "--model",
-      "日志族": "basalt",
-      "metrics格式": "basalt",
-      // 默认参数 = 引擎旗全量显式值（0.7.1 + Qwen3.8-FN-UD-IQ3_XXS）。
-      // 控制向量文件放在引擎目录 control-vectors/（0.7.x 发行包不带，从 0.6.1 安装拷入），故写绝对路径；
-      // --control-vector-layer-range 1 47 = 该向量自带的 47 层（Flash-Next 共 48 层，索引 1..47）。
-      "默认参数": [
-        "--host", "127.0.0.1", "--port", "8092", "--gpu", "0", "--kv", "int8", "--max-context", "262144",
-        "--vision", "dynamic", "--prefill", "auto", "--prefill-cpu-share", "0.6", "--short-read", "64",
-        "--spec", "8", "--suffix-draft", "3", "--mtp-window", "32768", "--expert-cache", "auto",
-        "--vram-reserve-mib", "700", "--ram-reserve-mib", "2048", "--resident-experts",
-        "--adapt-every", "1", "--adapt-decay", "0.85", "--adapt-swaps", "96",
-        "--prompt-cache", "6", "--checkpoint-pool-mib", "4096",
-        "--control-vector-scaled", "C:\\Local_Llm\\engines\\basalt-v0.7.2-windows-x64\\control-vectors\\Huihui-Qwen3.8-Flash-Next-refusal-direction-r-v2.gguf:1.0",
-        "--control-vector-layer-range", "1", "47", "--cvec-mode", "project"
-      ]
-    },
+
   },
   // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。
   // 键 = 相对 模型目录 的路径（/ 分隔、含扩展名）。

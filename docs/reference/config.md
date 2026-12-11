@@ -79,7 +79,7 @@
 `run-strata.bat` / `run-basalt.bat` 这类转发壳如果底层组件升级但壳路径不变，应同步更新 `引擎版本`，
 否则启动指纹只能看到壳文件元信息。
 
-**当前引擎表（7 个，本机实际）**：
+**当前引擎表（模板示例 8 条；本机实际 3 条）**：
 
 | 键 | 显示名 | 格式 | exe名 |
 |---|---|---|---|
@@ -90,8 +90,15 @@
 | `Kvmem_NInfer` | Kvmem_NInfer | ninfer | `ninfer-kvmem-server.exe` |
 | `strata` | Strata | strata | `run-strata.bat` |
 | `cyber-strata` | Cyber-Strata (beta v3) | cyber | `run-strata.bat` |
+| `basalt-main` | Basalt v0.7.2 | basalt | `run-basalt.bat` |
 
 CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` 钉到不同目录区分。
+
+**一个 basalt 条目驱动全部 `.basalt` 模型**：引擎默认参数只放所有 basalt 模型都接受的通用最小集
+（host / port / api-key / gpu / kv / max-context / max-running / vision / spec / expert-cache / 显存与 RAM 预留 / 缓存池），
+模型专属旗（`--prefill` / `--resident-experts` / `--adapt-*` / `--ple-io` / `--drafter` / `--control-vector-*` / 采样值）
+一律写进**模型同名 `.txt` / `.档名.txt`**。原因是引擎按模型校验旗：Gemma 4 会拒收其中大半（`unknown argument`）。
+代价是每个新模型都必须建一份同名 `.txt`，否则落回最小集、丢掉 drafter 与采样。
 
 **`strata` 为什么和别的引擎不一样**（模板里的本机位置 `C:\Local_Llm\Strata`，随机器而变）：
 

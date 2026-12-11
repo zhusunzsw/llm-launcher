@@ -10,7 +10,7 @@
   运行中可开独立测速窗（三级基准矩阵：快测/标准测/全面测 + 逐段速度曲线 + 历史趋势折线 + bench-history.csv 历史回归）；
   可开独立性能监控窗（CPU/内存/GPU/显存 占用与余量 + 温度/功耗 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间；
   磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、PCIe 代数宽度 —— Strata 家族与 Basalt 都有该端点，不提供的引擎这几格显「—」）
-- 引擎表：由 `LlmLauncher.App/config.json` 的「引擎」节点驱动（字典，可任意增删）；模板示例 9 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）+ `cyber-strata`（`.cyber`）+ `basalt-main`（`.basalt`，v0.7.2 发行版，Qwen4-35B-A3B 用）+ `basalt`（`.basalt`，同一份 v0.7.2 安装，3.8FN 用），两条只差控制向量与显存预留；Gemma 4 26B 走同一条 `basalt-main` 引擎（参数在同名参数档 `Gemma-4-26B-A4B-it-NVFP4-F8.txt`，因为该引擎按模型校验旗）；转发壳都补 `serve` 子命令，日志族/metrics 都有 basalt 专用解析；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
+- 引擎表：由 `LlmLauncher.App/config.json` 的「引擎」节点驱动（字典，可任意增删）；模板示例 9 条 —— `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp`（`.gguf`）+ `Kvmem_NInfer_SSS` / `Kvmem_NInfer`（`.ninfer`）+ `strata`（`.strata`，`exe路径` 是转发壳 `run-strata.bat`）+ `cyber-strata`（`.cyber`）+ `basalt-main`（`.basalt`，v0.7.2 发行版）—— **一个条目驱动全部 .basalt 模型**：模型专属参数一律写进模型同名 `.txt` / `.档名.txt`，引擎默认参数只留通用最小集（Qwen4 / Gemma 4 都认的 30 个 token）；转发壳都补 `serve` 子命令，日志族/metrics 都有 basalt 专用解析；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份 `LlmLauncher.App/config.json`**（**不进 git**，不进输出目录）；运行时 `ConfigService` 从 exe 目录向上逐级定位
   - **首次克隆必做**：`copy LlmLauncher.App\config.json.example LlmLauncher.App\config.json`。模板进 git，真配置含各引擎 exe 的本机绝对路径、随机器而变，故不进。缺失不崩 —— 返回配置诊断并按空配置继续
   - `config.json` 对程序只读；「模型」环境变量写入 AppRoot 下 `runtime-overrides.json`（原子替换 + 单份 `.bak`），旧 `config.json` 的「模型」节点只读兼容

@@ -8,6 +8,25 @@
 
 ---
 
+## 2026-12-11 — 合并重复的 basalt 引擎条目（方案 B：一个引擎 + 参数档驱动多模型）
+
+- 来源：用户发现配置里同一份引擎出现两次（`basalt-main` 与 `basalt` 指向同一个 `run-basalt.bat`），要求做到「同一个引擎用不同参数文档驱动不同模型与参数档」。先出方案再实施，用户选定方案 B（不碰代码）。
+- 现状取证：两条条目 `exe路径` 完全相同，仅默认参数不同（67 vs 52 个 token），且 **端口都写 8092**（互相冲突）；`basalt` 条目引用的 `Qwen3.8-FN-UD-IQ3_XXS.basalt` **已不在磁盘上**，该条目当前无模型可用。
+- 方案对比（A 多条目 / **B 单引擎+参数档** / C 引擎加模型白名单 / D 引擎内多套默认参数集）：选 B —— 参数档机制已跑通（`ModelService.FindPresets` 收 `模型名.档名.txt`），而 `basalt-main` 的模型专属参数本来就被同名 .txt 完全覆盖，引擎默认参数对多模型引擎形同虚设。B 只改配置与参数文件，不动代码。
+- 改动：
+  1. `config.json` 删除 `basalt` 条目；`basalt-main` 改名「Basalt v0.7.2」，默认参数从 67 个 token 收缩为 **30 个通用最小集**（只留 Qwen4 与 Gemma 4 都接受的旗）。
+  2. 新建 `Qwen4-35B-A3B-NVFP4.txt`（默认档 = MTP·写作的内容）—— 否则切「默认」会落到最小集、丢掉 drafter/采样/控制向量。
+  3. 修两个既有档文件的 `--max-running 4 → 1`（上次只改了 config.json，档文件漏改，会静默回到 4 槽）。
+  4. 模板 `config.json.example` 同步（删条目 + 最小集 + 说明为什么模型专属旗不进默认参数）。
+- 验证（`--dry-run` + 实跑，均走启动器拼装）：
+  - 引擎表只剩 3 条：`llama_cpp_CUDA` / `llama_cpp_CPU` / `basalt-main`；`basalt-main` 默认参数 30 个 token。
+  - Qwen4：`tier=默认 args=67 src=Qwen4-35B-A3B-NVFP4.txt`，实跑 decode 369.0 / prefill 3426.5 / 输出 1000 满额。
+  - Gemma 4：`tier=默认 args=37 src=Gemma-4-26B-A4B-it-NVFP4-F8.txt`，实跑 prefill 3594.1（decode 显示「-」是数数字语料被 Gemma 判成一问一答，已知项）。
+  - 参数档下拉仍正常：`--tier 'MTP·写作'` → `tier=MTP·写作 args=67`。
+- 代价（已知）：每个 .basalt 模型都必须有一份同名 .txt，否则落回 30 token 最小集（缺 drafter/采样/控制向量）。新增模型时记得建档。
+
+---
+
 ## 2026-12-10 — 接入 Gemma 4 26B A4B（NVFP4+FP8），破限向量在本版本无法加载
 
 - 来源：用户下载 `Gemma-4-26B-A4B-it-NVFP4-F8.basalt`（18,425,226,881 B）与 `glp.gemma-4-26B-A4B-it-GLP-27-L3-29-a0.5.gguf`，要求按模型卡与引擎仓库配置参数。

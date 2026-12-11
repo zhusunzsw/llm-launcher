@@ -20,6 +20,18 @@
   - `--dry-run` 三条 .basalt 模型全部拼出 `binary = basalt-v0.7.3-windows-x64\run-basalt.bat`、`workingDirectory = 同名目录`，参数与各自 `.txt` 逐项对得上（Qwen4 67 token / Gemma 37 token）。
 - 顺带发现（未处理，等用户定）：磁盘上多了一个 `Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.basalt`（35.9 GB，今日 10:06 落地），**没有同名 `.txt`**，dry-run 里 `tier=引擎默认`、`paramSource=""`，会落到 30 token 最小集（无 drafter、无采样、无控制向量）。
 
+## 2026-12-11 — Qwen4-35B-A3B-Unbound v1.2（Pack 2）参数档：MTP / 无控制向量 / 并发 1
+
+- 来源：用户给出两份模型卡（`sandpies/Qwen4-35B-A3B-Unbound-Calib-NVFP4-Basalt` 与基座 `nokeepai/Qwen4-35B-A3B-Unbound`），要求为磁盘上新增的 `Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.basalt`（35.89 GB）配参数，**固定 MTP、不要控制向量、并发 1**。
+- 包取证（读 `meta` 段，不是猜）：20 段，架构 `qwen4exp`（与本机在用的 `Qwen4-35B-A3B-NVFP4.basalt` 同架构，故引擎旗集合完全一致）；含 `mtp/dense` + `mtp/experts` + `mtp/draft_vocab`（`expert_format=q2_0`、`draft_vocab=true`）→ **`--drafter mtp` 有头可用**；同时含 `dflash2`（5 层、block 8、target_layers 19/23/27/31/35）但本档不用；**无 control-vector 段**，与「不要控制向量」一致。Pack 2 的量化布局是 MXFP8 专家层 `0,1,38,39` + 其余 GPTQ-NVFP4。
+- 新建参数档 `C:\Local_Llm\models\basalt\Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.txt`（默认档）。取值依据：
+  1. **照抄沙盒**：卡上 Quick Start 与 v0.7.2 对齐 —— `--kv int8` `--max-context 524288` `--drafter mtp` `--ple-io ram` `--vision dynamic`；卡的示例是 5090/32 GB 上的 `--max-running 8`，本机按用户要求改 **1**。
+  2. **采样照 nokeepai 卡 Recommended Settings**：RP/日常 `0.6~0.8`、推理 `0.6~1.0`、`top_p 0.95` / `top_k 20`、`repetition_penalty` 必须留 `1.0`（卡上明说 >1.05 伤散文与代码）。取 `--temperature 0.7`，并按卡上的「分温」建议加 **`--thinking-temperature 0.9`** —— 0.7.3 新增的这个旗语义正是「思考段单独温度」，`temperature` 从 `</think>` 之后生效，本机第一次用上它。
+  3. **其余与 Qwen4-35B-A3B-NVFP4.txt 同源**（同架构同引擎同卡）：`--spec 8`（此前实测结构化 5→8 +19%、8→10 无增益）、`--prefill auto --prefill-cpu-share 0.6 --short-read 64 --resident-experts --adapt-every 1 --adapt-decay 0.85 --adapt-swaps 96`、显存/RAM 预留与缓存池不变。
+  4. **不含**任何 `--control-vector*` / `--cvec-*`（Unbound 权重本身已去审查，卡上 `refusal_100` 600/600 干净、0 softened）。
+- 验证：`--dry-run` → `tier=默认`、`paramSource` 指向新 `.txt`、`binary` 为 `basalt-v0.7.3-windows-x64\run-basalt.bat`，参数表里 `--drafter mtp` / `--max-running 1` / `--thinking-temperature 0.9` 都在，且无 cvec 项。**未做实跑**：8092 上 0.7.2 的 Qwen4 服务按用户要求保持运行，第二次起服务会抢同一张卡的显存，故实跑留给下次启停。
+- 备注：卡上另一个可用档是 `--kv nvfp4`（峰值 -2.3 GiB、均值 582 t/s，代价 code_bench 20→19/25）。本机 16 GB 若日后吃紧，改 `--kv` 一行即可，其余不动。
+
 ## 2026-12-11 — 合并重复的 basalt 引擎条目（方案 B：一个引擎 + 参数档驱动多模型）
 
 - 来源：用户发现配置里同一份引擎出现两次（`basalt-main` 与 `basalt` 指向同一个 `run-basalt.bat`），要求做到「同一个引擎用不同参数文档驱动不同模型与参数档」。先出方案再实施，用户选定方案 B（不碰代码）。

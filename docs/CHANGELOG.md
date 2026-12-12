@@ -20,6 +20,21 @@
   - `--dry-run` 三条 .basalt 模型全部拼出 `binary = basalt-v0.7.3-windows-x64\run-basalt.bat`、`workingDirectory = 同名目录`，参数与各自 `.txt` 逐项对得上（Qwen4 67 token / Gemma 37 token）。
 - 顺带发现（未处理，等用户定）：磁盘上多了一个 `Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.basalt`（35.9 GB，今日 10:06 落地），**没有同名 `.txt`**，dry-run 里 `tier=引擎默认`、`paramSource=""`，会落到 30 token 最小集（无 drafter、无采样、无控制向量）。
 
+## 2026-12-12 — Swift-Qwen4-35B-A3B（NVFP4）参数档：DFlash 2 + 控制向量 + 并发 1
+
+- 来源：用户下载 `ukisai/Swift-Qwen4-35B-A3B-Basalt` 的 NVFP4 包（`Swift-Qwen4-35B-A3B-NVFP4.basalt`，34,384,266,875 B），要求「配好参数、控制向量也要加上、使用 dflash2」。
+- 包取证（读 `meta`／section 表，不靠文件名）：20 段，含 `mtp/dense`+`mtp/experts`+`mtp/draft_vocab`（q2_0、draft_vocab=true）**与** `dflash2`（5 层、block 8、target_layers 19/23/27/31/35、window 2048、rope_theta 1e7、rank 256、top_k 16）；`hc_fp8`/`dense_i8`/`head_i8`/`vision` 齐全。**包内没有 control-vector 段** —— 向量是外部文件，与 pack 解耦。
+- 新建参数档 `C:\Local_Llm\models\basalt\Swift-Qwen4-35B-A3B-NVFP4.txt`（默认档）。取值依据：
+  1. **drafter 按用户要求用 DFlash 2**：`--drafter dflash2 --spec 8`（`--spec 8` 沿用本机此前的 5→8 +19%、8→10 无增益结论）。
+  2. **采样照卡面 Serving 口径**：`temperature 1.0 / top_p 0.95 / top_k 20 / min_p 0.0 / presence 0 / repetition 1.0`，并加 `--reasoning-effort xhigh`（卡面复现评测用的就是 xhigh；要短思考改 high/low/off 一行）。
+  3. **控制向量用本机一直在用的 Cudecnik refusal-projection**：解析 GGUF 头部实证 `controlvector.layer_count=18`、张量为 `direction.12`…`direction.29`，故 `--control-vector-layer-range 12 29`、`--cvec-mode project`、`:1.0`。另一份 `qwen4-35b-cvec.gguf`（26 张量、`direction.8..33`、`layer_count` 声明 40、hint `qwen4exp`）未用 —— 选已知能在这张卡这套引擎上跑通的那份。
+  4. **其余与 Qwen4-35B-A3B-NVFP4.DFlash·结构化.txt 同源**（同架构同引擎同卡）：`--kv int8`、`--max-context 524288`、`--prefill auto --prefill-cpu-share 0.6 --short-read 64`、`--resident-experts --adapt-*`、显存/RAM 预留与缓存池、`--max-running 1`。
+- 验证（本机 0.7.3 实跑，跑完即停，8092 回到空闲）：
+  - 启动横幅逐旗确认：`drafter=dflash2`、`control-vector-scaled=…qwen4-refusal-projection.gguf:1.0`、`control-vector-layer-range=12,29`、`cvec-mode=project`、`max-running=1`、`spec=8`；`/metrics` 回报 `cvec: project:12-29`。
+  - `loaded 30.3GiB 15.2s cuda0=11.9GiB ram=7.7GiB n-gram table=10.7GiB`；`kv 0.1/6.0GiB cuda0 elastic slots=1 ceiling=524288`；专家缓存 `9952 MiB`。
+  - 一次 chat：prompt 35 / 完成 262（其中 reasoning 150）在 **2.98 s** 内返回，中文与推理链正常。
+- 备注：卡上另有 MXFP8 包（61.9 GB），本机 16 GB 卡不适用。磁盘上原先的 Gemma 4 与 Unbound 两个模型已不在（连同 Unbound 那份参数档一起消失），当前 `.basalt` 模型只剩 Qwen4 基座与 Swift。
+
 ## 2026-12-11 — Qwen4-35B-A3B-Unbound v1.2（Pack 2）参数档：MTP / 无控制向量 / 并发 1
 
 - 来源：用户给出两份模型卡（`sandpies/Qwen4-35B-A3B-Unbound-Calib-NVFP4-Basalt` 与基座 `nokeepai/Qwen4-35B-A3B-Unbound`），要求为磁盘上新增的 `Qwen4-35B-A3B-Unbound-v1.2-GPTQ-NVFP4-MXFP8L4-DFlash2-v072.basalt`（35.89 GB）配参数，**固定 MTP、不要控制向量、并发 1**。

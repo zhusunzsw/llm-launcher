@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
-> 校对：2b7c42e（导航栏通高后复校）
+> 校对：644debb
 
 ## 0. 一句话
 
@@ -275,6 +275,7 @@ public static class CorpusGen
 题集是**第四种语料**，高级选项里勾「加挂 12 题小集」才跑（只挂标准测/全面测，快测没有）；
 三档默认矩阵、档位文案与「数数字/随机四位数/散文」三语料都保持原样。场景名形如「题集 mid-2k-zh 出128」，
 矩阵快照多一项「题集=id@内容短哈希」。
+每个题集请求使用对应题目的正文；配置里的自定义提示词只用于自定义语料场景。
 
 - **单遍 + 整体预热**：第一题前预热一次，之后每题只跑 1 遍（不复用「预热 + N 轮」管线，否则耗时 ×(N+1)）；
   题面里的 `repeat` 控制同一题连问几遍（上限 5），场景名加 `#k` 区分。

@@ -460,6 +460,7 @@ public sealed class BenchmarkRunner
         BenchCorpus.Counting    => CorpusGen.Counting(sc.TargetPromptTokens),
         BenchCorpus.RandomDigits => CorpusGen.RandomFourList(sc.TargetPromptTokens, _seed).Prompt,
         BenchCorpus.Prose       => CorpusGen.ProsePrompt,
+        BenchCorpus.Suite       => sc.Item?.Prompt ?? string.Empty,
         _                       => _opt.CustomPrompt,
     };
 

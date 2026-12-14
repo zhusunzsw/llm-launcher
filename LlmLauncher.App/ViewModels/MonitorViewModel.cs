@@ -707,19 +707,30 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         SetBar(T_DRAFT, isLive && draft is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
             draft is { } dd2 ? LoadFill(100 - dd2) : Green, T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
 
-        // ── 13 上下文填充：先按 /metrics 的 max_context 算；只有 KV 计数器时降级显示 KV 占用 ──
-        if (e.MaxContext is null && e.PromptTokens is { } kvTok)
-            SetValue(T_CTX, $"KV {kvTok / 1024.0:F1}K tok", DimBrush);
-        var ctxTokens = e.PromptTokens is { } ept && e.Generated is { } eg ? ept + eg : (long?)null;
+        // ── 13 上下文填充：完整上下文优先；缺上限时显示 KV 计数器 ──
+        var ctxTokens = e.PromptTokens is { } ept ? ept + (e.Generated ?? 0) : (long?)null;
         var ctxFrac = ctxTokens is { } ctok && e.MaxContext is > 0 ? ctok / (double)e.MaxContext.Value : (double?)null;
-        SetValue(T_CTX, e.MaxContext is { } mc
-            ? ctxTokens is { } used ? $"{used / 1024.0:F0}K / {mc / 1024.0:F0}K" : $"— / {mc / 1024.0:F0}K"
-            : "—",
-            ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
+        if (e.MaxContext is { } mc)
+        {
+            SetValue(T_CTX, ctxTokens is { } displayTokens
+                ? $"{displayTokens / 1024.0:F0}K / {mc / 1024.0:F0}K"
+                : $"— / {mc / 1024.0:F0}K",
+                ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
+            SetNote(T_CTX, ctxTokens is { } noteTokens
+                ? $"{ShortTokens(noteTokens)} / {ShortTokens(mc)}"
+                : isLive ? "读不到上下文" : "服务未运行");
+        }
+        else if (e.PromptTokens is { } kvTok)
+        {
+            SetValue(T_CTX, $"KV {kvTok / 1024.0:F1}K tok", DimBrush);
+            SetNote(T_CTX, "KV 占用 · 上限未知");
+        }
+        else
+        {
+            SetValue(T_CTX, "—", DimBrush);
+            SetNote(T_CTX, isLive ? "读不到上下文" : "服务未运行");
+        }
         SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
-        SetNote(T_CTX, e.MaxContext is { } mcc && ctxTokens is { } ucc
-            ? $"{ShortTokens(ucc)} / {ShortTokens(mcc)}"
-            : isLive ? "读不到上下文" : "服务未运行");
 
         // ── 14 PCIe（宽格）──
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;

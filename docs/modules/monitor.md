@@ -249,7 +249,7 @@ VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Pr
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；无专家缓存字段回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
-| 上下文填充 | `prompt_tokens + generated` / `max_context`；note 放百分比。**不再占瓷砖位**（顶部摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
+| 上下文填充 | `prompt_tokens + generated` / `max_context`（缺 `generated` 时按 0）；有最大上下文时显示「已用 / 上限」，note 放对应 token 数。缺 `max_context` 但有 `prompt_tokens` 时降级显示 KV 占用并标注上限未知；两者都缺时显示「—」。**不再占瓷砖位**（顶部摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
 | PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 无自报时只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |

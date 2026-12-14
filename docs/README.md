@@ -37,6 +37,7 @@
 | [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
 | [`plan/ui-review-2026-11-26.md`](plan/ui-review-2026-11-26.md) | **UI 复核报告**：15 条问题（重复信息 / 入口分叉 / 字号与文案）、专家裁决、实施顺序与验收 | （无对应源码；带日期快照，冻结） |
 | [`plan/review-2026-11-26-implementation.md`](plan/review-2026-11-26-implementation.md) | **实现复核报告**：12 张票（退出链 / 就绪口径 / Launch↔Bench 环 / 日志热路径 / 门禁缺口）、被证伪结论与实施顺序 | （无对应源码；带日期快照，冻结） |
+| [`plan/review-2026-12-14-implementation.md`](plan/review-2026-12-14-implementation.md) | **实现复核快照**（基线 b4f1047）：测速、参数诊断或监控缺陷接手时先读，含确认问题、清理项、待验证风险和验收条件 | （无对应源码；带日期快照，冻结） |
 | [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | 全局 |
 | [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（AV-00..09 完成，AV-10 收尾中） | （无对应源码；迁移方案） |
 | [`plan/ui-redesign.md`](plan/ui-redesign.md) | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |

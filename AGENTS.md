@@ -54,6 +54,7 @@
 - [`docs/plan/ai-tuning-protocol.md`](docs/plan/ai-tuning-protocol.md) — AI 调参协议（新引擎 / 新模型 → 参数档：阶段 0..5、失败归因、任务与 CLI 契约）
 - [`docs/plan/ui-review-2026-11-26.md`](docs/plan/ui-review-2026-11-26.md) — UI 复核报告（带日期快照，冻结）：15 条问题 + 专家裁决 + 实施顺序
 - [`docs/plan/review-2026-11-26-implementation.md`](docs/plan/review-2026-11-26-implementation.md) — 实现复核报告（带日期快照，冻结）：12 张票 IR-01..12 + 实施顺序
+- [`docs/plan/review-2026-12-14-implementation.md`](docs/plan/review-2026-12-14-implementation.md) — 实现复核快照（b4f1047）；继续修测速、参数诊断或监控缺陷前先读，按验收条件接手
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 变更流水账（历史，不代表当前）
 - [`docs/research/feature-opportunities-2026-11-30.md`](docs/research/feature-opportunities-2026-11-30.md) — 在线功能机会调研（16 条想法 + 一手出处，带日期快照，冻结）
 - [`docs/history/tests-and-order.md`](docs/history/tests-and-order.md) — 已失效的历史计划（冻结）

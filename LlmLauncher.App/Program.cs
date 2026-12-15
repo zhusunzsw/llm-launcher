@@ -84,6 +84,7 @@ static class Program
             RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
             Core.LaunchPlanBuilder.RunSelfTest();
             Core.ReadyProbe.RunSelfTest();
+            Core.ClientConnectionCheck.RunSelfTest();
             Core.ConfigService.RunSelfTest();
             Core.UiState.RunSelfTest();
             Core.CatalogService.RunSelfTest();

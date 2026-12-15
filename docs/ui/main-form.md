@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
-> 校对：70b2cee（2026-12-15 已确认缺陷修复后复校）
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
+> 校对：aee5543
 
 ## 0. 一句话
 
@@ -43,6 +43,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在左侧导航栏，不再有独立按钮）。
 - 运行页去掉页内标题条（页面身份由左侧导航承担）；下面是六项字符串指标、日志工具条和会话侧栏；窄窗把侧栏折叠为日志上方工具条。侧栏**只读**（当前会话 / 模型 / 状态 / 参数档 / 上下文 / 端点），要改配置回准备页。
+- **客户端连接卡**：运行页指标条下方、日志工作区上方的「连接到客户端」折叠卡默认收起；展示当前运行会话的 Base URL、实际模型 ID、鉴权状态，提供复制、刷新、调用示例和手动生成自检。详细行为、凭据边界、取消与会话隔离见 [客户端连接模块](../modules/client-connection.md)，不在测试页执行。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
@@ -91,6 +92,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ③ | `RecentChips`（`ItemsControl`） | Button chips | **最近**：模型卡下方一行 chips，每组 = 「引擎 + 模型 + 参数档」，一键切回；标题行**不再有「最近使用」下拉**（同一功能两个控件）。只在启动成功后记账（`RememberRecent`）；没有记录时整块隐藏（`HasRecents`），引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**。见 §9 |
 | ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
 | ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
+| 运行页连接 | `ClientConnectionPanel` | `arc:Accordion` + 独立 `ClientConnectionViewModel` | 「连接到客户端」默认收起；运行页常驻入口，窄窗内部换行；详细契约见 [客户端连接模块](../modules/client-connection.md) |
 | ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾 → **日志操作**（图标下拉：打开日志目录 / 导出日志 / 清空界面日志）。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；配置诊断在左侧导航栏「设置」菜单，清空仍只推进本窗游标 |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
 | ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |

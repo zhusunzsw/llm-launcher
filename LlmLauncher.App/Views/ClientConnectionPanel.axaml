@@ -1,0 +1,58 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="LlmLauncher.Views.ClientConnectionPanel">
+    <arc:Accordion ExpandedIndex="-1" Size="Medium">
+        <arc:AccordionItem Header="连接到客户端">
+            <StackPanel Spacing="10" Margin="0,4,0,0">
+                <TextBlock Text="{Binding SessionText}" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" FontSize="11" />
+                <WrapPanel Orientation="Horizontal">
+                    <StackPanel Width="300" Margin="0,0,16,8" Spacing="4">
+                        <TextBlock Text="Base URL" FontSize="11" Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <SelectableTextBlock Text="{Binding BaseUrl}" TextWrapping="Wrap"
+                                                 AutomationProperties.Name="客户端 Base URL" FontSize="12" />
+                            <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                        Content="复制" Command="{Binding CopyBaseUrlCommand}"
+                                        AutomationProperties.Name="复制 Base URL" />
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel Width="280" Margin="0,0,16,8" Spacing="4">
+                        <TextBlock Text="模型 ID" FontSize="11" Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <SelectableTextBlock Text="{Binding ModelId}" TextWrapping="Wrap"
+                                                 AutomationProperties.Name="客户端模型 ID" FontSize="12" />
+                            <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                        Content="复制" Command="{Binding CopyModelIdCommand}"
+                                        AutomationProperties.Name="复制模型 ID" />
+                        </Grid>
+                    </StackPanel>
+                    <StackPanel Width="220" Margin="0,0,0,8" Spacing="4">
+                        <TextBlock Text="鉴权" FontSize="11" Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Text="{Binding AuthenticationText}" TextWrapping="Wrap" FontSize="12" />
+                            <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                        Content="复制密钥" Command="{Binding CopyApiKeyCommand}"
+                                        AutomationProperties.Name="复制当前会话 API 密钥" />
+                        </Grid>
+                    </StackPanel>
+                </WrapPanel>
+                <WrapPanel Orientation="Horizontal">
+                    <arc:Button Content="刷新连接信息" Command="{Binding RefreshCommand}"
+                                Variant="Secondary" Size="Small" Margin="0,0,8,4" />
+                    <arc:Button Content="复制调用示例" Command="{Binding CopyExampleCommand}"
+                                Variant="Secondary" Size="Small" Margin="0,0,8,4" />
+                    <arc:Button Content="验证生成" Command="{Binding VerifyCommand}"
+                                Variant="Secondary" Size="Small" Margin="0,0,8,4" />
+                    <arc:Button Content="取消自检" Command="{Binding CancelCommand}"
+                                IsVisible="{Binding IsBusy}" Variant="Ghost" Size="Small" Margin="0,0,8,4" />
+                </WrapPanel>
+                <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"
+                           AutomationProperties.Name="连接自检结果" FontSize="12" />
+                <TextBlock Text="生成自检只发送固定短提示；调用示例使用密钥占位符。" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}" FontSize="11" />
+            </StackPanel>
+        </arc:AccordionItem>
+    </arc:Accordion>
+</UserControl>

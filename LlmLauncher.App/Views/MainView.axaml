@@ -596,7 +596,7 @@
 
             <!-- 运行工作区：会话快照 / 六指标 / 日志 + 工具 -->
             <Grid IsVisible="{Binding IsRunView}"
-                  RowDefinitions="Auto,*">
+                  RowDefinitions="Auto,Auto,*">
                 <Border Grid.Row="0"
                         Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
@@ -654,8 +654,15 @@
                     </UniformGrid>
                 </Border>
 
+                <Border Grid.Row="1" Margin="16,10,16,0"
+                        Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                        BorderBrush="{arc:ArcDesignTokenResource Border}"
+                        BorderThickness="1" CornerRadius="8" Padding="10,4">
+                    <views:ClientConnectionPanel DataContext="{Binding ClientConnection}" />
+                </Border>
+
                 <Grid x:Name="RunWorkspace"
-                      Grid.Row="1"
+                      Grid.Row="2"
                       ColumnDefinitions="*,264"
                       RowDefinitions="*"
                       ColumnSpacing="12"

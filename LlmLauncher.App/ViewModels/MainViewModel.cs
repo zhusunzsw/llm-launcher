@@ -1480,6 +1480,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (_launch.CurrentRunId != runId) return;
             if (result.Ready)
             {
+                _clientConnection?.UpdateKnownModel(runId, result.ModelId);
                 SetStatus("服务已就绪 · " + endpoint.Display);
                 RequestTray(TrayState.Running);
                 Announce("服务已就绪", endpoint.Display + " 的 /v1/models 已应答");
@@ -2437,6 +2438,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         if (_disposed) return false;
         _closing = true;
         _disposed = true;
+        _clientConnection?.Dispose();
         CancelRefresh();
         StopProbe();
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }

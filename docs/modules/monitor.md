@@ -2,7 +2,7 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：9141142
+> 校对：4f1b298
 
 ## 0. 一句话
 
@@ -380,6 +380,8 @@ VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随
 没有实时读数就 `—`，不把上一趟的值冒充实时。
 
 ## 6. 验证方法
+
+`LlmLauncher.App/ViewModels/MonitorViewModel.cs:RunSelfTest` 直接验证上下文格的显示结果，不创建 VM、窗口或硬件采样线程：覆盖 KV 计数器回退、完整已用量/上限、缺生成计数、只有上限和无读数，并检查缺值时比例保持为空。
 
 Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓图 —— 必须用
 `PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`）抓真窗口。

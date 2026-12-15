@@ -708,29 +708,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             draft is { } dd2 ? LoadFill(100 - dd2) : Green, T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
 
         // ── 13 上下文填充：完整上下文优先；缺上限时显示 KV 计数器 ──
-        var ctxTokens = e.PromptTokens is { } ept ? ept + (e.Generated ?? 0) : (long?)null;
-        var ctxFrac = ctxTokens is { } ctok && e.MaxContext is > 0 ? ctok / (double)e.MaxContext.Value : (double?)null;
-        if (e.MaxContext is { } mc)
-        {
-            SetValue(T_CTX, ctxTokens is { } displayTokens
-                ? $"{displayTokens / 1024.0:F0}K / {mc / 1024.0:F0}K"
-                : $"— / {mc / 1024.0:F0}K",
-                ctxFrac is { } cf ? CtxColor(cf * 100) : DimBrush);
-            SetNote(T_CTX, ctxTokens is { } noteTokens
-                ? $"{ShortTokens(noteTokens)} / {ShortTokens(mc)}"
-                : isLive ? "读不到上下文" : "服务未运行");
-        }
-        else if (e.PromptTokens is { } kvTok)
-        {
-            SetValue(T_CTX, $"KV {kvTok / 1024.0:F1}K tok", DimBrush);
-            SetNote(T_CTX, "KV 占用 · 上限未知");
-        }
-        else
-        {
-            SetValue(T_CTX, "—", DimBrush);
-            SetNote(T_CTX, isLive ? "读不到上下文" : "服务未运行");
-        }
-        SetBar(T_CTX, ctxFrac, CtxFill((ctxFrac ?? 0) * 100), T_CTX, ctxFrac * 100, 100);
+        var context = FormatContext(e, isLive);
+        SetValue(T_CTX, context.Value, context.Fraction is { } cf ? CtxColor(cf * 100) : DimBrush);
+        SetNote(T_CTX, context.Note);
+        SetBar(T_CTX, context.Fraction, CtxFill((context.Fraction ?? 0) * 100), T_CTX, context.Fraction * 100, 100);
 
         // ── 14 PCIe（宽格）──
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
@@ -767,6 +748,66 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
                 : run is null ? " · 服务未运行时仅显示硬件读数"
                 : !isLive ? " · 引擎未运行"
                 : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
+    }
+
+    private readonly record struct ContextDisplay(string Value, string Note, double? Fraction);
+
+    /// <summary>同一帧决定上下文数值、说明和比例，避免 KV 回退被第二次赋值覆盖。</summary>
+    private static ContextDisplay FormatContext(EngineMetrics.Snapshot e, bool isLive)
+    {
+        var missingNote = isLive ? "读不到上下文" : "服务未运行";
+        var ctxTokens = e.PromptTokens is { } prompt ? prompt + (e.Generated ?? 0) : (long?)null;
+        var fraction = ctxTokens is { } used && e.MaxContext is > 0
+            ? used / (double)e.MaxContext.Value : (double?)null;
+        if (e.MaxContext is { } mc)
+        {
+            return new ContextDisplay(ctxTokens is { } displayTokens
+                ? $"{displayTokens / 1024.0:F0}K / {mc / 1024.0:F0}K"
+                : $"— / {mc / 1024.0:F0}K",
+                ctxTokens is { } noteTokens
+                ? $"{ShortTokens(noteTokens)} / {ShortTokens(mc)}"
+                : missingNote, fraction);
+        }
+        if (e.PromptTokens is { } kvTokens)
+        {
+            return new ContextDisplay($"KV {kvTokens / 1024.0:F1}K tok", "KV 占用 · 上限未知", null);
+        }
+        return new ContextDisplay("—", missingNote, null);
+    }
+
+    /// <summary>直接验收绑定到上下文格的格式化结果；不构造 VM，不启动硬件采样或 Dispatcher。</summary>
+    internal static void RunSelfTest()
+    {
+        static void Check(bool condition, string name)
+        {
+            if (!condition) throw new InvalidOperationException("MonitorViewModel selftest failed: " + name);
+        }
+
+        var previousCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            var kv = FormatContext(EngineMetrics.Snapshot.None with { PromptTokens = 2048 }, true);
+            Check(kv.Value == "KV 2.0K tok" && kv.Note == "KV 占用 · 上限未知" && kv.Fraction is null,
+                "KV tokens survive missing max context");
+            var complete = FormatContext(EngineMetrics.Snapshot.None with
+                { PromptTokens = 2048, Generated = 1024, MaxContext = 8192 }, true);
+            Check(complete.Value == "3K / 8K" && complete.Note == "3.1K / 8.2K"
+                  && complete.Fraction == 0.375, "complete context includes generated tokens");
+            var noGenerated = FormatContext(EngineMetrics.Snapshot.None with
+                { PromptTokens = 2048, MaxContext = 8192 }, true);
+            Check(noGenerated.Value == "2K / 8K" && noGenerated.Fraction == 0.25,
+                "missing generated counter preserves prompt usage");
+            var limitOnly = FormatContext(EngineMetrics.Snapshot.None with { MaxContext = 8192 }, true);
+            Check(limitOnly.Value == "— / 8K" && limitOnly.Note == "读不到上下文"
+                  && limitOnly.Fraction is null, "limit alone does not fabricate usage");
+            var missing = FormatContext(EngineMetrics.Snapshot.None, true);
+            Check(missing.Value == "—" && missing.Note == "读不到上下文" && missing.Fraction is null,
+                "missing context has no value or fraction");
+            Check(FormatContext(EngineMetrics.Snapshot.None, false).Note == "服务未运行",
+                "idle missing context explains stopped service");
+        }
+        finally { CultureInfo.CurrentCulture = previousCulture; }
     }
 
     // ---------- MO-02 最近请求表：strata 的 /metrics.requests，其他引擎整表降级 ----------

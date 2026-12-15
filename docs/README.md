@@ -40,11 +40,11 @@
 | [`plan/review-2026-11-26-implementation.md`](plan/review-2026-11-26-implementation.md) | **实现复核报告**：12 张票（退出链 / 就绪口径 / Launch↔Bench 环 / 日志热路径 / 门禁缺口）、被证伪结论与实施顺序 | （无对应源码；带日期快照，冻结） |
 | [`plan/review-2026-12-14-implementation.md`](plan/review-2026-12-14-implementation.md) | **实现复核快照**（基线 b4f1047）：测速、参数诊断或监控缺陷接手时先读，含确认问题、清理项、待验证风险和验收条件 | （无对应源码；带日期快照，冻结） |
 | [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | 全局 |
-| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（AV-00..09 完成，AV-10 收尾中） | （无对应源码；迁移方案） |
+| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（全部完成） | （无对应源码；迁移方案） |
 | [`plan/ui-redesign.md`](plan/ui-redesign.md) | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |
 | [`plan/architecture-optimization.md`](plan/architecture-optimization.md) | **架构与资源优化方案（已实施）**：体积/内存基线、AO-00..08 结果、AO-09 冻结项与验收矩阵 | （无对应源码；优化基线与实施记录） |
 | [`plan/bench-optimization.md`](plan/bench-optimization.md) | **测速优化方案**：三路调研结论、12 项差距、BO-00..07 工作包、三级题集规格 | （无对应源码；方案文档） |
-| [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | **测速/监控并入主窗方案（待实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
+| [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | **测速/监控并入主窗方案（已实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
 | [`plan/monitor-optimization.md`](plan/monitor-optimization.md) | **性能监控页优化方案**：对标 Strata 监控页的结论、5 项差距（上下文格 / 请求表 / 刷新收口 / 传感器 / 首字）、MO-01..07 工作包与验收 | （无对应源码；方案文档） |
 | [`plan/ai-tuning-protocol.md`](plan/ai-tuning-protocol.md) | **AI 调参协议**：新引擎 / 新模型 → 参数档的阶段 0..5（准备 / 探针 / 预算 / 基线 / 搜索 / 验收）、失败归因表、任务契约与 CLI 契约 | （无对应源码；方法与流程） |
 | [`research/feature-opportunities-2026-11-30.md`](research/feature-opportunities-2026-11-30.md) | **功能机会调研**：16 条想法的在线调研快照，每条带一手 URL、成本与用户价值 | （无对应源码；带日期快照，冻结） |

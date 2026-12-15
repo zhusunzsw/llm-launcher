@@ -1,7 +1,7 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
 > 校对：70b2cee（2026-12-15 已确认缺陷修复后复校）
 
 ## 0. 一句话
@@ -436,6 +436,15 @@ WinExe 默认没有控制台，所以先 `AttachConsole(ATTACH_PARENT_PROCESS)` 
 这条路径在 DPI/主题/单实例初始化**之前**返回，正常启动行为零改动。
 
 ## 9. UI 状态记忆（`UiState`）
+
+准备页参数档下的「常用组合」与「最近」各自保存。点「固定当前组合」填写名称和用途备注；
+再次固定同一引擎、模型相对键与参数档会编辑已有项，不会重复。名称为单行 1 至 60 字符，备注最多 300 字符。
+卡片显示名称、引擎/模型/档和备注；名称按钮只切回选择，不自动启动；编辑与取消固定只改 `ui-state.json`，
+不会改参数文件或 `config.json`，环境变量继续按模型读取。运行期间不能切换组合，仍可编辑备注或取消固定。
+引擎、模型或具名档已不在最新目录快照时，条目保留并说明原因、切回按钮置灰；具名档失效绝不回落到默认档。
+切回前再次检查文件存在，防止扫描后文件被删除。行为入口为
+`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs:ApplyFavorite`，身份匹配与目录解析为
+`LlmLauncher.Core/Selection/FavoriteSelection.cs:Resolve`；旧版状态文件没有常用组合时按空列表继续。
 
 - **`UiState` 全进程只 `Load` 一次**（`App.axaml.cs` 加载后注入主窗与独立监控壳共用同一实例，避免整文件覆写互相覆盖，
   见已知坑 9）；构造时用它恢复上次选的引擎/模型。

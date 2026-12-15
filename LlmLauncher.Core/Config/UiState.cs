@@ -35,11 +35,24 @@ public sealed class UiState
     /// 不是机器配置（config.json 只读），跟「动效级别」一样是用户偏好，丢了无害。</summary>
     [JsonPropertyName("电费")] public ElectricityRate Electricity { get; set; } = new();
 
-    /// <summary>上次会话结束时的电量读数：跨重启保留，监控页显示为「上次会话」；新会话开始即清零。</summary>
+    /// <summary>上次会话结束时的电量读数：跨重启保留，监控页显示为「上次会话」；新会话开始即清零。</summary>
 
     /// <summary>最近用过的「引擎 + 模型 + 参数档」组合，最近一次在最前，最多 5 条。
     /// 只是快捷入口：某条用不了（引擎从 config 拿掉、模型文件删了）就在菜单里置灰，不清理不报错。</summary>
     [JsonPropertyName("最近使用")] public List<Recent> Recents { get; set; } = new();
+
+    /// <summary>用户主动固定的组合，只保存选择引用和用途备注，不保存参数或环境变量副本。</summary>
+    [JsonPropertyName("常用组合")] public List<Favorite> Favorites { get; set; } = new();
+
+    public sealed class Favorite
+    {
+        [JsonPropertyName("名称")] public string Name { get; set; } = string.Empty;
+        [JsonPropertyName("备注")] public string Note { get; set; } = string.Empty;
+        [JsonPropertyName("引擎")] public string Engine { get; set; } = string.Empty;
+        [JsonPropertyName("模型")] public string Model { get; set; } = string.Empty;
+        /// <summary>空串表示默认档；具名档必须仍存在，不能回落到另一个档。</summary>
+        [JsonPropertyName("档")] public string Preset { get; set; } = string.Empty;
+    }
 
     public sealed class ElectricityRate
     {
@@ -90,7 +103,10 @@ public sealed class UiState
         {
             var path = Path.Combine(appRoot, "ui-state.json");
             if (!File.Exists(path)) return new UiState();
-            return JsonSerializer.Deserialize<UiState>(File.ReadAllText(path)) ?? new UiState();
+            var state = JsonSerializer.Deserialize<UiState>(File.ReadAllText(path)) ?? new UiState();
+            state.Favorites ??= new List<Favorite>();
+            state.Favorites.RemoveAll(f => f is null);
+            return state;
         }
         catch { return new UiState(); }
     }
@@ -121,6 +137,10 @@ public sealed class UiState
             state.Electricity.Currency = "CNY";
 
             state.Recents.Add(new Recent { Engine = "e", Model = "m", Preset = "档一" });
+            state.Favorites.Add(new Favorite
+            {
+                Name = "日常代码", Note = "长文稳定", Engine = "e", Model = "模型/乙.gguf", Preset = "档一",
+            });
             state.Save(root);
 
             var loaded = Load(root);
@@ -130,7 +150,16 @@ public sealed class UiState
             Check(loaded.Electricity.PricePerKwh == 0.55 && loaded.Electricity.Currency == "CNY", "ui state electricity");
 
             Check(loaded.Recents.Count == 1 && loaded.Recents[0].Preset == "档一", "ui state recents");
+            Check(loaded.Favorites.Count == 1 && loaded.Favorites[0].Name == "日常代码" &&
+                  loaded.Favorites[0].Note == "长文稳定" && loaded.Favorites[0].Preset == "档一",
+                "ui state favorites round trip");
             Check(File.ReadAllText(Path.Combine(root, "ui-state.json")).Contains("引擎"), "ui state keeps unicode");
+
+            File.WriteAllText(Path.Combine(root, "ui-state.json"), "{\"引擎\":\"legacy\"}");
+            Check(Load(root).Favorites.Count == 0, "legacy ui state has empty favorites");
+            File.WriteAllText(Path.Combine(root, "ui-state.json"), "{\"常用组合\":null}");
+            Check(Load(root).Favorites.Count == 0, "null favorites are normalized");
+            FavoriteSelection.RunSelfTest();
 
             File.WriteAllText(Path.Combine(root, "ui-state.json"), "{ not json");
             Check(Load(root).Engine == string.Empty, "ui state corrupt falls back empty");

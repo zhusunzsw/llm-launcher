@@ -1,7 +1,7 @@
 # `config.json` 规格
 
 > 读者：要增删引擎、改默认参数、调测速口径或理解日志配置来源的人。
-> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
+> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Config/UiState.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
 > 校对：d6eea21（日志功能实现前基线）
 
 ## 0. 一句话
@@ -293,6 +293,8 @@ CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` �
 后两者可写；运行覆盖内再分模型环境变量、目录与日志节点。
 
 字段：`引擎`（引擎名）、`模型`（相对 `模型目录` 的键，同 §3）、
+`常用组合`（每条含名称、备注、引擎名、模型相对键和参数档标签；空档标签表示默认档，
+只保存选择引用，不复制参数或环境变量；界面行为见 [`../ui/main-form.md`](../ui/main-form.md) §9）、
 `主窗` / `监控页`（`{x,y,w,h}`，两窗上次的位置与大小）、`监控页置顶`（bool）、
 `动效级别`（`Full` / `Reduced` / `Off`，Arc 全局动效，非法值回落 `Full`）、
 `电费`（`{单价, 币种}`：单价 = 每千瓦时金额，`0` = 不算钱、监控页不显示金额；币种 3 字母，空 = 跟随系统区域）。

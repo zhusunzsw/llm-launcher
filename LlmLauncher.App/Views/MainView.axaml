@@ -398,6 +398,46 @@
                                         AutomationProperties.Name="参数档" />
                         </StackPanel>
 
+                        <StackPanel Spacing="8">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <TextBlock Text="常用组合" Classes="field-label" VerticalAlignment="Center" />
+                                <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                            Content="{Binding PinFavoriteText}" Command="{Binding PinFavoriteCommand}"
+                                            ToolTip.Tip="保存当前引擎、模型与参数档的选择" />
+                            </Grid>
+                            <TextBlock Text="固定经常使用的组合，临时实验不会挤掉它们。"
+                                       IsVisible="{Binding !HasFavorites}" Classes="meta" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Favorites}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,8" Padding="12,8" CornerRadius="8"
+                                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                <StackPanel Spacing="3">
+                                                    <arc:Button Variant="Ghost" Size="Small" HorizontalAlignment="Left"
+                                                                HorizontalContentAlignment="Left" Padding="0"
+                                                                Content="{Binding Name}" Command="{Binding ApplyCommand}"
+                                                                ToolTip.Tip="切回这组选择；不会自动启动服务" />
+                                                    <TextBlock Text="{Binding Detail}" Classes="meta" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}"
+                                                               Classes="secondary" TextWrapping="Wrap" />
+                                                    <TextBlock Text="{Binding UnavailableReason}" IsVisible="{Binding IsUnavailable}"
+                                                               Classes="meta" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <arc:Button Variant="Ghost" Size="Small" Content="编辑" Command="{Binding EditCommand}"
+                                                                AutomationProperties.Name="编辑常用组合" />
+                                                    <arc:Button Variant="Ghost" Size="Small" Content="取消固定" Command="{Binding RemoveCommand}"
+                                                                AutomationProperties.Name="取消固定常用组合" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+
                         <StackPanel Spacing="8" IsVisible="{Binding HasRecents}">
                             <TextBlock Text="最近" Classes="field-label" />
                             <ItemsControl ItemsSource="{Binding Recents}">

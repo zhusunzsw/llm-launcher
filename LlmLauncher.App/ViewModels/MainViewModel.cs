@@ -146,7 +146,7 @@ public sealed class LogLineVm
 /// 主窗 ViewModel：引擎/模型/参数档选择、启动停止、日志流与实时指标。
 /// 六条不变量的落点见各方法的 <c>INV</c> 注释。
 /// </summary>
-public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposable
+public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyncDisposable
 {
     private const string Dash = "—";
     private static readonly TimeSpan MetricStaleAfter = TimeSpan.FromSeconds(6);
@@ -264,6 +264,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         {
             if (p is string mode) MainViewMode = mode;
         });
+        InitializeFavorites();
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;
@@ -941,6 +942,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
 
     private void RefreshCanExecute()
     {
+        RefreshFavoriteCommands();
         Raise(nameof(CanStart));
         Raise(nameof(CanStop));
         Raise(nameof(CanSelectConfiguration));
@@ -1080,6 +1082,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         // 配置加载完就刷新「最近」：引擎显示名来自本次快照，启动时再补一次。
         RefreshRecents();
         UpdateRunState();
+        RefreshFavorites();
     }
 
     private bool RestoreSelection(string? engineName, string? modelKey)
@@ -1237,6 +1240,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         ParamDiagnosticText = string.Join(Environment.NewLine, read.Diagnostics.Select(d => d.Message));
         LaunchCommandText = read.Plan?.LogCommand ?? string.Empty;
         UpdateSelectionSummary(read.Plan);
+        RefreshFavoriteCommands();
     }
 
     private void UpdateSelectionSummary(LaunchPlan? plan)

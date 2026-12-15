@@ -358,10 +358,10 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 主窗左侧导航栏「监控」档切页（`MainViewMode = "monitor"`）、监控页右上「独立窗口」按钮 `OpenMonitorWindowCommand`（`IsMonitorStandaloneOpen` 为 true 时隐藏） 开独立壳（壳已开则只 `Activate()`）；
 模型身份由准备页/运行页承担，监控面板只显示指标；
 VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随时进，只是页内开测要会话）。
-**采样按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
-最后一个离开就停表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
-**唯一例外是会话在跑**：`MonitorViewModel.UpdateSampling` 在有运行会话时保持 1 秒表（没人看也采），
-因为电量与电费（进程级）：`累计 N Wh · 金额`，金额 = Wh × `ui-state.json` 的「单价」，不到一分显示「＜¥0.01」（切走、休眠），整段不计并在悬停里说明。
+**界面刷新按可见性驱动**：切到监控页 `AttachView()`、离开 `DetachView()`（引用计数），第一个附着者才 `Refresh()` 并起 1 秒表，
+最后一个离开后不再更新瓦片与请求表；独立壳在 ctor `AttachView()`、`Closed` `DetachView()`。
+**会话在跑时保留后台计量**：1 秒表只读最近的硬件与引擎功耗快照并积分 `EnergyMeter`，不更新界面属性；硬件采样器无人看时降到 3 秒一帧。重新附着视图时刷新并显示累计值。
+电量与电费（进程级）：`累计 N Wh · 金额`，金额 = Wh × `ui-state.json` 的「单价」，不到一分显示「＜¥0.01」（切走、休眠），整段不计并在悬停里说明。
 单价与币种存 `ui-state.json` 的「电费」，单价 0 = 关闭金额显示。口径与 Strata 一致：只算显卡与 CPU 的**实测功耗**，不推算整机与电源损耗。会话停止或程序退出时读数另存「上次电量」，重启后显示「上次计量」（悬停带记录时间），新会话开始即清零，不会因关窗/重启凭空消失。没启动模型时监控页开着也照常积分，胶囊显示「累计」。
 主窗不再传日志数组；VM 常驻并订阅 `RunChanged`，解析数据始终查同一个
 `EngineOutputHub.Snapshot()`。新 `RunId` 到达时只更新 UI 一次：清峰值/曲线、
@@ -381,7 +381,7 @@ VM 单实例懒建、**不加 `IsRunning` 前置判据**（测速页同样可随
 
 ## 6. 验证方法
 
-`LlmLauncher.App/ViewModels/MonitorViewModel.cs:RunSelfTest` 直接验证上下文格的显示结果，不创建 VM、窗口或硬件采样线程：覆盖 KV 计数器回退、完整已用量/上限、缺生成计数、只有上限和无读数，并检查缺值时比例保持为空。
+`LlmLauncher.App/ViewModels/MonitorViewModel.cs:RunSelfTest` 不创建 VM、窗口或硬件采样线程：验证上下文格格式，以及隐藏视图能耗积分的传感器回退、空样本时间戳和 Wh 结果。
 
 Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓图 —— 必须用
 `PrintWindow(hwnd, hdc, 2)`（`PW_RENDERFULLCONTENT`）抓真窗口。

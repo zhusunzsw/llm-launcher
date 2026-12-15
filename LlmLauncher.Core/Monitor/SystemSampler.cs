@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using LibreHardwareMonitor.Hardware;
 
 namespace LlmLauncher.Core;
@@ -19,7 +20,7 @@ namespace LlmLauncher.Core;
 /// 0.9.6 改成 `\\?\GLOBALROOT\Device\PawnIO` —— 这是「以管理员运行仍读不到 CPU 温度」的根因
 /// （通道不通时 LHM 的 PawnIo.Execute() 静默返回全 0，所以表现为 0 而不是 null）。
 /// 读不到的项一律 null，绝不用 0 顶替。</summary>
-public sealed class SystemSampler : IDisposable
+public sealed class SystemSampler : IAsyncDisposable
 {
     /// <summary>有监控视图时的采样间隔（传感器全量 Update 一次约几毫秒到几十毫秒）。</summary>
     private const int ActiveIntervalMs = 1000;
@@ -58,6 +59,10 @@ public sealed class SystemSampler : IDisposable
 
     private readonly object _gate = new();
     private readonly ManualResetEventSlim _stop = new(false);
+    private readonly object _disposeGate = new();
+    private readonly TaskCompletionSource<bool> _stopped =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task? _disposeTask;
 
     // 空闲时不再轮询传感器；视图/会话重新出现时用它立刻打断等待，别让面板等满 3 秒。
     private readonly AutoResetEvent _wake = new(false);
@@ -155,6 +160,12 @@ public sealed class SystemSampler : IDisposable
         }
 
         try { _pc?.Close(); } catch { /* 关闭驱动失败无所谓，进程要退了 */ }
+        finally
+        {
+            _wake.Dispose();
+            _stop.Dispose();
+            _stopped.TrySetResult(true);
+        }
     }
 
     private static Snapshot Fail(string error) => new(
@@ -365,12 +376,17 @@ public sealed class SystemSampler : IDisposable
         return pc;
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
-        _stop.Set();
-        _wake.Set();          // 打断空闲等待，否则最长要等 3 秒才看到 _stop
-        _thread.Join(3000);   // 等它 Close() 掉驱动句柄再走，别让退出时留半开的 LHM
-        _wake.Dispose();
-        _stop.Dispose();
+        lock (_disposeGate)
+        {
+            if (_disposeTask is null)
+            {
+                try { _stop.Set(); } catch (ObjectDisposedException) { }
+                try { _wake.Set(); } catch (ObjectDisposedException) { }
+                _disposeTask = _stopped.Task;
+            }
+            return new ValueTask(_disposeTask);
+        }
     }
 }

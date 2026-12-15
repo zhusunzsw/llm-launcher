@@ -389,7 +389,7 @@ Esc / 点遮罩 = 取消（Arc `Dialog` 的 cancel 语义，不再是 WinForms `
 | 显示主窗口 | `ShowFromTrayCore()` → `MainWindow.ShowFromTray()`：显示、还原、激活，并回显隐藏期间排队的通知 |
 | 打开性能监控 | `OpenMonitorWindowCommand`：只创建/激活无 owner 的 `MonitorWindow`；不切主窗页面，也不恢复主窗 |
 | 启动模型 / 停止模型 | **单项动态切换**：运行时点击交给现有 `StartCommand` / `StopCommand`，沿用主窗的校验、端口检查与停止链 |
-| 退出 | `App.ExitAsync()`：停止引擎、关闭独立监控壳、Dispose VM 后结束进程 |
+| 退出 | `App.ExitAsync()`：停止引擎、关闭独立监控壳、异步释放 VM 与硬件采样器（受退出预算限制）后结束进程 |
 
 启停项的状态来自 VM 的 `CanStart` / `CanStop`：`RefreshCanExecute()` 每次刷新都发
 `TrayCommandStateChanged`，App 转交 `TrayIconService.SetCommandState()` 更新 `NativeMenuItem.Header` 与

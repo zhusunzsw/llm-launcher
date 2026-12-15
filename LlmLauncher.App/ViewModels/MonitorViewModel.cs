@@ -76,7 +76,7 @@ public sealed class MetricTile : ObservableObject
 ///   ④ 运行会话的 StartedAt（LauncherService 记，面板不自己数秒）。
 /// 传感器读不到一律 null → 文本「—」，绝不用 0 顶替；CPU 温度/功耗的 &gt;0 守卫在 Core 里。
 /// </summary>
-public sealed class MonitorViewModel : ObservableObject, IDisposable
+public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 {
     private const int T_STATE = 0, T_CPU = 1, T_MEM = 2, T_GPUL = 3, T_CPUT = 4, T_CPUP = 5;
     private const int T_GPUT = 6, T_VRAM = 7, T_GPUP = 8, T_DISK = 9, T_TPS = 10;
@@ -108,6 +108,8 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
     private readonly DispatcherTimer _timer;
     private readonly History[] _hist;
     private readonly double?[] _peak = new double?[TileCount];
+    private readonly object _disposeGate = new();
+    private Task? _disposeTask;
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
     private readonly EnergyMeter _meter = new();
     /// <summary>当前读数来自 ui-state 的上次计量（还没开始新的计量）。</summary>
@@ -229,10 +231,23 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
 
     // ---------- 生命周期 / 线程桥 ----------
 
-    /// <summary>当前挂着的视图数（监控页 + 可选独立壳）；0 表示没人看，停采样。</summary>
+    /// <summary>当前挂着的视图数（监控页 + 可选独立壳）；0 表示不刷新界面，运行会话仍积分能耗。</summary>
     private int _viewCount;
 
-    private void OnTick(object? sender, EventArgs e) => Refresh();
+    private void OnTick(object? sender, EventArgs e)
+    {
+        if (_closing || _disposed) return;
+        if (_viewCount == 0)
+        {
+            var run = _activeRun;
+            if (run?.State is not (RunState.Starting or RunState.Running or RunState.Stopping)) return;
+            var sensors = _sampler.Read();
+            var metrics = Engine(run)?.Read() ?? EngineMetrics.Snapshot.None;
+            AccumulateEnergyOnly(_meter, sensors.GpuPowerW, metrics.GpuPowerW, sensors.CpuPowerW, DateTime.Now);
+            return;
+        }
+        Refresh();
+    }
 
     /// <summary>Hub 在后台线程发新行；只翻一个 volatile 标志，不碰控件也不另喂解析器。</summary>
     private void OnOutputLine(EngineLogEntry entry)
@@ -326,17 +341,28 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
         _ui.Save(_appRoot);
     }
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _closing = true;
-        _timer.Stop();
-        _launch.Output.LineAdded -= OnOutputLine;
-        _launch.RunChanged -= OnRunChanged;
-        DisposeMetricsAsync(_engine);
-        _engine = null;
-        _sampler.Dispose();
+        lock (_disposeGate)
+        {
+            _disposeTask ??= DisposeCoreAsync();
+            return new ValueTask(_disposeTask);
+        }
+    }
+
+    private async Task DisposeCoreAsync()
+    {
+        if (!_disposed)
+        {
+            _disposed = true;
+            _closing = true;
+            _timer.Stop();
+            _launch.Output.LineAdded -= OnOutputLine;
+            _launch.RunChanged -= OnRunChanged;
+            DisposeMetricsAsync(_engine);
+            _engine = null;
+        }
+        await _sampler.DisposeAsync().ConfigureAwait(false);
     }
 
     private void ClearPeaks()
@@ -371,6 +397,10 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
             : "按显卡与 CPU 的实际功耗积分，不含整机损耗 · 进程内累计，退出清零（未设电价，只显示 Wh）";
         HasEnergy = true;
     }
+
+    private static void AccumulateEnergyOnly(EnergyMeter meter, double? sensorGpuW, double? engineGpuW,
+        double? cpuW, DateTime now)
+        => meter.Sample(sensorGpuW ?? engineGpuW, cpuW, now);
 
     private static string WhText(double wh) => wh switch
     {
@@ -806,6 +836,14 @@ public sealed class MonitorViewModel : ObservableObject, IDisposable
                 "missing context has no value or fraction");
             Check(FormatContext(EngineMetrics.Snapshot.None, false).Note == "服务未运行",
                 "idle missing context explains stopped service");
+
+            var energy = new EnergyMeter();
+            var start = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
+            AccumulateEnergyOnly(energy, null, 100, null, start);
+            AccumulateEnergyOnly(energy, null, null, null, start.AddMinutes(30));
+            AccumulateEnergyOnly(energy, null, 100, 50, start.AddHours(1));
+            Check(Math.Abs(energy.GpuWh - 50) < 0.001 && Math.Abs(energy.CpuWh - 25) < 0.001,
+                "hidden energy sampling preserves fallback and null sample timing");
         }
         finally { CultureInfo.CurrentCulture = previousCulture; }
     }

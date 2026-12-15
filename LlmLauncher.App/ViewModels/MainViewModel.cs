@@ -167,6 +167,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private int _lastConfigDiagnosticCount = -1;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
+    private Task? _monitorDisposeTask;
 
     // EM-01：测速与监控都是主窗内页面。测速 VM 按 RunId 缓存（换会话先 Dispose）；
     // 监控 VM 单实例——主窗页面与可选的独立监控壳共用同一份采样计数。
@@ -2429,6 +2430,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         finally
         {
             var remaining = disposeDeadline - DateTime.UtcNow;
+            if (_monitorDisposeTask is { } monitorDispose && remaining > TimeSpan.Zero)
+            {
+                var monitorBudget = remaining < TimeSpan.FromSeconds(3) ? remaining : TimeSpan.FromSeconds(3);
+                var monitorFinished = await Task.WhenAny(monitorDispose, Task.Delay(monitorBudget)).ConfigureAwait(false);
+                if (monitorFinished == monitorDispose)
+                {
+                    try { await monitorDispose.ConfigureAwait(false); }
+                    catch (Exception ex) { Audit("monitor.dispose_error", ex.Message, "Error"); }
+                }
+                else
+                {
+                    _ = monitorDispose.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+                    Audit("monitor.dispose_timeout", "硬件采样线程退出超时", "Error");
+                }
+            }
+            remaining = disposeDeadline - DateTime.UtcNow;
             FinishDispose(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero);
         }
     }
@@ -2443,10 +2460,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         StopProbe();
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }
         try { _metricsTimer.Stop(); } catch (ObjectDisposedException) { }
-        // EM-01：VM 归主窗所有，退出时直接 Dispose；独立监控壳只 Detach（它的 Closed 负责存几何）。
+        // EM-01：VM 归主窗所有，退出时发起异步 Dispose；独立监控壳只 Detach（它的 Closed 负责存几何）。
         try { _monitorWindow?.Close(); } catch { }
         try { _benchVm?.Dispose(); } catch { }
-        try { _monitorVm?.Dispose(); } catch { }
+        try { _monitorDisposeTask = _monitorVm?.DisposeAsync().AsTask(); }
+        catch (Exception ex) { Audit("monitor.dispose_error", ex.Message, "Error"); }
         return true;
     }
 

@@ -8,6 +8,15 @@
 
 ---
 
+## 2026-12-15 — 监控隐藏态计量与异步关闭
+
+- 会话运行但监控页与独立壳都不可见时，保留能耗积分，不再每秒刷新瓦片与请求表；重开视图时显示累计值，GPU 功耗仍优先使用传感器并回退引擎读数。
+- `SystemSampler` 与 `MonitorViewModel` 改为异步关闭；采样线程退出并关闭 LHM 后才释放等待句柄，主 VM 在退出预算内最多等待 3 秒。
+- `scripts/verify.ps1`：solution 构建 0 错误 / 0 警告，自检全绿；新增自检覆盖隐藏态功耗回退、空样本时间戳与积分值。未运行真实模型或硬件 UIA 长跑。
+- 现行采样与关闭契约同步到 `docs/modules/monitor.md`、`docs/ui/aux-forms.md` 和 `docs/plan/monitor-optimization.md`。
+
+---
+
 ## 2026-12-15 — 修正文档索引状态
 
 - `docs/README.md` 将 AV-10 与测速/监控并入主窗方案更新为已完成，与迁移验收表及 EM-01..05 实施记录一致。

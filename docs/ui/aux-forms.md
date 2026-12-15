@@ -107,11 +107,11 @@ UR-04 已实施为 Arc 操作台：
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**三项：`窗口置顶`、`重置窗口位置`、`峰值清零`（清空各瓷砖的峰值记录并立刻刷新——峰值小字从下一次采样重新累积），
-用 `NativeMenu` 实现。**采样由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并起 1 秒表，最后一个离开就停表——页面没在看时不做常驻采样。
+用 `NativeMenu` 实现。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并起 1 秒表；最后一个离开后不再刷新瓦片和请求表。若会话仍在运行，1 秒表只积分能耗，硬件采样降为 3 秒一帧；重新附着后刷新并显示累计值。
 位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
-**独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁。托盘「打开性能监控」复用同一条命令，**不先恢复主窗，也不切主窗页面**。
+**独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁；采样线程退出由异步关闭路径等待，等待受主程序退出预算限制。托盘「打开性能监控」复用同一条命令，**不先恢复主窗，也不切主窗页面**。
 
 布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取，阈值由 `MinCellSize × 列数 + Spacing` 推导）；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
 **瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。

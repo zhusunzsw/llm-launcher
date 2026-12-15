@@ -494,6 +494,11 @@
                                         </Border>
                                     </StackPanel>
 
+                                <arc:Alert IsOpen="{Binding HasParamDiagnostics}"
+                                           Tone="Warning"
+                                           Title="参数警告"
+                                           Content="{Binding ParamDiagnosticText}" />
+
                                 <arc:Alert IsOpen="{Binding ShowVramAlert}"
                                            Tone="{Binding VramAlertTone}"
                                            Title="{Binding VramAlertTitle}"

@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/ViewModels/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：8558916（测试页选项化）
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：644debb（参数诊断接线前基线）
 
 ## 0. 一句话
 
@@ -152,7 +152,11 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 > 若只在选中模型时读一次，改完的参数既不会进摘要区的预览、也不会进真正执行的命令 ——
 > 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
 
-**服务参数**：`UpdateParamCard` 只更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要，不再拼接无人绑定的 `ParamPreview` 字符串。完整命令只由摘要区的折叠块展示，与命令头「启动服务」实际执行的是同一个 `LaunchPlan`。
+**服务参数**：`LlmLauncher.App/ViewModels/MainViewModel.cs:ReloadParam` 更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要。完整命令只由摘要区的折叠块展示，与命令头「启动服务」实际执行的是同一个 `LaunchPlan`。
+读取/路径诊断由本次选择结果生成 `ParamDiagnosticText`，准备页摘要中的「参数警告」Alert 常驻显示本次全部诊断；
+切换模型或参数档后随重读更新，没有诊断时自动隐藏。无参数文件只显示「引擎默认参数」来源，不产生警告；
+读取失败时警告说明已使用默认参数，无法解析的路径继续原样进入预览与启动计划。参数规范化和回退规则见
+[`../reference/params.md`](../reference/params.md)。
 
 ## 5. 事件
 
@@ -296,7 +300,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 1. `EngineOutputHub.LineAdded` 在后台线程发布只读条目；`MainViewModel` 订阅后按当前 `RunId` 送入可选
    磁盘 sink，并调用 `LogFeed.MarkPending` 置脏。磁盘关闭或降级不影响 UI。**不再为每条日志 `Dispatcher.UIThread.Post`**。
 2. `DispatcherTimer`（80ms，`MainViewModel.cs` 的 `_logTimer`）取一次
-   `EngineOutputHub.EntriesAfter(runId, LogFeed.Cursor)`，交给 `LlmLauncher.App/ViewModels/LogFeed.cs:Append`；
+   `EngineOutputHub.EntriesAfter(runId, LogFeed.Cursor)`，交给 `LlmLauncher.Core/Logging/LogFeed.cs:Append`；
    游标推进、等级过滤、2000 行窗口（一次裁 200）与告警/错误计数都在 Core，UI 只把返回的
    `LogAppendResult.Added` 映射成 `LogLineVm`、按 `Trimmed` 删头 —— 一次 UI 投递可吸收任意多条引擎输出。
 3. 等级已经由 Hub 在收行时计算一次；主窗只调用 `LogClassify.ColorFor(level)` 取颜色，

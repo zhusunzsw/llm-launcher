@@ -89,6 +89,7 @@ static class Program
             Core.CatalogService.RunSelfTest();
             Core.CatalogDirectoryWalker.RunSelfTest();
             Core.ParamService.RunSelfTest();
+            Core.ParamSelectionReader.RunSelfTest();
             Core.LogFile.RunSelfTest();
             Core.SoftwareLog.RunSelfTest();
             Data.EngineCapabilities.RunSelfTest();

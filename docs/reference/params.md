@@ -1,8 +1,8 @@
 # 参数文件规格与规范化
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
-> 覆盖源码：`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/Param.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：9b11864（AR-09 后复校：参数规则不变，能力版本参与指纹）
+> 覆盖源码：`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Selection/ParamSelectionReader.cs`、`LlmLauncher.Core/Data/Param.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：644debb（参数诊断接线前基线）
 
 ## 0. 一句话
 
@@ -133,6 +133,8 @@ W DEPRECATED: argument '-m' specified multiple times, use comma-separated values
 
 `Read` 返回 `ParamReadResult(Param, Diagnostics)`。在 `paramPath` 为空或文件不存在时
 `Param.HasFile == false`，调用方改用默认参数；读取/路径诊断随结果返回，不再存进 `Param` 字段。
+`LlmLauncher.Core/Selection/ParamSelectionReader.cs:Read` 将这些诊断保留在 `ParamSelection.Diagnostics`，与同次读取的参数和
+启动计划一并返回；主窗展示约定见 [`../ui/main-form.md`](../ui/main-form.md) §4。
 
 ## 4. 拼命令（消费方）
 

@@ -787,6 +787,18 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
         private set => SetProperty(ref _paramSourceText, value);
     }
 
+    private string _paramDiagnosticText = string.Empty;
+    public string ParamDiagnosticText
+    {
+        get => _paramDiagnosticText;
+        private set
+        {
+            if (SetProperty(ref _paramDiagnosticText, value)) Raise(nameof(HasParamDiagnostics));
+        }
+    }
+
+    public bool HasParamDiagnostics => ParamDiagnosticText.Length > 0;
+
     private string _environmentCountText = "0 条";
     public string EnvironmentCountText
     {
@@ -1222,6 +1234,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable, IAsyncDisposa
             CurrentParamTier());
         _selParam = read.Param;
         _selectedEnv = read.Environment;
+        ParamDiagnosticText = string.Join(Environment.NewLine, read.Diagnostics.Select(d => d.Message));
         LaunchCommandText = read.Plan?.LogCommand ?? string.Empty;
         UpdateSelectionSummary(read.Plan);
     }

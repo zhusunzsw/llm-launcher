@@ -2,7 +2,7 @@
 
 > 读者：要写 / 改模型同名 `.txt` 参数文件的人，以及要改规范化逻辑的人。
 > 覆盖源码：`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Selection/ParamSelectionReader.cs`、`LlmLauncher.Core/Data/Param.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：644debb（参数诊断接线前基线）
+> 校对：70b2cee（2026-12-15 已确认缺陷修复后复校）
 
 ## 0. 一句话
 

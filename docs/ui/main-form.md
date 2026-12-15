@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：644debb（参数诊断接线前基线）
+> 校对：70b2cee（2026-12-15 已确认缺陷修复后复校）
 
 ## 0. 一句话
 
@@ -38,7 +38,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
 - 准备页为两列：左侧自上而下是页标题（右端「目录…」+「重新扫描」）→ 推理引擎 → 模型（匹配数 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 → 「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与「日志设置…」在左侧导航栏「设置」菜单里）。
 - 目录就近：**推理引擎**标签右边一个 18 DIP 文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行的匹配数右边一个同样的图标（`OpenModelDirCommand`）；「目录…」是改路径入口，放在页标题行右端（`EditDirectoriesCommand` 开目录设置弹层）—— 图标紧贴标签而不是被 `*` 列推到行尾，改/看目录与选引擎、选模型在同一视觉块。空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
-- **参数档跟着模型走**：换模型就换一整套档位，所以它排在模型卡网格下方（单选下拉，220–320 DIP），不再和引擎挤在首行。
+- **参数档跟着模型走**：换模型就换一整套档位，所以它排在模型卡网格下方（单选下拉，220 至 320 DIP），不再和引擎挤在首行。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在左侧导航栏，不再有独立按钮）。

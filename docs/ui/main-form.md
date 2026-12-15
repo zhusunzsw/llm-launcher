@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
-> 校对：aee5543
+> 校对：ff66473（常用组合与客户端连接复校）
 
 ## 0. 一句话
 

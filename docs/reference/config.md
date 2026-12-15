@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改默认参数、调测速口径或理解日志配置来源的人。
 > 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Config/UiState.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
-> 校对：d6eea21（日志功能实现前基线）
+> 校对：ff66473（常用组合与客户端连接复校）
 
 ## 0. 一句话
 

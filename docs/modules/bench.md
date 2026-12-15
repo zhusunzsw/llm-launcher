@@ -2,7 +2,7 @@
 
 > 读者：要跑基准、读结果、改测速口径的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/CorpusGen.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`
-> 校对：644debb
+> 校对：7d0f900
 
 ## 0. 一句话
 
@@ -205,7 +205,7 @@ public static class CorpusGen
 
 ### 6.4 历史 CSV
 
-跑完把汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好）。
+Runner 在正常结束或取消后的收尾路径中，把已完成的汇总行追加 `<AppRoot>\bench-history.csv`（**UTF-8 BOM**，Excel 友好），未完成的取消行不入库。停止命令只发送取消；写盘完成后才通知 UI 结束，因此重复停止不会重复写入或提前截断结果集合。
 
 **表头（28 列，常量 `BenchHistoryStore.HistoryHeader`）**：
 ```

@@ -755,16 +755,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         try { ready?.Cancel(); }
         catch (ObjectDisposedException) { }
         catch (InvalidOperationException) { }
-        if (runner is not null)
-        {
-            runner.Stop();
-            // Core 的 FlushHistory() 幂等：中途停止也把已量到的场景落盘。
-            try { runner.FlushHistory(); }
-            catch (ObjectDisposedException) { }
-            catch (InvalidOperationException) { }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
+        runner?.Stop();
     }
 
     // ---------- RunId 自失效 ----------

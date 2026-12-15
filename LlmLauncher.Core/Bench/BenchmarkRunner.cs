@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -124,21 +126,12 @@ public sealed class BenchmarkRunner
     public void Stop() => _cts.Cancel();
     public CancellationToken CancelToken => _cts.Token;
 
-    private bool _historyWritten;   // 本轮是否已落过 CSV：取消时落一次，免得正常收尾又落一次整表
-
-    /// <summary>把**已完成**的场景落进历史 CSV，并保证一轮只落一次。
-    /// 取消路径原先直接跳过写盘（`if (!_cts.IsCancellationRequested)`），L3 全面测跑半小时被点停止
-    /// 就整批结果蒸发 —— 已跑完的场景一个都不留。改为取消时也落盘：语义上「已经量到的数」没有理由丢。</summary>
-    public void FlushHistory()
+    /// <summary>仅由 Run 收尾调用；此时结果集合已稳定，正常结束和取消都只写入一次。</summary>
+    private void WriteHistory(IReadOnlyList<BenchScenarioResult> results)
     {
-        if (_historyWritten) return;
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            if (AppendHistoryCsv(_results))
-            {
-                _historyWritten = true;
-                return;
-            }
+            if (AppendHistoryCsv(results)) return;
             if (attempt == 0)
             {
                 Log("[历史] 首次写入失败，250ms 后重试一次");
@@ -146,8 +139,6 @@ public sealed class BenchmarkRunner
             }
         }
     }
-
-    private readonly List<BenchScenarioResult> _results = new();
 
     /// <summary>场景总数（<see cref="Run"/> 开始后才有值；0 = 还没开跑）。
     /// L3 全面测跑半小时以上，UI 需要「第 N/M 个」才说得清还剩多久 —— 原先只打一行日志、算式在 runner 内部。</summary>
@@ -196,7 +187,7 @@ public sealed class BenchmarkRunner
         Log($"基准矩阵：{scenarios.Count} 个场景 × 预热 1 轮丢弃 + 正式 {opt.Rounds} 轮 · "
           + $"KV 池 {opt.KvPoolTokens:N0} tok · 语料种子 {_seed}");
 
-        var results = _results;   // 字段持有：取消路径要靠它落盘已完成的部分
+        var results = new List<BenchScenarioResult>();
         try
         {
             foreach (var sc in scenarios)
@@ -214,10 +205,10 @@ public sealed class BenchmarkRunner
                     break;
                 }
             }
-            FlushHistory();   // 正常结束与中途停止都落一次（取消不再吞掉已完成场景）
         }
         finally
         {
+            WriteHistory(results);
             Log($"全部结束：{results.Count} 个场景 · 总用时 {swAll.Elapsed.TotalMinutes:N1} 分钟");
             AllDone?.Invoke(results);
         }
@@ -315,14 +306,15 @@ public sealed class BenchmarkRunner
         var rounds = new List<SingleBenchResult>();
         var errors = new List<string>();
         var fatal = false;
+        var interrupted = false;
         var roundTotal = sc.Item != null ? 1 : _opt.Rounds;   // 套题单遍（计划口径）
         for (var r = 1; r <= roundTotal; r++)
         {
-            if (_cts.IsCancellationRequested) break;
+            if (_cts.IsCancellationRequested) { interrupted = true; break; }
             if (sc.Concurrency == 1)
             {
                 var res = Request(sc, sc.OutTokens);
-                if (res.Cancelled) break;
+                if (res.Cancelled) { interrupted = true; break; }
                 if (!res.Ok)
                 {
                     errors.Add(res.Error);
@@ -336,7 +328,7 @@ public sealed class BenchmarkRunner
             else
             {
                 var agg = RunConcurrentRound(sc, r);
-                if (agg == null) break;                       // 取消
+                if (agg == null) { interrupted = true; break; }
                 if (agg.Error.Length > 0)
                 {
                     errors.Add(agg.Error);
@@ -348,6 +340,7 @@ public sealed class BenchmarkRunner
             }
         }
 
+        if (interrupted) return Cancelled(sc);
         if (rounds.Count == 0)
         {
             var failed = errors.Count > 0
@@ -472,15 +465,22 @@ public sealed class BenchmarkRunner
         var tasks = new List<Task<SingleBenchResult>>();
         for (var i = 0; i < n; i++)
             tasks.Add(Task.Run(() => Request(sc, sc.OutTokens, useEngineLine: false)));
+        return CompleteConcurrentRound(sc, tasks, sw);
+    }
+
+    private SingleBenchResult? CompleteConcurrentRound(Scenario sc, IReadOnlyList<Task<SingleBenchResult>> tasks, Stopwatch sw)
+    {
         try { Task.WaitAll(tasks.ToArray()); }
         catch (AggregateException) { /* 单任务异常已收进 result.Error */ }
         sw.Stop();
-        if (_cts.IsCancellationRequested) return null;
+        // 请求已完成后到达的停止信号不改变结果；只有本轮确有请求被取消才中止场景。
+        var results = tasks.Select(t => t.Result).ToList();
+        if (results.Any(r => r.Cancelled)) return null;
 
-        var ok = tasks.Select(t => t.Result).Where(r => r.Ok).ToList();
+        var ok = results.Where(r => r.Ok).ToList();
         if (ok.Count == 0)
         {
-            var first = tasks[0].Result;
+            var first = results[0];
             return new SingleBenchResult { Ok = false, Error = first.Error, Fatal = first.Fatal };
         }
 
@@ -591,10 +591,12 @@ public sealed class BenchmarkRunner
         var samples = new List<(double Sec, SingleBenchResult R)>();
         var errors = new List<string>();
         var sw = Stopwatch.StartNew();
-        while (!_cts.IsCancellationRequested && sw.Elapsed < duration && sw.Elapsed < cap)
+        var interrupted = false;
+        while (sw.Elapsed < duration && sw.Elapsed < cap)
         {
+            if (_cts.IsCancellationRequested) { interrupted = true; break; }
             var res = Request(sc, sc.OutTokens);
-            if (res.Cancelled) break;
+            if (res.Cancelled) { interrupted = true; break; }
             if (!res.Ok)
             {
                 errors.Add(res.Error);
@@ -610,7 +612,9 @@ public sealed class BenchmarkRunner
         var sensorLast = ProbeSensors();
 
         if (samples.Count == 0)
-            return errors.Count > 0 ? Failed(sc.Name, string.Join("；", errors.Take(3))) : Cancelled(sc);
+            return !interrupted && errors.Count > 0
+                ? Failed(sc.Name, string.Join("；", errors.Take(3)))
+                : Cancelled(sc);
 
         var fulls = samples.Select(x => x.R).ToList();
         var notes = new List<string>();
@@ -621,13 +625,14 @@ public sealed class BenchmarkRunner
             notes.Add(windowNote);
         if (errors.Count > 0) notes.Add($"⚠ {errors.Count} 轮失败/未跑满，已跳过");
         notes.Add(SensorNote(sensorFirst, sensorLast));
-        if (_cts.IsCancellationRequested) notes.Add("用户中止：只统计已跑完的轮");
+        if (interrupted) notes.Add("用户中止：只统计已跑完的轮，本场景不写入历史");
 
         var med = PickMedianRound(fulls);
         return new BenchScenarioResult
         {
             Name = sc.Name,
             Corpus = CorpusGen.Display(sc.Corpus),
+            Cancelled = interrupted,
             PromptTokens = (int)Median(fulls.Select(x => (double)x.PromptTokens).ToList()),
             OutTokens = sc.OutTokens,
             Concurrency = 1,
@@ -791,7 +796,7 @@ public sealed class BenchmarkRunner
             SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()))[..6]);
     }
 
-    private bool AppendHistoryCsv(List<BenchScenarioResult> rows)
+    private bool AppendHistoryCsv(IReadOnlyList<BenchScenarioResult> rows)
     {
         if (string.IsNullOrWhiteSpace(_opt.AppRoot)) return true;
         var path = Path.Combine(_opt.AppRoot, "bench-history.csv");
@@ -837,6 +842,269 @@ public sealed class BenchmarkRunner
         withSuite.Corpora.Add(BenchCorpus.Counting);
         Check(RunFingerprint("launch", withSuite) != fingerprint,
               "suite changes history fingerprint");
+        RunRequestAndHistorySelfTest();
+    }
+
+    private static void RunRequestAndHistorySelfTest()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "llm-bench-runner-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var items = new[]
+            {
+                new BenchSuiteItem { Id = "first", Prompt = "第一题：只回答一。", MaxOutputTokens = 8 },
+                new BenchSuiteItem { Id = "second", Prompt = "Second question: answer two.", MaxOutputTokens = 8 },
+            };
+            using (var server = new SelfTestServer())
+            {
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test");
+                var opt = new BenchOptions
+                {
+                    Level = BenchLevel.Standard, ShortOut = false, UseSuite = true,
+                    Suite = new BenchSuite("selftest", items), AppRoot = root, TimeoutSeconds = 5,
+                    CustomPrompt = "must not replace suite text",
+                };
+                var done = 0;
+                runner.AllDone += results =>
+                {
+                    done++;
+                    Check(results.Count == 2 && results.All(r => !r.Cancelled && !r.Failed),
+                          "suite scenes complete normally");
+                    Check(File.ReadAllLines(Path.Combine(root, "bench-history.csv")).Length == 3,
+                          "history is complete before AllDone");
+                };
+                runner.Run(opt);
+                runner.Stop();
+                runner.Stop();
+                Check(done == 1 && File.ReadAllLines(Path.Combine(root, "bench-history.csv")).Length == 3,
+                      "normal completion and repeated stop write each scene once");
+                Check(server.Prompts.SequenceEqual(new[] { items[0].Prompt, items[0].Prompt, items[1].Prompt }),
+                      "warmup and official suite HTTP requests carry their own question text");
+
+                var expected = new[]
+                {
+                    CorpusGen.Counting(64), CorpusGen.RandomFourList(64, runner._seed).Prompt,
+                    CorpusGen.ProsePrompt, opt.CustomPrompt,
+                };
+                foreach (var corpus in new[] { BenchCorpus.Counting, BenchCorpus.RandomDigits, BenchCorpus.Prose, BenchCorpus.Custom })
+                    Check(runnerWithoutCancellation(corpus).Ok, "non-suite request completes");
+                Check(server.Prompts.Skip(3).SequenceEqual(expected), "non-suite HTTP request corpora remain unchanged");
+
+                SingleBenchResult runnerWithoutCancellation(BenchCorpus corpus)
+                {
+                    var fresh = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test")
+                    { _opt = opt };
+                    // 随机语料的种子属于 runner；逐一按实际发送者计算预期。
+                    if (corpus == BenchCorpus.RandomDigits) expected[1] = CorpusGen.RandomFourList(64, fresh._seed).Prompt;
+                    return fresh.Request(new Scenario { Corpus = corpus, TargetPromptTokens = 64 }, 8);
+                }
+            }
+
+            var cancelledRoot = Path.Combine(root, "cancelled");
+            Directory.CreateDirectory(cancelledRoot);
+            using (var server = new SelfTestServer(items[1].Prompt))
+            {
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test");
+                var opt = new BenchOptions
+                {
+                    Level = BenchLevel.Standard, ShortOut = false, UseSuite = true,
+                    Suite = new BenchSuite("selftest", items), AppRoot = cancelledRoot, TimeoutSeconds = 5,
+                };
+                IReadOnlyList<BenchScenarioResult>? final = null;
+                runner.AllDone += results => final = results;
+                var run = Task.Run(() => runner.Run(opt));
+                try
+                {
+                    Check(server.Blocked.Wait(TimeSpan.FromSeconds(5)), "second scene is in flight before stop");
+                    runner.Stop();
+                    runner.Stop();
+                }
+                finally { server.Release.Set(); }
+                Check(run.Wait(TimeSpan.FromSeconds(5)), "cancelled runner finishes");
+                var rows = File.ReadAllLines(Path.Combine(cancelledRoot, "bench-history.csv"));
+                Check(final is { Count: 2 } && !final[0].Cancelled && final[1].Cancelled,
+                      "stop retains completed scene and marks in-flight scene cancelled");
+                Check(rows.Length == 2 && BenchHistoryStore.SplitCsv(rows[1])[3] == "题集 first 出8",
+                      "cancelled run writes completed scene exactly once and excludes unfinished scene");
+                runner.Stop();
+                Check(File.ReadAllLines(Path.Combine(cancelledRoot, "bench-history.csv")).Length == 2,
+                      "stop after cancellation does not append history again");
+            }
+
+            foreach (var longRun in new[] { false, true })
+            {
+                var partialRoot = Path.Combine(root, longRun ? "partial-long" : "partial-rounds");
+                Directory.CreateDirectory(partialRoot);
+                using var server = new SelfTestServer(blockRequest: 3);
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test");
+                var opt = new BenchOptions
+                {
+                    Level = BenchLevel.Standard, ShortOut = false, Rounds = 3, MaxTokens = 8,
+                    LongRun = longRun, LongRunMinutes = 1, AppRoot = partialRoot, TimeoutSeconds = 5,
+                };
+                if (!longRun) opt.Corpora.Add(BenchCorpus.Counting);
+                IReadOnlyList<BenchScenarioResult>? final = null;
+                runner.AllDone += results => final = results;
+                var run = Task.Run(() => runner.Run(opt));
+                try
+                {
+                    Check(server.Blocked.Wait(TimeSpan.FromSeconds(5)), "partial scene has a completed round before stop");
+                    runner.Stop();
+                }
+                finally { server.Release.Set(); }
+                Check(run.Wait(TimeSpan.FromSeconds(5)), "partial scene cancellation finishes");
+                Check(final is { Count: 1 } && final[0].Cancelled &&
+                      (!longRun || final[0].Rounds == 1), "unfinished scene is cancelled while long-run stats remain visible");
+                Check(!File.Exists(Path.Combine(partialRoot, "bench-history.csv")),
+                    "partially completed scene does not enter history");
+            }
+
+            using (var server = new SelfTestServer())
+            {
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test")
+                { _opt = new BenchOptions { TimeoutSeconds = 5 } };
+                var scene = new Scenario { Corpus = BenchCorpus.Counting, TargetPromptTokens = 64, OutTokens = 8, Concurrency = 2 };
+                var elapsed = Stopwatch.StartNew();
+                var requests = Enumerable.Range(0, scene.Concurrency)
+                    .Select(_ => Task.Run(() => runner.Request(scene, scene.OutTokens, useEngineLine: false))).ToArray();
+                Check(Task.WaitAll(requests, TimeSpan.FromSeconds(5)) && requests.All(t => t.Result.Ok),
+                    "concurrent HTTP requests finish before late stop");
+                runner.Stop();
+                var completed = runner.CompleteConcurrentRound(scene, requests, elapsed);
+                Check(completed is { Ok: true, CompletionTokens: 16 },
+                    "late stop preserves completed concurrent requests");
+                var interrupted = runner.CompleteConcurrentRound(scene, new[]
+                {
+                    requests[0], Task.FromResult(new SingleBenchResult { Cancelled = true, Error = "已取消" }),
+                }, Stopwatch.StartNew());
+                Check(interrupted is null, "actual cancelled concurrent request interrupts the scene");
+            }
+
+            var failedThenCancelledRoot = Path.Combine(root, "failed-then-cancelled-long");
+            Directory.CreateDirectory(failedThenCancelledRoot);
+            using (var server = new SelfTestServer(blockRequest: 3, failRequest: 2))
+            {
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test");
+                var opt = new BenchOptions
+                {
+                    Level = BenchLevel.Standard, ShortOut = false, MaxTokens = 8,
+                    LongRun = true, LongRunMinutes = 1, AppRoot = failedThenCancelledRoot, TimeoutSeconds = 5,
+                };
+                IReadOnlyList<BenchScenarioResult>? final = null;
+                runner.AllDone += results => final = results;
+                var run = Task.Run(() => runner.Run(opt));
+                try
+                {
+                    Check(server.Blocked.Wait(TimeSpan.FromSeconds(5)), "long-run retries after failed first formal request");
+                    runner.Stop();
+                }
+                finally { server.Release.Set(); }
+                Check(run.Wait(TimeSpan.FromSeconds(5)), "long-run cancellation after failure finishes");
+                Check(final is { Count: 1 } && final[0] is { Cancelled: true, Failed: false, Rounds: 0 },
+                    "cancellation takes precedence over earlier errors without completed samples");
+                Check(!File.Exists(Path.Combine(failedThenCancelledRoot, "bench-history.csv")),
+                    "failed then cancelled long-run scene does not enter history");
+            }
+        }
+        finally { try { Directory.Delete(root, recursive: true); } catch { } }
+    }
+
+    /// <summary>只在自检使用的回环 HTTP 服务；捕获真实发送正文，并用闸门复现请求进行中取消。</summary>
+    private sealed class SelfTestServer : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly Task _loop;
+        private readonly string? _blockPrompt;
+        private readonly int _blockRequest;
+        private readonly int _failRequest;
+        private volatile bool _stopping;
+        public readonly ManualResetEventSlim Blocked = new(false);
+        public readonly ManualResetEventSlim Release = new(false);
+        public List<string> Prompts { get; } = new();
+        public EngineEndpoint Endpoint { get; }
+
+        public SelfTestServer(string? blockPrompt = null, int blockRequest = 0, int failRequest = 0)
+        {
+            _blockPrompt = blockPrompt;
+            _blockRequest = blockRequest;
+            _failRequest = failRequest;
+            _listener.Start();
+            Endpoint = new EngineEndpoint("127.0.0.1", ((IPEndPoint)_listener.LocalEndpoint).Port);
+            _loop = Task.Run(Serve);
+        }
+
+        private void Serve()
+        {
+            try
+            {
+                while (!_stopping)
+                {
+                    using var client = _listener.AcceptTcpClient();
+                    client.ReceiveTimeout = client.SendTimeout = 5000;
+                    using var stream = client.GetStream();
+                    var header = new StringBuilder();
+                    while (header.Length < 65536 && !header.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
+                    {
+                        var b = stream.ReadByte();
+                        if (b < 0) throw new IOException("selftest request headers ended early");
+                        header.Append((char)b);
+                    }
+                    if (!header.ToString().StartsWith("POST ", StringComparison.Ordinal))
+                    {
+                        Reply(stream, "404 Not Found", "");
+                        continue;
+                    }
+                    var lengthLine = header.ToString().Split("\r\n")
+                        .Single(s => s.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase));
+                    var body = new byte[int.Parse(lengthLine[(lengthLine.IndexOf(':') + 1)..], CultureInfo.InvariantCulture)];
+                    stream.ReadExactly(body);
+                    var request = JsonNode.Parse(body)!;
+                    var salted = request["messages"]![0]!["content"]!.GetValue<string>();
+                    var prompt = salted[(salted.IndexOf('】') + 1)..];
+                    Prompts.Add(prompt);
+                    if (prompt == _blockPrompt || Prompts.Count == _blockRequest)
+                    {
+                        Blocked.Set();
+                        if (!Release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("selftest release timed out");
+                    }
+                    if (Prompts.Count == _failRequest)
+                    {
+                        Reply(stream, "500 Internal Server Error", "selftest transient failure");
+                        continue;
+                    }
+                    var count = request["max_tokens"]!.GetValue<int>();
+                    var chunk = new JsonObject
+                    {
+                        ["choices"] = new JsonArray(new JsonObject { ["delta"] = new JsonObject { ["content"] = "ok" } }),
+                        ["usage"] = new JsonObject { ["prompt_tokens"] = 16, ["completion_tokens"] = count },
+                        ["timings"] = new JsonObject { ["prompt_n"] = 16, ["prompt_ms"] = 1, ["predicted_n"] = count, ["predicted_ms"] = 10 },
+                    };
+                    try { Reply(stream, "200 OK", "data: " + chunk.ToJsonString() + "\n\ndata: [DONE]\n\n"); }
+                    catch (IOException) when (_blockPrompt != null || _blockRequest > 0) { } // 被测取消关闭连接属于预期。
+                }
+            }
+            catch (SocketException) when (_stopping) { }
+            catch (ObjectDisposedException) when (_stopping) { }
+        }
+
+        private static void Reply(Stream stream, string status, string body)
+        {
+            var data = Encoding.UTF8.GetBytes(body);
+            var header = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
+            stream.Write(header);
+            stream.Write(data);
+        }
+
+        public void Dispose()
+        {
+            _stopping = true;
+            Release.Set();
+            _listener.Stop();
+            Check(_loop.Wait(TimeSpan.FromSeconds(5)), "loopback server stops");
+            Blocked.Dispose();
+            Release.Dispose();
+        }
     }
 
     private static void Check(bool condition, string name)

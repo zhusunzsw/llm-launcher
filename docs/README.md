@@ -60,9 +60,14 @@
 - ❌ 贴一整段 `Start` 的实现
 - ❌ `LlmLauncher.Core/Launch/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
 
-检查（`grep -v ❌` 是为了放过本页上面那条反例）：
+检查只扫描声明了当前源码覆盖的页面；`grep -v ❌` 是为了放过本页上面那条反例：
 ```bash
-grep -rnE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' docs/ AGENTS.md | grep -v '❌'
+for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
+  [ -f "$f" ] || continue
+  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
+  case "$hdr" in （无对应源码*) continue;; esac
+  grep -nE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' "$f" | grep -v '❌'
+done
 ```
 须无输出。
 

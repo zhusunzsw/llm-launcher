@@ -2,7 +2,7 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`
-> 校对：857af13（EM-01..04 后复校：测速/监控改为主窗页）
+> 校对：a8ebc01（2026-12-15 导入契约复核）
 
 ## 0. 一句话
 
@@ -49,15 +49,17 @@ cd /d "%~dp0"
 
 ## 2. 功能矩阵：你的引擎能拿到哪些功能
 
-这张表决定「加完之后哪些窗能用」。**不是 HTTP 服务的引擎，测速页一定不可用** ——
-测速页发的是 OpenAI 请求（`BenchmarkService.RunOnce` → `POST /v1/chat/completions`）：
+这张表说明引擎提供的接口会启用哪些功能。测速页始终可从主窗导航进入；开始基准要求启动计划能解析出 `--host` + `--port`，
+并且运行中的服务通过 `GET /v1/models` 就绪探测、支持流式 `POST /v1/chat/completions`：
 
 | 引擎具备 | 依据 | 因此得到 |
 |---|---|---|
 | 参数里有 `--host` + `--port` | `LaunchProbe.FindHostPort` | 启动前端口占用检查、换空闲端口启动、WebUI 按钮 |
-| `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **测速页**（三级基准、速度曲线、历史 CSV） |
+| `POST /v1/chat/completions` 且 `stream` 可流式 | `BenchmarkService.RunOnce` | **执行基准请求**（三级基准、速度曲线、历史 CSV） |
 | 响应里有 `usage` / `timings` | 同上 | 测速读数与「来源」标注（没有就是空读数，不是失败） |
-| stdout 吐下面任一族格式 | `LiveGenParser` + `日志族` 能力 | **监控页实时 tok/s**、prefill、首 token 延迟与 draft；不匹配时显式 none |
+| 引擎带 `--metrics` 且 `GET /metrics` 可读 | `PrometheusProbe` | 测速可按场景请求前后差分；只作为对照备注，不覆盖主要读数；详见[测速模块](../modules/bench.md) §6.7 |
+| `metrics格式=prometheus` 且启动参数带 `--metrics` | `EngineMetrics` | llama.cpp 监控只补瞬时速度与 KV 填充；其余 schema 不提供的格仍为「—」；详见[监控模块](../modules/monitor.md) §3 |
+| stdout 吐下面任一族格式 | `LiveGenParser` + `日志族` 能力 | 监控页解析该族实际提供的速度、prefill 与 draft 字段；不匹配时显式 none，字段差异见[监控模块](../modules/monitor.md) §2 |
 
 监控页认识的四类 stdout 行（由 `日志族` **单选**，未知格式落 none）：
 
@@ -68,7 +70,10 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 [server] live | s1 tg=85/119522 40.4t/s | total 40t/s
 ```
 
-> 一条都不满足也能加、也能启动、也能看日志 —— 只是没有读数和测速。
+> 日志族可解析的字段因引擎而异；例如 Strata 日志不提供 draft 命中率，Basalt 的专家缓存命中也不等同于 draft 接受率。字段口径见[监控模块](../modules/monitor.md) §2。
+>
+> 即使没有表中这些能力，也能加、启动并看日志；测速页仍可进入，但没有可解析的 HTTP 端点时不能开始测速。
+> 有端点但不支持上述 OpenAI 接口时，就绪探测或基准请求会失败。
 > **这是可接受的结果，不是失败**，但导入时要提前告知使用者，别让人以为坏了。
 
 ## 3. 填 `config.json`（四处）
@@ -96,7 +101,8 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 2. 选引擎 → 模型卡片条出现目标模型。**空的** = 扩展名与 `模型格式` 不匹配、
    模型不在 `模型目录` 下，或文件名被该引擎的 `辅助模型前缀` 排除；诊断会给出其中可确定的原因。
 3. 看能力诊断：日志行能否被所选 parser 识别；显式 `流式用量=false` 时测速请求不带
-   `stream_options`；`metrics格式=none` 时监控不请求 `/metrics`。
+   `stream_options`；`metrics格式=none` 只关闭监控页对 `/metrics` 的轮询，测速仍独立探测 Prometheus `/metrics`，
+   可用差分作为备注，与该配置不联动。
 4. 看确认框里的命令行：这就是将要执行的完整命令（确认框与实际启动共用 `LaunchPlan`，
    不可能不一致）。对照 §1 的结论检查模型参数的位置与 flag 对不对。
 5. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>{网页对话路径}`；

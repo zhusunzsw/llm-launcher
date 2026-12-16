@@ -39,7 +39,7 @@
 | [`plan/ui-review-2026-11-26.md`](plan/ui-review-2026-11-26.md) | **UI 复核报告**：15 条问题（重复信息 / 入口分叉 / 字号与文案）、专家裁决、实施顺序与验收 | （无对应源码；带日期快照，冻结） |
 | [`plan/review-2026-11-26-implementation.md`](plan/review-2026-11-26-implementation.md) | **实现复核报告**：12 张票（退出链 / 就绪口径 / Launch↔Bench 环 / 日志热路径 / 门禁缺口）、被证伪结论与实施顺序 | （无对应源码；带日期快照，冻结） |
 | [`plan/review-2026-12-14-implementation.md`](plan/review-2026-12-14-implementation.md) | **实现复核快照**（基线 b4f1047）：测速、参数诊断或监控缺陷接手时先读，含确认问题、清理项、待验证风险和验收条件 | （无对应源码；带日期快照，冻结） |
-| [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | 全局 |
+| [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | （无对应源码；WinForms 历史方案，已被 Avalonia 迁移取代） |
 | [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（全部完成） | （无对应源码；迁移方案） |
 | [`plan/ui-redesign.md`](plan/ui-redesign.md) | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |
 | [`plan/architecture-optimization.md`](plan/architecture-optimization.md) | **架构与资源优化方案（已实施）**：体积/内存基线、AO-00..08 结果、AO-09 冻结项与验收矩阵 | （无对应源码；优化基线与实施记录） |
@@ -126,7 +126,12 @@ done
 
 **检查二：引用有效性**
 ```bash
-grep -rhoE '(LlmLauncher\.Core|LlmLauncher\.App)/[^ `））、，]+\.(cs|axaml):[A-Za-z_][A-Za-z0-9_]*' docs/ AGENTS.md | sort -u |
+for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
+  [ -f "$f" ] || continue
+  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
+  case "$hdr" in （无对应源码*) continue;; esac
+  grep -hoE '(LlmLauncher\.Core|LlmLauncher\.App)/[^ `））、，]+\.(cs|axaml):[A-Za-z_][A-Za-z0-9_]*' "$f"
+done | sort -u |
 while IFS=: read -r p s; do
   [ -f "$p" ] || { echo "缺文件: $p"; continue; }
   grep -q "\b$s\b" "$p" || echo "缺符号: $p:$s"
@@ -134,9 +139,7 @@ done
 ```
 > 路径字符类必须放行中文与数字，并覆盖 Core/App 两套目录（如 `LlmLauncher.Core/Launch/`、
 > `LlmLauncher.App/Views/`）；旧的 `[A-Za-z/]` 会静默漏掉全部这类引用（漏检 = 检查形同不存在）。
-> 检查只绑定**当前**代码目录（Core/App）：冻结的历史页（CHANGELOG、history/、review-2026-10-30、
-> architecture-refactor）与迁移方案「旧→新」映射表里保留的旧窗体工程路径引用属于历史记录，
-> 对应工程已随 AV-09 删除，不参与有效性检查。
+> 只检查声明了源码覆盖的页面；标为「无对应源码」的历史快照、方案和索引页会跳过，因为其中的符号名描述当时基线或接口草案。
 
 > 不引入文档站工具链（Docusaurus / Vale / markdownlint）。上面两段覆盖了可自动化的部分，零新依赖；等文档过 50 个文件再考虑。
 

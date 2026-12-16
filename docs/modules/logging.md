@@ -2,7 +2,7 @@
 
 > 读者：要改日志开关、落盘、保留策略、导出或隐私边界的人。
 > 覆盖源码：`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Logging/LogStorage.cs`、`LlmLauncher.Core/Logging/SoftwareLog.cs`、`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/Services/CrashLog.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example`
-> 校对：c996242（日志评审修订）
+> 校对：a8ebc01（2026-12-15 源码复核）
 
 ## 0. 一句话
 

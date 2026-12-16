@@ -2,7 +2,7 @@
 
 > 读者：接入其他客户端、维护运行页连接卡与生成自检的人
 > 覆盖源码：`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.Core/Launch/EngineEndpoint.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Program.cs`
-> 校对：ff66473（常用组合与客户端连接复校）
+> 校对：a8ebc01（2026-12-15 源码复核）
 
 ## 连接信息
 

@@ -1,7 +1,7 @@
 # 实现复核（2026-12-14）
 
 > 读者：后续 AI 修复已确认缺陷、补做运行时验收的人
-> 覆盖源码：`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Bench/BenchSuite.cs`、`LlmLauncher.Core/Bench/BenchHistoryStore.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.Core/Selection/ParamSelectionReader.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EnergyMeter.cs`、`LlmLauncher.App/Theme/Palette.cs`、`LlmLauncher.App/Program.cs`、`scripts/verify.ps1`
+> 覆盖源码：（无对应源码；基于 b4f1047 的历史源码快照，冻结）
 > 校对：b4f1047
 
 ## 结论与接手方式

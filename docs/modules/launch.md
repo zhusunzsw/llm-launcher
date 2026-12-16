@@ -2,7 +2,7 @@
 
 > 读者：要改命令行构建、进程管理、停止语义或实时日志接线的人；磁盘日志细则见 `logging.md`。
 > 覆盖源码：`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LogClassify.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`
-> 校对：d6eea21（日志功能实现前基线）
+> 校对：a8ebc01（2026-12-15 源码复核）
 
 ## 0. 一句话
 

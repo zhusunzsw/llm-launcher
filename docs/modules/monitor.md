@@ -2,17 +2,17 @@
 
 > 读者：要看硬件占用/余量、实时 tok/s、prefill、draft 命中、模型存活时间的人。
 > 覆盖源码：`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.Core/Monitor/SystemSampler.cs`、`LlmLauncher.Core/Monitor/EngineMetrics.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`
-> 校对：70b2cee（2026-12-15 已确认缺陷修复后复校）
+> 校对：a8ebc01（2026-12-15 隐藏态计量实现后复校）
 
 ## 0. 一句话
 
-三条独立数据源，在 `MonitorViewModel` 的 `DispatcherTimer`（1 秒，**只有页面或独立壳附着时才走**）里合成显示：
+三条独立数据源由 `MonitorViewModel` 合成：有视图时，1 秒 `DispatcherTimer` 刷新面板；无视图但会话仍运行时，该 timer 只积分能耗；无视图且无活动会话时停止。硬件采样器按可见性与会话状态调整节拍：
 
 | 路 | 来源 | 采样 | 覆盖 |
 |---|---|---|---|
-| 硬件 | `SystemSampler`（进程内 LHM 传感器） | **有视图且会话在跑 1s / 只有视图 2s / 无视图 3s** | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
+| 硬件 | `SystemSampler`（进程内 LHM 传感器） | **有视图且会话在跑 1s / 只有视图 2s / 隐藏但会话运行 3s / 隐藏且无会话时暂停** | CPU/内存/GPU/显存/温度/功耗/**磁盘读写/PCIe 吞吐**，**所有引擎**（引擎没启动也有） |
 | 实时 | `EngineOutputHub` 托管的 `LiveGenParser` 快照 | 引擎行到达时解析 | tok/s / prefill / draft 命中 |
-| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | 模型状态/上下文/专家缓存/功耗上限/PCIe 代数宽度，**Strata 家族与 Basalt** |
+| 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | Strata/Basalt 默认 JSON；llama.cpp 需显式启用 Prometheus。可读字段见 §3 |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
 第三路不可用时对应瓷砖显「—」，**原因写在那一格自己的小字行上**（「该引擎无 /metrics」／「服务未运行」／
@@ -186,8 +186,7 @@ public readonly record struct Snapshot(
     bool Available, string? Error = null);
 ```
 
-`MonitorViewModel` 只在 `EngineCapabilities.Metrics` 为 `Strata` 或 `Basalt` 时创建轮询线程；
-`None` 根本不发 `/metrics`，不会每 5 秒撞一次 404。schema 明确选择 `hardware.gpus[0]` 或顶层字段路径。
+`MonitorViewModel` 只在 `EngineCapabilities.Metrics` 非 `None` 时创建轮询线程；`None` 根本不发 `/metrics`，不会每 5 秒撞一次 404。Strata/Basalt 使用 JSON schema；llama.cpp 只有显式设 `metrics格式=prometheus` 且启动参数带 `--metrics` 时才走 Prometheus 文本解析，限于瞬时速度与 KV 填充，其他字段保持 null。JSON schema 明确选择 `hardware.gpus[0]` 或顶层字段路径；测速的差分读数见[测速模块](bench.md) §6.7。
 
 **为什么自己读 `/metrics` 而不搬 strata 的 `telemetry.py`**：后者用 ctypes 直连 `nvml.dll` + psutil
 自己采一遍硬件，而启动器已经有 LHM 了。这里只取引擎侧的语义读数 —— 模型状态、上下文占用、

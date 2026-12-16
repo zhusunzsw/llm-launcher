@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
-> 校对：ff66473（常用组合与客户端连接复校）
+> 校对：a8ebc01（2026-12-15 监控生命周期复校）
 
 ## 0. 一句话
 
@@ -30,9 +30,9 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 > **下拉框**：用**普通 Avalonia `ComboBox`** 即可，主题自动套用；`OwnerDrawFixed` / `PaintComboItem`
 > / `MakeDarkCombo()` 等自绘代码全部删除。
 
-## 2. 主窗结构（UR 重构进行中）
+## 2. 主窗结构
 
-当前已实施到 **UR-03**：
+现行状态：**UR-01..07 已实施并冻结**。
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
@@ -49,7 +49,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 日志正文使用 13 DIP 等宽字体、17 DIP 行高；工具条与状态栏保持较小字号，避免长时间阅读时正文过密。
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
 - 五个页面（准备 / 运行 / 测速 / 监控 / 测试）都不设页标题，页面身份由左侧导航承担；测速面板自己的档位条直接贴在页首，测试页顶部固定「当前引擎 / 当前模型 + 调参任务书/能力题集分区切换」，内容区各自滚动。
-- 左侧导航栏五档：准备 / 运行 / 测速 / 监控 / 测试。五档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速，切走监控档只停表不停 VM；测试页无会话依赖，没选引擎/模型也能进。
+- 左侧导航栏五档：准备 / 运行 / 测速 / 监控 / 测试。五档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速；切走监控档后停止面板刷新，运行中的隐藏态能耗计量规则见[监控模块](../modules/monitor.md) §5；测试页无会话依赖，没选引擎/模型也能进。
 - **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
   五档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` / `IsTestView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标），第五项「测试」用 `FlaskConical` 图标；
   点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 5），菜单向上弹出，四项：电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录只在准备页「目录…」（就近），日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到运行覆盖并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则挪到准备页的引擎行与模型标题行（一件事实一处）。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
@@ -240,7 +240,7 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 
 ### 5.4 监控页（左侧导航栏「监控」档 / `OpenMonitorWindowCommand`）
 VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速页同：页可随时进）。切到监控档时 `AttachView()`，
-离开时 `DetachView()`——第一个附着者才起 1 秒采样表，最后一个离开就停表。
+离开时 `DetachView()`——第一个附着者立即刷新面板，最后一个离开后停止瓦片与请求表刷新；会话运行时的隐藏态计量规则见[监控模块](../modules/monitor.md) §5。
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
 实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，

@@ -1,7 +1,7 @@
 # 架构重构方案：运行会话、启动契约与统一发现
 
 > 读者：准备拆分运行生命周期、启动契约、发现与日志链路的人。
-> 覆盖源码：全局（`LlmLauncher/1.窗体界面/`、`LlmLauncher.Core/Data/`、`LlmLauncher/3.功能实现/` 的相关实现）。
+> 覆盖源码：（无对应源码；WinForms 架构重构历史方案，已被 Avalonia 迁移取代）
 > 校对：9b11864（AR-09 完成后同步；后续完成任一工作包必须继续更新“状态”表）
 >
 > 本文 AR-01..AR-09 为已完成的 WinForms 架构重构历史，已被 [`docs/plan/ui-framework-migration.md`](ui-framework-migration.md) 的 Avalonia 迁移取代；约束/结构树/构建命令仅作历史基线，不代表现状。

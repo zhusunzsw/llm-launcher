@@ -2,11 +2,11 @@
 
 > 读者：要加引擎、排查「引擎/模型列表里没出现」或修改目录扫描的人。
 > 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/CatalogDirectoryWalker.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/Engine.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Data/Model.cs`
-> 校对：9b11864（AR-09 后复校：能力对象增加引擎版本并进入运行指纹）
+> 校对：a8ebc01（2026-12-15 目录与能力源码复核）
 
 ## 0. 一句话
 
-配置读取完成后，`CatalogService` 在后台补全引擎、一次遍历模型根、缓存模型元信息与参数档，
+配置读取完成后，`CatalogService` 在后台补全引擎、一次遍历模型根、缓存模型元信息并发现参数档路径，
 最后发布不可变 `CatalogSnapshot`。主窗只消费快照，不在 UI 线程递归扫目录。
 **引擎↔模型仍只靠 `模型格式` 对应**。
 
@@ -24,7 +24,7 @@
 
 同一个 exe 可以配成多个引擎条目，只要 `Name` 和 `ModelFormat` 不同；每个条目仍只表达一个格式。
 
-### 1.1 `EngineCapabilities` 默认映射
+### 1.2 `EngineCapabilities` 默认映射
 
 | 格式 / 族 | 日志解析 | stream usage | metrics | 模型参数 | WebUI |
 |---|---|---:|---|---|---|
@@ -37,9 +37,11 @@
 显式 `日志族`、`流式用量`、`metrics格式`、`网页对话` 等字段优先于上表；非法显式日志族落 none，
 不再猜成 llama。能力里的 `ModelFlags`、`PathValueFlags`、`AuxModelPrefix` 都是只读集合，
 发布后修改原配置列表不会改变快照。
+`metrics格式=auto` 默认只为 Strata/Cyber 和 Basalt 选择 schema；其他格式（含 gguf）默认是 none。
+显式配置 `metrics格式=prometheus` 可为 llama.cpp 启用 Prometheus schema。
 包装脚本可配 `引擎版本`；它冻结进能力并参与测速启动指纹，用于识别同一壳路径下的底层升级。
 
-### 1.2 `Model`
+### 1.3 `Model`
 
 | 成员 | 含义 |
 |---|---|
@@ -82,10 +84,11 @@
    - 目录遍历跳过重解析点，无法读取的子目录记诊断后继续。
 4. `ModelService.Scan` 对模型根做**一次**深度遍历：
    - 只收集配置中声明的模型扩展名和 `.txt`；
-   - 每个模型文件只读取一次 `FileInfo` 和参数档；
+   - 对每个模型文件查询一次 `FileInfo`，取得大小与修改时间，并发现同目录默认参数文件和参数档路径；
+   - 参数文件内容不在扫描时读取，而是在选择模型或参数档时读取；
    - 同一批 artifact 投影到各引擎，再按该引擎的 `AuxModelPrefix` 排除辅助文件；
    - 跳过重解析点、无法读取的目录和文件元信息失败都进入诊断。
-4. `CatalogService` 合并配置/引擎/模型诊断，去重排序后发布快照。
+5. `CatalogService` 合并配置/引擎/模型诊断，去重排序后发布快照。
 
 扫描期间可取消；只有最新 generation 的结果能提交给 UI。具体交互见
 [`../ui/main-form.md`](../ui/main-form.md) §5.0。

@@ -2,7 +2,7 @@
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：40a7226（托盘入口补充复校）
+> 校对：a8ebc01（2026-12-15 监控关闭路径复校）
 
 ## 0. 一句话
 
@@ -107,7 +107,7 @@ UR-04 已实施为 Arc 操作台：
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
 **右键菜单**三项：`窗口置顶`、`重置窗口位置`、`峰值清零`（清空各瓷砖的峰值记录并立刻刷新——峰值小字从下一次采样重新累积），
-用 `NativeMenu` 实现。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并起 1 秒表；最后一个离开后不再刷新瓦片和请求表。若会话仍在运行，1 秒表只积分能耗，硬件采样降为 3 秒一帧；重新附着后刷新并显示累计值。
+用 `NativeMenu` 实现。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并开始面板刷新；最后一个离开后不再刷新瓦片和请求表。会话仍运行时保留隐藏态能耗计量，具体节奏见 [`../modules/monitor.md`](../modules/monitor.md) §5。
 位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 

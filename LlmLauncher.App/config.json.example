@@ -116,16 +116,16 @@
       "日志族": "strata",
       "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
     },
-    // Basalt（Blackwell 专用引擎 v0.7.3 发行版；模型格式 .basalt，模型路径是位置参数，
+    // Basalt（Blackwell 专用引擎 v0.9.0 发行版；模型格式 .basalt，模型路径是位置参数，
     // run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
     // 一个引擎条目驱动全部 .basalt 模型：模型专属参数一律写进「模型同名 .txt / .档名.txt」，
     // 这里的默认参数只留所有 basalt 模型都接受的通用最小集（Qwen4 / Gemma 4 都认这些旗）。
     "basalt-main": {
-      "显示名": "Basalt v0.7.3",
-      "引擎版本": "0.7.3",
+      "显示名": "Basalt v0.9.0",
+      "引擎版本": "0.9.0",
       "模型格式": "basalt",
       "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.7.3-windows-x64\\run-basalt.bat",
+      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.9.0-windows-x64\\run-basalt.bat",
       "模型参数": "",
       "模型参数模式": "positional",
       "日志族": "basalt",
@@ -134,7 +134,8 @@
       // 模型专属旗（--prefill / --resident-experts / --adapt-* / --ple-io / --drafter /
       // --control-vector-* 等）不进这里 —— 它们按模型校验，Gemma 4 会直接拒收其中大半。
       // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建；0.7.2 起 --max-running 默认就是 1。
-      // 0.7.3 新增 --health-loading 200|503 与 --thinking-temperature N，未删改任何旧旗。
+      // 0.9.0：启动前先过 basalt doctor；--kv-pool 默认 on（按会话伸缩，不再支持 --no-kv-pool），--kv q4_0 已移除；
+      // Qwen4 包有 dmtp 段时默认 drafter=dmtp（参数档里显式写 --drafter mtp/dflash2 的照旧生效）；模型专属旗仍只进 .txt。
       "默认参数": [
         "--host", "127.0.0.1", "--port", "8092", "--api-key", "1111", "--gpu", "0",
         "--kv", "int8", "--max-context", "262144", "--max-running", "1", "--vision", "dynamic",

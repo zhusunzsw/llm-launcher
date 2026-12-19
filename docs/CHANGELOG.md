@@ -8,6 +8,20 @@
 
 ---
 
+## 2026-12-19 — Basalt 升级 0.9.0（配置与参数档同步）
+
+- 来源：用户下载 `C:\Local_Llm\engines\basalt-v0.9.0-windows-x64`，要求更新引擎、配置与模型启动参数（不主动启停当前模型）。
+- 引擎：`bin\basalt.exe --version` → `v0.9.0`。发行包仍不带 `.venv` / `run-basalt.bat` / FFmpeg 运行库：在 0.9.0 目录执行 `uv sync --locked --python 3.14` 生成 `.venv`（CPython 3.14.7，10 个包与 `uv.lock` 一致）；补回与旧版相同的 `run-basalt.bat`；从 `C:\ffmpeg\bin` 拷入 FFmpeg 共享 DLL 到 `bin\`（与 0.7.3 目录同源，供视频输入使用）。`basalt.exe doctor --json` 全项 `ok: true`（驱动 621.47/CUDA 13.5、RTX 5060 Ti sm_120、cuBLAS 13.8.0、Python 环境）。
+- 0.7.3 → 0.9.0 关键变化（读 `docs/changelog/0.8.0.md`、`0.9.0.md` 与两版 `--help` 差分）：0.8.0 移除 `--kv q4_0`（Qwen4/Flash-Next）、`--kv-pool off`/`--no-kv-pool`、`--pool-affinity pcores`；`--kv-pool` 改为 KV 下限语义（默认 `on` 按会话伸缩）；0.9.0 新增 `--drafter dmtp` 且 Qwen4 包有 `dmtp` 段时默认用它，启动行 `spec=` 改印 `verify-window=`，`basalt-probe` 已移除；0.9.0 另增 `--conversation-idle-seconds`、`--pool-spread`、`--no-prompt-split`、`--draft-vocab`（Qwen4）等。引擎旗差分**未删除**现有参数档用到的任何旗。
+- 配置：`config.json` 与模板 `config.json.example` 的 `basalt-main` 改为 `显示名` Basalt v0.9.0、`引擎版本` 0.9.0、`exe路径` 指向 0.9.0 的 `run-basalt.bat`；`docs/reference/config.md` 引擎表与 `AGENTS.md` 版本指针同步；模板注释记录 0.9.0 的 doctor、`--kv-pool`/`q4_0`/`dmtp` 变化。默认参数保持原值（全部仍是 0.9.0 有效旗；无同名 `.txt` 时才兜底）。
+- 模型启动参数：5 份 `.txt` 活动参数逐项核对 0.9.0 帮助，**无需改值**（没有用到被删旗；Qwen4/Swift 的 `--drafter mtp`/`dflash2` 是显式固定档位，不受 0.9.0 默认 `dmtp` 影响；`--kv int8`、`--kv fp16`、`--max-context 524288/262144`、`--resident-experts`、`--adapt-*`、`--ple-io ram`、`--control-vector-*`、`--cvec-mode`、采样项均有效）。仅更新文件头注释到 Basalt 0.9.0 口径（Qwen4 三档、Swift、Orion 共 5 份）。
+- 验证（未通过启动器启停真实模型）：
+  - 0.9.0 `run-basalt.bat --mock-engine --host 127.0.0.1 --port 8099` 独立起停成功：`/health` 返回 `loaded:true`，`/v1/models` 返回 200；仅结束该 mock 进程树，8099 已关闭。
+  - 真实 `LlmLauncher.Core` 扫描与 `ParamSelectionReader` 校验：`basalt-main` 解析为 `Basalt v0.9.0` / 版本 `0.9.0` / `basalt-v0.9.0-windows-x64\run-basalt.bat`；3 个 `.basalt` 模型全部绑定同名参数档，Qwen4 默认档 67 token（另含 DFlash·结构化、MTP·写作两档各 67 token）、Swift 69 token、Orion 43 token；计划参数与 `.txt` 逐项一致，全部活动旗均能在 0.9.0 `--help`/`serve --help` 找到。
+  - 说明：Qwen4/Swift 的 `--control-vector-scaled ...gguf:1.0` 会触发启动器原有的「路径无法解析（保持原样）」参数提示，本次未改该既有行为，值原样传给引擎。
+  - 构建：`scripts\verify.ps1` 的默认输出路径被正在运行的 `LlmLauncher.exe`（PID 16356）锁定，未停它；改用 `dotnet build LlmLauncher.slnx --artifacts-path .temp\artifacts-20261219` 得 **0 错误 0 警告**，并用该产物跑 `LlmLauncher.dll --selftest` 全绿。
+---
+
 ## 2026-12-16 — 明确 IR-10 完成状态
 
 - 核对 `9fa8d8b` 与当前源码：Core `LogFeed`、`ParamSelectionReader` 已承担票面指定的两处抽取，且各自接入 `--selftest`；实现目标完成。

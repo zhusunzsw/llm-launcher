@@ -8,6 +8,14 @@
 
 ---
 
+## 2026-12-23 — Swift 参数档启用 KV streaming
+
+- 来源：用户 4 并发下频繁报错；实测 `max_context=524288`、`batch_slots=4`、`elastic_kv_ceiling=855040`、`kv_cache_used_tokens_peak=667646`、单会话 `cache_n=294559`、会话换出 12.9 GiB、专家缓存由 5905 slots 降至 4143。
+- 依赖物理 RAM 充裕（95 GiB 总 / 81 GiB 可用），在 `C:\Local_Llm\models\basalt\Swift-Qwen4-35B-A3B-NVFP4.txt` 增加 `--kv-resident 65536`（每 slot 前 65536 cell 留 VRAM，其余 KV 放 pinned RAM，省出显存归还专家缓存；Qwen4/Flash-Next 的 int8 支持共享 batch window，输出 bitwise 相同）。其余 4 份参数档、config.json 与引擎目录未改。
+- 未执行启动或测速，由用户自行验证；代价是长上下文 decode 经 PCIe 读流出的 KV，文档实测 128K/500K 下比全驻显存慢 7~9%。
+
+---
+
 ## 2026-12-19 — Basalt 升级 0.9.0（配置与参数档同步）
 
 - 来源：用户下载 `C:\Local_Llm\engines\basalt-v0.9.0-windows-x64`，要求更新引擎、配置与模型启动参数（不主动启停当前模型）。

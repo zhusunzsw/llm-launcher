@@ -8,6 +8,17 @@
 
 ---
 
+## 2026-12-23 — Swift 参数档进一步利用空闲 RAM
+
+- 来源：用户确认「闲置时间不改、kv 仍为 int8，其余可改」，在上一轮 `--kv-resident 65536` 基础上继续优化 4 并发 × 524288 的稳定性。
+- `C:\Local_Llm\models\basalt\Swift-Qwen4-35B-A3B-NVFP4.txt` 改动：
+  - `--kv-resident 65536 → 32768`：整段 K/V 仍在 pinned RAM（~24.2 GiB 与 N 无关），缩小 VRAM 常驻窗口把更多显存归还专家缓存。
+  - `--checkpoint-pool-mib 4096 → 8192`、`--prompt-cache 6 → 12`：扩大 4 路共享的 page-locked checkpoint 池。
+  - 新增 `--conversation-cache-mib 12288`、`--conversation-cache-slots 8`、`--conversation-cache-prefault-mib 2048`、`--conversation-cache-eviction value`：以 page-locked RAM 留住闲置会话、按性价比淘汰（预准备缓冲与 cache 预算共享）。
+  - 新增 `--ram-reserve-mib 4096` 给系统留余量；`--conversation-idle-seconds` 保持默认、--kv 保持 int8。
+- 预期 pinned RAM 合计约 69 GiB（总 95 GiB / 可用 81 GiB）。静态校验：真实 `ParamService` 读出 72 token，全部活动旗在 0.9.0 帮助中存在，唯一诊断仍为既有 cvec 路径提示；未启动或停止模型，由用户自行验证。
+
+---
 ## 2026-12-23 — Swift 参数档启用 KV streaming
 
 - 来源：用户 4 并发下频繁报错；实测 `max_context=524288`、`batch_slots=4`、`elastic_kv_ceiling=855040`、`kv_cache_used_tokens_peak=667646`、单会话 `cache_n=294559`、会话换出 12.9 GiB、专家缓存由 5905 slots 降至 4143。

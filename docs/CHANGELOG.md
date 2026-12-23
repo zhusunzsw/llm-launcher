@@ -8,6 +8,16 @@
 
 ---
 
+## 2026-12-23 — Swift 参数档分为「并发」与「单slot」两套
+
+- 来源：用户要求为 Swift-Qwen4-35B-A3B-NVFP4 做两套参数（并发 / 单 slot）。
+- 默认档 `C:\Local_Llm\models\basalt\Swift-Qwen4-35B-A3B-NVFP4.txt` 保持不动（72 token，4 并发）；新增两份具名档，启动器参数档下拉可见「默认 / 单slot / 并发」：
+  - `Swift-Qwen4-35B-A3B-NVFP4.并发.txt`：活动参数与默认档逐项一致（4 并发 × 524288、`--spec 8`、`--kv-resident 32768` + RAM 调优）。
+  - `Swift-Qwen4-35B-A3B-NVFP4.单slot.txt`：仅两处差异 —— `--max-running 1`、`--spec 32`（Basalt 0.11.0 changelog：Qwen4-35B-A3B 单卡单 slot 可用宽 verify 窗口，5090/NVFP4/int8 KV 结构化输出 1456 → 2336 tok/s）。
+- 依据 `--gpu-plan`（5060 Ti 16GB，524288 int8）：单 slot 保留 `--kv-resident 32768` 时专家缓存 5935/10240 slots、pinned RAM 约 6.33 GiB；不流式仅 3194 slots，故两档都保留 KV streaming。0.11.0 的 `--kv-disk` 还需「单活跃会话 + 关闭会话换出」，与本机 RAM 充裕的现状不符，两档均未启用，仅在文件头注明。
+- 验证：真实 `ParamService`/`ParamSelectionReader` 扫描出 2 个具名档，三档分别读出 72 token 且目标值全部匹配，唯一诊断仍是既有 cvec 路径提示；未启动或停止模型。
+
+---
 ## 2026-12-23 — Basalt 升级 0.11.0（配置与参数档同步，Swift RAM 调参保持）
 
 - 来源：用户下载 `C:\Local_Llm\engines\basalt-v0.11.0-windows-x64`，要求更新引擎、配置和启动参数，并复核刚调的 Swift 参数是否需要优化。

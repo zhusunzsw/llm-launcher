@@ -90,7 +90,7 @@
 | `Kvmem_NInfer` | Kvmem_NInfer | ninfer | `ninfer-kvmem-server.exe` |
 | `strata` | Strata | strata | `run-strata.bat` |
 | `cyber-strata` | Cyber-Strata (beta v3) | cyber | `run-strata.bat` |
-| `basalt-main` | Basalt v0.9.0 | basalt | `run-basalt.bat` |
+| `basalt-main` | Basalt v0.11.0 | basalt | `run-basalt.bat` |
 
 CUDA 与 CPU 两个 llama 都叫 `llama-server.exe`，靠各自的 `exe路径` 钉到不同目录区分。
 

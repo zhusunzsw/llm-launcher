@@ -8,6 +8,19 @@
 
 ---
 
+## 2026-12-23 — Basalt 升级 0.11.0（配置与参数档同步，Swift RAM 调参保持）
+
+- 来源：用户下载 `C:\Local_Llm\engines\basalt-v0.11.0-windows-x64`，要求更新引擎、配置和启动参数，并复核刚调的 Swift 参数是否需要优化。
+- 引擎：`basalt.exe --version` → `v0.11.0`。发行包仍不带 `.venv` / `run-basalt.bat` / FFmpeg 运行库：在 0.11.0 目录执行 `uv sync --locked --python 3.14`（`pyproject.toml` 要求 `>=3.12,<3.15`）生成 `.venv`；补回 `run-basalt.bat`；从 `C:\ffmpeg\bin` 拷入 7 个 FFmpeg DLL 到 `bin\`。`basalt.exe doctor --json` 全项 `ok: true`（驱动 621.47/CUDA 13.5、RTX 5060 Ti sm_120、cuBLAS 13.8.0、FFmpeg 9、Python 3.14.7 与 uv.lock 一致）。
+- 0.9.0 → 0.11.0 关键变化（读 `docs/changelog/0.10.0.md`、`0.11.0.md` 与两版 `--help` 差分）：**未删除任何旗或配置键**；新增 `--kv-disk DIR`（Qwen4/Flash-Next 流式 int8 K/V 落盘，但要求 `--kv int8` + 正 `--kv-resident` + **单活跃会话**，与 Swift 档 `--max-running 4` 不兼容）、`--conversation-cache-park-mode auto|stream|image`、`--conversation-cache-page-lock on|off`（默认 on）、`--vision-cache-mib MIB`（默认 1024）、`--listen-fd FD`、`--diag-tensor-link host|p2p`；`--prompt-cache-every` 默认改为 0（关）；网页控制台可改配置，故 `--api-key` 必须保留。Qwen4 单卡单 slot 可用 `--spec 32`，与 4 并发无关。
+- 配置：`config.json`、`config.json.example` 的 `basalt-main` 改为 `显示名` Basalt v0.11.0、`引擎版本` 0.11.0、`exe路径` 指向 0.11.0 的 `run-basalt.bat`；`docs/reference/config.md` 引擎表与 `AGENTS.md` 版本指针同步；模板注释记录 0.11.0 的新旗与 `--api-key` 必要性。默认参数保持原 30 token 最小集。
+- 模型启动参数：5 份 `.txt` 全部活动旗在 0.11.0 帮助中存在，无需改值 —— **上一轮 Swift 的 RAM 调参（`--kv-resident 32768`、`--checkpoint-pool-mib 8192`、`--prompt-cache 12`、`--conversation-cache-mib 12288`、`--conversation-cache-slots 8`、`--conversation-cache-prefault-mib 2048`、`--conversation-cache-eviction value`、`--ram-reserve-mib 4096`，及 `--kv int8` / `--max-running 4` / `--max-context 524288` / 闲置时间默认）全部保留**。0.11.0 新增的 `--kv-disk` 因限单活跃会话而不加；`--conversation-cache-page-lock` 与 `--vision-cache-mib` 已是所需默认值。仅更新文件头注释版本口径，并在 Swift 档注明 `--kv-disk` 不适用的原因。
+- 验证（未通过启动器启停真实模型）：
+  - 0.11.0 `run-basalt.bat --mock-engine --host 127.0.0.1 --port 8099` 独立起停成功，`/v1/models` 返回 `basalt`，日志格式与 basalt 日志族一致；仅结束该 mock 进程树，8099 已释放。
+  - 真实 `LlmLauncher.Core` 校验：`basalt-main` 解析为 Basalt v0.11.0 / `0.11.0` / `basalt-v0.11.0-windows-x64\run-basalt.bat`；3 个 `.basalt` 模型全部绑定同名参数档（Qwen4 默认 66 token + 2 档、Swift 72 token、Orion 42 token），Swift 参数与改动前逐项一致；唯一诊断仍是既有 cvec 路径提示。
+  - 构建：`dotnet build LlmLauncher.slnx --artifacts-path .temp\artifacts-20261223` 0 错误 0 警告，`LlmLauncher.dll --selftest` 全绿。
+
+---
 ## 2026-12-23 — Swift 参数档进一步利用空闲 RAM
 
 - 来源：用户确认「闲置时间不改、kv 仍为 int8，其余可改」，在上一轮 `--kv-resident 65536` 基础上继续优化 4 并发 × 524288 的稳定性。

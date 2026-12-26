@@ -51,6 +51,15 @@
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 
+## 现行与冻结
+
+文档清单按状态分两类，不因历史堆积而重写或搬移：
+
+- **现行规格**：`architecture.md`、`decisions.md`、`reference/`、`modules/`、`ui/` 与 `plan/manual-check.md` 等，随源码同步更新。
+- **历史与冻结快照**：清单中标了「冻结」「已实施」「带日期快照」「历史」的页面（主要是 `docs/plan/` 的评审报告与完结方案、`docs/research/`、`docs/history/` 与 `CHANGELOG.md`），只作决策依据考古，**不随源码更新、不改写**。
+
+新增文档先按 R4 确认没有重复来源，再更新本表。
+
 ## 文档规则（违反即视为缺陷）
 
 ### R1 文档不复制源码

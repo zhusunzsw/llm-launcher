@@ -76,3 +76,7 @@ node_modules/
 
 # ---- 发行包输出（scripts/publish.ps1 默认输出目录，不进仓库）----
 /publish/
+
+# ---- 本机 agent 记忆 / mattskill 本地票目录（不进仓库）----
+.rsi/
+.scratch/

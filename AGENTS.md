@@ -82,4 +82,18 @@
 8. **Arc `ChartSeries.Values` 缺值按 0** —— 监控 Bar 必须自绘，保留 `double?[]` 的 `null`=断线语义。
 9. **`UiState` 全进程只 `Load` 一次并共享** —— App / 主窗 / 监控窗共用同一实例，避免整文件覆写互相覆盖。
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues（`zhusunzsw/llm-launcher`），通过 `gh` CLI 操作。 See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+默认五角色标签：`needs-triage` / `needs-info` / `ready-for-agent` / `ready-for-human` / `wontfix`。 See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+single-context（一个仓库共用一份根目录的 GLOSSARY.md，架构决定放 docs/adr/）。 See `docs/agents/domain.md`.
+
 > AI生成

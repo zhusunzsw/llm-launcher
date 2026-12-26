@@ -1,19 +1,15 @@
 > 读者：AI 工程技能
 > 覆盖源码：（无对应源码；技能配置）
-> 校对：5a71b16
+> 校对：91f67b3（技能配置，不随源码校对）
 
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+技能里的五个 triage 角色与本仓库 GitHub 标签**同名**，直接使用：
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+- `needs-triage`：维护者待评估
+- `needs-info`：等待报告人补充信息
+- `ready-for-agent`：规格完整，可直接交给自主代理
+- `ready-for-human`：需要人工实现
+- `wontfix`：不处理
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
-
-Edit the "Label in our tracker" column to match whatever vocabulary you actually use.
+技能提到某个角色（如「贴上 AFK-ready 标签」）时，直接用对应的标签字符串。

@@ -17,48 +17,49 @@
 
 ## 文档清单
 
-| 文件 | 内容 | 覆盖源码 |
-|---|---|---|
-| [`architecture.md`](architecture.md) | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx） |
-| [`reference/config.md`](reference/config.md) | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`config.json.example` |
-| [`reference/params.md`](reference/params.md) | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs` |
-| [`reference/import-engine.md`](reference/import-engine.md) | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/{LaunchProbe,LauncherService,EngineOutputHub}.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs` |
-| [`modules/discovery.md`](modules/discovery.md) | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `LlmLauncher.Core/Data/`、`LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs` |
-| [`modules/launch.md`](modules/launch.md) | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与磁盘日志接线 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Launch/{LaunchPlan,LauncherService,EngineOutputHub,LogFile}.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs` |
-| [`modules/client-connection.md`](modules/client-connection.md) | 运行页连接卡、Base URL / 实际模型 ID / 密钥复制、调用示例、只读刷新与手动生成自检 | `LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.Core/Launch/EngineEndpoint.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Program.cs` |
-| [`modules/logging.md`](modules/logging.md) | **日志体系单一事实源**：三类独立开关、默认值、运行覆盖、目录/轮转/清理、隐私、导出与降级 | `LlmLauncher.Core/Logging/{LoggingConfig,LogStorage,SoftwareLog}.cs`、`LlmLauncher.Core/Config/{ConfigService,RuntimeOverrideStore}.cs`、`LlmLauncher.Core/Launch/{LogFile,LauncherService,LaunchPlan}.cs`、`LlmLauncher.App/Services/{CrashLog,DialogService}.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/{MainViewModel,BenchViewModel}.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example` |
-| [`modules/bench.md`](modules/bench.md) | 三级基准矩阵、Hub 水位、场景编排、CSV 20 列/运行指纹与历史裁剪 | `LlmLauncher.Core/Bench/{BenchmarkService,BenchmarkRunner,CorpusGen}.cs` |
-| [`modules/monitor.md`](modules/monitor.md) | 硬件采样语义、Hub 解析快照、已知坑 | `LlmLauncher.Core/Monitor/{SystemSampler,LiveGenParser}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
-| [`ui/main-form.md`](ui/main-form.md) | 五页导航（准备/运行/测速/监控/测试）与测试页双分区（调参任务书 / 能力题集）、Arc Accordion 分类题集、Toast 复制反馈、Hub 日志游标、控件表、事件与线程约定、日志设置与导出 | `LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Services/{TrayIconService,NotificationService,DialogService}.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
-| [`ui/aux-forms.md`](ui/aux-forms.md) | 测速页/监控页与独立监控壳的约定与各自职责 | `LlmLauncher.App/Views/{BenchPanel,MonitorPanel,MonitorWindow}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
-| [`decisions.md`](decisions.md) | 错误处理策略、风险与对策、已定项 | 全局 |
-| [`plan/manual-check.md`](plan/manual-check.md) | **交付手工清单**：自动化门禁跑不到的 UI/托盘/进程树冒烟路径 | （无对应源码；手工清单） |
-| [`plan/review-standard.md`](plan/review-standard.md) | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
-| [`plan/review-modules.md`](plan/review-modules.md) | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
-| [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
-| [`plan/ui-review-2026-11-26.md`](plan/ui-review-2026-11-26.md) | **UI 复核报告**：15 条问题（重复信息 / 入口分叉 / 字号与文案）、专家裁决、实施顺序与验收 | （无对应源码；带日期快照，冻结） |
-| [`plan/review-2026-11-26-implementation.md`](plan/review-2026-11-26-implementation.md) | **实现复核报告**：12 张票（退出链 / 就绪口径 / Launch↔Bench 环 / 日志热路径 / 门禁缺口）、被证伪结论与实施顺序 | （无对应源码；带日期快照，冻结） |
-| [`plan/review-2026-12-14-implementation.md`](plan/review-2026-12-14-implementation.md) | **实现复核快照**（基线 b4f1047）：测速、参数诊断或监控缺陷接手时先读，含确认问题、清理项、待验证风险和验收条件 | （无对应源码；带日期快照，冻结） |
-| [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | （无对应源码；WinForms 历史方案，已被 Avalonia 迁移取代） |
-| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（全部完成） | （无对应源码；迁移方案） |
-| [`plan/ui-redesign.md`](plan/ui-redesign.md) | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |
-| [`plan/architecture-optimization.md`](plan/architecture-optimization.md) | **架构与资源优化方案（已实施）**：体积/内存基线、AO-00..08 结果、AO-09 冻结项与验收矩阵 | （无对应源码；优化基线与实施记录） |
-| [`plan/bench-optimization.md`](plan/bench-optimization.md) | **测速优化方案**：三路调研结论、12 项差距、BO-00..07 工作包、三级题集规格 | （无对应源码；方案文档） |
-| [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | **测速/监控并入主窗方案（已实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
-| [`plan/monitor-optimization.md`](plan/monitor-optimization.md) | **性能监控页优化方案**：对标 Strata 监控页的结论、5 项差距（上下文格 / 请求表 / 刷新收口 / 传感器 / 首字）、MO-01..07 工作包与验收 | （无对应源码；方案文档） |
-| [`plan/ai-tuning-protocol.md`](plan/ai-tuning-protocol.md) | **AI 调参协议**：新引擎 / 新模型 → 参数档的阶段 0..5（准备 / 探针 / 预算 / 基线 / 搜索 / 验收）、失败归因表、任务契约与 CLI 契约 | （无对应源码；方法与流程） |
-| [`research/feature-opportunities-2026-11-30.md`](research/feature-opportunities-2026-11-30.md) | **功能机会调研**：16 条想法的在线调研快照，每条带一手 URL、成本与用户价值 | （无对应源码；带日期快照，冻结） |
-| [`history/tests-and-order.md`](history/tests-and-order.md) | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
-| [`CHANGELOG.md`](CHANGELOG.md) | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
+| 文件 | 状态 | 内容 | 覆盖源码 |
+|---|---|---|---|
+| [`architecture.md`](architecture.md) | 现行 | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx） |
+| [`reference/config.md`](reference/config.md) | 现行 | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`config.json.example` |
+| [`reference/params.md`](reference/params.md) | 现行 | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs` |
+| [`reference/import-engine.md`](reference/import-engine.md) | 现行 | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/{LaunchProbe,LauncherService,EngineOutputHub}.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs` |
+| [`modules/discovery.md`](modules/discovery.md) | 现行 | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `LlmLauncher.Core/Data/`、`LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs` |
+| [`modules/launch.md`](modules/launch.md) | 现行 | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与磁盘日志接线 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Launch/{LaunchPlan,LauncherService,EngineOutputHub,LogFile}.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs` |
+| [`modules/client-connection.md`](modules/client-connection.md) | 现行 | 运行页连接卡、Base URL / 实际模型 ID / 密钥复制、调用示例、只读刷新与手动生成自检 | `LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.Core/Launch/EngineEndpoint.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Program.cs` |
+| [`modules/logging.md`](modules/logging.md) | 现行 | **日志体系单一事实源**：三类独立开关、默认值、运行覆盖、目录/轮转/清理、隐私、导出与降级 | `LlmLauncher.Core/Logging/{LoggingConfig,LogStorage,SoftwareLog}.cs`、`LlmLauncher.Core/Config/{ConfigService,RuntimeOverrideStore}.cs`、`LlmLauncher.Core/Launch/{LogFile,LauncherService,LaunchPlan}.cs`、`LlmLauncher.App/Services/{CrashLog,DialogService}.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/{MainViewModel,BenchViewModel}.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example` |
+| [`modules/bench.md`](modules/bench.md) | 现行 | 三级基准矩阵、Hub 水位、场景编排、CSV 20 列/运行指纹与历史裁剪 | `LlmLauncher.Core/Bench/{BenchmarkService,BenchmarkRunner,CorpusGen}.cs` |
+| [`modules/monitor.md`](modules/monitor.md) | 现行 | 硬件采样语义、Hub 解析快照、已知坑 | `LlmLauncher.Core/Monitor/{SystemSampler,LiveGenParser}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
+| [`ui/main-form.md`](ui/main-form.md) | 现行 | 五页导航（准备/运行/测速/监控/测试）与测试页双分区（调参任务书 / 能力题集）、Arc Accordion 分类题集、Toast 复制反馈、Hub 日志游标、控件表、事件与线程约定、日志设置与导出 | `LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Services/{TrayIconService,NotificationService,DialogService}.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
+| [`ui/aux-forms.md`](ui/aux-forms.md) | 现行 | 测速页/监控页与独立监控壳的约定与各自职责 | `LlmLauncher.App/Views/{BenchPanel,MonitorPanel,MonitorWindow}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
+| [`decisions.md`](decisions.md) | 现行 | 错误处理策略、风险与对策、已定项 | 全局 |
+| [`plan/manual-check.md`](plan/manual-check.md) | 现行 | **交付手工清单**：自动化门禁跑不到的 UI/托盘/进程树冒烟路径 | （无对应源码；手工清单） |
+| [`plan/review-standard.md`](plan/review-standard.md) | 现行 | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
+| [`plan/review-modules.md`](plan/review-modules.md) | 现行 | **评审模块**：8 个评审单元 + 判据 + 基线快照 | （无对应源码；纯清单与判据） |
+| [`plan/review-2026-10-30.md`](plan/review-2026-10-30.md) | 冻结 | **评分卡**：首轮全量评审结果、逐维证据与票 T1–T6 | （无对应源码；带日期快照，冻结） |
+| [`plan/ui-review-2026-11-26.md`](plan/ui-review-2026-11-26.md) | 冻结 | **UI 复核报告**：15 条问题（重复信息 / 入口分叉 / 字号与文案）、专家裁决、实施顺序与验收 | （无对应源码；带日期快照，冻结） |
+| [`plan/review-2026-11-26-implementation.md`](plan/review-2026-11-26-implementation.md) | 冻结 | **实现复核报告**：12 张票（退出链 / 就绪口径 / Launch↔Bench 环 / 日志热路径 / 门禁缺口）、被证伪结论与实施顺序 | （无对应源码；带日期快照，冻结） |
+| [`plan/review-2026-12-14-implementation.md`](plan/review-2026-12-14-implementation.md) | 冻结 | **实现复核快照**（基线 b4f1047）：测速、参数诊断或监控缺陷接手时先读，含确认问题、清理项、待验证风险和验收条件 | （无对应源码；带日期快照，冻结） |
+| [`plan/architecture-refactor.md`](plan/architecture-refactor.md) | 冻结 | **架构重构方案**：运行会话、启动契约、统一发现与分阶段验收 | （无对应源码；WinForms 历史方案，已被 Avalonia 迁移取代） |
+| [`plan/ui-framework-migration.md`](plan/ui-framework-migration.md) | 冻结 | **UI 框架迁移方案**：WinForms → Avalonia 12.1.6 + Arc 1.3.0；版本矩阵、控件映射、AV-00..10 工作包与验收矩阵（全部完成） | （无对应源码；迁移方案） |
+| [`plan/ui-redesign.md`](plan/ui-redesign.md) | 冻结 | **UI 重构实施方案（已实施并冻结）**：Arc 操作台视觉、准备/运行双视图、附属窗规格、UR-00..07 工作包与验收矩阵 | （无对应源码；设计基线与实施历史） |
+| [`plan/architecture-optimization.md`](plan/architecture-optimization.md) | 冻结 | **架构与资源优化方案（已实施）**：体积/内存基线、AO-00..08 结果、AO-09 冻结项与验收矩阵 | （无对应源码；优化基线与实施记录） |
+| [`plan/bench-optimization.md`](plan/bench-optimization.md) | 冻结 | **测速优化方案**：三路调研结论、12 项差距、BO-00..07 工作包、三级题集规格 | （无对应源码；方案文档） |
+| [`plan/bench-monitor-embed.md`](plan/bench-monitor-embed.md) | 冻结 | **测速/监控并入主窗方案（已实施）**：现状事实、四方案对比、生命周期与所有权、EM-01..05 与验收 | （无对应源码；方案文档） |
+| [`plan/monitor-optimization.md`](plan/monitor-optimization.md) | 冻结 | **性能监控页优化方案**：对标 Strata 监控页的结论、5 项差距（上下文格 / 请求表 / 刷新收口 / 传感器 / 首字）、MO-01..07 工作包与验收 | （无对应源码；方案文档） |
+| [`plan/ai-tuning-protocol.md`](plan/ai-tuning-protocol.md) | 现行 | **AI 调参协议**：新引擎 / 新模型 → 参数档的阶段 0..5（准备 / 探针 / 预算 / 基线 / 搜索 / 验收）、失败归因表、任务契约与 CLI 契约 | （无对应源码；方法与流程） |
+| [`research/feature-opportunities-2026-11-30.md`](research/feature-opportunities-2026-11-30.md) | 冻结 | **功能机会调研**：16 条想法的在线调研快照，每条带一手 URL、成本与用户价值 | （无对应源码；带日期快照，冻结） |
+| [`history/tests-and-order.md`](history/tests-and-order.md) | 历史 | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
+| [`CHANGELOG.md`](CHANGELOG.md) | 历史 | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 
 ## 现行与冻结
 
 文档清单按状态分两类，不因历史堆积而重写或搬移：
 
-- **现行规格**：`architecture.md`、`decisions.md`、`reference/`、`modules/`、`ui/` 与 `plan/manual-check.md` 等，随源码同步更新。
-- **历史与冻结快照**：清单中标了「冻结」「已实施」「带日期快照」「历史」的页面（主要是 `docs/plan/` 的评审报告与完结方案、`docs/research/`、`docs/history/` 与 `CHANGELOG.md`），只作决策依据考古，**不随源码更新、不改写**。
+- **现行**：状态列为「现行」，随源码同步更新。
+- **冻结 / 历史**：状态列为「冻结」或「历史」，只作决策依据考古，**不随源码更新、不改写**。
 
 新增文档先按 R4 确认没有重复来源，再更新本表。
+新增文档先按 R4 确认没有重复来源，再更新本表并标状态；状态从「现行」转为「冻结」时只改这一格。
 
 ## 文档规则（违反即视为缺陷）
 
@@ -113,7 +114,7 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 ### R7 `AGENTS.md` 上限 100 行
 任何带日期的叙述一律进 [`CHANGELOG.md`](CHANGELOG.md)。检查：`wc -l AGENTS.md`。
 
-## 防漂检查（交付前跑，0 输出 = 通过）
+## 防漂检查（交付前人工跑，0 输出 = 通过；非门禁脚本）
 
 **检查一：哪些文档覆盖的源码在它上次校对之后被改过**
 ```bash

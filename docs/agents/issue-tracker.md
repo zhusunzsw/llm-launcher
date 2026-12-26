@@ -2,9 +2,11 @@
 
 > 读者：AI 工程技能
 > 覆盖源码：（无对应源码；技能配置）
-> 校对：5a71b16
+> 校对：91f67b3（技能配置，不随源码校对）
 
 Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all operations.
+
+本仓库的规范路径是 `gh` CLI（`zhusunzsw/llm-launcher`）；若会话启用了 deck 插件，`deck_issue_*` / `deck_map_*` 是等价入口，二选一，不要混用两套状态。
 
 ## Conventions
 
@@ -24,7 +26,7 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 ## Pull requests as a triage surface
 
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
+**PRs as a request surface: no.** (`/triage` reads this flag.)
 
 When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
 

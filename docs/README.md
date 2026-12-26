@@ -48,6 +48,7 @@
 | [`plan/monitor-optimization.md`](plan/monitor-optimization.md) | 冻结 | **性能监控页优化方案**：对标 Strata 监控页的结论、5 项差距（上下文格 / 请求表 / 刷新收口 / 传感器 / 首字）、MO-01..07 工作包与验收 | （无对应源码；方案文档） |
 | [`plan/ai-tuning-protocol.md`](plan/ai-tuning-protocol.md) | 现行 | **AI 调参协议**：新引擎 / 新模型 → 参数档的阶段 0..5（准备 / 探针 / 预算 / 基线 / 搜索 / 验收）、失败归因表、任务契约与 CLI 契约 | （无对应源码；方法与流程） |
 | [`research/feature-opportunities-2026-11-30.md`](research/feature-opportunities-2026-11-30.md) | 冻结 | **功能机会调研**：16 条想法的在线调研快照，每条带一手 URL、成本与用户价值 | （无对应源码；带日期快照，冻结） |
+| [`research/release-readiness-2026-12-26.md`](research/release-readiness-2026-12-26.md) | 冻结 | **发行就绪差距调研**：基线 `dc6be6f` 的已就绪项、P0/P1/P2 差距与可检查验收判据（对应 GitHub [#1 发行就绪整改](https://github.com/zhusunzsw/llm-launcher/issues/1)） | （无对应源码；带日期快照，冻结） |
 | [`history/tests-and-order.md`](history/tests-and-order.md) | 历史 | 已失效的历史计划（`Tests/` 形态 + 逐文件实现顺序），**冻结** | 历史 |
 | [`CHANGELOG.md`](CHANGELOG.md) | 历史 | 按日期的变更流水账（含 commit hash），**只增不改** | 历史 |
 
@@ -59,7 +60,7 @@
 - **冻结 / 历史**：状态列为「冻结」或「历史」，只作决策依据考古，**不随源码更新、不改写**。
 
 新增文档先按 R4 确认没有重复来源，再更新本表。
-新增文档先按 R4 确认没有重复来源，再更新本表并标状态；状态从「现行」转为「冻结」时只改这一格。
+状态从「现行」转为「冻结」时只改这一格。
 
 ## 文档规则（违反即视为缺陷）
 

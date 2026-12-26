@@ -1,0 +1,8 @@
+{
+  "memoryId": "lesson-1797252895339",
+  "title": "面向后续 AI 的评审报告入口",
+  "target": "docs/plan/review-2026-12-14-implementation.md",
+  "probeCommand": "git diff --check",
+  "expectedExitCode": 0,
+  "createdAt": "2026-12-14T12:54:55.346Z"
+}

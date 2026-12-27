@@ -4,6 +4,8 @@
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
 > 校对：4ba6cea（2026-12-27 首启向导/参数编辑复校）
 
+> 目标视觉/布局与设计工作流见 [`calm-console-design-system.md`](calm-console-design-system.md)（Calm Console 画布）；**本页仍是已实现行为与控件契约的唯一入口**，画布尚未落地的内容不视为现状。
+
 ## 0. 一句话
 
 Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志；测速与性能监控是同一窗体内的两个页，不再各弹独立窗；测试页只展示一份只读的调参任务书与分类固定题集，不启动任何测试。关窗缩到托盘，引擎继续跑。

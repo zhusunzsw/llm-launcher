@@ -4,6 +4,8 @@
 > 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Dialogs/EngineDialog.axaml`、`LlmLauncher.App/Dialogs/EngineDialog.axaml.cs`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
 > 校对：4ba6cea（2026-12-27 首启向导/引擎与目录对话框复校）
 
+> 目标视觉/布局与设计工作流见 [`calm-console-design-system.md`](calm-console-design-system.md)（Calm Console 画布）；**本页仍是已实现行为与控件契约的唯一入口**，画布尚未落地的内容不视为现状。
+
 ## 0. 一句话
 
 测速与性能监控是**主窗内的两个模式页**（`BenchPanel` / `MonitorPanel`），不再各自弹独立窗；性能监控另保留一个可选的独立壳（`MonitorWindow`，里面装的仍是同一个 `MonitorPanel`）。环境变量、添加/编辑引擎、目录设置是主窗内的模态对话框。三者**与主窗同构：XAML（`.axaml`）+ 后台（`.axaml.cs`）+ ViewModel（VM）**；没有 WinForms 的 Designer 层。

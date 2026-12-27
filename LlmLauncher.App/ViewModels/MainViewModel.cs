@@ -17,6 +17,7 @@ using Avalonia.Controls.Notifications;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Core;
@@ -257,10 +258,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
     OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
-        OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
-        OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
+        OpenModelDirCommand = new RelayCommand(_ => _ = OpenConfiguredDirectoryAsync(CatalogModelDir));
+        OpenEngineDirCommand = new RelayCommand(_ => _ = OpenConfiguredDirectoryAsync(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
         AddEngineCommand = new RelayCommand(_ => _ = AddEngineAsync());
+        EditCurrentEngineCommand = new RelayCommand(_ => _ = EditCurrentEngineAsync());
+        DeleteCurrentEngineCommand = new RelayCommand(_ => _ = DeleteCurrentEngineAsync());
+        ImportModelCommand = new RelayCommand(_ => _ = ImportModelAsync());
         EditElectricityCommand = new RelayCommand(_ => _ = EditElectricityAsync());
         EditLoggingSettingsCommand = new RelayCommand(_ => _ = EditLoggingSettingsAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
@@ -486,7 +490,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         {
             if (_stopping) return "正在停止…";
             if (IsRunning || IsStarting) return "会话已启动";
-            if (_engines.Count == 0) return "引擎目录为空 · 检查 config.json";
+            if (_engines.Count == 0) return "尚未添加可用引擎：请点「添加引擎」或设置引擎目录";
             if (_selEngine is null) return "先选一个引擎";
             if (_selModel is null) return _models.Count == 0 ? "该引擎下没有可用模型" : "先选一个模型";
             return "用当前选择启动服务";
@@ -666,6 +670,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ICommand OpenEngineDirCommand { get; }
     public ICommand EditDirectoriesCommand { get; }
     public ICommand AddEngineCommand { get; }
+    public ICommand EditCurrentEngineCommand { get; }
+    public ICommand DeleteCurrentEngineCommand { get; }
+    public ICommand ImportModelCommand { get; }
 
     /// <summary>rail「设置」→「电费设置…」：每千瓦时单价与币种，存 ui-state.json。</summary>
     public ICommand EditElectricityCommand { get; }
@@ -776,6 +783,54 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         get => _hasModels;
         private set => SetProperty(ref _hasModels, value);
+    }
+
+    // 首启向导：按「目录→引擎→模型」只显示当前一步；保留现有五页与专家界面（用户决策 Q2=A）。
+    private bool _showSetupDirectories;
+    public bool ShowSetupDirectories
+    {
+        get => _showSetupDirectories;
+        private set => SetProperty(ref _showSetupDirectories, value);
+    }
+
+    private bool _showSetupEngine;
+    public bool ShowSetupEngine
+    {
+        get => _showSetupEngine;
+        private set => SetProperty(ref _showSetupEngine, value);
+    }
+
+    private bool _showSetupModel;
+    public bool ShowSetupModel
+    {
+        get => _showSetupModel;
+        private set => SetProperty(ref _showSetupModel, value);
+    }
+
+    private string _emptyModelHint = "";
+    public string EmptyModelHint
+    {
+        get => _emptyModelHint;
+        private set => SetProperty(ref _emptyModelHint, value);
+    }
+
+    private void RefreshSetupGuide()
+    {
+        var hasEngines = _engines.Count > 0;
+        var engineDir = CatalogEngineDir;
+        var modelDir = CatalogModelDir;
+        var dirsReady = !string.IsNullOrWhiteSpace(engineDir) && Directory.Exists(engineDir) &&
+                        !string.IsNullOrWhiteSpace(modelDir) && Directory.Exists(modelDir);
+        ShowSetupDirectories = !hasEngines && !dirsReady;
+        ShowSetupEngine = !hasEngines && dirsReady;
+        ShowSetupModel = hasEngines && _selEngine is not null && _models.Count == 0;
+
+        if (!hasEngines)
+            EmptyModelHint = "先完成上方引导：设置目录或添加引擎；模型格式必须与引擎匹配（如 llama.cpp 用 .gguf）。";
+        else if (_selEngine is not null)
+            EmptyModelHint = $"当前引擎「{_selEngine.Display}」需要 .{_selEngine.ModelFormat} 模型；把模型放入模型目录，或点「导入模型…」选择本地文件。";
+        else
+            EmptyModelHint = "请先选择一个推理引擎。";
     }
 
     private string _modelCountText = "0 个匹配项";
@@ -1077,10 +1132,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         }
         if (_models.Count > 0 && SelectedModelIndex < 0) SelectedModelIndex = 0;
 
-        // 引擎级诊断（缺 exe、格式不认识）已经在引擎选择里体现，配置警告只算其余项；
-        // 弹窗要逐条列出全部，所以原文留着，不在这里拼成一句。
+        // 引擎级诊断（缺 exe、格式不认识）必须计入警告：否则 0 引擎时「配置诊断」静默无内容。
         _warnLines = snapshot.Diagnostics
-            .Where(d => d.Kind != CatalogDiagnosticKind.Engine)
             .Select(d => d.Message)
             .ToArray();
         _warnCount = _warnLines.Length;
@@ -1102,6 +1155,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         RefreshRecents();
         UpdateRunState();
         RefreshFavorites();
+        RefreshSetupGuide();
     }
 
     private bool RestoreSelection(string? engineName, string? modelKey)
@@ -1151,6 +1205,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ReloadParam(); // INV 1a：换引擎后参数卡清空/重读
         UpdateMetrics();
         UpdateRunState();
+        RefreshSetupGuide();
         SetStatus(_models.Count == 0 ? "该引擎下没有可用模型" : $"引擎: {CurrentEngineDisplay}");
 
         _ui.Engine = _selEngine?.Name ?? string.Empty;
@@ -1166,6 +1221,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         FillPresets();
         ReloadParam(); // INV 1a：选模型即重读参数，保证「预览 = 执行」
         UpdateRunState();
+        RefreshSetupGuide();
 
         if (_selModel is not null && _selEngine is not null)
         {
@@ -1974,6 +2030,87 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         if (OpenFile(path, "配置文件")) SetStatus("已打开配置文件");
     }
 
+    /// <summary>目录未设置/不存在时直接进入目录设置，不打开无效的 explorer 路径。</summary>
+    private async Task OpenConfiguredDirectoryAsync(string dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        {
+            SetStatus("尚未设置可用的目录，请先在「目录设置」中选择");
+            await EditDirectoriesAsync().ConfigureAwait(true);
+            return;
+        }
+        OpenFolder(dir);
+    }
+
+    /// <summary>从本地选择模型文件并复制到模型目录（纯本地，不下载、不联网）。</summary>
+    private async Task ImportModelAsync()
+    {
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能导入模型，请先停止服务", true);
+            return;
+        }
+
+        var dir = CatalogModelDir;
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        {
+            SetStatus("请先设置模型目录");
+            await EditDirectoriesAsync().ConfigureAwait(true);
+            dir = CatalogModelDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        }
+
+        var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
+        if (top?.StorageProvider is null) return;
+        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择本地模型文件（复制到模型目录）",
+            AllowMultiple = false,
+            FileTypeFilter = new[]
+            {
+                new FilePickerFileType("本地模型文件")
+                {
+                    Patterns = new[] { "*.gguf", "*.ninfer", "*.strata", "*.cyber", "*.basalt" },
+                },
+            },
+        }).ConfigureAwait(true);
+        if (files.Count == 0) return;
+        var src = files[0].TryGetLocalPath();
+        if (string.IsNullOrWhiteSpace(src) || !File.Exists(src)) return;
+
+        var fullDir = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var fullSrc = Path.GetFullPath(src);
+        if (fullSrc.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase))
+        {
+            SetStatus("模型已在模型目录中，正在重新扫描");
+            RefreshAll();
+            return;
+        }
+
+        var dest = Path.Combine(dir, Path.GetFileName(src));
+        if (File.Exists(dest))
+        {
+            SetStatus("模型目录中已有同名文件，未覆盖：" + Path.GetFileName(src), true);
+            return;
+        }
+
+        try
+        {
+            await Task.Run(() => File.Copy(fullSrc, dest, false)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("导入模型失败：" + ex.Message, true);
+            _ = _dialogs.ShowAsync("导入模型失败", ex.Message, "请确认磁盘空间与目标目录写入权限。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+
+        Audit("model.imported", $"{Path.GetFileName(src)} -> {dest}");
+        SetStatus("已导入模型 " + Path.GetFileName(src) + "，正在重新扫描");
+        RefreshAll();
+    }
+
     /// <summary>目录设置：改动写唯一载体 config.json；应用后重新扫描一次让三页一起换目录。</summary>
     private async Task EditDirectoriesAsync()
     {
@@ -1985,7 +2122,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         var applied = _cfg.GetDirectoryOverrides();
         var result = await _dialogs.EditDirectoriesAsync(new DirectoryEditRequest(
-            CatalogEngineDir, CatalogModelDir,
+            CatalogEngineDir, CatalogModelDir, CatalogTemplateDir,
             applied.EngineDir is not null, applied.ModelDir is not null));
         if (result is null) return;
 
@@ -2010,7 +2147,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             EngineDir = result.EngineDir,
             ModelDir = result.ModelDir,
         };
-        if (!_cfg.SaveDirectoryOverrides(next, out var error))
+        if (!_cfg.SaveDirectoryOverrides(next, out var error) ||
+            !_cfg.SaveTemplateDir(result.TemplateDir, out error))
         {
             SetStatus("目录保存失败：" + error, true);
             _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "config.json 写入失败。",
@@ -2044,6 +2182,56 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         Audit("engine.added", $"{result.Key} ({result.Engine.ExePath})");
         SetStatus($"已添加引擎「{result.Engine.Display}」，正在重新扫描");
+        RefreshAll();
+    }
+
+    /// <summary>编辑当前选中的引擎：沿用原配置键覆盖保存，模型文件不动。</summary>
+    private async Task EditCurrentEngineAsync()
+    {
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能编辑引擎，请先停止服务", true);
+            return;
+        }
+        if (_selEngine is null) { SetStatus("请先选择一个引擎", true); return; }
+        var key = _selEngine.Name;
+        if (!_cfg.Current.Engines.TryGetValue(key, out var current)) { SetStatus("找不到当前引擎的配置条目", true); return; }
+        var result = await _dialogs.EditEngineAsync(_cfg.Current.Engines, key, current).ConfigureAwait(true);
+        if (result is null) return;
+        if (!_cfg.SaveEngine(result.Key, result.Engine, out var error))
+        {
+            SetStatus("引擎保存失败：" + error, true);
+            _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "config.json 写入失败。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+        Audit("engine.edited", $"{result.Key} ({result.Engine.ExePath})");
+        SetStatus($"已更新引擎「{result.Engine.Display}」，正在重新扫描");
+        RefreshAll();
+    }
+
+    /// <summary>删除当前选中的引擎条目；模型文件不删除。</summary>
+    private async Task DeleteCurrentEngineAsync()
+    {
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能删除引擎，请先停止服务", true);
+            return;
+        }
+        if (_selEngine is null) { SetStatus("请先选择一个引擎", true); return; }
+        var key = _selEngine.Name;
+        var display = _selEngine.Display;
+        var ok = await _dialogs.ConfirmAsync("删除引擎",
+            $"确定从 config.json 删除引擎「{display}」（{key}）？模型文件与参数档不会被删除。",
+            "删除", "取消", isDanger: true).ConfigureAwait(true);
+        if (!ok) return;
+        if (!_cfg.DeleteEngine(key, out var error))
+        {
+            SetStatus("删除引擎失败：" + error, true);
+            return;
+        }
+        Audit("engine.deleted", key);
+        SetStatus($"已删除引擎「{display}」，正在重新扫描");
         RefreshAll();
     }
     /// <summary>电费设置：单价与币种是用户偏好（ui-state.json），存盘后监控页下一帧就按新价算。</summary>
@@ -2372,7 +2560,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             text.Classes.Add("body");
             body.Children.Add(text);
         }
-        await _dialogs.ShowAsync($"{_warnCount} 项配置警告", body, "请检查 config.json 的路径与引擎声明。",
+        await _dialogs.ShowAsync($"{_warnCount} 项配置警告", body, "可按提示在「目录设置」或「添加引擎」中修正。",
             new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
@@ -2394,8 +2582,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private void OpenFolder(string dir)
     {
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            SetStatus("目录尚未设置", true);
+            return;
+        }
         try
         {
+            Directory.CreateDirectory(dir);
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + dir + "\"") { UseShellExecute = true });
         }
         catch (Exception ex)

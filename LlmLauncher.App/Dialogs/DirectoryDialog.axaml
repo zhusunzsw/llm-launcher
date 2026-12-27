@@ -5,7 +5,7 @@
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
     <arc:Dialog x:Name="Dlg" Size="Large"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
             <arc:Alert x:Name="ValidationAlert" Grid.Row="0"
                        Tone="Danger" Title="无法应用"
                        IsOpen="False" />
@@ -29,7 +29,17 @@
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseModel" />
                 <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenModel" />
             </Grid>
-            <TextBlock x:Name="OverrideHint" Grid.Row="3" FontSize="11" TextWrapping="Wrap"
+            <Grid Grid.Row="3" ColumnDefinitions="80,*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Text="模板目录" VerticalAlignment="Center" FontSize="12" />
+                <arc:Input x:Name="TemplateBox" Grid.Column="1"
+                           AutomationProperties.Name="模板目录"
+                           Placeholder="可选：chat 模板所在目录"
+                           FontFamily="Consolas,monospace" FontSize="12"
+                           TextChanged="OnPathTextChanged" />
+                <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseTemplate" />
+                <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenTemplate" />
+            </Grid>
+            <TextBlock x:Name="OverrideHint" Grid.Row="4" FontSize="11" TextWrapping="Wrap"
                        IsVisible="False"
                        Foreground="{arc:ArcDesignTokenResource TextMuted}" />
         </Grid>

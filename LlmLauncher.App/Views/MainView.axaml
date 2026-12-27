@@ -194,6 +194,7 @@
                             Variant="Primary"
                             Size="Small"
                             IsVisible="{Binding !IsSessionActive}"
+                            IsEnabled="{Binding CanStart}"
                             Command="{Binding StartCommand}"
                             ToolTip.Tip="{Binding StartHint}">
                         <StackPanel Orientation="Horizontal" Spacing="7">
@@ -231,6 +232,60 @@
                     <StackPanel Grid.Column="0"
                                 Margin="24,22,26,22"
                                 Spacing="22">
+                        <!-- 首启向导：按目录→引擎→模型只显示当前一步；不隐藏现有五页/专家界面。 -->
+                        <Border IsVisible="{Binding ShowSetupDirectories}"
+                                Padding="14"
+                                CornerRadius="8"
+                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                BorderBrush="{arc:ArcDesignTokenResource Accent}"
+                                BorderThickness="1">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="首次使用 · 第 1 步：设置目录" Classes="section-title" />
+                                <TextBlock Text="选择引擎所在目录和模型所在目录；引擎与模型由你自备，本程序不联网下载，也不打开外部链接。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                                <arc:Button Variant="Primary" Size="Small"
+                                            HorizontalAlignment="Left"
+                                            Content="目录设置…"
+                                            Command="{Binding EditDirectoriesCommand}" />
+                            </StackPanel>
+                        </Border>
+                        <Border IsVisible="{Binding ShowSetupEngine}"
+                                Padding="14"
+                                CornerRadius="8"
+                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                BorderBrush="{arc:ArcDesignTokenResource Accent}"
+                                BorderThickness="1">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="首次使用 · 第 2 步：添加推理引擎" Classes="section-title" />
+                                <TextBlock Text="在引擎目录中放入引擎 exe，或点「添加引擎」选择本地 exe / 转发壳；内置 llama.cpp、NInfer、Strata、Basalt 四类模板。"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <arc:Button Variant="Primary" Size="Small" Content="添加引擎…"
+                                                Command="{Binding AddEngineCommand}" />
+                                    <arc:Button Variant="Secondary" Size="Small" Content="重新扫描"
+                                                Command="{Binding RefreshCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border IsVisible="{Binding ShowSetupModel}"
+                                Padding="14"
+                                CornerRadius="8"
+                                Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                BorderBrush="{arc:ArcDesignTokenResource Accent}"
+                                BorderThickness="1">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="首次使用 · 第 3 步：导入模型" Classes="section-title" />
+                                <TextBlock Text="{Binding EmptyModelHint}"
+                                           Classes="secondary" TextWrapping="Wrap" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <arc:Button Variant="Primary" Size="Small" Content="导入模型…"
+                                                Command="{Binding ImportModelCommand}" />
+                                    <arc:Button Variant="Secondary" Size="Small" Content="重新扫描"
+                                                Command="{Binding RefreshCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                             <StackPanel Grid.Column="1"
                                         Orientation="Horizontal"
@@ -285,6 +340,22 @@
                                         <TextBlock Text="添加引擎" FontSize="11" />
                                     </StackPanel>
                                 </arc:Button>
+                                <arc:Button Variant="Ghost"
+                                            Height="22"
+                                            Padding="8,0"
+                                            Command="{Binding EditCurrentEngineCommand}"
+                                            ToolTip.Tip="编辑当前选中的引擎并重新探测"
+                                            AutomationProperties.Name="编辑引擎">
+                                    <TextBlock Text="编辑" FontSize="11" />
+                                </arc:Button>
+                                <arc:Button Variant="Ghost"
+                                            Height="22"
+                                            Padding="8,0"
+                                            Command="{Binding DeleteCurrentEngineCommand}"
+                                            ToolTip.Tip="从配置中删除当前选中的引擎（不删模型）"
+                                            AutomationProperties.Name="删除引擎">
+                                    <TextBlock Text="删除" FontSize="11" />
+                                </arc:Button>
                             </StackPanel>
                             <arc:Select ItemsSource="{Binding EngineChoices}"
                                         SelectedIndex="{Binding SelectedEngineIndex, Mode=TwoWay}"
@@ -304,6 +375,17 @@
                                        Classes="meta"
                                        Margin="0"
                                        VerticalAlignment="Center" />
+                            <arc:Button Variant="Secondary"
+                                        Height="22"
+                                        Padding="8,0"
+                                        Command="{Binding ImportModelCommand}"
+                                        ToolTip.Tip="从本地选择模型文件并复制到模型目录"
+                                        AutomationProperties.Name="导入模型">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
+                                    <TextBlock Text="导入模型…" FontSize="11" />
+                                </StackPanel>
+                            </arc:Button>
                             <arc:Button Variant="Ghost"
                                         Width="22"
                                         Height="22"
@@ -375,7 +457,15 @@
                                     CornerRadius="8">
                                 <StackPanel Spacing="9">
                                     <TextBlock Text="没有匹配模型" Classes="secondary" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding EmptyModelHint}" Classes="meta" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <arc:Button Variant="Primary" Size="Small"
+                                                  Command="{Binding ImportModelCommand}">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
+                                                <TextBlock Text="导入模型…" FontSize="11" />
+                                            </StackPanel>
+                                        </arc:Button>
                                         <arc:Button Variant="Secondary" Size="Small"
                                                   Command="{Binding OpenModelDirCommand}">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
@@ -1104,6 +1194,8 @@
                             </StackPanel>
                         </arc:Button>
                     </arc:DropdownMenu.Trigger>
+                    <arc:MenuEntry Header="目录设置…"
+                                   Command="{Binding EditDirectoriesCommand}" />
                     <arc:MenuEntry Header="电费设置…"
                                    Command="{Binding EditElectricityCommand}" />
                     <arc:MenuEntry Header="日志设置…"

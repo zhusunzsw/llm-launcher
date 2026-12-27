@@ -37,7 +37,8 @@ public interface IDialogService
     void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog);
     Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current);
     void RegisterEngineDialog(EngineDialog dialog);
-    Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing);
+    Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing,
+        string? editKey = null, EngineConfig? editConfig = null);
 }
 
 /// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync 收在一处，
@@ -149,10 +150,11 @@ public sealed class DialogService : IDialogService
         return OnUiAsync(async () => await _loggingSettingsDialog.EditAsync(_owner, current).ConfigureAwait(true));
     }
 
-    public Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing)
+    public Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing,
+        string? editKey = null, EngineConfig? editConfig = null)
     {
         if (_engineDialog is null || _owner is null) return Task.FromResult<EngineEditResult?>(null);
-        return OnUiAsync(async () => await _engineDialog.EditAsync(_owner, existing).ConfigureAwait(true));
+        return OnUiAsync(async () => await _engineDialog.EditAsync(_owner, existing, editKey, editConfig).ConfigureAwait(true));
     }
 
     private static Control BuildConfirmationBody(string title, string description)

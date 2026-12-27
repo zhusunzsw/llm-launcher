@@ -50,6 +50,8 @@
                 </WrapPanel>
                 <TextBlock Text="{Binding StatusText}" TextWrapping="Wrap"
                            AutomationProperties.Name="连接自检结果" FontSize="12" />
+                <TextBlock Text="客户端填写：OpenAI 兼容模式，Base URL 填上方地址，模型 ID 填上方模型名；适用于 Cherry Studio、Chatbox、Continue、Cline、Open WebUI 等。本程序不内置聊天客户端，也不打开外部链接。" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" FontSize="11" />
                 <TextBlock Text="生成自检只发送固定短提示；调用示例使用密钥占位符。" TextWrapping="Wrap"
                            Foreground="{arc:ArcDesignTokenResource TextMuted}" FontSize="11" />
             </StackPanel>

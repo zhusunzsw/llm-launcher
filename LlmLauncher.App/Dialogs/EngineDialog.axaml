@@ -9,6 +9,14 @@
             <StackPanel Spacing="10">
                 <TextBlock x:Name="KeyHint" FontSize="11" TextWrapping="Wrap"
                            Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
+                    <TextBlock Text="引擎家族模板" VerticalAlignment="Center" FontSize="12" />
+                    <ComboBox x:Name="PresetBox" Grid.Column="1"
+                              PlaceholderText="选择引擎家族模板（可选，不联网下载）"
+                              HorizontalAlignment="Stretch"
+                              SelectionChanged="OnPresetChanged"
+                              AutomationProperties.Name="引擎家族模板" />
+                </Grid>
                 <arc:Alert x:Name="StatusAlert" Tone="Info" Title="探针" IsOpen="False" />
                 <Grid ColumnDefinitions="100,*,Auto,Auto" ColumnSpacing="8">
                     <TextBlock Text="exe路径" VerticalAlignment="Center" FontSize="12" />
@@ -28,7 +36,7 @@
                               ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
                 <TextBlock FontSize="11" TextWrapping="Wrap"
                            Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                           Text="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目，请按 docs/reference/import-engine.md 手工填写。" />
+                           Text="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目：可先选择上方引擎家族模板，再确认 exe 可直接运行、能响应 --help 或空跑；也可直接手工填写下方字段。" />
                 <Grid ColumnDefinitions="100,*,100,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
                     <TextBlock Grid.Row="0" Text="显示名" VerticalAlignment="Center" FontSize="12" />
                     <arc:Input x:Name="DisplayBox" Grid.Row="0" Grid.Column="1"
@@ -76,7 +84,10 @@
                               AcceptsReturn="True" IsResizable="False" FrameMinHeight="68"
                               Placeholder="--host&#10;127.0.0.1&#10;--port&#10;8080"
                               FontFamily="Consolas,monospace" FontSize="12"
+                              TextChanged="OnDefaultArgsChanged"
                               ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <arc:Alert x:Name="EndpointAlert" Tone="Warning" Title="缺少服务端点" IsOpen="False" />
+                <CheckBox x:Name="ConfirmNoEndpoint" Content="我确认这是纯命令行引擎，不使用网页对话、连接与测速" IsVisible="False" />
                 <arc:Alert x:Name="ConflictAlert" Tone="Warning" Title="模型格式冲突" IsOpen="False" />
                 <CheckBox x:Name="ConfirmConflict" Content="已知与现有引擎共用模型格式，仍要保存" IsVisible="False" />
             </StackPanel>

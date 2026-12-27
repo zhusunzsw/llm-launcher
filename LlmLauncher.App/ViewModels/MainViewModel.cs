@@ -249,6 +249,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ToggleAutoScrollCommand = new RelayCommand(_ => AutoScroll = !AutoScroll);
         OpenEnvironmentCommand = new RelayCommand(_ => _ = OpenEnvironmentAsync());
         ImportParamTxtCommand = new RelayCommand(_ => _ = ImportParamTxtAsync());
+        ToggleParamEditorCommand = new RelayCommand(_ => ToggleParamEditor());
+        SaveParamDraftCommand = new RelayCommand(_ => _ = SaveParamDraftAsync());
+        CancelParamDraftCommand = new RelayCommand(_ => CancelParamDraft());
+        AddParamLineCommand = new RelayCommand(_ => AddParamLine());
+        RemoveParamLineCommand = new RelayCommand(p => RemoveParamLine(p as ParamLine));
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
     OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
@@ -1240,6 +1245,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     // IR-10：读参数、读环境变量、出计划合成一次 Core 调用——计划用的是本次读到的环境变量。
     private void ReloadParam()
     {
+        if (IsParamEditorOpen) CancelParamDraft(); // 选引擎/模型/切档后草稿失效，避免展示与执行不一致
         var read = ParamSelectionReader.Read(_ps, _cfg, _selEngine, _selModel, CurrentParamTag(),
             CatalogModelDir, CatalogTemplateDir, _catalog?.ModelFormats ?? Array.Empty<string>(),
             CurrentParamTier());

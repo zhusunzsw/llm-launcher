@@ -478,9 +478,17 @@
                         <ScrollViewer VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled">
                             <StackPanel Margin="22,22,22,24" Spacing="14">
-                                <Grid ColumnDefinitions="*,Auto">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                                     <TextBlock Text="服务参数" Classes="section-title" />
                                     <arc:Button Grid.Column="1"
+                                                Variant="Ghost"
+                                                Size="Small"
+                                                Content="{Binding EditParamButtonText}"
+                                                Command="{Binding ToggleParamEditorCommand}"
+                                                IsEnabled="{Binding CanSelectConfiguration}"
+                                                ToolTip.Tip="在服务参数摘要内就地编辑 token 行参数档"
+                                                AutomationProperties.Name="编辑参数" />
+                                    <arc:Button Grid.Column="2"
                                                 Variant="Ghost"
                                                 Width="32"
                                                 Height="32"
@@ -544,6 +552,69 @@
                                             </Grid>
                                         </Border>
                                     </StackPanel>
+
+                                    <!-- 就地 token 行编辑器：每行一个 token，行首 # 为注释，复选框控制启用；不另起对话框。 -->
+                                    <Border IsVisible="{Binding IsParamEditorOpen}"
+                                            IsEnabled="{Binding CanSelectConfiguration}"
+                                            Padding="12"
+                                            CornerRadius="8"
+                                            Background="{arc:ArcDesignTokenResource Surface}"
+                                            BorderBrush="{arc:ArcDesignTokenResource Border}"
+                                            BorderThickness="1">
+                                        <StackPanel Spacing="8">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                                                <TextBlock Text="参数档 token 行（每行一个 token，行首 # 为注释）"
+                                                           Classes="meta" VerticalAlignment="Center" />
+                                                <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                                            Content="＋ 添加行" Command="{Binding AddParamLineCommand}" />
+                                                <arc:Button Grid.Column="2" Variant="Primary" Size="Small"
+                                                            Content="保存" Command="{Binding SaveParamDraftCommand}"
+                                                            AutomationProperties.Name="保存参数档" />
+                                                <arc:Button Grid.Column="3" Variant="Ghost" Size="Small"
+                                                            Content="取消" Command="{Binding CancelParamDraftCommand}"
+                                                            AutomationProperties.Name="取消参数编辑" />
+                                            </Grid>
+                                            <ItemsControl ItemsSource="{Binding ParamLines}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2">
+                                                            <CheckBox Grid.Column="0"
+                                                                      IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                                      IsEnabled="{Binding !IsComment}"
+                                                                      VerticalAlignment="Center" />
+                                                            <TextBox Grid.Column="1"
+                                                                     Text="{Binding Text, Mode=TwoWay}"
+                                                                     FontFamily="Consolas,monospace"
+                                                                     FontSize="11"
+                                                                     Padding="6,4"
+                                                                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" />
+                                                            <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
+                                                                        Content="×"
+                                                                        Command="{Binding DataContext.RemoveParamLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                        CommandParameter="{Binding}"
+                                                                        ToolTip.Tip="删除此行" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <TextBlock IsVisible="{Binding HasParamDraftDiagnostics}"
+                                                       Text="{Binding ParamDraftDiagnosticText}"
+                                                       Foreground="{arc:ArcDesignTokenResource Warning}"
+                                                       FontSize="11" TextWrapping="Wrap" />
+                                            <TextBlock Text="草稿启动命令（保存后成为正式预览）" Classes="meta" />
+                                            <TextBox Text="{Binding ParamDraftPreviewText}"
+                                                     IsReadOnly="True"
+                                                     AcceptsReturn="True"
+                                                     TextWrapping="Wrap"
+                                                     FontFamily="Consolas,monospace"
+                                                     FontSize="11"
+                                                     MinHeight="56"
+                                                     MaxHeight="110"
+                                                     Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                                     Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                                        </StackPanel>
+                                    </Border>
 
                                 <arc:Alert IsOpen="{Binding HasParamDiagnostics}"
                                            Tone="Warning"

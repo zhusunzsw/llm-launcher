@@ -40,6 +40,14 @@ public sealed class ParamProfile
 {
     [JsonPropertyName("参数")] public List<string> Args { get; set; } = new();
     [JsonPropertyName("来源")] public string Source { get; set; } = string.Empty;
+    /// <summary>编辑器草稿行（含禁用行与注释行）；运行时只用 Args，此字段仅为保真回显。</summary>
+    [JsonPropertyName("行")] public List<ParamEditorLine>? Lines { get; set; }
+}
+
+public sealed class ParamEditorLine
+{
+    [JsonPropertyName("文本")] public string Text { get; set; } = string.Empty;
+    [JsonPropertyName("启用")] public bool Enabled { get; set; } = true;
 }
 
 /// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」（外部文档，未入库）：
@@ -385,6 +393,52 @@ public sealed class ConfigService
         }
     }
 
+    /// <summary>只原子替换某一个模型某一档的参数与编辑器行，不动 config.json 的其他节点。</summary>
+    public bool SaveParamProfile(string modelKey, string tierTag, IReadOnlyList<string> args,
+                                 IReadOnlyList<ParamEditorLine>? lines, string source, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+            try
+            {
+                var root = ReadConfigRoot();
+                if (root["参数档"] is not JsonObject profiles)
+                {
+                    profiles = new JsonObject();
+                    root["参数档"] = profiles;
+                }
+                if (profiles[modelKey] is not JsonObject modelNode)
+                {
+                    modelNode = new JsonObject();
+                    profiles[modelKey] = modelNode;
+                }
+                if (modelNode["档"] is not JsonObject tiers)
+                {
+                    tiers = new JsonObject();
+                    modelNode["档"] = tiers;
+                }
+                var tag = string.IsNullOrWhiteSpace(tierTag) ? "默认" : tierTag;
+                var profile = new JsonObject
+                {
+                    ["参数"] = JsonSerializer.SerializeToNode(args, WriteOptions),
+                    ["来源"] = source,
+                };
+                if (lines is not null)
+                    profile["行"] = JsonSerializer.SerializeToNode(lines, WriteOptions);
+                tiers[tag] = profile;
+                if (!WriteConfig(root, out error)) return false;
+                ApplySnapshot(LoadSnapshot());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
     private Config Load(List<CatalogDiagnostic> diagnostics, RuntimeOverrideSnapshot? runtimeOverrides)
     {
         if (!File.Exists(ConfigPath))
@@ -547,6 +601,9 @@ public sealed class ConfigService
                     if (tier.Value == null) continue;
                     tier.Value.Args ??= new();
                     tier.Value.Source ??= string.Empty;
+                    if (tier.Value.Lines is not null)
+                        foreach (var line in tier.Value.Lines)
+                            if (line is not null) { line.Text ??= string.Empty; }
                 }
             }
         }

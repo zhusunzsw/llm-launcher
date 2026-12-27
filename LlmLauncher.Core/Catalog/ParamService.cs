@@ -11,6 +11,12 @@ public sealed record ParamReadResult(
     Param Param,
     IReadOnlyList<CatalogDiagnostic> Diagnostics);
 
+/// <summary>编辑器逐行校验结果：HasLexicalError 为真时禁止落盘（引号未闭合等）。</summary>
+public sealed record ParamEditorResult(
+    Param Param,
+    IReadOnlyList<CatalogDiagnostic> Diagnostics,
+    bool HasLexicalError);
+
 /// <summary>同名 .txt 读取 + 规范化。只读，绝不写回文件。</summary>
 public sealed class ParamService
 {
@@ -68,6 +74,51 @@ public sealed class ParamService
         var args = RewritePaths(profile.Args, modelRoot, templateRoot, p, diagnostics);
         p.Args.AddRange(args);
         return new ParamReadResult(p, diagnostics);
+    }
+
+    /// <summary>token 行编辑器实时校验：复用词法/引擎名剥离/模型 flag 剔除/路径重写，并查引号与 --host/--port。</summary>
+    public ParamEditorResult NormalizeEditorLines(IReadOnlyList<ParamEditorLine> lines, Engine? engine,
+                                                  string modelRoot, string templateRoot,
+                                                  IReadOnlyCollection<string> modelFormats)
+    {
+        var p = new Param();
+        var diagnostics = new List<CatalogDiagnostic>();
+        var tokens = new List<string>();
+        var lexicalError = false;
+        var modelFlagsStripped = 0;
+
+        foreach (var line in lines)
+        {
+            if (line is null || !line.Enabled) continue;
+            var raw = line.Text ?? string.Empty;
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0 || trimmed.StartsWith("#", StringComparison.Ordinal)) continue;
+            var quotes = raw.Count(c => c == '"');
+            if (quotes % 2 != 0)
+            {
+                lexicalError = true;
+                diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                    "这一行引号未闭合，无法安全解析为 token：" + trimmed, null));
+            }
+            tokens.AddRange(Tokenize(raw));
+        }
+
+        tokens = StripEngineName(tokens, engine?.BinaryName);
+        var before = tokens.Count;
+        tokens = StripModelArgs(tokens, engine?.Capabilities, modelFormats);
+        modelFlagsStripped = before - tokens.Count;
+        if (modelFlagsStripped > 0)
+            diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                modelFlagsStripped > 2
+                    ? $"检测到重复的模型 flag（已剔除 {modelFlagsStripped} 个 token）；模型路径由 UI 选择决定。"
+                    : "已剔除指向模型的参数（模型路径由 UI 选择决定）。", null));
+
+        var args = RewritePaths(tokens, modelRoot, templateRoot, p, diagnostics);
+        p.Args.AddRange(args);
+        if (engine is not null && LaunchProbe.FindEndpoint(args) is null)
+            diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                "缺少有效的 --host / --port，就绪探测与端口占用预检将无法定位服务端点。", null));
+        return new ParamEditorResult(p, diagnostics, lexicalError);
     }
 
     /// <summary>引号感知分词：双引号内（含空格）算一个 token，引号去掉；未闭合的引号取到行尾。</summary>
@@ -267,6 +318,37 @@ public sealed class ParamService
             Check(result.Param.Args.Contains("--mmproj=vision.gguf"), "inline path flag retained");
             Check(result.Diagnostics.Any(x => x.Kind == CatalogDiagnosticKind.Parameter),
                   "parameter diagnostics returned");
+
+            // 编辑器行：注释与禁用行不进 Args，重复模型 flag 与缺 --host/--port 有诊断，引号未闭合阻止落盘
+            var service = new ParamService();
+            var draft = service.NormalizeEditorLines(new[]
+            {
+                new ParamEditorLine { Text = "# 说明行", Enabled = true },
+                new ParamEditorLine { Text = "--port 8080", Enabled = false },
+                new ParamEditorLine { Text = "engine.exe -m old.gguf --host 127.0.0.1 --port 8090", Enabled = true },
+            }, engine, root, root, new[] { "gguf" });
+            Check(!draft.HasLexicalError && draft.Param.Args.SequenceEqual(new[] { "--host", "127.0.0.1", "--port", "8090" }),
+                  "editor lines normalize and skip disabled/comment");
+            Check(draft.Diagnostics.Any(d => d.Message.Contains("模型")), "editor reports stripped model flags");
+            var noHost = service.NormalizeEditorLines(new[] { new ParamEditorLine { Text = "--threads 4" } },
+                engine, root, root, new[] { "gguf" });
+            Check(noHost.Diagnostics.Any(d => d.Message.Contains("--host")), "editor warns missing host/port");
+            var broken = service.NormalizeEditorLines(new[] { new ParamEditorLine { Text = "--prompt-file \"unclosed" } },
+                engine, root, root, new[] { "gguf" });
+            Check(broken.HasLexicalError, "editor blocks unclosed quote");
+
+            // 单档原子写回不动其它节点，编辑器行保真回显
+            File.WriteAllText(Path.Combine(root, "config.json"), "{\"引擎\":{\"keep\":{}},\"参数档\":{}}");
+            var cfg = new ConfigService(root, root);
+            var lines = new[] { new ParamEditorLine { Text = "--port 8080", Enabled = false },
+                                new ParamEditorLine { Text = "--host 127.0.0.1", Enabled = true } };
+            Check(cfg.SaveParamProfile("m.gguf", "默认", new[] { "--host", "127.0.0.1" }, lines, "UI", out var saveErr),
+                  "save single param profile: " + saveErr);
+            var stored = cfg.GetParamProfile(root, Path.Combine(root, "m.gguf"), null);
+            Check(stored?.Args.SequenceEqual(new[] { "--host", "127.0.0.1" }) == true &&
+                  stored.Lines?.Count == 2 && stored.Lines[0].Enabled == false &&
+                  cfg.LoadSnapshot().Config.Engines.ContainsKey("keep"),
+                  "single profile write keeps other config nodes and editor lines");
         }
         finally
         {

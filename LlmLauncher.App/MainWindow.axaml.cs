@@ -35,6 +35,7 @@ public partial class MainWindow : ArcWindow
         new ConfigService(),
         new CatalogService(),
         new ParamService(),
+        new ParamImportService(new ConfigService()),
         new LauncherService(),
         UiState.Load(new ConfigService().StateRoot),
         new LogFile(),

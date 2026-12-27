@@ -24,7 +24,7 @@ public static class ParamSelectionReader
         ConfigService config,
         Engine? engine,
         Model? model,
-        string paramPath,
+        string? tierTag,
         string modelRoot,
         string templateRoot,
         IReadOnlyCollection<string> modelFormats,
@@ -34,7 +34,8 @@ public static class ParamSelectionReader
             return new ParamSelection(null, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 null, Array.Empty<CatalogDiagnostic>());
 
-        var read = paramService.Read(paramPath, modelRoot, templateRoot, engine, modelFormats);
+        var profile = config.GetParamProfile(modelRoot, model.Path, tierTag);
+        var read = paramService.ReadProfile(profile, modelRoot, templateRoot);
         var environment = config.ReadModelEnv(model.Path).Environment;
         var plan = LaunchPlanBuilder.Build(engine, model, read.Param, environment, null, parameterTier);
         return new ParamSelection(read.Param, environment, plan, read.Diagnostics);
@@ -68,36 +69,38 @@ public static class ParamSelectionReader
                 Capabilities = EngineCapabilities.Create(
                     "gguf", "-m", "llama", false, "none", true, "/", null, null),
             };
-            var paramPath = Path.ChangeExtension(model.Path, ".txt");
-            var absent = Read(service, config, engine, model, paramPath, root, root, formats, "默认");
+            var absent = Read(service, config, engine, model, "", root, root, formats, "默认");
             Check(absent.Diagnostics.Count == 0 && absent.Param is { HasFile: false } &&
                   absent.Plan?.Arguments.SequenceEqual(new[] { "-m", model.Path, "--port", "8081" }) == true,
                   "absent file has no warning and uses defaults");
 
             var unresolvedPath = Path.Combine(root, "missing", "prompt.txt");
-            File.WriteAllText(paramPath, $"--port 8090 --prompt-file \"{unresolvedPath}\"");
-            var unresolved = Read(service, config, engine, model, paramPath, root, root, formats, "默认");
+            Check(config.SaveParamProfiles(new Dictionary<string, ModelParamProfiles>
+            {
+                [ConfigService.ModelKey(root, model.Path)] = new()
+                {
+                    Tiers = new Dictionary<string, ParamProfile>
+                    {
+                        ["默认"] = new() { Args = new List<string> { "--port", "8090", "--prompt-file", unresolvedPath } },
+                    },
+                },
+            }, out var saveError), "save structured profile: " + saveError);
+            var unresolved = Read(service, config, engine, model, "", root, root, formats, "默认");
             Check(unresolved.Diagnostics.Any(d => d.Kind == CatalogDiagnosticKind.Parameter &&
                       d.Path == unresolvedPath) &&
                   unresolved.Plan?.Arguments.SequenceEqual(
                       new[] { "-m", model.Path, "--port", "8090", "--prompt-file", unresolvedPath }) == true,
-                  "unresolved path diagnostic survives selection and plan preserves argument");
+                  "unresolved path diagnostic survives structured selection and plan preserves argument");
 
-            using (var heldFile = new FileStream(paramPath, FileMode.Open, FileAccess.Read, FileShare.None))
-            {
-                var unreadable = Read(service, config, engine, model, paramPath, root, root, formats, "默认");
-                Check(unreadable.Diagnostics.Any(d => d.Kind == CatalogDiagnosticKind.Parameter &&
-                          d.Path == paramPath && d.Message.Contains("参数文件读取失败", StringComparison.Ordinal)) &&
-                      unreadable.Param is { HasFile: false, Args.Count: 0 } &&
-                      unreadable.Plan?.Arguments.SequenceEqual(
-                          new[] { "-m", model.Path, "--port", "8081" }) == true,
-                      "unreadable file diagnostic survives selection and plan uses defaults");
-            }
+            var named = Read(service, config, engine, model, "fast", root, root, formats, "fast");
+            Check(named.Param is { HasFile: false } &&
+                  named.Plan?.Arguments.SequenceEqual(new[] { "-m", model.Path, "--port", "8081" }) == true,
+                  "missing named tier does not fall back to another tier");
 
             foreach (var (selectedEngine, selectedModel) in new (Engine?, Model?)[]
                      { (null, model), (engine, null), (null, null) })
             {
-                var empty = Read(service, config, selectedEngine, selectedModel, paramPath, root, root, formats, "默认");
+                var empty = Read(service, config, selectedEngine, selectedModel, "", root, root, formats, "默认");
                 Check(empty.Param is null && empty.Plan is null && empty.Environment.Count == 0 &&
                       empty.Diagnostics.Count == 0, "empty selection clears prior diagnostics and plan");
             }

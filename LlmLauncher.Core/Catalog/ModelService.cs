@@ -18,6 +18,7 @@ public sealed class ModelService
     public ModelScanResult Scan(
         string modelRoot,
         IReadOnlyList<Engine> engines,
+        IReadOnlyDictionary<string, ModelParamProfiles>? profiles,
         CancellationToken cancel = default)
     {
         cancel.ThrowIfCancellationRequested();
@@ -55,17 +56,9 @@ public sealed class ModelService
             .Where(file =>
             {
                 var ext = ExtensionOf(file);
-                return ext.Equals("txt", StringComparison.OrdinalIgnoreCase) || formats.Contains(ext);
+                return formats.Contains(ext);
             })
             .ToList();
-        var txtByDirectory = relevant
-            .Where(x => ExtensionOf(x).Equals("txt", StringComparison.OrdinalIgnoreCase))
-            .GroupBy(x => Path.GetDirectoryName(x) ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(
-                g => g.Key,
-                g => g.GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-                      .ToDictionary(x => x.Key!, x => x.First(), StringComparer.OrdinalIgnoreCase),
-                StringComparer.OrdinalIgnoreCase);
 
         var artifacts = new List<ModelArtifact>();
         foreach (var file in relevant)
@@ -75,13 +68,6 @@ public sealed class ModelService
             if (!formats.Contains(format)) continue;
             var baseName = Path.GetFileNameWithoutExtension(file);
             if (string.IsNullOrWhiteSpace(baseName)) continue;
-
-            var dir = Path.GetDirectoryName(file) ?? string.Empty;
-            var siblingTxt = txtByDirectory.TryGetValue(dir, out var files)
-                ? files
-                : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            var paramPath = siblingTxt.TryGetValue(baseName + ".txt", out var defaultTxt)
-                ? defaultTxt : string.Empty;
 
             long bytes = -1;
             var modified = DateTime.MinValue;
@@ -102,8 +88,7 @@ public sealed class ModelService
             }
 
             artifacts.Add(new ModelArtifact(
-                file, format, baseName, ToDisplay(modelRoot, file), paramPath,
-                FindPresets(baseName, siblingTxt), bytes, modified));
+                file, format, baseName, ToDisplay(modelRoot, file), bytes, modified));
         }
 
         var byEngine = new Dictionary<string, IReadOnlyList<Model>>(StringComparer.Ordinal);
@@ -124,12 +109,26 @@ public sealed class ModelService
                     continue;
                 }
 
+                var key = ConfigService.ModelKey(modelRoot, artifact.Path);
+                var tiers = profiles is not null && profiles.TryGetValue(key, out var modelProfiles)
+                    ? modelProfiles?.Tiers
+                    : null;
+                var paramPath = !engine.ModelIsConfigFile && tiers is not null && tiers.ContainsKey("默认")
+                    ? "config.json:" + key
+                    : string.Empty;
+                var presets = engine.ModelIsConfigFile || tiers is null
+                    ? Array.Empty<ParamTier>()
+                    : tiers.Where(t => t.Key.Length > 0 && t.Key != "默认" && t.Value is not null)
+                            .OrderBy(t => t.Key, StringComparer.OrdinalIgnoreCase)
+                            .Select(t => new ParamTier(t.Key, "config.json:" + key + ":" + t.Key))
+                            .ToArray();
+
                 models.Add(new Model
                 {
                     Display = artifact.Display,
                     Path = artifact.Path,
-                    ParamPath = engine.ModelIsConfigFile ? string.Empty : artifact.ParamPath,
-                    Presets = engine.ModelIsConfigFile ? Array.Empty<ParamTier>() : artifact.Presets,
+                    ParamPath = paramPath,
+                    Presets = presets,
                     SizeBytes = artifact.SizeBytes,
                     Modified = artifact.Modified,
                 });
@@ -154,29 +153,8 @@ public sealed class ModelService
         string Format,
         string BaseName,
         string Display,
-        string ParamPath,
-        IReadOnlyList<ParamTier> Presets,
         long SizeBytes,
         DateTime Modified);
-
-    private static IReadOnlyList<ParamTier> FindPresets(
-        string baseName, IReadOnlyDictionary<string, string> siblingTxt)
-    {
-        var prefix = baseName + ".";
-        var tiers = new List<ParamTier>();
-        foreach (var kv in siblingTxt)
-        {
-            if (!kv.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-                !kv.Key.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-                continue;
-            var tagLength = kv.Key.Length - prefix.Length - 4;
-            if (tagLength <= 0) continue;
-            var tag = kv.Key.Substring(prefix.Length, tagLength);
-            tiers.Add(new ParamTier(tag, kv.Value));
-        }
-        return new ReadOnlyCollection<ParamTier>(
-            tiers.OrderBy(x => x.Tag, StringComparer.OrdinalIgnoreCase).ToArray());
-    }
 
     private static Dictionary<string, IReadOnlyList<Model>> EmptyModels(IReadOnlyList<Engine> engines)
     {

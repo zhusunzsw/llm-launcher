@@ -160,9 +160,9 @@ public sealed partial class MainViewModel
         if (!resolved.Available) { SetStatus(resolved.UnavailableReason, true); return; }
         var model = resolved.Model!;
         var tier = model.Presets.FirstOrDefault(p => string.Equals(p.Tag, favorite.Preset, StringComparison.OrdinalIgnoreCase));
-        if (!File.Exists(model.Path) || (!string.IsNullOrEmpty(favorite.Preset) && (tier is null || !File.Exists(tier.Path))))
+        if (!File.Exists(model.Path) || (!string.IsNullOrEmpty(favorite.Preset) && tier is null))
         {
-            SetStatus("常用组合的模型或参数档文件已不存在，请重新扫描目录", true);
+            SetStatus("常用组合的模型或参数档已不存在，请重新扫描目录", true);
             return;
         }
         if (!RestoreSelection(favorite.Engine, favorite.Model)) return;

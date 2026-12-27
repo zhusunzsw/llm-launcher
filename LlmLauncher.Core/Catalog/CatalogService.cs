@@ -26,7 +26,7 @@ public sealed class CatalogService
         var engineResult = _engines.Scan(config, cancel);
         cancel.ThrowIfCancellationRequested();
         diagnostics.AddRange(engineResult.Diagnostics);
-        var modelResult = _models.Scan(config.ModelDir, engineResult.Engines, cancel);
+        var modelResult = _models.Scan(config.ModelDir, engineResult.Engines, config.ParamProfiles, cancel);
         diagnostics.AddRange(modelResult.Diagnostics);
         cancel.ThrowIfCancellationRequested();
 
@@ -81,6 +81,24 @@ public sealed class CatalogService
             {
                 EngineDir = engineDir,
                 ModelDir = modelDir,
+                ParamProfiles = new Dictionary<string, ModelParamProfiles>
+                {
+                    ["a.gguf"] = new()
+                    {
+                        Tiers = new Dictionary<string, ParamProfile>
+                        {
+                            ["默认"] = new() { Args = new List<string> { "--ctx", "4096" } },
+                            ["fast"] = new() { Args = new List<string> { "--ctx", "1024" } },
+                        },
+                    },
+                    ["sub/b.gguf"] = new()
+                    {
+                        Tiers = new Dictionary<string, ParamProfile>
+                        {
+                            ["low"] = new() { Args = new List<string> { "--ctx", "2048" } },
+                        },
+                    },
+                },
                 Engines = new Dictionary<string, EngineConfig>
                 {
                     ["llama"] = new()
@@ -130,13 +148,13 @@ public sealed class CatalogService
             var a = models.Single(x => x.Display == "a");
             Check(a.SizeBytes == 10 && a.Modified != DateTime.MinValue, "model metadata scanned");
             Check(a.HasParamFile && a.Presets.Count == 1 && a.Presets[0].Tag == "fast",
-                  "default parameter and preset scanned");
+                  "default parameter and preset projected from structured profiles");
             var b = models.Single(x => x.Display == "sub/b");
             Check(!b.HasParamFile && b.Presets.Count == 1 && b.Presets[0].Tag == "low",
-                  "nested preset without default scanned");
+                  "nested preset without default projected from structured profiles");
             var configModel = snapshot.ModelsFor("strata").Single(x => x.Display == "c");
             Check(!configModel.HasParamFile && configModel.Presets.Count == 0,
-                  "config-file model ignores sibling txt tiers");
+                  "config-file model ignores parameter tiers");
 
             cfg.ModelDir = Path.Combine(root, "mutated");
             cfg.Engines.Clear();

@@ -592,10 +592,10 @@
                                                 Size="Small"
                                                 HorizontalAlignment="Stretch"
                                                 HorizontalContentAlignment="Center"
-                                                Command="{Binding OpenParamFileCommand}">
+                                                Command="{Binding ImportParamTxtCommand}">
                                         <StackPanel Orientation="Horizontal" Spacing="6">
                                             <lucide:LucideIcon Kind="FileText" Size="14" />
-                                            <TextBlock Text="参数文件" FontSize="12" />
+                                            <TextBlock Text="重新导入 .txt" FontSize="12" />
                                         </StackPanel>
                                     </arc:Button>
                                 </Grid>

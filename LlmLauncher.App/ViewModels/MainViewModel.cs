@@ -154,6 +154,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private readonly ConfigService _cfg;
     private readonly CatalogService _catalogService;
     private readonly ParamService _ps;
+    private readonly ParamImportService _paramImport;
     private readonly LauncherService _launch;
     private readonly UiState _ui;
     private readonly LogFile _logFile;
@@ -188,7 +189,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private IReadOnlyDictionary<string, string> _selectedEnv =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-    private readonly Dictionary<string, string> _presetPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _presetPick = new(StringComparer.OrdinalIgnoreCase);
     private bool _presetFilling;
 
@@ -211,6 +211,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ConfigService cfg,
         CatalogService catalogService,
         ParamService ps,
+        ParamImportService paramImport,
         LauncherService launch,
         UiState ui,
         LogFile logFile,
@@ -221,6 +222,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _cfg = cfg;
         _catalogService = catalogService;
         _ps = ps;
+        _paramImport = paramImport;
         _launch = launch;
         _ui = ui;
         _logFile = logFile;
@@ -246,7 +248,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ClearLogCommand = new RelayCommand(_ => ClearLog());
         ToggleAutoScrollCommand = new RelayCommand(_ => AutoScroll = !AutoScroll);
         OpenEnvironmentCommand = new RelayCommand(_ => _ = OpenEnvironmentAsync());
-        OpenParamFileCommand = new RelayCommand(_ => _ = OpenParamFileAsync());
+        ImportParamTxtCommand = new RelayCommand(_ => _ = ImportParamTxtAsync());
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
     OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
@@ -375,7 +377,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (!SetProperty(ref _selectedPresetIndex, value)) return;
             if (_selModel is null) return;
             // 同源：预设切换立刻记下并重载，保证「预览 = 执行」。
-            _presetPick[CurrentModelKey()] = CurrentParamPath();
+            _presetPick[CurrentModelKey()] = CurrentParamTag() ?? string.Empty;
             ReloadParam(); // INV 1a：选模型/切档后重读参数
         }
     }
@@ -650,7 +652,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ICommand ClearLogCommand { get; }
     public ICommand ToggleAutoScrollCommand { get; }
     public ICommand OpenEnvironmentCommand { get; }
-    public ICommand OpenParamFileCommand { get; }
+    public ICommand ImportParamTxtCommand { get; }
     public ICommand OpenConfigFileCommand { get; }
     public ICommand OpenWebCommand { get; }
     public ICommand OpenLogsCommand { get; }
@@ -999,6 +1001,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 token.ThrowIfCancellationRequested();
                 var snapshot = _cfg.LoadSnapshot();
                 var catalog = _catalogService.Scan(snapshot.Config, gen, snapshot.Diagnostics, token);
+                // 首启一次性把旧同名 .txt 导入 config.json 的「参数档」，再重扫一次让档位进入快照。
+                var import = _paramImport.EnsureImported(snapshot.Config, catalog);
+                if (import is { Changed: true })
+                {
+                    snapshot = _cfg.LoadSnapshot();
+                    catalog = _catalogService.Scan(snapshot.Config, gen, snapshot.Diagnostics, token);
+                }
                 return (snapshot, catalog);
             }, token).ConfigureAwait(true);
 
@@ -1164,13 +1173,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         _presetFilling = true;
         Presets.Clear();
-        _presetPaths.Clear();
         Presets.Add(new PresetChoice("默认", string.Empty));
         if (_selModel is not null)
         {
             foreach (var tier in _selModel.Presets.OrderBy(t => t.Tag, StringComparer.OrdinalIgnoreCase))
             {
-                _presetPaths[tier.Tag] = tier.Path;
                 Presets.Add(new PresetChoice(tier.Tag, tier.Tag));
             }
         }
@@ -1183,8 +1190,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         {
             for (var i = 1; i < Presets.Count; i++)
             {
-                if (_presetPaths.TryGetValue(Presets[i].Tag, out var path) &&
-                    string.Equals(path, want, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(Presets[i].Tag, want, StringComparison.OrdinalIgnoreCase))
                 {
                     index = i;
                     break;
@@ -1203,16 +1209,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private string CurrentModelKey()
         => _selModel is null ? string.Empty : ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
 
-    private string CurrentParamPath()
+    /// <summary>当前选中参数档的 tag："" = 默认档，null = 无档（用引擎默认参数）。</summary>
+    private string? CurrentParamTag()
     {
-        if (_selModel is null) return string.Empty;
+        if (_selModel is null) return null;
         var tag = SelectedPresetIndex > 0 && SelectedPresetIndex < Presets.Count
             ? Presets[SelectedPresetIndex].Tag
             : string.Empty;
-        if (!string.IsNullOrEmpty(tag) &&
-            _presetPaths.TryGetValue(tag, out var path) &&
-            File.Exists(path)) return path;
-        return _selModel.ParamPath;
+        return tag.Length > 0 || _selModel.HasParamFile ? tag : null;
     }
 
     private string CurrentParamTier()
@@ -1236,7 +1240,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     // IR-10：读参数、读环境变量、出计划合成一次 Core 调用——计划用的是本次读到的环境变量。
     private void ReloadParam()
     {
-        var read = ParamSelectionReader.Read(_ps, _cfg, _selEngine, _selModel, CurrentParamPath(),
+        var read = ParamSelectionReader.Read(_ps, _cfg, _selEngine, _selModel, CurrentParamTag(),
             CatalogModelDir, CatalogTemplateDir, _catalog?.ModelFormats ?? Array.Empty<string>(),
             CurrentParamTier());
         _selParam = read.Param;
@@ -1268,7 +1272,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         EndpointValue = plan?.Endpoint is { } ep ? ep.Display : "—";
         ParamSourceText = _selEngine?.ModelIsConfigFile == true
             ? "模型配置"
-            : _selParam?.HasFile == true ? Path.GetFileName(_selParam.SourceFile) : "引擎默认参数";
+            : _selParam?.HasFile == true
+                ? string.IsNullOrEmpty(_selParam.ProfileSource) ? Path.GetFileName(_selParam.SourceFile) : _selParam.ProfileSource
+                : "引擎默认参数";
         EnvironmentCountText = $"{_selectedEnv.Count} 条";
     }
 
@@ -1924,22 +1930,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
-    private async Task OpenParamFileAsync()
+    private async Task ImportParamTxtAsync()
     {
-        if (_selModel is null) { SetStatus("请先选择模型"); return; }
-        if (_selEngine?.ModelIsConfigFile == true) { OpenFile(_selModel.Path, "参数文件"); return; }
-
-        var want = _selModel.ParamPath;
-        if (!File.Exists(want))
+        var snapshot = _cfg.LoadSnapshot();
+        var catalog = _catalogService.Scan(snapshot.Config, ++_scanGeneration, snapshot.Diagnostics);
+        var result = _paramImport.Import(snapshot.Config, catalog);
+        if (!result.Changed)
         {
-            SetStatus("该模型没有同名参数文件", true);
-            var message = $"模型「{_selModel.Display}」没有同名参数文件，启动时将使用引擎默认参数。\n\n" +
-                          $"如需自定义参数，请在该目录下新建：\n{Path.GetFileName(want)}\n\n是否打开所在文件夹？";
-            if (await _dialogs.ConfirmAsync("无参数文件", message, "打开文件夹", "取消"))
-                OpenFolder(Path.GetDirectoryName(want) ?? CatalogModelDir);
+            var why = result.Diagnostics.FirstOrDefault()?.Message ?? "写入失败";
+            SetStatus("重新导入 .txt 失败：" + why, true);
+            await _dialogs.ShowAsync("导入失败", why, "旧 .txt 与现有参数档均未改动。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
             return;
         }
-        OpenFile(CurrentParamPath(), "参数文件");
+        RefreshAll();
+        var detail = result.Diagnostics.Count > 0
+            ? "\n\n诊断：" + string.Join("\n", result.Diagnostics.Take(5).Select(d => d.Message)) : string.Empty;
+        SetStatus($"已从 .txt 重新导入 {result.Models} 个模型、{result.Tiers} 个参数档");
+        await _dialogs.ShowAsync("重新导入完成",
+            $"已导入 {result.Models} 个模型、{result.Tiers} 个参数档到 config.json 的「参数档」。\n" +
+            "原 .txt 保持只读不动。确认框与启动命令同源。",
+            "导入结果" + detail, new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
     private void OpenConfigFile()

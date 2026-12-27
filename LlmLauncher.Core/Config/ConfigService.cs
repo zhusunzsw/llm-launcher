@@ -18,6 +18,8 @@ public sealed class Config
     [JsonPropertyName("模板目录")] public string TemplateDir { get; set; } = string.Empty;
     [JsonPropertyName("引擎")]     public Dictionary<string, EngineConfig> Engines { get; set; } = new();
     [JsonPropertyName("模型")]     public Dictionary<string, ModelConfig>  Models  { get; set; } = new();
+    /// <summary>按模型相对路径索引的结构化参数档；null = 尚未首启导入（不回退读 .txt）。</summary>
+    [JsonPropertyName("参数档")]   public Dictionary<string, ModelParamProfiles>? ParamProfiles { get; set; }
     [JsonPropertyName("测速")]     public BenchmarkConfig Benchmark { get; set; } = new();
     [JsonPropertyName("日志")]     public LoggingConfig Logging { get; set; } = new();
 }
@@ -25,6 +27,19 @@ public sealed class Config
 public sealed class ModelConfig
 {
     [JsonPropertyName("环境变量")] public Dictionary<string, string> EnvVars { get; set; } = new();
+}
+
+/// <summary>一个模型下的参数档集合；键 "默认" 是默认档，其余为具名档（避免空属性名）。</summary>
+public sealed class ModelParamProfiles
+{
+    [JsonPropertyName("档")] public Dictionary<string, ParamProfile> Tiers { get; set; } = new();
+}
+
+/// <summary>结构化参数档：只存规范化后的 token 与来源描述，运行时不读 .txt。</summary>
+public sealed class ParamProfile
+{
+    [JsonPropertyName("参数")] public List<string> Args { get; set; } = new();
+    [JsonPropertyName("来源")] public string Source { get; set; } = string.Empty;
 }
 
 /// <summary>「测速」节点（可选，缺省即默认值）。口径对齐 NInfer 复现白皮书 §8.5「短测」（外部文档，未入库）：
@@ -222,6 +237,7 @@ public sealed class ConfigService
                 TemplateDir = config.TemplateDir,
                 Engines = config.Engines,
                 Models = config.Models,
+                ParamProfiles = config.ParamProfiles,
                 Benchmark = config.Benchmark,
                 Logging = config.Logging?.Clone() ?? new LoggingConfig(),
             };
@@ -333,13 +349,49 @@ public sealed class ConfigService
         }
     }
 
+    /// <summary>取某模型的结构化档；tierTag 为 null 或 "" 表示默认档。档不存在时返回 null（用引擎默认参数）。</summary>
+    public ParamProfile? GetParamProfile(string modelDir, string modelPath, string? tierTag)
+    {
+        lock (_gate)
+        {
+            var key = ModelKey(modelDir, modelPath);
+            if (Current.ParamProfiles is null ||
+                !Current.ParamProfiles.TryGetValue(key, out var model) ||
+                model.Tiers is null) return null;
+            var tag = string.IsNullOrEmpty(tierTag) ? "默认" : tierTag;
+            return model.Tiers.TryGetValue(tag, out var profile) ? profile : null;
+        }
+    }
+
+    /// <summary>整体替换 config.json 的「参数档」节点并刷新生效（首启导入与「重新导入 .txt」共用）。</summary>
+    public bool SaveParamProfiles(IReadOnlyDictionary<string, ModelParamProfiles> profiles, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+            try
+            {
+                var root = ReadConfigRoot();
+                root["参数档"] = JsonSerializer.SerializeToNode(profiles, WriteOptions);
+                if (!WriteConfig(root, out error)) return false;
+                ApplySnapshot(LoadSnapshot());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
     private Config Load(List<CatalogDiagnostic> diagnostics, RuntimeOverrideSnapshot? runtimeOverrides)
     {
         if (!File.Exists(ConfigPath))
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"未找到配置文件：{ConfigPath}", ConfigPath));
-            var empty = new Config();
+            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
             ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
             return empty;
         }
@@ -385,7 +437,7 @@ public sealed class ConfigService
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 解析失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            var empty = new Config();
+            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
             ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
             return empty;
         }
@@ -401,7 +453,7 @@ public sealed class ConfigService
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 归一化失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            var empty = new Config();
+            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
             ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
             return empty;
         }
@@ -482,6 +534,21 @@ public sealed class ConfigService
         {
             if (kv.Value == null) continue;              // {"模型":{"x":null}} 不崩
             kv.Value.EnvVars ??= new();                  // {"环境变量":null} 不崩
+        }
+
+        if (cfg.ParamProfiles is not null)
+        {
+            foreach (var kv in cfg.ParamProfiles)
+            {
+                if (kv.Value == null) continue;
+                kv.Value.Tiers ??= new();
+                foreach (var tier in kv.Value.Tiers)
+                {
+                    if (tier.Value == null) continue;
+                    tier.Value.Args ??= new();
+                    tier.Value.Source ??= string.Empty;
+                }
+            }
         }
 
         cfg.Benchmark ??= new();                         // {"测速":null} 不崩（属性初始化器挡不住显式 null）

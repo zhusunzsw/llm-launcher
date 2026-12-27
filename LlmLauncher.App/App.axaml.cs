@@ -63,6 +63,7 @@ public partial class App : Application
                 cfg,
                 new Core.CatalogService(),
                 new Core.ParamService(),
+                new Core.ParamImportService(cfg),
                 new Core.LauncherService(),
                 ui,
                 new Core.LogFile(),

@@ -57,6 +57,19 @@ public sealed class ParamService
         return new ParamReadResult(p, diagnostics);
     }
 
+    /// <summary>读 config.json 里的结构化档：只做路径重写与诊断，不再读 .txt。</summary>
+    public ParamReadResult ReadProfile(ParamProfile? profile, string modelRoot, string templateRoot)
+    {
+        var p = new Param();
+        var diagnostics = new List<CatalogDiagnostic>();
+        if (profile is null || profile.Args is null || profile.Args.Count == 0)
+            return new ParamReadResult(p, diagnostics);
+        p.ProfileSource = string.IsNullOrWhiteSpace(profile.Source) ? "config.json" : profile.Source;
+        var args = RewritePaths(profile.Args, modelRoot, templateRoot, p, diagnostics);
+        p.Args.AddRange(args);
+        return new ParamReadResult(p, diagnostics);
+    }
+
     /// <summary>引号感知分词：双引号内（含空格）算一个 token，引号去掉；未闭合的引号取到行尾。</summary>
     internal static List<string> Tokenize(string line)
     {

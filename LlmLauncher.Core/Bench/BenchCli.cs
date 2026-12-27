@@ -433,17 +433,23 @@ public static class BenchCli
             }
         }
 
-        var paramPath = preset?.Path ?? model.ParamPath;
-        if (options.ParamFile.Length > 0) paramPath = Path.GetFullPath(options.ParamFile);
-
+        var tierTag = preset is not null ? preset.Tag : model.HasParamFile ? "" : null;
         var tierLabel = engine.ModelIsConfigFile
             ? "配置内参数"
             : preset is not null
                 ? preset.Tag
                 : model.HasParamFile ? "默认" : "引擎默认";
 
-        var read = ParamSelectionReader.Read(new ParamService(), cfg, engine, model, paramPath,
+        var read = ParamSelectionReader.Read(new ParamService(), cfg, engine, model, tierTag,
             catalog.ModelDir, catalog.TemplateDir, catalog.ModelFormats, tierLabel);
+        if (options.ParamFile.Length > 0)
+        {
+            var explicitRead = new ParamService().Read(Path.GetFullPath(options.ParamFile),
+                catalog.ModelDir, catalog.TemplateDir, engine, catalog.ModelFormats);
+            read = new ParamSelection(explicitRead.Param, read.Environment,
+                LaunchPlanBuilder.Build(engine, model, explicitRead.Param, read.Environment, port, tierLabel),
+                explicitRead.Diagnostics);
+        }
 
         var param = read.Param ?? new Param();
         Engine buildEngine = engine;

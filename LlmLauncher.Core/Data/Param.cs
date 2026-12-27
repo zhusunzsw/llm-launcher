@@ -15,5 +15,8 @@ public sealed class Param
     /// **可写**（不是 init）：读取失败时要清空它，让 `HasFile` 变回 false、改用默认参数。</summary>
     public string SourceFile { get; set; } = string.Empty;
 
-    public bool HasFile => !string.IsNullOrEmpty(SourceFile);
+    /// <summary>结构化参数档的来源描述（config.json 的「参数档」）；非空即表示有档可用。</summary>
+    public string ProfileSource { get; set; } = string.Empty;
+
+    public bool HasFile => !string.IsNullOrEmpty(SourceFile) || !string.IsNullOrEmpty(ProfileSource);
 }

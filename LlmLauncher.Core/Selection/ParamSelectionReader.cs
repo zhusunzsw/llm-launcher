@@ -55,7 +55,7 @@ public static class ParamSelectionReader
         try
         {
             File.WriteAllText(Path.Combine(root, "config.json"), "{}");
-            var config = new ConfigService(root);
+            var config = new ConfigService(root, root);
             var service = new ParamService();
             var formats = new[] { "gguf" };
             var model = new Model { Path = Path.Combine(root, "model.gguf") };

@@ -131,7 +131,7 @@ public sealed partial class MainViewModel
                     validation.IsOpen = true;
                     continue;
                 }
-                _ui.Save(_cfg.AppRoot);
+                _ui.Save(_cfg.StateRoot);
                 RefreshFavorites();
                 SetStatus("已保存常用组合「" + candidate.Name.Trim() + "」");
                 return;
@@ -148,7 +148,7 @@ public sealed partial class MainViewModel
     {
         if (_favoriteDialogOpen) return;
         _ui.Favorites.RemoveAll(f => FavoriteSelection.SameCombination(f, favorite));
-        _ui.Save(_cfg.AppRoot);
+        _ui.Save(_cfg.StateRoot);
         RefreshFavorites();
         SetStatus("已取消固定「" + favorite.Name + "」");
     }

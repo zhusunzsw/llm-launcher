@@ -96,6 +96,7 @@ public sealed class ConfigService
     private readonly RuntimeOverrideStore _runtimeOverrides;
     private DirectoryOverrides _directoryOverrides = new();
     private bool _legacyMigrationNoticeAdded;
+    private readonly string? _migrationWarning;
 
     private static readonly JsonSerializerOptions Options = new()
     {
@@ -105,6 +106,9 @@ public sealed class ConfigService
 
     /// <summary>路径基准 = 含 config.json 的目录（相对路径按它展开）；测试可注入临时目录</summary>
     public string AppRoot { get; }
+
+    /// <summary>程序自生状态的生效根目录；迁移失败时回退到 AppRoot（旧位置）。</summary>
+    public string StateRoot { get; }
 
     /// <summary>读取结果（读失败时是空配置 + Warnings，不抛异常）</summary>
     public Config Current { get; private set; } = new();
@@ -123,10 +127,13 @@ public sealed class ConfigService
         lock (_gate) return Current.Logging.Clone();
     }
 
-    public ConfigService(string? appRoot = null)
+    public ConfigService(string? appRoot = null, string? stateRoot = null)
     {
         AppRoot = string.IsNullOrWhiteSpace(appRoot) ? FindRoot(AppContext.BaseDirectory) : appRoot;
-        _runtimeOverrides = new RuntimeOverrideStore(AppRoot);
+        var target = string.IsNullOrWhiteSpace(stateRoot) ? StateDirectory.Root : stateRoot;
+        _migrationWarning = StateDirectory.Migrate(AppRoot, target);
+        StateRoot = _migrationWarning is null ? target : AppRoot;
+        _runtimeOverrides = new RuntimeOverrideStore(StateRoot);
         Reload();
     }
 
@@ -156,6 +163,8 @@ public sealed class ConfigService
         lock (_gate)
         {
             var diagnostics = new List<CatalogDiagnostic>();
+            if (_migrationWarning is not null)
+                diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, _migrationWarning));
             var runtimeOverrides = _runtimeOverrides.LoadSnapshot();
             if (!string.IsNullOrWhiteSpace(runtimeOverrides.Warning))
                 diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, runtimeOverrides.Warning));
@@ -692,7 +701,7 @@ public sealed class ConfigService
             File.WriteAllText(configPath, JsonSerializer.Serialize(cfg));
             var before = File.ReadAllBytes(configPath);
 
-            var svc = new ConfigService(root);
+            var svc = new ConfigService(root, root);
             var engineCfg = svc.Current.Engines["selftest"];
             Check(engineCfg.ModelParameterMode == "config" && engineCfg.LogFamily == "none" &&
                   engineCfg.SupportsStreamUsage == false && engineCfg.MetricsMode == "none" &&
@@ -754,7 +763,7 @@ public sealed class ConfigService
 
             const string broken = "{ broken json";
             File.WriteAllText(svc.RuntimeOverridesPath, broken);
-            var corrupt = new ConfigService(root);
+            var corrupt = new ConfigService(root, root);
             Check(corrupt.ReadModelEnv(modelPath).Environment.TryGetValue("LEGACY", out var fallback) &&
                   fallback == "old",
                   "corrupt override falls back to legacy");
@@ -767,7 +776,7 @@ public sealed class ConfigService
             Directory.CreateDirectory(defaultLoggingRoot);
             File.WriteAllText(Path.Combine(defaultLoggingRoot, "config.json"),
                 JsonSerializer.Serialize(new { 模型目录 = modelDir }));
-            var defaultLogging = new ConfigService(defaultLoggingRoot).GetLoggingSettings();
+            var defaultLogging = new ConfigService(defaultLoggingRoot, defaultLoggingRoot).GetLoggingSettings();
             Check(!defaultLogging.Engine.Enabled && !defaultLogging.Software.Enabled && !defaultLogging.Crash.Enabled,
                   "logging defaults disabled");
             Check(defaultLogging.Folder.Length == 0, "logging folder default");
@@ -783,7 +792,7 @@ public sealed class ConfigService
                     Crash = new CrashLoggingConfig { KeepFiles = -1 },
                 },
             }));
-            var invalidLoggingSvc = new ConfigService(defaultLoggingRoot);
+            var invalidLoggingSvc = new ConfigService(defaultLoggingRoot, defaultLoggingRoot);
             var normalizedLogging = invalidLoggingSvc.GetLoggingSettings();
             Check(normalizedLogging.Engine.RetentionDays == 14 && normalizedLogging.Engine.MaxFiles == 64 &&
                   normalizedLogging.Software.MaxFileBytes == 8L * 1024 * 1024 &&
@@ -805,7 +814,7 @@ public sealed class ConfigService
                     },
                     日志 = new { 引擎 = new { 启用 = "not-a-bool" } },
                 }));
-            var malformedConfigLoggingSvc = new ConfigService(malformedConfigLoggingRoot);
+            var malformedConfigLoggingSvc = new ConfigService(malformedConfigLoggingRoot, malformedConfigLoggingRoot);
             Check(malformedConfigLoggingSvc.Current.ModelDir == modelDir &&
                   malformedConfigLoggingSvc.ReadModelEnv(modelPath).Environment.TryGetValue("KEEP", out var configKeep) &&
                   configKeep == "yes",
@@ -844,7 +853,7 @@ public sealed class ConfigService
                 },
             }));
 
-            var loggingSvc = new ConfigService(loggingRoot);
+            var loggingSvc = new ConfigService(loggingRoot, loggingRoot);
             var configLogging = loggingSvc.GetLoggingSettings();
             Check(!configLogging.Engine.Enabled && configLogging.Software.Enabled && !configLogging.Crash.Enabled,
                   "runtime logging overrides config and logging-only root is compatible");
@@ -896,7 +905,7 @@ public sealed class ConfigService
                 JsonSerializer.Serialize(new { 模型目录 = modelDir }));
             var unknownOnlyRuntimePath = Path.Combine(unknownOnlyRoot, "runtime-overrides.json");
             File.WriteAllText(unknownOnlyRuntimePath, "{\"扩展节点\":{\"keep\":123}}");
-            var unknownOnlySvc = new ConfigService(unknownOnlyRoot);
+            var unknownOnlySvc = new ConfigService(unknownOnlyRoot, unknownOnlyRoot);
             Check(unknownOnlySvc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
                   "directory save with unknown-only root");
             var unknownOnlyDocument = JsonNode.Parse(File.ReadAllText(unknownOnlyRuntimePath))!.AsObject();
@@ -912,7 +921,7 @@ public sealed class ConfigService
                 目录 = new DirectoryOverrides { ModelDir = altModelDir },
                 日志 = new { 引擎 = new { 启用 = "not-a-bool" } },
             }));
-            var brokenLoggingSvc = new ConfigService(loggingRoot);
+            var brokenLoggingSvc = new ConfigService(loggingRoot, loggingRoot);
             Check(brokenLoggingSvc.ReadModelEnv(altModelPath).Environment.TryGetValue("RUNTIME", out var runtimeOnly) &&
                   runtimeOnly == "yes", "bad logging node does not break model overrides");
             Check(brokenLoggingSvc.Current.ModelDir == altModelDir,
@@ -946,6 +955,43 @@ public sealed class ConfigService
             Check(File.ReadAllText(loggingRuntimePath) == broken, "malformed runtime file preserved after logging failure");
             Check(File.ReadAllBytes(loggingConfigPath).SequenceEqual(loggingConfigBefore),
                   "config unchanged after logging failure");
+
+        // 状态目录迁移：非破坏复制四类状态 + logs/，迁移失败回退旧位置并出诊断。
+        var legacyRoot = Path.Combine(root, "legacy-app");
+        var stateRoot = Path.Combine(root, "state-new");
+        Directory.CreateDirectory(Path.Combine(legacyRoot, "logs", "engine"));
+        File.WriteAllText(Path.Combine(legacyRoot, "ui-state.json"), "{\"引擎\":\"legacy\"}");
+        File.WriteAllText(Path.Combine(legacyRoot, "runtime-overrides.json"), "{}");
+        File.WriteAllText(Path.Combine(legacyRoot, "runtime-overrides.json.bak"), "{}");
+        File.WriteAllText(Path.Combine(legacyRoot, "runtime-overrides.json.lock"), "lock");
+        File.WriteAllText(Path.Combine(legacyRoot, "bench-history.csv"), "h");
+        File.WriteAllText(Path.Combine(legacyRoot, "logs", "engine", "old.log"), "old");
+        var legacyConfigPath = Path.Combine(legacyRoot, "config.json");
+        File.WriteAllText(legacyConfigPath, JsonSerializer.Serialize(new { 模型目录 = modelDir }));
+        var migrated = new ConfigService(legacyRoot, stateRoot);
+        Check(migrated.StateRoot == stateRoot, "state root switched after migration");
+        Check(File.Exists(Path.Combine(legacyRoot, "ui-state.json")) &&
+              File.Exists(Path.Combine(legacyRoot, "logs", "engine", "old.log")),
+              "migration keeps legacy files");
+        Check(File.ReadAllText(Path.Combine(stateRoot, "ui-state.json")).Contains("legacy") &&
+              File.Exists(Path.Combine(stateRoot, "runtime-overrides.json.bak")) &&
+              File.Exists(Path.Combine(stateRoot, "runtime-overrides.json.lock")) &&
+              File.ReadAllText(Path.Combine(stateRoot, "bench-history.csv")) == "h" &&
+              File.ReadAllText(Path.Combine(stateRoot, "logs", "engine", "old.log")) == "old",
+              "migration copies all four state groups");
+        Check(migrated.LoadSnapshot().Diagnostics.Count == 0, "successful migration has no warning");
+        Check(migrated.StateRoot == stateRoot && !File.Exists(Path.Combine(stateRoot, "logs", "software")),
+              "no eager logs/software directory");
+
+        // 目标落在非法路径：不删旧文件、回退旧位置、诊断写明旧路径。
+        var badTarget = Path.Combine(root, "bad|target");
+        var failed = new ConfigService(legacyRoot, badTarget);
+        Check(failed.StateRoot == legacyRoot, "failed migration falls back to legacy root");
+        Check(File.ReadAllText(Path.Combine(legacyRoot, "ui-state.json")).Contains("legacy"),
+              "failed migration preserves legacy state");
+        Check(failed.LoadSnapshot().Diagnostics.Any(d =>
+                  d.Message.Contains("状态目录迁移失败") && d.Message.Contains(legacyRoot)),
+              "failed migration reports actionable diagnostic");
 
         // 电量积分（EnergyMeter）：瓦 × 小时 = Wh，进程级累计、不持久化。
         var meter = new EnergyMeter();

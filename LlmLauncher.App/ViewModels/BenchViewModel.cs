@@ -135,6 +135,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private readonly Action<string, string, string>? _audit;
     private readonly BenchmarkConfig _benchCfg;
     private readonly string _appRoot;
+    private readonly string _stateRoot;
     private readonly long _runId;
     private readonly LaunchPlan _plan;
     private readonly BenchmarkService _svc;
@@ -186,6 +187,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         _audit = audit;
         _benchCfg = cfg.LoadSnapshot().Config.Benchmark ?? new BenchmarkConfig();
         _appRoot = cfg.AppRoot;
+        _stateRoot = cfg.StateRoot;
         _runId = runId;
         _plan = plan;
         _sensorProbe = sensorProbe;   // 长稳场景的温/功耗探针；监控窗没开就为 null（结果里注明未采）
@@ -461,7 +463,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             ModelDisplay = _plan.ModelDisplay,
             RequestModel = _benchCfg.Model ?? "",
             ParameterTier = _plan.ParameterTier,
-            AppRoot = _appRoot,
+            AppRoot = _stateRoot,
             HistoryRuns = _benchCfg.HistoryRuns,
             CustomPrompt = _benchCfg.Prompt ?? "",
             ShortOut = UseShort,
@@ -919,7 +921,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     private void TrendButtonTextChanged() => Raise(nameof(TrendButtonText));
 
-    private string HistoryPath => Path.Combine(_appRoot, "bench-history.csv");
+    private string HistoryPath => Path.Combine(_stateRoot, "bench-history.csv");
 
     private List<(DateTime At, double TokS)> LoadTrend(string scenario, string fingerprint, string source)
         => BenchHistoryStore.ReadTrend(HistoryPath, _plan.EngineDisplay, _plan.ModelDisplay,

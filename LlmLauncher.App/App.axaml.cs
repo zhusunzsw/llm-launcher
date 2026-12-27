@@ -35,16 +35,16 @@ public partial class App : Application
         var cfg = new Core.ConfigService();
         var logging = cfg.GetLoggingSettings();
         // 先装崩溃落盘：之后任何未处理异常都会在日志根目录下留堆栈（需启用）。
-        CrashLog.Install(cfg.AppRoot, logging.Crash, logging.Folder);
+        CrashLog.Install(cfg.StateRoot, logging.Crash, logging.Folder);
         var softwareLog = new Core.SoftwareLog();
-        softwareLog.Configure(cfg.AppRoot, logging.Software, logging.Folder);
+        softwareLog.Configure(cfg.StateRoot, logging.Software, logging.Folder);
         _softwareLog = softwareLog;
         Audit("app.starting",
             $"version={typeof(App).Assembly.GetName().Version?.ToString() ?? "—"}; pid={Environment.ProcessId}; " +
-            $"os={Environment.OSVersion.VersionString}; runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; appRoot={cfg.AppRoot}");
-        var ui = Core.UiState.Load(cfg.AppRoot);
+            $"os={Environment.OSVersion.VersionString}; runtime={System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}; appRoot={cfg.AppRoot}; stateRoot={cfg.StateRoot}");
+        var ui = Core.UiState.Load(cfg.StateRoot);
         _ui = ui;                 // AV-08：监控窗几何最终落盘也用这一份
-        _appRoot = cfg.AppRoot;
+        _appRoot = cfg.StateRoot;
         var level = Enum.TryParse<ArcMotionLevel>(ui.MotionLevel, out var parsed) ? parsed : ArcMotionLevel.Full;
         ArcTheme.Apply(t => t.MotionLevel(level));
 

@@ -249,7 +249,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         OpenParamFileCommand = new RelayCommand(_ => _ = OpenParamFileAsync());
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
-        OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.AppRoot, _cfg.GetLoggingSettings().Folder)));
+    OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
         OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
         OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
@@ -711,6 +711,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public int WarningCount => _warnCount;
     public string ConfigWarningsToolTip => _warnCount == 0 ? "没有配置警告" : _warnText;
     public string AppRoot => _cfg.AppRoot;
+    public string StateRoot => _cfg.StateRoot;
 
     private string _selectedModelTitle = "未选择模型";
     public string SelectedModelTitle
@@ -1136,7 +1137,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         SetStatus(_models.Count == 0 ? "该引擎下没有可用模型" : $"引擎: {CurrentEngineDisplay}");
 
         _ui.Engine = _selEngine?.Name ?? string.Empty;
-        if (_selEngine is not null) _ui.Save(_cfg.AppRoot);
+        if (_selEngine is not null) _ui.Save(_cfg.StateRoot);
     }
 
     private void OnModelChanged(int index)
@@ -1153,7 +1154,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         {
             _ui.Engine = _selEngine.Name;
             _ui.Model = ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
-            _ui.Save(_cfg.AppRoot);
+            _ui.Save(_cfg.StateRoot);
         }
     }
 
@@ -1672,7 +1673,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         if (run is null || run.RunId != runId || run.Plan is not { } plan) return;
         try
         {
-            _logFile.Begin(_cfg.AppRoot, new EngineLogMetadata
+            _logFile.Begin(_cfg.StateRoot, new EngineLogMetadata
             {
                 RunId = runId,
                 Engine = plan.EngineDisplay,
@@ -1857,7 +1858,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _ui.Recents.RemoveAll(r => r.Engine == engine && r.Model == model && r.Preset == preset);
         _ui.Recents.Insert(0, new UiState.Recent { Engine = engine, Model = model, Preset = preset });
         while (_ui.Recents.Count > 5) _ui.Recents.RemoveAt(_ui.Recents.Count - 1);
-        _ui.Save(_cfg.AppRoot);
+        _ui.Save(_cfg.StateRoot);
         RefreshRecents();
     }
 
@@ -2002,7 +2003,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         current.PricePerKwh = result.PricePerKwh;
         current.Currency = result.Currency;
-        _ui.Save(_cfg.AppRoot);
+        _ui.Save(_cfg.StateRoot);
         Audit("electricity.settings_saved", $"pricePerKwh={result.PricePerKwh:0.####}; currency={result.Currency}");
         SetStatus(result.PricePerKwh > 0
             ? "电费单价已设为每度 " + result.PricePerKwh.ToString("0.####")
@@ -2044,7 +2045,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _loggingConfig = next.Clone();
         var folderChanged = !string.Equals(previous.Folder, _loggingConfig.Folder, StringComparison.OrdinalIgnoreCase);
         if (folderChanged || !SameSoftwareLoggingConfig(previous.Software, _loggingConfig.Software))
-            _softwareLog.Configure(_cfg.AppRoot, _loggingConfig.Software, _loggingConfig.Folder);
+            _softwareLog.Configure(_cfg.StateRoot, _loggingConfig.Software, _loggingConfig.Folder);
         if (folderChanged || previous.Crash.Enabled != _loggingConfig.Crash.Enabled ||
             previous.Crash.KeepFiles != _loggingConfig.Crash.KeepFiles)
             CrashLog.Configure(_loggingConfig.Crash, _loggingConfig.Folder);
@@ -2163,7 +2164,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private MonitorViewModel EnsureMonitorVm()
     {
         if (_monitorVm is not null) return _monitorVm;
-        var vm = new MonitorViewModel(_launch, _ui, _cfg.AppRoot, _notifications);
+        var vm = new MonitorViewModel(_launch, _ui, _cfg.StateRoot, _notifications);
         MonitorVm = vm;
         return vm;
     }

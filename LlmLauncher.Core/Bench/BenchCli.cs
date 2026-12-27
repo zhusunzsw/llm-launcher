@@ -747,7 +747,7 @@ public static class BenchCli
             ModelDisplay = modelDisplay,
             RequestModel = requestModel,
             ParameterTier = tierLabel,
-            AppRoot = options.NoHistory ? "" : cfg.AppRoot,
+            AppRoot = options.NoHistory ? "" : cfg.StateRoot,
             HistoryRuns = configured.HistoryRuns,
             CustomPrompt = configured.Prompt,
             ColdRun = !options.Attach,

@@ -105,7 +105,8 @@ public static class ParamSelectionReader
             }, out var sharedError), "save shared profile: " + sharedError);
             var shared = Read(service, config, engine, model, "", root, root, formats, "默认");
             Check(shared.Plan?.Arguments.SequenceEqual(new[] { "-m", model.Path, "--port", "8090" }) == true &&
-                  shared.Diagnostics.Any(d => d.Kind == CatalogDiagnosticKind.Parameter && d.Message.Contains("不匹配")),
+                  shared.Diagnostics.Any(d => d.Kind == CatalogDiagnosticKind.Parameter && d.Message.Contains("不匹配") &&
+                                             d.Message.Contains("已按当前引擎规范化")),
                   "structured profile re-normalizes model flags for current engine");
 
             Check(config.SaveParamProfiles(new Dictionary<string, ModelParamProfiles>

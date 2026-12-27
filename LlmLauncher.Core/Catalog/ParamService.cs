@@ -72,14 +72,24 @@ public sealed class ParamService
         if (profile is null || profile.Args is null || profile.Args.Count == 0)
             return new ParamReadResult(p, diagnostics);
         p.ProfileSource = string.IsNullOrWhiteSpace(profile.Source) ? "config.json" : profile.Source;
+        var originalCount = profile.Args.Count;
         var tokens = StripEngineName(profile.Args, engine?.BinaryName);
+        var engineNameStripped = tokens.Count != originalCount;
         var before = tokens.Count;
         tokens = StripModelArgs(tokens, engine?.Capabilities, modelFormats ?? Array.Empty<string>());
-        if (tokens.Count != before)
-            diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
-                "参数档含与当前引擎不匹配的模型参数，已按当前引擎剔除（模型路径由 UI 选择决定）。", null));
+        var modelTokensStripped = before - tokens.Count;
+        var rewrittenBefore = p.Rewritten.Count;
         var args = RewritePaths(tokens, modelRoot, templateRoot, p, diagnostics);
+        var rewrittenCount = p.Rewritten.Count - rewrittenBefore;
         p.Args.AddRange(args);
+
+        var changes = new List<string>();
+        if (engineNameStripped) changes.Add("已剔除旧引擎名");
+        if (modelTokensStripped > 0) changes.Add($"已剔除 {modelTokensStripped} 个与当前引擎不匹配的模型参数");
+        if (rewrittenCount > 0) changes.Add($"已重写 {rewrittenCount} 处路径");
+        if (changes.Count > 0)
+            diagnostics.Insert(0, new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                "参数档已按当前引擎规范化：" + string.Join("；", changes) + "（模型路径由 UI 选择决定）。", null));
         return new ParamReadResult(p, diagnostics);
     }
 

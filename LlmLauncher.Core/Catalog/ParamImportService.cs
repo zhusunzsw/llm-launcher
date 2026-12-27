@@ -37,12 +37,26 @@ public sealed class ParamImportService
         var modelRoot = catalog.ModelDir.Length > 0 ? catalog.ModelDir : config.ModelDir;
         var models = 0;
         var tiers = 0;
+        // 参数档按模型全局存储；同格式多引擎共享模型时只由首个引擎导入，后续引擎不覆盖已导入档位。
+        var seen = new Dictionary<string, (string Engine, string Signature)>(StringComparer.Ordinal);
 
         foreach (var engine in catalog.Engines)
         {
             if (engine.ModelIsConfigFile) continue;
             foreach (var model in catalog.ModelsFor(engine.Name))
             {
+                var key = ConfigService.ModelKey(modelRoot, model.Path);
+                var signature = EngineNormalizationSignature(config, engine);
+                if (seen.TryGetValue(key, out var previous))
+                {
+                    if (!string.Equals(previous.Signature, signature, StringComparison.Ordinal))
+                    {
+                        diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                            $"模型「{model.Display}」被同格式多引擎共享，但引擎 {previous.Engine} 与 {engine.Name} 的「模型参数/额外模型参数/路径参数」口径不同；参数档保持按模型全局，未用 {engine.Name} 覆盖已导入档位，请核对各引擎的启动参数。",
+                            model.Path, engine.Name));
+                    }
+                    continue;
+                }
                 var modelTiers = new Dictionary<string, ParamProfile>(StringComparer.Ordinal);
                 foreach (var (rawTag, txtPath) in FindTxtTiers(model.Path))
                 {
@@ -58,7 +72,7 @@ public sealed class ParamImportService
                     };
                 }
                 if (modelTiers.Count == 0) continue;
-                var key = ConfigService.ModelKey(modelRoot, model.Path);
+                seen[key] = (engine.Name, signature);
                 profiles[key] = new ModelParamProfiles { Tiers = modelTiers };
                 models++;
                 tiers += modelTiers.Count;
@@ -73,6 +87,22 @@ public sealed class ParamImportService
         }
         return new ParamImportResult(true, models, tiers, diagnostics);
     }
+
+    private static string EngineNormalizationSignature(Config config, Engine engine)
+    {
+        config.Engines.TryGetValue(engine.Name, out var ec);
+        var modelArg = (ec?.ModelArgFlag ?? engine.Capabilities.ModelArgFlag ?? string.Empty).Trim().ToLowerInvariant();
+        return modelArg + "|" + string.Join(",", NormalizeFlagList(ec?.ExtraModelFlags)) + "|" +
+               string.Join(",", NormalizeFlagList(ec?.ExtraPathValueFlags));
+    }
+
+    private static string[] NormalizeFlagList(IEnumerable<string>? values) =>
+        (values ?? Array.Empty<string>())
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(v => v, StringComparer.Ordinal)
+            .ToArray();
 
     private static IEnumerable<(string Tag, string Path)> FindTxtTiers(string modelPath)
     {
@@ -174,6 +204,64 @@ public sealed class ParamImportService
             var afterReimport = ParamSelectionReader.Read(new ParamService(), cfg, engine, scanned, "",
                 modelDir, root, fresh.ModelFormats, "默认");
             Check(afterReimport.Param?.Args.Contains("8192") == true, "reimport picks up edited txt");
+
+            // 同格式 CUDA/CPU 两套 gguf 引擎共享同一模型：冲突诊断可见，且各自启动命令按当前引擎规范化。
+            var sharedRoot = Path.Combine(root, "shared");
+            Directory.CreateDirectory(sharedRoot);
+            var sharedModelDir = Path.Combine(sharedRoot, "models");
+            Directory.CreateDirectory(sharedModelDir);
+            var sharedModel = Path.Combine(sharedModelDir, "m.gguf");
+            var sharedExe = Path.Combine(sharedRoot, "llama-server.exe");
+            File.WriteAllText(sharedModel, "model");
+            File.WriteAllText(sharedExe, "exe");
+            File.WriteAllText(Path.Combine(sharedModelDir, "m.txt"),
+                "llama-server.exe -m old.gguf --ctx 4096 --port 8090");
+            var sharedConfig = new Config
+            {
+                EngineDir = sharedRoot,
+                ModelDir = sharedModelDir,
+                TemplateDir = sharedRoot,
+                Engines = new Dictionary<string, EngineConfig>
+                {
+                    ["llama_cpu"] = new()
+                    {
+                        Display = "CPU gguf", ExePath = sharedExe, ExeName = "llama-server.exe",
+                        ModelFormat = "gguf", ModelArgFlag = "",
+                    },
+                    ["llama_cuda"] = new()
+                    {
+                        Display = "CUDA gguf", ExePath = sharedExe, ExeName = "llama-server.exe",
+                        ModelFormat = "gguf", ModelArgFlag = "-m",
+                    },
+                },
+            };
+            var sharedCatalog = new CatalogService().Scan(sharedConfig, 3);
+            var sharedCfg = new ConfigService(sharedRoot, sharedRoot);
+            var sharedImport = new ParamImportService(sharedCfg).Import(sharedConfig, sharedCatalog);
+            Check(sharedImport.Changed && sharedImport.Models == 1 && sharedImport.Tiers == 1,
+                  "shared model imports one model-global tier");
+            Check(sharedImport.Diagnostics.Any(d => d.Kind == CatalogDiagnosticKind.Parameter &&
+                      d.Message.Contains("口径不同") && d.Message.Contains("llama_cpu") &&
+                      d.Message.Contains("llama_cuda") && d.Message.Contains("未用")),
+                  "shared model engine flag conflict diagnosed without overwrite");
+            var sharedAfter = new Config
+            {
+                EngineDir = sharedRoot, ModelDir = sharedModelDir, TemplateDir = sharedRoot,
+                Engines = sharedConfig.Engines, ParamProfiles = sharedCfg.Current.ParamProfiles,
+            };
+            var sharedScan = new CatalogService().Scan(sharedAfter, 4);
+            var cpuEngine = sharedScan.Engines.Single(e => e.Name == "llama_cpu");
+            var cudaEngine = sharedScan.Engines.Single(e => e.Name == "llama_cuda");
+            var cpuRead = ParamSelectionReader.Read(new ParamService(), sharedCfg, cpuEngine,
+                sharedScan.ModelsFor("llama_cpu").Single(), "", sharedModelDir, sharedRoot,
+                sharedScan.ModelFormats, "默认");
+            var cudaRead = ParamSelectionReader.Read(new ParamService(), sharedCfg, cudaEngine,
+                sharedScan.ModelsFor("llama_cuda").Single(), "", sharedModelDir, sharedRoot,
+                sharedScan.ModelFormats, "默认");
+            Check(cpuRead.Plan?.Arguments.SequenceEqual(new[] { sharedModel, "--ctx", "4096", "--port", "8090" }) == true,
+                  "CPU positional gguf launch args stay correct");
+            Check(cudaRead.Plan?.Arguments.SequenceEqual(new[] { "-m", sharedModel, "--ctx", "4096", "--port", "8090" }) == true,
+                  "CUDA flag gguf launch args stay correct");
 
             // 目录/模型尚未就绪时不得把空「参数档」写死，否则后续扫描永远不再自动导入。
             var emptyRoot = Path.Combine(root, "empty");

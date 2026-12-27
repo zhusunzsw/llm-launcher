@@ -197,6 +197,20 @@ public sealed class ConfigService
         ApplySnapshot(snapshot);
     }
 
+    /// <summary>从当前唯一 config.json 导出只读引擎表与参数档示例到 StateRoot/export；失败仅返回原因，不影响运行。</summary>
+    public string? ExportSnapshot()
+    {
+        try
+        {
+            lock (_gate) ConfigExport.Export(Current, ConfigExport.DirectoryFor(StateRoot));
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"导出快照失败：{ex.Message}";
+        }
+    }
+
     /// <summary>Reads config without publishing it; runtime overrides reload only at apply time.</summary>
     public ConfigLoadSnapshot LoadSnapshot()
     {
@@ -986,8 +1000,68 @@ public sealed class ConfigService
         }
     }
 
+    /// <summary>交付门禁校对：内置默认模板与仓库文件一致、字段 schema 与强类型一致、
+    /// 模板无本机路径/密钥；若状态目录已有导出快照，则必须与当前唯一 config.json 一致。</summary>
+    internal static string? VerifyTemplateAndExport()
+    {
+        var templatePath = FindFileUp(AppContext.BaseDirectory, Path.Combine("LlmLauncher.App", "config.json.example"));
+        if (templatePath is not null &&
+            !string.Equals(File.ReadAllText(templatePath).Replace("\r\n", "\n"), DefaultTemplate.Replace("\r\n", "\n"), StringComparison.Ordinal))
+            return "内置默认模板与 LlmLauncher.App/config.json.example 不一致";
+
+        var root = ParseConfigJson(DefaultTemplate);
+        var unknownTop = root.Select(k => k.Key).Where(k => !PropertyNames<Config>().Contains(k)).ToArray();
+        if (unknownTop.Length > 0) return "内置默认模板含未知顶层键：" + string.Join("、", unknownTop);
+
+        if (root["引擎"] is JsonObject engines)
+        {
+            var knownEngine = PropertyNames<EngineConfig>();
+            foreach (var engine in engines)
+            {
+                if (engine.Value is not JsonObject obj) continue;
+                var unknown = obj.Select(k => k.Key).Where(k => !knownEngine.Contains(k)).ToArray();
+                if (unknown.Length > 0)
+                    return $"内置默认模板引擎 {engine.Key} 含未知字段：" + string.Join("、", unknown);
+            }
+        }
+        if (DefaultTemplate.Contains("C:\\", StringComparison.OrdinalIgnoreCase) ||
+            DefaultTemplate.Contains("--api-key", StringComparison.OrdinalIgnoreCase))
+            return "内置默认模板含本机路径或 API 密钥";
+
+        var stateRoot = StateDirectory.Root;
+        if (File.Exists(Path.Combine(stateRoot, "config.json")))
+        {
+            var live = new ConfigService();
+            var exportDir = ConfigExport.DirectoryFor(live.StateRoot);
+            // 首次升级尚无导出目录时生成一次；已存在的快照不自动重写，以便检出不一致性。
+            if (!Directory.Exists(exportDir) && live.ExportSnapshot() is { } exportError)
+                return $"导出快照目录缺失且生成失败：{exportError}";
+            return ConfigExport.Verify(live.Current, exportDir);
+        }
+        return null;
+    }
+
+    private static HashSet<string> PropertyNames<T>() => new(
+        typeof(T).GetProperties()
+            .Select(p => p.GetCustomAttributes(typeof(JsonPropertyNameAttribute), false)
+                .OfType<JsonPropertyNameAttribute>().FirstOrDefault()?.Name)
+            .Where(n => n is not null).Select(n => n!), StringComparer.Ordinal);
+
+    private static string? FindFileUp(string startDir, string relative)
+    {
+        for (var dir = new DirectoryInfo(startDir); dir != null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, relative);
+            if (File.Exists(candidate)) return candidate;
+        }
+        return null;
+    }
+
     internal static void RunSelfTest()
     {
+        var templateDrift = VerifyTemplateAndExport();
+        Check(templateDrift is null, "template/export consistency: " + (templateDrift ?? "ok"));
+
         var name = "llm-launcher-config-selftest-" + Guid.NewGuid().ToString("N");
         var root = Path.Combine(Path.GetTempPath(), name);
         try
@@ -1294,10 +1368,27 @@ public sealed class ConfigService
                   writable.Current.Engines.ContainsKey("llama_cpp_CUDA"),
                 "SaveEngine keeps existing engines");
             EngineProbe.RunSelfTest();
+
+            // 导出快照只读落状态目录，内容与唯一 config.json 同源。
+            var exportDir = ConfigExport.DirectoryFor(freshState);
+            Check(writable.ExportSnapshot() is null && Directory.Exists(exportDir) &&
+                  ConfigExport.Verify(writable.Current, exportDir) is null &&
+                  File.GetAttributes(Path.Combine(exportDir, "engines.md")).HasFlag(FileAttributes.ReadOnly) &&
+                  File.ReadAllText(Path.Combine(exportDir, "engines.md")).Contains("probe_engine"),
+                  "ConfigExport writes read-only snapshots matching config");
         }
         finally
         {
-            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); } catch { }
+            try
+            {
+                if (Directory.Exists(root))
+                {
+                    foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                        File.SetAttributes(file, FileAttributes.Normal);
+                    Directory.Delete(root, recursive: true);
+                }
+            }
+            catch { }
         }
     }
 

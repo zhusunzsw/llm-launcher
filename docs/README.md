@@ -20,8 +20,8 @@
 | 文件 | 状态 | 内容 | 覆盖源码 |
 |---|---|---|---|
 | [`architecture.md`](architecture.md) | 现行 | 目标与边界、技术栈与运行环境、工程结构树、端到端启动流程、技术选型、MPV 范围 | 全局（LlmLauncher.App/、LlmLauncher.Core/ 与 LlmLauncher.slnx） |
-| [`reference/config.md`](reference/config.md) | 现行 | `config.json` 全部键表 + `ConfigService` 向上定位规则 + `runtime-overrides.json` 语义 | `LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`config.json.example` |
-| [`reference/params.md`](reference/params.md) | 现行 | 参数文件 `.txt` 规格 + 能力驱动规范化规则 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs` |
+| [`reference/config.md`](reference/config.md) | 现行 | 唯一 `config.json` 键表与 schema、首启生成、只读导出快照；不抄引擎表/参数清单 | `LlmLauncher.Core/Config/{ConfigService,ConfigExport,StateDirectory,AtomicJson,RuntimeOverrideStore,UiState}.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example` |
+| [`reference/params.md`](reference/params.md) | 现行 | 结构化参数档 schema、旧 `.txt` 导入与能力驱动规范化规则；不抄参数清单 | `LlmLauncher.Core/Catalog/{ParamService,ParamImportService}.cs`、`LlmLauncher.Core/Selection/ParamSelectionReader.cs`、`LlmLauncher.Core/Data/{Param,EngineCapabilities}.cs` |
 | [`reference/import-engine.md`](reference/import-engine.md) | 现行 | **新引擎 / 新模型导入流程**：探针打法、能力选择、功能矩阵、验证清单 | `LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/{LaunchProbe,LauncherService,EngineOutputHub}.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs` |
 | [`modules/discovery.md`](modules/discovery.md) | 现行 | 后台 CatalogSnapshot、EngineCapabilities、实体字段、目录枚举与结构化诊断 | `LlmLauncher.Core/Data/`、`LlmLauncher.Core/Catalog/{CatalogService,CatalogSnapshot,EngineService,ModelService}.cs` |
 | [`modules/launch.md`](modules/launch.md) | 现行 | 参数规范化、启动链、RunId/ActiveRun、EngineOutputHub 与磁盘日志接线 | `LlmLauncher.Core/Catalog/ParamService.cs`、`LlmLauncher.Core/Launch/{LaunchPlan,LauncherService,EngineOutputHub,LogFile}.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs` |
@@ -116,6 +116,9 @@ awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' d
 任何带日期的叙述一律进 [`CHANGELOG.md`](CHANGELOG.md)。检查：`wc -l AGENTS.md`。
 
 ## 防漂检查（交付前人工跑，0 输出 = 通过；非门禁脚本）
+
+模板与导出快照的一致性校对已并入 `scripts/verify.ps1`（内置默认模板 == 仓库 `config.json.example`、
+模板字段 ⊆ Core schema、导出快照 == 当前唯一 `config.json`），下面两段仍人工跑：
 
 **检查一：哪些文档覆盖的源码在它上次校对之后被改过**
 ```bash

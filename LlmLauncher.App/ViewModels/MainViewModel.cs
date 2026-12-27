@@ -1023,6 +1023,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 SetStatus(apply.Diagnostic?.Message ?? "配置不可用", true);
                 return;
             }
+            _cfg.ExportSnapshot(); // 从唯一 config.json 刷新只读导出快照；失败不影响主流程
             var latestLogging = _cfg.GetLoggingSettings();
             if (!SameLoggingConfig(_loggingConfig, latestLogging))
                 ApplyLoggingSettings(latestLogging);

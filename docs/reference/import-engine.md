@@ -2,11 +2,12 @@
 
 > 读者：要往启动器里新加一个引擎或模型的人 / AI。照本页走完**不需要读任何源码**。
 > 覆盖源码：`LlmLauncher.Core/Catalog/CatalogService.cs`、`LlmLauncher.Core/Catalog/CatalogSnapshot.cs`、`LlmLauncher.Core/Catalog/EngineService.cs`、`LlmLauncher.Core/Catalog/ModelService.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkService.cs`、`LlmLauncher.Core/Monitor/LiveGenParser.cs`
-> 校对：a8ebc01（2026-12-15 导入契约复核）
+> 校对：4f19eca
 
 ## 0. 一句话
 
-新加引擎 = **改 `config.json` 一个文件**，运行时读取，**不改代码、不重新编译**。
+新加引擎 = 在准备页「添加引擎」指定 exe/转发壳、跑 `--help`/空跑探针确认能力，写入**唯一 `config.json`**，
+**不改代码、不重新编译**。
 唯一有难度的一步是问出「这个引擎怎么收模型、怎么给参数」—— §1 让二进制自己回答，**不要去读它的仓库源码**。
 
 本文只讲导入流程；字段逐个的语义在 [`config.md`](config.md) §2，参数文件规则在 [`params.md`](params.md)。
@@ -90,7 +91,7 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
      **一律显式写 `exe路径`**。写错会失败关闭，不会偷偷选另一份同名 exe；
      留空才递归搜索 + 命中多个时取字典序第一个并产生诊断。
    - 转发脚本（`.bat`/`.cmd`）应填 `引擎版本`；底层组件升级但脚本路径不变时，它是测速历史区分版本的关键。
-3. **`默认参数` 或同名 `.txt` 二选一，不叠加**（[`params.md`](params.md) §0）。
+3. **结构化参数档或 `默认参数` 二选一，不叠加**；旧 `.txt` 只在首启/手动「重新导入 .txt」时导入（[`params.md`](params.md) §0）。
    `--host`/`--port` 必须出现在其中之一，否则丢掉 §2 的前两行能力。
 4. **`模型.<相对路径>.环境变量`**：只在引擎需要按模型注入变量时才加（[`config.md`](config.md) §3）。
 
@@ -108,31 +109,21 @@ INFO  throughput | 5.0s | decode 38.6 tok/s (193 tok) | running 1
 5. 启动 → 日志出到「监听 / 就绪」→ 若是 HTTP 服务，浏览器开 `http://127.0.0.1:<port>{网页对话路径}`；
    再开监控页看实时 tok/s 有没有数（依据 §2）。
 
-> 改完 `config.json` 记得同步 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example) ——
-> `config.json` 不进 git，防漂检查一按 `git diff -- LlmLauncher.App/` 筛选时**只认模板**。
+> 引擎表与参数档示例不手工维护在文档里，看唯一 `config.json` 导出的只读快照
+> `%LOCALAPPDATA%\LlmLauncher\export\engines.md` 与 `param-profiles.md`。
 
-## 5. 照抄范例：现有引擎与 Basalt
+## 5. 通用避坑
 
-| 键 | `模型格式` | `模型参数` | 为什么这么填 |
-|---|---|---|---|
-| `llama_cpp_CUDA` / `llama_cpp_CPU` / `llama-kvmem_cpp` | gguf | `-m` | 标准 HTTP 服务，flag 传模型路径；并配 `辅助模型前缀` = `mmproj-` 排除视觉投影 |
-| `Kvmem_NInfer_SSS` / `Kvmem_NInfer` | ninfer | `""` | 位置参数传模型 |
-| `strata` | strata | `--config` | 「模型」是 serve 层的运行配置 JSON，改名 `.strata` 放进 `模型目录`；`日志族` = `strata` |
-| `cyber-strata` | cyber | `--config` | 同形但引擎实现不同，故单列 + 换格式名 + 换端口；`日志族` = `strata` |
-| `basalt` | basalt | `--model` | 日志 parser 与 metrics 都选 `basalt` |
-
-四条最容易踩的：
-
-- **`strata` 与 `cyber-strata` 的 `exe名` 都是 `run-strata.bat`** —— 这正是 §3 里「一律显式写 `exe路径`」的真实原因。
-- **不同引擎别共用 `--port`**：本机 `strata` = 8080、`cyber-strata` = 8091；同卡双引擎会互相挤出显存。
-- **日志族、stream、metrics 是三件事**：Basalt/Strata 日志读得好，不代表任意 OpenAI 服务都接受 `stream_options`。
+- **同名 exe / 转发壳**：不同引擎可能共用同一个 `exe名`（包括 `.bat` 转发壳）——这正是 §3「一律显式写 `exe路径`」的真实原因。
+- **不同引擎别共用 `--port`**：同卡双引擎会互相挤出显存。
+- **日志族、stream、metrics 是三件事**：日志读得好，不代表任意 OpenAI 服务都接受 `stream_options`。
 - **客户端声明的上下文窗口**要与引擎实际 `--max-context` 一致，别往大了声明。
 
 ## 6. 收尾
 
 - 仓库根与引擎 / 模型路径**全 ASCII**（中文路径会让部分引擎读不到模型文件，见 [`AGENTS.md`](../../AGENTS.md)）。
-- 只改了 `config.json`：它不进 git，**没有代码 / 文档改动就不需要 commit**；
-  同步了 `config.json.example` 或动了代码，才按 [`AGENTS.md`](../../AGENTS.md) 硬性规定 1 提交。
+- 只改了唯一 `config.json`（不过 `config.json.example` 内置默认模板）：它不进 git，**没有代码 / 模板 / 文档改动就不需要 commit**；
+  动了代码、内置模板或规则文档，才按 [`AGENTS.md`](../../AGENTS.md) 硬性规定 1 提交，并跑 `scripts/verify.ps1` 校对模板与导出快照。
 - 交付前跑 `dotnet build LlmLauncher.slnx`（纯配置改动也跑一次，确认没顺手改坏代码）。
 
 > AI生成

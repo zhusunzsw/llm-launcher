@@ -304,6 +304,35 @@ public sealed class ConfigService
         return true;
     }
 
+    /// <summary>把引擎条目写入唯一载体 config.json 并刷新生效；重复键覆盖，但不改其它键。</summary>
+    public bool SaveEngine(string key, EngineConfig engine, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(key) || engine is null)
+            {
+                error = "引擎键与条目不能为空";
+                return false;
+            }
+            try
+            {
+                var root = ReadConfigRoot();
+                var engines = root["引擎"] as JsonObject ?? new JsonObject();
+                engines[key.Trim()] = JsonSerializer.SerializeToNode(engine, WriteOptions);
+                root["引擎"] = engines;
+                if (!WriteConfig(root, out error)) return false;
+                ApplySnapshot(LoadSnapshot());
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
     private Config Load(List<CatalogDiagnostic> diagnostics, RuntimeOverrideSnapshot? runtimeOverrides)
     {
         if (!File.Exists(ConfigPath))
@@ -1126,6 +1155,21 @@ public sealed class ConfigService
             for (var i = 1; i <= 6; i++) meter.Sample(200, null, t0.AddSeconds(3600 + 10 * i));
             Check(Math.Abs(meter.GpuWh - (200 + 200 / 60.0)) < 0.001 && Math.Abs(meter.CpuWh - 100) < 0.001,
                 "energy: cpu without reading is not counted");
+
+            // 引擎条目写入唯一载体并刷新生效，不触碰已有条目。
+            var writable = new ConfigService(freshApp, freshState);
+            var beforeCount = writable.Current.Engines.Count;
+            Check(writable.SaveEngine("probe_engine", new EngineConfig
+            {
+                Display = "Probe Engine", ModelFormat = "gguf", ExeName = "probe.exe",
+                ExePath = Path.Combine(root, "probe.exe"), ModelArgFlag = "-m",
+            }, out var saveError) && saveError is null && writable.Current.Engines.Count == beforeCount + 1 &&
+                  writable.Current.Engines.ContainsKey("probe_engine"),
+                "SaveEngine writes unique config and refreshes Current");
+            Check(writable.LoadSnapshot().Config.Engines.ContainsKey("probe_engine") &&
+                  writable.Current.Engines.ContainsKey("llama_cpp_CUDA"),
+                "SaveEngine keeps existing engines");
+            EngineProbe.RunSelfTest();
         }
         finally
         {

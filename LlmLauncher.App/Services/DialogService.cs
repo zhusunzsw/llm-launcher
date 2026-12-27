@@ -36,6 +36,8 @@ public interface IDialogService
     Task<ElectricityEditResult?> EditElectricityAsync(ElectricityEditRequest request);
     void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog);
     Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current);
+    void RegisterEngineDialog(EngineDialog dialog);
+    Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing);
 }
 
 /// <summary>把 Arc 的 Dialog.ConfirmAsync / Dialog.ShowAsync 收在一处，
@@ -48,6 +50,7 @@ public sealed class DialogService : IDialogService
     private DirectoryDialog? _directoryDialog;
     private ElectricityDialog? _electricityDialog;
     private LoggingSettingsDialog? _loggingSettingsDialog;
+    private EngineDialog? _engineDialog;
 
     public void Attach(Visual owner) => _owner = owner;
 
@@ -58,6 +61,7 @@ public sealed class DialogService : IDialogService
     public void RegisterElectricityDialog(ElectricityDialog dialog) => _electricityDialog = dialog;
 
     public void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog) => _loggingSettingsDialog = dialog;
+    public void RegisterEngineDialog(EngineDialog dialog) => _engineDialog = dialog;
 
     public async Task<bool> ConfirmAsync(string title, string description, string confirmText, string cancelText,
         bool isDanger = false)
@@ -143,6 +147,12 @@ public sealed class DialogService : IDialogService
     {
         if (_loggingSettingsDialog is null || _owner is null) return Task.FromResult<LoggingConfig?>(null);
         return OnUiAsync(async () => await _loggingSettingsDialog.EditAsync(_owner, current).ConfigureAwait(true));
+    }
+
+    public Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing)
+    {
+        if (_engineDialog is null || _owner is null) return Task.FromResult<EngineEditResult?>(null);
+        return OnUiAsync(async () => await _engineDialog.EditAsync(_owner, existing).ConfigureAwait(true));
     }
 
     private static Control BuildConfirmationBody(string title, string description)

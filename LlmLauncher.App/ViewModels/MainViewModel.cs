@@ -253,6 +253,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         OpenModelDirCommand = new RelayCommand(_ => OpenFolder(CatalogModelDir));
         OpenEngineDirCommand = new RelayCommand(_ => OpenFolder(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
+        AddEngineCommand = new RelayCommand(_ => _ = AddEngineAsync());
         EditElectricityCommand = new RelayCommand(_ => _ = EditElectricityAsync());
         EditLoggingSettingsCommand = new RelayCommand(_ => _ = EditLoggingSettingsAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
@@ -657,6 +658,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ICommand OpenModelDirCommand { get; }
     public ICommand OpenEngineDirCommand { get; }
     public ICommand EditDirectoriesCommand { get; }
+    public ICommand AddEngineCommand { get; }
 
     /// <summary>rail「设置」→「电费设置…」：每千瓦时单价与币种，存 ui-state.json。</summary>
     public ICommand EditElectricityCommand { get; }
@@ -2003,6 +2005,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         RefreshAll();
     }
 
+    /// <summary>添加引擎：UI 手动指定 exe/转发壳并跑探针，保存进唯一 config.json 后重新扫描。</summary>
+    private async Task AddEngineAsync()
+    {
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能添加引擎，请先停止服务", true);
+            return;
+        }
+
+        var result = await _dialogs.EditEngineAsync(_cfg.Current.Engines).ConfigureAwait(true);
+        if (result is null) return;
+        if (!_cfg.SaveEngine(result.Key, result.Engine, out var error))
+        {
+            SetStatus("引擎保存失败：" + error, true);
+            _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "config.json 写入失败。",
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            return;
+        }
+
+        Audit("engine.added", $"{result.Key} ({result.Engine.ExePath})");
+        SetStatus($"已添加引擎「{result.Engine.Display}」，正在重新扫描");
+        RefreshAll();
+    }
     /// <summary>电费设置：单价与币种是用户偏好（ui-state.json），存盘后监控页下一帧就按新价算。</summary>
     private async Task EditElectricityAsync()
     {

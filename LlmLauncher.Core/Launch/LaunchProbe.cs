@@ -3,6 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace LlmLauncher.Core;
 
@@ -122,5 +126,231 @@ public static class LaunchProbe
         }
         catch { }
         return null;
+    }
+}
+
+/// <summary>探针给出的能力初值与逐条依据；null 字段 = 无证据，留给人工确认。</summary>
+public sealed record EngineProbeSuggestion(
+    string? ModelFormat,
+    string? ModelArgFlag,
+    string? ModelParameterMode,
+    string? LogFamily,
+    string? MetricsMode,
+    bool? SupportsStreamUsage,
+    string? WebUiPath,
+    string Evidence,
+    string ProbeCommand);
+
+public sealed record EngineProbeResult(
+    bool Success,
+    string RawOutput,
+    string? Error,
+    EngineProbeSuggestion? Suggestion)
+{
+    public static EngineProbeResult Failure(string raw, string reason) => new(false, raw, reason, null);
+}
+
+/// <summary>「添加引擎」用的两档探针：先 --help，信息不足再空跑（限时并杀进程树，防止把服务真起起来）。
+/// 只给初值与依据，不猜能力；失败返回原始输出与手工填写指引，绝不生成条目。</summary>
+public static class EngineProbe
+{
+    private const int HelpTimeoutMs = 6000;
+    private const int DryRunTimeoutMs = 3500;
+    private const int MaxOutputChars = 32768;
+
+    public static async Task<EngineProbeResult> ProbeAsync(string exePath, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(exePath) || !File.Exists(exePath))
+            return EngineProbeResult.Failure(string.Empty, $"exe路径不存在或为空：{exePath}");
+        var ext = Path.GetExtension(exePath).ToLowerInvariant();
+        if (ext is not (".exe" or ".bat" or ".cmd"))
+            return EngineProbeResult.Failure(string.Empty, $"仅支持 .exe 与 .bat/.cmd 转发壳，当前为 {ext}");
+
+        var help = await RunAsync(exePath, new[] { "--help" }, HelpTimeoutMs, ct).ConfigureAwait(false);
+        var raw = help;
+        var command = "--help";
+        if (!LooksInformative(help))
+        {
+            var dry = await RunAsync(exePath, Array.Empty<string>(), DryRunTimeoutMs, ct).ConfigureAwait(false);
+            raw = string.IsNullOrWhiteSpace(help)
+                ? dry
+                : help + "\n--- 空跑 ---\n" + dry;
+            command = "--help + 空跑";
+        }
+
+        if (!LooksInformative(raw))
+            return EngineProbeResult.Failure(raw,
+                $"探针（{command}）未返回可判定的参数信息；不生成条目、不猜能力。" +
+                " 请按 docs/reference/import-engine.md 手工填写，或检查 exe路径 是否正确。");
+
+        var lines = raw.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Length > 0).ToArray();
+        var evidence = lines.Where(IsEvidenceLine).Take(6).ToArray();
+        return new EngineProbeResult(true, raw, null, new EngineProbeSuggestion(
+            InferModelFormat(lines),
+            InferModelArgFlag(lines, out var mode),
+            mode,
+            InferLogFamily(lines),
+            InferMetrics(lines),
+            InferStreamUsage(lines),
+            HasFlag(lines, "--host") && HasFlag(lines, "--port") ? "/" : null,
+            string.Join("\n", evidence),
+            command));
+    }
+
+    private static async Task<string> RunAsync(string exePath, IReadOnlyList<string> args, int timeoutMs,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = exePath,
+            WorkingDirectory = Path.GetDirectoryName(exePath)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        try
+        {
+            using var proc = Process.Start(psi);
+            if (proc is null) return string.Empty;
+            var stdout = proc.StandardOutput.ReadToEndAsync();
+            var stderr = proc.StandardError.ReadToEndAsync();
+            using var reg = ct.Register(() => TryKill(proc));
+            var exit = proc.WaitForExitAsync(ct);
+            if (await Task.WhenAny(exit, Task.Delay(timeoutMs, ct)).ConfigureAwait(false) != exit)
+            {
+                TryKill(proc);
+                await Task.WhenAny(exit, Task.Delay(1000)).ConfigureAwait(false);
+            }
+            var text = (await stdout.ConfigureAwait(false)) + "\n" + (await stderr.ConfigureAwait(false));
+            return text.Length > MaxOutputChars ? text[..MaxOutputChars] + "\n...（输出已截断）" : text;
+        }
+        catch (OperationCanceledException)
+        {
+            return string.Empty;
+        }
+        catch (Exception ex)
+        {
+            return "探针执行失败：" + ex.Message;
+        }
+    }
+
+    private static void TryKill(Process proc)
+    {
+        try { proc.Kill(entireProcessTree: true); } catch { }
+    }
+
+    private static bool LooksInformative(string text) =>
+        text.IndexOf("--model", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        text.IndexOf("--config", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        text.IndexOf("--host", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        text.IndexOf("--port", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        text.IndexOf("usage:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        text.IndexOf("options:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        Regex.IsMatch(text, @"(^|\s)-m(\s|$)");
+
+    private static bool HasFlag(IReadOnlyList<string> lines, string flag) =>
+        lines.Any(l => l.IndexOf(flag, StringComparison.OrdinalIgnoreCase) >= 0);
+
+    private static bool IsEvidenceLine(string line) =>
+        line.IndexOf("--model", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        line.IndexOf("--config", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        line.IndexOf("--host", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        line.IndexOf("--port", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        line.IndexOf("--metrics", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        line.IndexOf("usage:", StringComparison.OrdinalIgnoreCase) >= 0 ||
+        Regex.IsMatch(line, @"(^|\s)-m(\s|$)");
+
+    private static string? InferModelArgFlag(IReadOnlyList<string> lines, out string? mode)
+    {
+        if (HasFlag(lines, "--config")) { mode = "config"; return "--config"; }
+        if (HasFlag(lines, "--model")) { mode = "flag"; return "--model"; }
+        if (lines.Any(l => Regex.IsMatch(l, @"(^|\s)-m(\s|$)"))) { mode = "flag"; return "-m"; }
+        // 有 HTTP 选项但没看到模型 flag：不猜 flag，也不擅自判位置参数。
+        mode = null;
+        return null;
+    }
+
+    private static string? InferModelFormat(IReadOnlyList<string> lines)
+    {
+        var text = string.Join("\n", lines);
+        foreach (var (ext, keyword) in new[]
+                 {
+                     ("gguf", ".gguf"), ("ninfer", ".ninfer"), ("strata", ".strata"),
+                     ("basalt", ".basalt"), ("cyber", ".cyber"), ("json", ".json"),
+                 })
+            if (text.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) >= 0) return ext;
+        return null;
+    }
+
+    private static string? InferLogFamily(IReadOnlyList<string> lines)
+    {
+        var text = string.Join("\n", lines);
+        if (text.Contains("n_gen =", StringComparison.Ordinal)) return "llama";
+        if (text.Contains("INFO  throughput", StringComparison.Ordinal) ||
+            text.Contains("n_predict", StringComparison.Ordinal)) return "ninfer";
+        if (text.Contains("thinking:", StringComparison.Ordinal)) return "strata";
+        if (text.Contains("[server] live", StringComparison.Ordinal)) return "basalt";
+        return null;
+    }
+
+    private static string? InferMetrics(IReadOnlyList<string> lines)
+    {
+        var text = string.Join("\n", lines);
+        if (text.IndexOf("--metrics", StringComparison.OrdinalIgnoreCase) >= 0 &&
+            text.IndexOf("prometheus", StringComparison.OrdinalIgnoreCase) >= 0) return "prometheus";
+        if (text.Contains("basalt", StringComparison.OrdinalIgnoreCase)) return "basalt";
+        if (text.Contains("strata", StringComparison.OrdinalIgnoreCase)) return "strata";
+        return null;
+    }
+
+    private static bool? InferStreamUsage(IReadOnlyList<string> lines)
+    {
+        var text = string.Join("\n", lines);
+        if (text.IndexOf("stream_options", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            text.IndexOf("timings", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+        return null;
+    }
+
+    internal static void RunSelfTest()
+    {
+        var help = new EngineProbeSuggestion("gguf", "-m", "flag", "llama", "prometheus", true, "/", "e", "--help");
+        Check(help.ModelArgFlag == "-m" && help.MetricsMode == "prometheus", "probe suggestion fields");
+        var failed = EngineProbeResult.Failure("raw", "reason");
+        Check(!failed.Success && failed.Suggestion is null, "probe failure never guesses capabilities");
+        var missing = ProbeAsync(Path.Combine(Path.GetTempPath(), "missing-probe-" + Guid.NewGuid().ToString("N") + ".exe"),
+            CancellationToken.None).GetAwaiter().GetResult();
+        Check(!missing.Success && missing.Suggestion is null, "missing exe fails closed");
+
+        var dir = Path.Combine(Path.GetTempPath(), "llm-launcher-probe-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var helpBat = Path.Combine(dir, "fake-engine.bat");
+            File.WriteAllText(helpBat,
+                "@echo off\necho usage: fake --model path/to/model.gguf --host 127.0.0.1 --port 8080 --metrics prometheus\n");
+            var ok = ProbeAsync(helpBat, CancellationToken.None).GetAwaiter().GetResult();
+            var hint = ok.Suggestion;
+            Check(ok.Success && hint is not null && hint.ModelArgFlag == "--model" &&
+                  hint.ModelFormat == "gguf" && hint.WebUiPath == "/" &&
+                  hint.MetricsMode == "prometheus", "probe infers fields from --help");
+            Check(hint is not null && hint.Evidence.Contains("--model"), "probe carries evidence lines");
+
+            var emptyBat = Path.Combine(dir, "empty.bat");
+            File.WriteAllText(emptyBat, "@echo off\n");
+            var fail = ProbeAsync(emptyBat, CancellationToken.None).GetAwaiter().GetResult();
+            Check(!fail.Success && fail.Suggestion is null && !string.IsNullOrWhiteSpace(fail.Error),
+                "uninformative probe fails closed without guessing");
+        }
+        finally
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); } catch { }
+        }
+    }
+
+    private static void Check(bool condition, string name)
+    {
+        if (!condition) throw new InvalidOperationException("EngineProbe selftest failed: " + name);
     }
 }

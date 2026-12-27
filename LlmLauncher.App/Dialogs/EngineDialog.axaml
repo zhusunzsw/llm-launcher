@@ -1,0 +1,91 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             x:Class="LlmLauncher.Dialogs.EngineDialog">
+    <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
+    <arc:Dialog x:Name="Dlg" Size="Large"
+                Closing="OnDialogClosing" Closed="OnDialogClosed">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="KeyHint" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                <arc:Alert x:Name="StatusAlert" Tone="Info" Title="探针" IsOpen="False" />
+                <Grid ColumnDefinitions="100,*,Auto,Auto" ColumnSpacing="8">
+                    <TextBlock Text="exe路径" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="ExeBox" Grid.Column="1"
+                               AutomationProperties.Name="exe路径"
+                               Placeholder=".exe 或 .bat / .cmd 转发壳完整路径"
+                               FontFamily="Consolas,monospace" FontSize="12"
+                               TextChanged="OnExeChanged" />
+                    <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseExe" />
+                    <arc:Button x:Name="ProbeButton" Grid.Column="3" Content="运行探针" Variant="Primary" Click="OnProbe" />
+                </Grid>
+                <TextBlock x:Name="EvidenceText" FontSize="11" TextWrapping="Wrap" IsVisible="False"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                <arc:Textarea x:Name="RawBox" AutomationProperties.Name="探针原始输出"
+                              IsReadOnly="True" IsResizable="False" FrameMinHeight="96"
+                              FrameHeight="120" FontFamily="Consolas,monospace" FontSize="11"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
+                <TextBlock FontSize="11" TextWrapping="Wrap"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                           Text="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目，请按 docs/reference/import-engine.md 手工填写。" />
+                <Grid ColumnDefinitions="100,*,100,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                    <TextBlock Grid.Row="0" Text="显示名" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="DisplayBox" Grid.Row="0" Grid.Column="1"
+                               AutomationProperties.Name="显示名" Placeholder="必须人工确认" />
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="模型格式" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="FormatBox" Grid.Row="0" Grid.Column="3"
+                               AutomationProperties.Name="模型格式" Placeholder="如 gguf / ninfer"
+                               TextChanged="OnSuggestionChanged" />
+
+                    <TextBlock Grid.Row="1" Text="模型参数" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="ModelArgBox" Grid.Row="1" Grid.Column="1"
+                               AutomationProperties.Name="模型参数" Placeholder="-m / --config / 空串(位置参数)"
+                               TextChanged="OnSuggestionChanged" />
+                    <TextBlock Grid.Row="1" Grid.Column="2" Text="引擎版本" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="VersionBox" Grid.Row="1" Grid.Column="3"
+                               AutomationProperties.Name="引擎版本" Placeholder="转发壳底层版本，可空" />
+
+                    <TextBlock Grid.Row="2" Text="日志族" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="LogFamilyBox" Grid.Row="2" Grid.Column="1"
+                               AutomationProperties.Name="日志族" Placeholder="llama / ninfer / strata / basalt / none"
+                               TextChanged="OnSuggestionChanged" />
+                    <TextBlock Grid.Row="2" Grid.Column="2" Text="metrics格式" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="MetricsBox" Grid.Row="2" Grid.Column="3"
+                               AutomationProperties.Name="metrics格式" Placeholder="strata / basalt / prometheus / none"
+                               TextChanged="OnSuggestionChanged" />
+
+                    <TextBlock Grid.Row="3" Text="网页路径" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="WebUiBox" Grid.Row="3" Grid.Column="1"
+                               AutomationProperties.Name="网页对话路径" Placeholder="/"
+                               TextChanged="OnSuggestionChanged" />
+                    <CheckBox x:Name="StreamCheck" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2"
+                              IsThreeState="True" VerticalAlignment="Center"
+                              Content="流式用量（未定 = 不声明）" />
+
+                    <TextBlock Grid.Row="4" Text="额外模型参数" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="ExtraFlagsBox" Grid.Row="4" Grid.Column="1"
+                               AutomationProperties.Name="额外模型参数" Placeholder="逗号分隔，可空" />
+                    <TextBlock Grid.Row="4" Grid.Column="2" Text="路径参数" VerticalAlignment="Center" FontSize="12" />
+                    <arc:Input x:Name="PathFlagsBox" Grid.Row="4" Grid.Column="3"
+                               AutomationProperties.Name="路径参数" Placeholder="逗号分隔，可空" />
+                </Grid>
+                <TextBlock FontSize="12" Text="默认参数（每行一个 token，必须人工确认；含 --host 与 --port）"
+                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                <arc:Textarea x:Name="DefaultArgsBox" AutomationProperties.Name="默认参数"
+                              AcceptsReturn="True" IsResizable="False" FrameMinHeight="68"
+                              Placeholder="--host&#10;127.0.0.1&#10;--port&#10;8080"
+                              FontFamily="Consolas,monospace" FontSize="12"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <arc:Alert x:Name="ConflictAlert" Tone="Warning" Title="模型格式冲突" IsOpen="False" />
+                <CheckBox x:Name="ConfirmConflict" Content="已知与现有引擎共用模型格式，仍要保存" IsVisible="False" />
+            </StackPanel>
+        </ScrollViewer>
+        <arc:Dialog.Actions>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
+                <arc:Button Content="保存并重新扫描" Variant="Primary" arc:Dialog.Result="save" />
+            </StackPanel>
+        </arc:Dialog.Actions>
+    </arc:Dialog>
+</UserControl>

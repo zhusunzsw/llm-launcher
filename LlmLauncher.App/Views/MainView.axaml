@@ -274,6 +274,17 @@
                                             AutomationProperties.Name="打开引擎目录">
                                     <lucide:LucideIcon Kind="FolderOpen" Size="18" />
                                 </arc:Button>
+                                <arc:Button Variant="Secondary"
+                                            Height="22"
+                                            Padding="8,0"
+                                            Command="{Binding AddEngineCommand}"
+                                            ToolTip.Tip="手动添加引擎并运行 --help / 空跑探针"
+                                            AutomationProperties.Name="添加引擎">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <lucide:LucideIcon Kind="Plus" Size="13" />
+                                        <TextBlock Text="添加引擎" FontSize="11" />
+                                    </StackPanel>
+                                </arc:Button>
                             </StackPanel>
                             <arc:Select ItemsSource="{Binding EngineChoices}"
                                         SelectedIndex="{Binding SelectedEngineIndex, Mode=TwoWay}"
@@ -1097,5 +1108,12 @@
                                        Grid.Column="0"
                                        Grid.ColumnSpan="2"
                                        Grid.RowSpan="3" />
+
+        <!-- 添加引擎弹层：常驻视觉树，IsOpen=false 时不显示。 -->
+        <dialogs:EngineDialog x:Name="EngineDialogHost"
+                              Grid.Row="0"
+                              Grid.Column="0"
+                              Grid.ColumnSpan="2"
+                              Grid.RowSpan="3" />
     </Grid>
 </UserControl>

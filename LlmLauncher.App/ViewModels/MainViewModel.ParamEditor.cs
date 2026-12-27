@@ -57,8 +57,15 @@ public sealed partial class MainViewModel
     public ICommand CancelParamDraftCommand { get; }
     public ICommand AddParamLineCommand { get; }
     public ICommand RemoveParamLineCommand { get; }
+    public ICommand RestoreDefaultParamDraftCommand { get; }
 
     public ObservableCollection<ParamLine> ParamLines { get; } = new();
+
+    private bool _paramDraftDirty;
+    private bool _paramSwitchPromptOpen;
+    private bool _applyingParamSwitch;
+
+    private bool HasUnsavedParamDraft => IsParamEditorOpen && _paramDraftDirty;
 
     private bool _isParamEditorOpen;
     public bool IsParamEditorOpen
@@ -93,10 +100,19 @@ public sealed partial class MainViewModel
 
     private bool _hasParamDraftLexicalError;
 
-    private void ToggleParamEditor()
+    private async Task ToggleParamEditorAsync()
     {
-        if (IsParamEditorOpen) CancelParamDraft();
-        else OpenParamEditor();
+        if (!IsParamEditorOpen)
+        {
+            OpenParamEditor();
+            return;
+        }
+        if (HasUnsavedParamDraft)
+        {
+            await ConfirmDraftBeforeSwitchAsync(() => { CancelParamDraft(); return Task.CompletedTask; });
+            return;
+        }
+        CancelParamDraft();
     }
 
     private void OpenParamEditor()
@@ -108,15 +124,16 @@ public sealed partial class MainViewModel
         if (lines is { Count: > 0 })
         {
             foreach (var line in lines)
-                if (line is not null) ParamLines.Add(new ParamLine(line.Text, line.Enabled, UpdateParamDraft));
+                if (line is not null) ParamLines.Add(new ParamLine(line.Text, line.Enabled, MarkParamDraftDirty));
         }
         else
         {
             var args = profile?.Args is { Count: > 0 } ? profile.Args
                 : _selParam?.Args is { Count: > 0 } ? _selParam.Args
                 : _selEngine.DefaultArgs;
-            foreach (var arg in args) ParamLines.Add(new ParamLine(arg, true, UpdateParamDraft));
+            foreach (var arg in args) ParamLines.Add(new ParamLine(arg, true, MarkParamDraftDirty));
         }
+        _paramDraftDirty = false;
         IsParamEditorOpen = true;
         UpdateParamDraft();
     }
@@ -128,18 +145,37 @@ public sealed partial class MainViewModel
         ParamDraftPreviewText = string.Empty;
         ParamDraftDiagnosticText = string.Empty;
         _hasParamDraftLexicalError = false;
+        _paramDraftDirty = false;
     }
 
     private void AddParamLine()
     {
         if (!IsParamEditorOpen) return;
-        ParamLines.Add(new ParamLine(string.Empty, true, UpdateParamDraft));
+        ParamLines.Add(new ParamLine(string.Empty, true, MarkParamDraftDirty));
+        _paramDraftDirty = true;
         UpdateParamDraft();
     }
 
     private void RemoveParamLine(ParamLine? line)
     {
         if (!IsParamEditorOpen || line is null || !ParamLines.Remove(line)) return;
+        _paramDraftDirty = true;
+        UpdateParamDraft();
+    }
+
+    private void RestoreDefaultParamDraft()
+    {
+        if (!IsParamEditorOpen || _selEngine is null || _selModel is null) return;
+        ParamLines.Clear();
+        foreach (var arg in _selEngine.DefaultArgs)
+            ParamLines.Add(new ParamLine(arg, true, MarkParamDraftDirty));
+        _paramDraftDirty = true;
+        UpdateParamDraft();
+    }
+
+    private void MarkParamDraftDirty()
+    {
+        _paramDraftDirty = true;
         UpdateParamDraft();
     }
 
@@ -163,7 +199,12 @@ public sealed partial class MainViewModel
 
     private async Task SaveParamDraftAsync()
     {
-        if (!CanSelectConfiguration || !IsParamEditorOpen || _selEngine is null || _selModel is null) return;
+        await SaveParamDraftCoreAsync();
+    }
+
+    private async Task<bool> SaveParamDraftCoreAsync()
+    {
+        if (!CanSelectConfiguration || !IsParamEditorOpen || _selEngine is null || _selModel is null) return false;
         var lines = SnapshotParamLines();
         var result = _ps.NormalizeEditorLines(lines, _selEngine,
             CatalogModelDir, CatalogTemplateDir, _catalog?.ModelFormats ?? Array.Empty<string>());
@@ -173,7 +214,19 @@ public sealed partial class MainViewModel
             await _dialogs.ShowAsync("保存失败", "存在引号未闭合的参数行，无法安全解析为 token。",
                 "请修正后再保存；旧参数档与启动命令均未改动。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
-            return;
+            return false;
+        }
+        if (LaunchProbe.FindEndpoint(result.Param.Args) is null)
+        {
+            var choice = await _dialogs.ShowAsync("缺少有效 --host / --port",
+                "当前参数档没有可定位的服务端点，就绪探测、端口占用预检、测速与监控可能不可用。",
+                "纯命令行引擎可显式选择「仍然保存」豁免；否则请返回补上有效的 --host 与 --port。",
+                new[]
+                {
+                    new DialogAction("仍然保存（仅命令行使用）", "save_anyway", ButtonVariant.Danger),
+                    new DialogAction("返回修改", "back", ButtonVariant.Primary),
+                });
+            if (!string.Equals(choice as string, "save_anyway", StringComparison.Ordinal)) return false;
         }
         var key = ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
         var tag = CurrentParamTag() ?? "默认";
@@ -182,11 +235,49 @@ public sealed partial class MainViewModel
             SetStatus("参数档保存失败：" + (error ?? "未知错误"), true);
             await _dialogs.ShowAsync("保存失败", error ?? "未知错误", "旧参数档保留不变，未半截落盘。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
-            return;
+            return false;
         }
         CancelParamDraft();
         RefreshAll(); // 重新读档并刷新 LaunchCommandText：预览与实际启动同源
         Audit("param.profile.saved", $"key={key}; tier={tag}; args={result.Param.Args.Count}");
         SetStatus($"已保存「{_selModel.Display}」的参数档（{result.Param.Args.Count} 项），启动命令已刷新");
+        return true;
+    }
+
+    private async Task ConfirmDraftBeforeSwitchAsync(Func<Task> applySwitch)
+    {
+        if (_paramSwitchPromptOpen) return;
+        _paramSwitchPromptOpen = true;
+        try
+        {
+            var choice = await _dialogs.ShowAsync("未保存的参数草稿",
+                "切换前如何处理当前参数草稿？",
+                "切换引擎、模型或参数档会重新读取参数档，当前草稿尚未保存。",
+                new[]
+                {
+                    new DialogAction("保存", "save", ButtonVariant.Primary),
+                    new DialogAction("放弃", "discard", ButtonVariant.Danger),
+                    new DialogAction("取消", "cancel", ButtonVariant.Ghost),
+                });
+            if (string.Equals(choice as string, "save", StringComparison.Ordinal))
+            {
+                if (!await SaveParamDraftCoreAsync()) return;
+            }
+            else if (string.Equals(choice as string, "discard", StringComparison.Ordinal))
+            {
+                CancelParamDraft();
+            }
+            else
+            {
+                return;
+            }
+            _applyingParamSwitch = true;
+            try { await applySwitch(); }
+            finally { _applyingParamSwitch = false; }
+        }
+        finally
+        {
+            _paramSwitchPromptOpen = false;
+        }
     }
 }

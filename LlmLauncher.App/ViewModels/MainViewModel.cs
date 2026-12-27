@@ -250,11 +250,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         ToggleAutoScrollCommand = new RelayCommand(_ => AutoScroll = !AutoScroll);
         OpenEnvironmentCommand = new RelayCommand(_ => _ = OpenEnvironmentAsync());
         ImportParamTxtCommand = new RelayCommand(_ => _ = ImportParamTxtAsync());
-        ToggleParamEditorCommand = new RelayCommand(_ => ToggleParamEditor());
+        ToggleParamEditorCommand = new RelayCommand(_ => _ = ToggleParamEditorAsync());
         SaveParamDraftCommand = new RelayCommand(_ => _ = SaveParamDraftAsync());
         CancelParamDraftCommand = new RelayCommand(_ => CancelParamDraft());
         AddParamLineCommand = new RelayCommand(_ => AddParamLine());
         RemoveParamLineCommand = new RelayCommand(p => RemoveParamLine(p as ParamLine));
+        RestoreDefaultParamDraftCommand = new RelayCommand(_ => RestoreDefaultParamDraft());
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
     OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
@@ -319,10 +320,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _selectedEngineName;
         set
         {
-            if (!SetProperty(ref _selectedEngineName, value)) return;
-            Raise(nameof(SelectedEngineIndex));
-            OnEngineChanged(value);
+            if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal)) return;
+            if (!_applyingParamSwitch && HasUnsavedParamDraft)
+            {
+                Raise(nameof(SelectedEngineName));
+                Raise(nameof(SelectedEngineIndex));
+                _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyEngineName(value); return Task.CompletedTask; });
+                return;
+            }
+            ApplyEngineName(value);
         }
+    }
+
+    private void ApplyEngineName(string value)
+    {
+        if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal)) return;
+        _selectedEngineName = value;
+        Raise(nameof(SelectedEngineName));
+        Raise(nameof(SelectedEngineIndex));
+        OnEngineChanged(value);
     }
 
     public int SelectedEngineIndex
@@ -352,7 +368,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public int SelectedModelIndex
     {
         get => _selectedModelIndex;
-        set { if (SetProperty(ref _selectedModelIndex, value)) OnModelChanged(value); }
+        set
+        {
+            if (_selectedModelIndex == value) return;
+            if (!_applyingParamSwitch && HasUnsavedParamDraft)
+            {
+                Raise(nameof(SelectedModelIndex));
+                Raise(nameof(SelectedModelKey));
+                _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyModelIndex(value); return Task.CompletedTask; });
+                return;
+            }
+            ApplyModelIndex(value);
+        }
+    }
+
+    private void ApplyModelIndex(int index)
+    {
+        if (_selectedModelIndex == index) return;
+        _selectedModelIndex = index;
+        Raise(nameof(SelectedModelIndex));
+        OnModelChanged(index);
     }
 
     private string _selectedModelKey = string.Empty;
@@ -361,13 +396,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _selectedModelKey;
         set
         {
-            if (!SetProperty(ref _selectedModelKey, value) || _syncingModelKey) return;
-            for (var i = 0; i < Cards.Count; i++)
+            if (string.Equals(_selectedModelKey, value, StringComparison.Ordinal)) return;
+            if (_syncingModelKey)
             {
-                if (!string.Equals(Cards[i].Key, value, StringComparison.OrdinalIgnoreCase)) continue;
-                SelectedModelIndex = i;
-                break;
+                _selectedModelKey = value;
+                Raise(nameof(SelectedModelKey));
+                return;
             }
+            if (!_applyingParamSwitch && HasUnsavedParamDraft)
+            {
+                Raise(nameof(SelectedModelKey));
+                Raise(nameof(SelectedModelIndex));
+                _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyModelKey(value); return Task.CompletedTask; });
+                return;
+            }
+            ApplyModelKey(value);
+        }
+    }
+
+    private void ApplyModelKey(string value)
+    {
+        _selectedModelKey = value;
+        Raise(nameof(SelectedModelKey));
+        for (var i = 0; i < Cards.Count; i++)
+        {
+            if (!string.Equals(Cards[i].Key, value, StringComparison.OrdinalIgnoreCase)) continue;
+            ApplyModelIndex(i);
+            break;
         }
     }
 
@@ -383,12 +438,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 Raise();
                 return;
             }
-            if (!SetProperty(ref _selectedPresetIndex, value)) return;
-            if (_selModel is null) return;
-            // 同源：预设切换立刻记下并重载，保证「预览 = 执行」。
-            _presetPick[CurrentModelKey()] = CurrentParamTag() ?? string.Empty;
-            ReloadParam(); // INV 1a：选模型/切档后重读参数
+            if (_selectedPresetIndex == value) return;
+            if (!_applyingParamSwitch && HasUnsavedParamDraft)
+            {
+                Raise(nameof(SelectedPresetIndex));
+                _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyPresetIndex(value); return Task.CompletedTask; });
+                return;
+            }
+            ApplyPresetIndex(value);
         }
+    }
+
+    private void ApplyPresetIndex(int value)
+    {
+        _selectedPresetIndex = value;
+        Raise(nameof(SelectedPresetIndex));
+        if (_selModel is null) return;
+        // 同源：预设切换立刻记下并重载，保证「预览 = 执行」。
+        _presetPick[CurrentModelKey()] = CurrentParamTag() ?? string.Empty;
+        ReloadParam(); // INV 1a：选模型/切档后重读参数
     }
 
     private string _currentPresetLabel = "默认";
@@ -479,6 +547,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                             _selEngine is not null && _selModel is not null;
     public bool CanStop => (IsRunning || IsStarting) && !_stopping;
     public bool CanSelectConfiguration => !IsRunning && !IsStarting && !IsStopping && !_stopping;
+    public bool CanEditParam => CanSelectConfiguration && _selEngine is not null && _selModel is not null;
     public bool CanOpenBench => IsRunning && _launch.CurrentRun?.Plan?.Endpoint is not null;
     public bool CanOpenWeb => IsRunning &&
                               _launch.CurrentRun?.Plan is { Endpoint: not null, Capabilities.WebUiEnabled: true };
@@ -1012,6 +1081,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Raise(nameof(CanStart));
         Raise(nameof(CanStop));
         Raise(nameof(CanSelectConfiguration));
+        Raise(nameof(CanEditParam));
         Raise(nameof(CanOpenBench));
         Raise(nameof(CanOpenWeb));
         Raise(nameof(StartHint));
@@ -1191,7 +1261,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         HasModels = false;
         ModelCountText = "0 个匹配项";
         Presets.Clear();
-        SelectedModelIndex = -1;
+        ApplyModelIndex(-1);
 
         if (_selEngine is not null)
         {
@@ -1203,6 +1273,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         FillPresets();
         ReloadParam(); // INV 1a：换引擎后参数卡清空/重读
+        Raise(nameof(CanEditParam));
         UpdateMetrics();
         UpdateRunState();
         RefreshSetupGuide();
@@ -1220,6 +1291,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _syncingModelKey = false;
         FillPresets();
         ReloadParam(); // INV 1a：选模型即重读参数，保证「预览 = 执行」
+        Raise(nameof(CanEditParam));
         UpdateRunState();
         RefreshSetupGuide();
 
@@ -1947,6 +2019,16 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     }
 
     private void ApplyRecent(UiState.Recent recent)
+    {
+        if (HasUnsavedParamDraft)
+        {
+            _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyRecentCore(recent); return Task.CompletedTask; });
+            return;
+        }
+        ApplyRecentCore(recent);
+    }
+
+    private void ApplyRecentCore(UiState.Recent recent)
     {
         if (!RestoreSelection(recent.Engine, recent.Model))
         {

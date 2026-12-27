@@ -575,7 +575,7 @@
                                                 Size="Small"
                                                 Content="{Binding EditParamButtonText}"
                                                 Command="{Binding ToggleParamEditorCommand}"
-                                                IsEnabled="{Binding CanSelectConfiguration}"
+                                                IsEnabled="{Binding CanEditParam}"
                                                 ToolTip.Tip="在服务参数摘要内就地编辑 token 行参数档"
                                                 AutomationProperties.Name="编辑参数" />
                                     <arc:Button Grid.Column="2"
@@ -583,6 +583,7 @@
                                                 Width="32"
                                                 Height="32"
                                                 Command="{Binding CopyCommand}"
+                                                IsEnabled="{Binding CanEditParam}"
                                                 ToolTip.Tip="复制启动命令"
                                                 AutomationProperties.Name="复制启动命令">
                                         <lucide:LucideIcon Kind="Copy" Size="14" />
@@ -652,15 +653,19 @@
                                             BorderBrush="{arc:ArcDesignTokenResource Border}"
                                             BorderThickness="1">
                                         <StackPanel Spacing="8">
-                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
+                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
                                                 <TextBlock Text="参数档 token 行（每行一个 token，行首 # 为注释）"
                                                            Classes="meta" VerticalAlignment="Center" />
                                                 <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
+                                                            Content="恢复默认参数档" Command="{Binding RestoreDefaultParamDraftCommand}"
+                                                            ToolTip.Tip="用当前引擎默认参数填充草稿；保存后仅替换当前档，不删除其他档位"
+                                                            AutomationProperties.Name="恢复默认参数档" />
+                                                <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
                                                             Content="＋ 添加行" Command="{Binding AddParamLineCommand}" />
-                                                <arc:Button Grid.Column="2" Variant="Primary" Size="Small"
+                                                <arc:Button Grid.Column="3" Variant="Primary" Size="Small"
                                                             Content="保存" Command="{Binding SaveParamDraftCommand}"
                                                             AutomationProperties.Name="保存参数档" />
-                                                <arc:Button Grid.Column="3" Variant="Ghost" Size="Small"
+                                                <arc:Button Grid.Column="4" Variant="Ghost" Size="Small"
                                                             Content="取消" Command="{Binding CancelParamDraftCommand}"
                                                             AutomationProperties.Name="取消参数编辑" />
                                             </Grid>

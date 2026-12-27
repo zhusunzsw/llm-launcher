@@ -155,6 +155,16 @@ public sealed partial class MainViewModel
 
     private void ApplyFavorite(UiState.Favorite favorite)
     {
+        if (HasUnsavedParamDraft)
+        {
+            _ = ConfirmDraftBeforeSwitchAsync(() => { ApplyFavoriteCore(favorite); return Task.CompletedTask; });
+            return;
+        }
+        ApplyFavoriteCore(favorite);
+    }
+
+    private void ApplyFavoriteCore(UiState.Favorite favorite)
+    {
         if (!CanSelectConfiguration) { SetStatus("请先停止服务，再切回常用组合", true); return; }
         var resolved = FavoriteSelection.Resolve(favorite, _catalog);
         if (!resolved.Available) { SetStatus(resolved.UnavailableReason, true); return; }

@@ -1,48 +1,19 @@
+# Domain Docs
+
 > 读者：AI 工程技能
 > 覆盖源码：（无对应源码；技能配置）
 > 校对：91f67b3（技能配置，不随源码校对）
 
-# Domain Docs
-
 How the engineering skills should consume this repo's domain documentation when exploring the codebase.
 
-本仓库的域文档布局已确认为 **single-context**（一个仓库共用一份根目录的 `GLOSSARY.md`，架构决定放 `docs/adr/`）。
+本仓库是 **single-context**：`LlmLauncher.App/` 与 `LlmLauncher.Core/` 全仓库共用一份领域词汇和一份架构决策记录。两个位置都可缺；缺失即静默跳过，不报错、不阻塞，也不要求事先创建。
 
-## Before exploring, read these
+## Where domain docs live
 
-- **`GLOSSARY.md`** at the repo root, or
-- **`GLOSSARY-MAP.md`** at the repo root if it exists: it points at one `GLOSSARY.md` per context. Read each one relevant to the topic.
-- **`docs/adr/`**: read ADRs that touch the area you're about to work in. In multi-context repos, also check `src/<context>/docs/adr/` for context-scoped decisions.
+- **`GLOSSARY.md`**（仓库根目录）：领域术语及定义。缺失即跳过。
+- **`docs/adr/`**：架构决策记录（ADR）；读与当前改动区域相关的条目。缺失即跳过。
 
-If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily when terms or decisions actually get resolved.
-
-## File structure
-
-Single-context repo (most repos):
-
-```
-/
-├── GLOSSARY.md
-├── docs/adr/
-│   ├── 0001-event-sourced-orders.md
-│   └── 0002-postgres-for-write-model.md
-└── src/
-```
-
-Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
-
-```
-/
-├── GLOSSARY-MAP.md
-├── docs/adr/                          ← system-wide decisions
-└── src/
-    ├── ordering/
-    │   ├── GLOSSARY.md
-    │   └── docs/adr/                  ← context-specific decisions
-    └── billing/
-        ├── GLOSSARY.md
-        └── docs/adr/
-```
+两个位置都由 `/domain-modeling` 在术语或决策真正落定时懒创建，不在任务开始前强制建立。
 
 ## Use the glossary's vocabulary
 
@@ -52,6 +23,8 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 ## Flag ADR conflicts
 
-If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
+If your output contradicts an existing ADR, surface it explicitly rather than silently overriding, e.g. state which ADR it contradicts and why reopening is worth it.
 
-> _Contradicts ADR-0007 (event-sourced orders), but worth reopening because…_
+## Recording decisions (single-context)
+
+术语落定后补进根目录 `GLOSSARY.md`；架构或领域决策落定后记入 `docs/adr/`（一条决策一个文件）。只记录真正落定的术语与决策；需要建模、记录或修订时走 `/domain-modeling`，由它懒创建相应的文件或目录。

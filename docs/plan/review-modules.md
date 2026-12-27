@@ -32,7 +32,7 @@
 
 | # | 模块 | 覆盖 | 关键判据 | 取证 |
 |---|---|---|---|---|
-| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、Core/App 各自 csproj | R1–R7 全过（含两条防漂检查 0 输出）；无第二真源；`wc -l AGENTS.md` ≤100；Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`（旧 `Directory.Build.props` 已随 AV-09 删除）；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | docs/README.md「防漂检查」两段命令 + `dotnet build LlmLauncher.slnx` |
+| **M8** | 文档体系与防漂 + 构建门禁 | `docs/**`、AGENTS.md、Core/App 各自 csproj、`Directory.Build.props`、`scripts/` | `scripts/verify-docs.ps1` 通过（R1/R3/R5/R7、源码路径与符号、Markdown 本地链接、docs 清单覆盖）；R2/R4/R6 与源码漂移人工复核；无第二真源；`wc -l AGENTS.md` ≤100；Core/App 各自 csproj 显式 `TreatWarningsAsErrors=true`（根 `Directory.Build.props` 只放版本/产品元数据，`scripts/verify.ps1` 读取）；`Tests/` 不恢复（交付判据 = 构建 + 功能验证，不虚设单测指标） | `pwsh -NoProfile -File scripts/verify-docs.ps1` + `pwsh -NoProfile -File scripts/verify.ps1`（构建、`--selftest`、版本/许可证）+ 人工复核 R2/R4/R6 与源码漂移 |
 
 ## 性能与资源怎么评（M7 展开）
 

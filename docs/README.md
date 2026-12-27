@@ -13,6 +13,7 @@
 | 入口 | [`AGENTS.md`](../AGENTS.md) | AI 新对话 / 新接手的人 | 每次 |
 | 规格 | `docs/reference/` | 要改配置、调参数的人 | 按需查阅 |
 | 模块 | `docs/modules/`、`docs/ui/` | 要改某个功能的人 | 按需 |
+| 协作 | `docs/agents/`、`docs/plan/` 流程页 | 操作 issue/triage、评审、交付的 AI / 维护者 | 按对应任务 |
 | 归档 | `docs/history/`、[`CHANGELOG.md`](CHANGELOG.md) | 考古 / 追责 | 极少 |
 
 ## 文档清单
@@ -31,6 +32,11 @@
 | [`modules/monitor.md`](modules/monitor.md) | 现行 | 硬件采样语义、Hub 解析快照、已知坑 | `LlmLauncher.Core/Monitor/{SystemSampler,LiveGenParser}.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
 | [`ui/main-form.md`](ui/main-form.md) | 现行 | 五页导航（准备/运行/测速/监控/测试）与测试页双分区（调参任务书 / 能力题集）、Arc Accordion 分类题集、Toast 复制反馈、Hub 日志游标、控件表、事件与线程约定、日志设置与导出 | `LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Services/{TrayIconService,NotificationService,DialogService}.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs` |
 | [`ui/aux-forms.md`](ui/aux-forms.md) | 现行 | 测速页/监控页与独立监控壳的约定与各自职责 | `LlmLauncher.App/Views/{BenchPanel,MonitorPanel,MonitorWindow}.axaml(.cs)`、`LlmLauncher.App/ViewModels/{BenchViewModel,MonitorViewModel}.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml(.cs)` |
+| [`ui/calm-console-design-system.md`](ui/calm-console-design-system.md) | 现行 | **Calm Console 设计画布入口**：Open Artifacts 画布路径、13 个 board 地图、UI 实施追踪 #54–#58（非 wayfinder 地图）、设计→实现→验证→维护流程；不含源码与色值副本 | （无对应源码；设计画布与流程） |
+| [`agents/domain.md`](agents/domain.md) | 现行 | 领域文档约定（single-context）：`GLOSSARY.md` 与 `docs/adr/` 的读取、术语使用与懒创建 | （无对应源码；技能配置） |
+| [`agents/issue-tracker.md`](agents/issue-tracker.md) | 现行 | GitHub Issue 操作约定：`gh` 用法、原生 sub-issue / blocked-by 关系、实现追踪与 wayfinder 的分界 | （无对应源码；技能配置） |
+| [`agents/triage-labels.md`](agents/triage-labels.md) | 现行 | triage 标签角色（状态 / 类别 / 主题）与冲突处理规则 | （无对应源码；技能配置） |
+| [`release-notes.md`](release-notes.md) | 现行 | 面向最终用户的发行说明：下载与运行、首次使用、本版重点、已知限制、许可 | （无对应源码；发行说明） |
 | [`decisions.md`](decisions.md) | 现行 | 错误处理策略、风险与对策、已定项 | 全局 |
 | [`plan/manual-check.md`](plan/manual-check.md) | 现行 | **交付手工清单**：自动化门禁跑不到的 UI/托盘/进程树冒烟路径 | （无对应源码；手工清单） |
 | [`plan/review-standard.md`](plan/review-standard.md) | 现行 | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |
@@ -65,22 +71,13 @@
 ## 文档规则（违反即视为缺陷）
 
 ### R1 文档不复制源码
-引用一律写成 `路径/文件.cs:符号名`。
+源码引用一律写成 `路径/文件.cs:符号名`，禁止纯数字行号或行号区间（行号必然漂移）。
 
 - ✅ `LlmLauncher.Core/Launch/LauncherService.cs:Start`
 - ❌ 贴一整段 `Start` 的实现
-- ❌ `LlmLauncher.Core/Launch/LauncherService.cs:120-180`（**裸行号区间禁止** —— 行号必然漂移）
+- ❌ 纯数字行号或行号区间
 
-检查只扫描声明了当前源码覆盖的页面；`grep -v ❌` 是为了放过本页上面那条反例：
-```bash
-for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
-  [ -f "$f" ] || continue
-  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
-  case "$hdr" in （无对应源码*) continue;; esac
-  grep -nE '[0-9]{3,4}\s*[–-]\s*[0-9]{3,4}' "$f" | grep -v '❌'
-done
-```
-须无输出。
+源码页的路径与符号存在性由 `scripts/verify-docs.ps1` 检查。
 
 ### R2 代码块白名单
 只允许四类：
@@ -90,76 +87,31 @@ done
 4. 显式标注「接口草图，非源码副本」的签名块
 
 ### R3 围栏块 ≤ 20 行
-超过即违规。检查：
-```bash
-awk '/^```/{if(f&&n>20)print FILENAME":L"NR" "n"行"; f=!f; n=0; next} f{n++}' docs/*.md docs/*/*.md
-```
+超过即违规，由 `scripts/verify-docs.ps1` 检查。
 
 ### R4 单一来源
 一个事实只写在一个文件，其他文件只放链接。发现重复时**合并**，不要两边各留一份。
 
 ### R5 防漂头
-每个 `docs/` 文件顶部三行：
-```
-> 读者：…
-> 覆盖源码：…
-> 校对：<7位 commit>
-```
-`校对` 是**上次核对源码时的 commit**，不是本文档最后一次修改的 commit。
-不描述实现的页（本文、[`decisions.md`](decisions.md)、`history/`）`覆盖源码` 写 **`（无对应源码；…）`** —— 这个前缀是检查一的豁免标记，缺了会被误报。
-`覆盖源码` 是**检查一的比对范围**，所以要写全：跨页的页写 `全局`；只覆盖部分文件的页逐个列出（不在 git 的文件写它进 git 的模板，如 `config.json.example`）。
+每个 `docs/` Markdown（[`release-notes.md`](release-notes.md) 除外）都需要「读者 / 覆盖源码 / 校对」元数据，位于文档开头（标题前或紧随标题）；具体排版不强制前三行。
 
-### R6 新增功能 → 文档与代码同一个 commit
-沿用 [`AGENTS.md`](../AGENTS.md) 硬性规定 1。
+- `校对`：描述实现的页面必须是 **7 位 commit**；无对应源码的页面可写 `不适用` 或说明，不强制 commit。
+- `覆盖源码`：写全本页覆盖的文件（跨页写 `全局`；不在 git 的文件写其进 git 的模板，如 `config.json.example`）；无对应源码的页面写说明，如 `（无对应源码；…）`。
+
+元数据格式由 `scripts/verify-docs.ps1` 检查；它不判断源码是否过期。
+
+### R6 一个逻辑改动一个 commit
+沿用 [`AGENTS.md`](../AGENTS.md) 硬性规定 1：一个逻辑改动一个 commit；代码与对应现行文档可在同一个 commit，无关文档不混入；画布不入 git，按备份/导出交付。
 
 ### R7 `AGENTS.md` 上限 100 行
 任何带日期的叙述一律进 [`CHANGELOG.md`](CHANGELOG.md)。检查：`wc -l AGENTS.md`。
 
-## 防漂检查（交付前人工跑，0 输出 = 通过；非门禁脚本）
+## 文档校验
 
-模板与导出快照的一致性校对已并入 `scripts/verify.ps1`（内置默认模板 == 仓库 `config.json.example`、
-模板字段 ⊆ Core schema、导出快照 == 当前唯一 `config.json`），下面两段仍人工跑：
+- **结构与引用**：`pwsh -NoProfile -File scripts/verify-docs.ps1` 检查 R1 / R3 / R5 / R7、源码路径与符号存在、Markdown 本地链接、docs 清单覆盖，以及 reference 页不得手抄引擎表/参数清单的禁用词。它只验证结构与引用存在性，**不判断源码是否过期**；R2 / R4 其余部分 / R6 与源码漂移复核仍需人工。
+- **交付门禁**：`pwsh -NoProfile -File scripts/verify.ps1` 覆盖构建（Core/App 各自 csproj 的 `TreatWarningsAsErrors=true`）、`--selftest`、版本/许可证检查（版本取自根 `Directory.Build.props`），并调用 `scripts/verify-docs.ps1`。`--selftest` 校验内置默认模板与仓库模板文件、字段 schema 的一致性，并在临时目录做配置生成与导出快照往返校验；真实用户状态目录中的配置与导出快照不参与校验。
+- **人工复核**：R2 代码块白名单、R4 单一来源、R6 提交边界，以及源码变更后受影响页面是否仍与事实一致（并更新对应「校对」）。
 
-**检查一：哪些文档覆盖的源码在它上次校对之后被改过**
-```bash
-for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
-  [ -f "$f" ] || continue
-  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
-  [ -n "$hdr" ] || continue
-  case "$hdr" in （无对应源码*) continue;; esac   # 不描述实现的页豁免，见 R5
-  c=$(sed -n 's/^> 校对：\([0-9a-f]\{7\}\).*/\1/p' "$f" | head -1)
-  [ -n "$c" ] || continue
-  case "$hdr" in
-    全局*) spec="LlmLauncher/ LlmLauncher.App/ LlmLauncher.Core/ LlmLauncher.slnx";;  # 全局页 = 整个工程
-    *)     spec=$(printf '%s' "$hdr" | grep -oE '(LlmLauncher|LlmLauncher\.Core|LlmLauncher\.App)/[^`]+\.(cs|axaml|json|example)' | tr '\n' ' ');;
-  esac
-  [ -n "$spec" ] || continue
-  hit=$(git diff --name-only "$c"..HEAD -- $spec)
-  [ -n "$hit" ] && printf '%s (校对于 %s) 受影响:\n%s\n' "$f" "$c" "$hit"
-done
-```
-> 比对范围取每页**自己声明的** `覆盖源码`，不是整个工程 —— 否则改一份
-> `config.json`（或任何与本页无关的文件）会让全部页一起误报，检查立刻变成噪音。
-> 副作用：不在 git 的文件（如 `config.json`）不会出现在 `git diff` 里，所以覆盖它的页
-> 应把**进 git 的模板**也列进 `覆盖源码`（`config.md` 已如此）。
-
-**检查二：引用有效性**
-```bash
-for f in AGENTS.md docs/README.md docs/*.md docs/*/*.md; do
-  [ -f "$f" ] || continue
-  hdr=$(sed -n 's/^> 覆盖源码：//p' "$f" | head -1)
-  case "$hdr" in （无对应源码*) continue;; esac
-  grep -hoE '(LlmLauncher\.Core|LlmLauncher\.App)/[^ `））、，]+\.(cs|axaml):[A-Za-z_][A-Za-z0-9_]*' "$f"
-done | sort -u |
-while IFS=: read -r p s; do
-  [ -f "$p" ] || { echo "缺文件: $p"; continue; }
-  grep -q "\b$s\b" "$p" || echo "缺符号: $p:$s"
-done
-```
-> 路径字符类必须放行中文与数字，并覆盖 Core/App 两套目录（如 `LlmLauncher.Core/Launch/`、
-> `LlmLauncher.App/Views/`）；旧的 `[A-Za-z/]` 会静默漏掉全部这类引用（漏检 = 检查形同不存在）。
-> 只检查声明了源码覆盖的页面；标为「无对应源码」的历史快照、方案和索引页会跳过，因为其中的符号名描述当时基线或接口草案。
-
-> 不引入文档站工具链（Docusaurus / Vale / markdownlint）。上面两段覆盖了可自动化的部分，零新依赖；等文档过 50 个文件再考虑。
+> 不引入文档站工具链（Docusaurus / Vale / markdownlint）。
 
 > AI生成

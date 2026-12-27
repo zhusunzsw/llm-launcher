@@ -157,11 +157,14 @@ public sealed class BenchmarkRunner
 
     private bool _suiteWarmed;
     private bool _metricsOn;
+    private bool _metricsRetryLogged;
 
     public void Run(BenchOptions opt)
     {
         _opt = opt;
         _suiteWarmed = false;
+        _metricsOn = false;
+        _metricsRetryLogged = false;
         if (PrometheusProbe.TryRead(_endpoint, _apiKey, out var metricsError) != null)
         {
             _metricsOn = true;
@@ -169,7 +172,8 @@ public sealed class BenchmarkRunner
         }
         else
         {
-            Log($"引擎侧 /metrics 不可读（{metricsError}）：要第④读数源就在引擎启动参数里加 --metrics（本窗不改你的参数）");
+            // 模型加载期 /metrics 可能返回 503；warmup 完成后再补抓一次，不把暂态当永久不可读。
+            Log($"引擎侧 /metrics 暂不可读（{metricsError}）：warmup 后重试");
         }
         if (opt.UseSuite)
             Log(opt.Suite == null ? "⚠ 题集已勾选但未加载，跳过题集场景" : "题集：" + opt.Suite.Note);
@@ -273,11 +277,31 @@ public sealed class BenchmarkRunner
 
     // ================= 单场景执行 =================
 
+    /// <summary>warmup 后补抓 /metrics：加载期 503 只算暂不可读，加载完成后仍可进入第④读数源。</summary>
+    private Dictionary<string, double>? ReadMetricsBeforeRound()
+    {
+        var before = PrometheusProbe.TryRead(_endpoint, _apiKey, out var error);
+        if (before != null)
+        {
+            if (!_metricsOn)
+            {
+                _metricsOn = true;
+                Log("引擎侧 /metrics：可读（warmup 后；第④读数源，只记备注，不覆盖 req#/timings/估算 的优先级）");
+            }
+            return before;
+        }
+        if (!_metricsOn && !_metricsRetryLogged)
+        {
+            _metricsRetryLogged = true;
+            Log($"引擎侧 /metrics 仍不可读（{error}）：本次基准不采第④读数源");
+        }
+        return null;
+    }
+
     private BenchScenarioResult RunScenario(Scenario sc)
     {
         Log($"—— {sc.Name} ——");
         var selectWatermark = sc.Paging ? _svc.CurrentSeq() : 0;
-        var metricsBefore = _metricsOn ? PrometheusProbe.TryRead(_endpoint, _apiKey, out _) : null;
 
         // 预热 1 轮丢弃（JIT/显存分配/GPU 升频；并发场景也先发单条预热再进并发轮）。
         // 套题只在第一题前预热一次（单遍 + 整体预热，否则耗时 ×(N+1)）。
@@ -295,6 +319,9 @@ public sealed class BenchmarkRunner
             Log($"  预热轮（丢弃）: decode {warm.DecodeTokS:N1} tok/s（{warm.Source}）");
             if (sc.Item != null) _suiteWarmed = true;
         }
+
+        // warmup 已经完成模型加载；此时再抓 /metrics，加载期 503 不会把整次基准永久记为不可读。
+        var metricsBefore = ReadMetricsBeforeRound();
 
         var rounds = new List<SingleBenchResult>();
         var errors = new List<string>();
@@ -1008,6 +1035,31 @@ public sealed class BenchmarkRunner
                 Check(!File.Exists(Path.Combine(failedThenCancelledRoot, "bench-history.csv")),
                     "failed then cancelled long-run scene does not enter history");
             }
+
+            var metricsRoot = Path.Combine(root, "metrics-retry");
+            Directory.CreateDirectory(metricsRoot);
+            using (var server = new SelfTestServer(basaltMetricsAfterWarmup: true))
+            {
+                var runner = new BenchmarkRunner(new BenchmarkService(new EngineOutputHub(), 0), server.Endpoint, "test");
+                var logs = new List<string>();
+                runner.LogLine += logs.Add;
+                var opt = new BenchOptions
+                {
+                    Level = BenchLevel.Fast, Rounds = 1, MaxTokens = 8, AppRoot = metricsRoot, TimeoutSeconds = 5,
+                };
+                IReadOnlyList<BenchScenarioResult>? final = null;
+                runner.AllDone += results => final = results;
+                runner.Run(opt);
+                Check(final is { Count: 1 } && final[0].Notes.Contains("引擎侧 /metrics 差分") &&
+                      final[0].Notes.Contains("decode 80.0 tok/s") &&
+                      final[0].Notes.Contains("prefill 574.5 tok/s") &&
+                      final[0].Notes.Contains("引擎计秒 3.6s"),
+                      "loading 503 retried after warmup and Basalt Prometheus metrics recorded");
+                Check(logs.Any(l => l.Contains("暂不可读") && l.Contains("503")),
+                      "loading 503 is reported as transient before warmup");
+                Check(!logs.Any(l => l.Contains("不可读") && l.Contains("加 --metrics")),
+                      "Basalt loading 503 is not misreported as missing --metrics");
+            }
         }
         finally { try { Directory.Delete(root, recursive: true); } catch { } }
     }
@@ -1020,17 +1072,21 @@ public sealed class BenchmarkRunner
         private readonly string? _blockPrompt;
         private readonly int _blockRequest;
         private readonly int _failRequest;
+        private readonly bool _basaltMetricsAfterWarmup;
+        private int _metricsOkCalls;
         private volatile bool _stopping;
         public readonly ManualResetEventSlim Blocked = new(false);
         public readonly ManualResetEventSlim Release = new(false);
         public List<string> Prompts { get; } = new();
         public EngineEndpoint Endpoint { get; }
 
-        public SelfTestServer(string? blockPrompt = null, int blockRequest = 0, int failRequest = 0)
+        public SelfTestServer(string? blockPrompt = null, int blockRequest = 0, int failRequest = 0,
+                              bool basaltMetricsAfterWarmup = false)
         {
             _blockPrompt = blockPrompt;
             _blockRequest = blockRequest;
             _failRequest = failRequest;
+            _basaltMetricsAfterWarmup = basaltMetricsAfterWarmup;
             _listener.Start();
             Endpoint = new EngineEndpoint("127.0.0.1", ((IPEndPoint)_listener.LocalEndpoint).Port);
             _loop = Task.Run(Serve);
@@ -1051,6 +1107,28 @@ public sealed class BenchmarkRunner
                         var b = stream.ReadByte();
                         if (b < 0) throw new IOException("selftest request headers ended early");
                         header.Append((char)b);
+                    }
+                    if (header.ToString().StartsWith("GET /metrics ", StringComparison.Ordinal))
+                    {
+                        if (!_basaltMetricsAfterWarmup || Prompts.Count == 0)
+                        {
+                            Reply(stream, "503 Service Unavailable", "loading", "text/plain");
+                            continue;
+                        }
+                        _metricsOkCalls++;
+                        var metrics = _metricsOkCalls == 1
+                            ? "basalt_prompt_tokens_total 1000\nbasalt_prompt_seconds_total 10\n" +
+                              "basalt_generation_tokens_total 2000\nbasalt_decode_seconds_total 10\n" +
+                              "basalt_decode_tokens_per_second 80\nbasalt_prefill_tokens_per_second 600\n" +
+                              "basalt_kv_cache_used_tokens 1024\nbasalt_draft_tokens_total 100\n" +
+                              "basalt_draft_tokens_accepted_total 50\n"
+                            : "basalt_prompt_tokens_total 2149\nbasalt_prompt_seconds_total 12\n" +
+                              "basalt_generation_tokens_total 2128\nbasalt_decode_seconds_total 11.6\n" +
+                              "basalt_decode_tokens_per_second 80\nbasalt_prefill_tokens_per_second 574.5\n" +
+                              "basalt_kv_cache_used_tokens 2048\nbasalt_draft_tokens_total 116\n" +
+                              "basalt_draft_tokens_accepted_total 58\n";
+                        Reply(stream, "200 OK", metrics, "text/plain; version=0.0.4; charset=utf-8");
+                        continue;
                     }
                     if (!header.ToString().StartsWith("POST ", StringComparison.Ordinal))
                     {
@@ -1090,10 +1168,10 @@ public sealed class BenchmarkRunner
             catch (ObjectDisposedException) when (_stopping) { }
         }
 
-        private static void Reply(Stream stream, string status, string body)
+        private static void Reply(Stream stream, string status, string body, string contentType = "text/event-stream")
         {
             var data = Encoding.UTF8.GetBytes(body);
-            var header = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: text/event-stream\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
+            var header = Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Type: {contentType}\r\nContent-Length: {data.Length}\r\nConnection: close\r\n\r\n");
             stream.Write(header);
             stream.Write(data);
         }

@@ -7,10 +7,11 @@ using LlmLauncher.Data;
 
 namespace LlmLauncher.Core;
 
-/// <summary>BO-03 引擎侧 Prometheus 读数（llama.cpp 家族 <c>GET /metrics</c>，需启动参数带 <c>--metrics</c>）。
+/// <summary>BO-03 引擎侧 Prometheus 读数（llama.cpp 家族 <c>GET /metrics</c>，需启动参数带 <c>--metrics</c>；
+/// Basalt 的 <c>GET /metrics</c> 也提供 Prometheus 文本，需 <c>Accept: text/plain</c>，指标前缀 <c>basalt_</c>）。
 /// 只当**第④读数源**用：进备注，不覆盖 ①req# 控制台行 / ②响应 timings / ③客户端估算 的优先级。
 /// 计数器必须请求前后各抓一次做差分 —— 累计 counter 不是速率（spec_decode_* 同理）。
-/// 名字前缀按 llama.cpp 现行口径 <c>llamacpp:</c>；同名多标签取第一个（本批只读无标签的那几个）。</summary>
+/// 名字前缀按引擎族区分：llama.cpp 为 <c>llamacpp:</c>，Basalt 为 <c>basalt_</c>；同名多标签取第一个（本批只读无标签的那几个）。</summary>
 public static class PrometheusProbe
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
@@ -24,6 +25,16 @@ public static class PrometheusProbe
     public const string DraftTotal = "llamacpp:spec_decode_num_draft_tokens_total";
     public const string AcceptedTotal = "llamacpp:spec_decode_num_accepted_tokens_total";
     public const string KvTokens = "llamacpp:kv_cache_tokens";
+
+    public const string BasaltPredTotal = "basalt_generation_tokens_total";
+    public const string BasaltPredSecondsTotal = "basalt_decode_seconds_total";
+    public const string BasaltPredGauge = "basalt_decode_tokens_per_second";
+    public const string BasaltPromptTotal = "basalt_prompt_tokens_total";
+    public const string BasaltPromptSecondsTotal = "basalt_prompt_seconds_total";
+    public const string BasaltPromptGauge = "basalt_prefill_tokens_per_second";
+    public const string BasaltDraftTotal = "basalt_draft_tokens_total";
+    public const string BasaltAcceptedTotal = "basalt_draft_tokens_accepted_total";
+    public const string BasaltKvTokens = "basalt_kv_cache_used_tokens";
 
     /// <summary>一段抓取窗口的差分。<c>-1</c> = 这一项没有可用差分（计数没动或缺该指标）。</summary>
     public readonly record struct Delta(
@@ -101,6 +112,8 @@ public static class PrometheusProbe
         try
         {
             using var req = new HttpRequestMessage(HttpMethod.Get, endpoint.MetricsUri);
+            // Basalt 按 Accept 协商：text/plain → Prometheus 文本；不声明时默认返回 JSON。
+            req.Headers.Accept.ParseAdd("text/plain");
             if (!string.IsNullOrWhiteSpace(apiKey))
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + apiKey);
             using var resp = Http.Send(req);
@@ -115,9 +128,10 @@ public static class PrometheusProbe
                 error = "空响应";
                 return null;
             }
-            if (text.IndexOf("llamacpp:", StringComparison.Ordinal) < 0)
+            if (text.IndexOf("llamacpp:", StringComparison.Ordinal) < 0 &&
+                text.IndexOf("basalt_", StringComparison.Ordinal) < 0)
             {
-                error = "不是 Prometheus 文本（启动参数大概没带 --metrics）";
+                error = "不是可识别的 Prometheus 文本（llama.cpp 需启动参数带 --metrics；Basalt 需 Accept: text/plain）";
                 return null;
             }
             return Parse(text);
@@ -132,21 +146,35 @@ public static class PrometheusProbe
     /// <summary>前后两帧做差分。计数没动（<c>null</c>）表示这段窗口引擎侧没记录到请求。</summary>
     public static Delta? Diff(Dictionary<string, double> before, Dictionary<string, double> after)
     {
-        var dPred = Get(after, PredTotal) - Get(before, PredTotal);
-        var dPredSec = Get(after, PredSecondsTotal) - Get(before, PredSecondsTotal);
-        var dPrompt = Get(after, PromptTotal) - Get(before, PromptTotal);
-        var dPromptSec = Get(after, PromptSecondsTotal) - Get(before, PromptSecondsTotal);
+        var basalt = HasBasalt(after) || HasBasalt(before);
+        var predTotal = basalt ? BasaltPredTotal : PredTotal;
+        var predSec = basalt ? BasaltPredSecondsTotal : PredSecondsTotal;
+        var predGauge = basalt ? BasaltPredGauge : PredGauge;
+        var promptTotal = basalt ? BasaltPromptTotal : PromptTotal;
+        var promptSec = basalt ? BasaltPromptSecondsTotal : PromptSecondsTotal;
+        var promptGauge = basalt ? BasaltPromptGauge : PromptGauge;
+        var draftTotal = basalt ? BasaltDraftTotal : DraftTotal;
+        var acceptedTotal = basalt ? BasaltAcceptedTotal : AcceptedTotal;
+        var kvTokens = basalt ? BasaltKvTokens : KvTokens;
+        var dPred = Get(after, predTotal) - Get(before, predTotal);
+        var dPredSec = Get(after, predSec) - Get(before, predSec);
+        var dPrompt = Get(after, promptTotal) - Get(before, promptTotal);
+        var dPromptSec = Get(after, promptSec) - Get(before, promptSec);
         if (dPred <= 0 && dPrompt <= 0) return null;
         return new Delta(
             PredTokS: dPred > 0 && dPredSec > 0 ? dPred / dPredSec : -1,
             PromptTokS: dPrompt > 0 && dPromptSec > 0 ? dPrompt / dPromptSec : -1,
             WindowSec: dPredSec + dPromptSec,
-            PredGauge: Get(after, PredGauge, -1),
-            PromptGauge: Get(after, PromptGauge, -1),
-            KvTokens: Get(after, KvTokens, -1),
-            DraftTokens: Math.Max(0, Get(after, DraftTotal) - Get(before, DraftTotal)),
-            AcceptedTokens: Math.Max(0, Get(after, AcceptedTotal) - Get(before, AcceptedTotal)));
+            PredGauge: Get(after, predGauge, -1),
+            PromptGauge: Get(after, promptGauge, -1),
+            KvTokens: Get(after, kvTokens, -1),
+            DraftTokens: Math.Max(0, Get(after, draftTotal) - Get(before, draftTotal)),
+            AcceptedTokens: Math.Max(0, Get(after, acceptedTotal) - Get(before, acceptedTotal)));
     }
+
+    private static bool HasBasalt(IReadOnlyDictionary<string, double> values) =>
+        values.ContainsKey(BasaltPredTotal) || values.ContainsKey(BasaltPromptTotal) ||
+        values.ContainsKey(BasaltPredGauge);
 
     private static double Get(IReadOnlyDictionary<string, double> values, string name, double fallback = 0) =>
         values.TryGetValue(name, out var v) ? v : fallback;
@@ -182,6 +210,36 @@ public static class PrometheusProbe
         Check(d.Value.DraftTokens == 20 && d.Value.AcceptedTokens == 15, "prometheus spec decode diffs");
         Check(Diff(parsed, parsed) is null, "prometheus diff is null when counters stand still");
         Check(Parse("") .Count == 0, "prometheus parse tolerates empty body");
+
+        const string basaltText =
+            "# HELP basalt_prompt_tokens_total x\n" +
+            "basalt_prompt_tokens_total 1000\n" +
+            "basalt_prompt_seconds_total 10\n" +
+            "basalt_generation_tokens_total 2000\n" +
+            "basalt_decode_seconds_total 10\n" +
+            "basalt_decode_tokens_per_second 80\n" +
+            "basalt_prefill_tokens_per_second 600\n" +
+            "basalt_kv_cache_used_tokens 1024\n" +
+            "basalt_draft_tokens_total 100\n" +
+            "basalt_draft_tokens_accepted_total 50\n";
+        var bBefore = Parse(basaltText);
+        var bAfter = new Dictionary<string, double>(bBefore)
+        {
+            [BasaltPredTotal] = 2128,
+            [BasaltPredSecondsTotal] = 11.6,
+            [BasaltPromptTotal] = 2149,
+            [BasaltPromptSecondsTotal] = 12,
+            [BasaltDraftTotal] = 116,
+            [BasaltAcceptedTotal] = 58,
+            [BasaltKvTokens] = 2048,
+        };
+        var bd = Diff(bBefore, bAfter);
+        Check(bd is not null, "basalt prometheus diff available when counters move");
+        Check(Math.Abs(bd!.Value.PredTokS - 80) < 1e-9, "basalt decode rate = tokens / engine seconds");
+        Check(Math.Abs(bd.Value.PromptTokS - 574.5) < 1e-9, "basalt prefill rate = tokens / engine seconds");
+        Check(Math.Abs(bd.Value.WindowSec - 3.6) < 1e-9, "basalt diff window seconds");
+        Check(bd.Value.DraftTokens == 16 && bd.Value.AcceptedTokens == 8, "basalt spec decode diffs");
+        Check(bd.Value.KvTokens == 2048, "basalt kv gauge");
 
         const string edgeText =
             "# comment\r\n" +

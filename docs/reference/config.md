@@ -2,7 +2,7 @@
 
 > 读者：要增删引擎、改参数档、调测速口径或理解日志配置来源的人。
 > 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/ConfigExport.cs`、`LlmLauncher.Core/Config/StateDirectory.cs`、`LlmLauncher.Core/Config/AtomicJson.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Config/UiState.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
-> 校对：4f19eca
+> 校对：4ba6cea
 
 ## 0. 一句话
 
@@ -20,7 +20,7 @@ UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑�
 引擎表与参数档示例由 `ConfigExport` 从唯一 `config.json` 导出为只读快照：
 `%LOCALAPPDATA%\LlmLauncher\export\engines.md` 与 `param-profiles.md`。
 仓库内只留规则文档与脱敏默认模板，运行时绝不写回工作区；`scripts/verify.ps1` 校对模板与导出快照的一致性。
-日志三类开关默认全关，其结构、优先级、落盘与保留细则以 [`../modules/logging.md`](../modules/logging.md) 为单一事实源。
+内置脱敏默认模板中「引擎」日志默认开启（只保留最近一次引擎会话），「软件」「崩溃」默认关闭；其结构、优先级、落盘与保留细则以 [`../modules/logging.md`](../modules/logging.md) 为单一事实源。
 
 ## 1. 全部键
 
@@ -68,6 +68,8 @@ UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑�
 **引擎表与默认参数示例不写在本页**，看导出快照 `%LOCALAPPDATA%\LlmLauncher\export\engines.md`；
 新增引擎走准备页「添加引擎」与探针（[`import-engine.md`](import-engine.md)）。
 `exe路径` 必须显式写的原因（同名 exe 重名、转发壳、多引擎共享 `exe名`）与 `.bat` 转发壳接法见 [`import-engine.md`](import-engine.md) §1.2。
+
+**添加/编辑引擎与目录设置**：准备页「添加引擎 / 编辑」打开 `EngineDialog`，提供 llama.cpp CUDA/CPU、NInfer、Strata、Basalt 四类家族模板与自定义，模板预填格式/模型参数/日志族/metrics/默认参数（含 `--host`/`--port`），可跑 `--help` 或空跑探针；保存前校验 exe 存在、显示名、模型格式无空格、缺有效端点的仅命令行确认与同格式冲突确认，编辑模式回填并保留原配置键。目录设置由「目录…」或设置菜单打开 `DirectoryDialog`，三行修改引擎目录 / 模型目录 / 模板目录，保存前只校验改动项（模板目录可留空）。对话框细节见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §5、§6。
 
 ### 2.1 `参数档` schema
 

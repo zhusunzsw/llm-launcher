@@ -35,6 +35,6 @@ try {
         }
     }
 
-    Write-Host "verify OK: 构建 0 错误 0 警告，自检、--version（$version）、LICENSE 与模板/导出门禁全绿"
+    Write-Host "verify OK: 构建 0 错误 0 警告，自检（含模板/导出快照一致性）、--version（$version）、LICENSE 与文档防漂全绿"
 }
 finally { Pop-Location }

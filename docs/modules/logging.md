@@ -2,19 +2,18 @@
 
 > 读者：要改日志开关、落盘、保留策略、导出或隐私边界的人。
 > 覆盖源码：`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Logging/LogStorage.cs`、`LlmLauncher.Core/Logging/SoftwareLog.cs`、`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Launch/LogFile.cs`、`LlmLauncher.Core/Launch/LauncherService.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.App/Services/CrashLog.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/config.json.example`
-> 校对：a8ebc01（2026-12-15 源码复核）
+> 校对：4ba6cea（2026-12-27 日志默认与唯一配置复校）
 
 ## 0. 一句话
 
-引擎、软件、崩溃三类日志各有独立开关，**默认全部关闭**；UI 实时引擎日志不依赖磁盘开关。
-三类日志共用一个可自定义的根目录（「日志 → 文件夹」，默认 `AppRoot/logs`），设置保存在
-`runtime-overrides.json` 的「日志」节点，`config.json` 始终只读。
+引擎、软件、崩溃三类日志各有独立开关：**内置默认模板中引擎日志默认开启（只保留最近一次引擎会话），软件、崩溃默认关闭**；代码级兜底（节点缺失或「恢复默认」）三类均关。UI 实时引擎日志不依赖磁盘开关。
+三类日志共用一个可自定义的根目录（「日志 → 文件夹」，默认 `AppRoot/logs`），设置保存在唯一 `config.json` 的「日志」节点；旧 `runtime-overrides.json` 仅只读兼容。
 
 ## 1. 三类日志与默认值
 
 | 类别 | 记录内容 | 默认开关 | 默认保留策略 |
 |---|---|---|---|
-| 引擎 | 当前引擎会话的 stdout/stderr 文本副本 | 关 | 14 天；单文件 32 MiB；总计 512 MiB；最多 64 文件 |
+| 引擎 | 当前引擎会话的 stdout/stderr 文本副本 | 模板开（代码兜底关） | 模板 14 天；单文件 32 MiB；总计 128 MiB；最多 8 文件（代码兜底 512 MiB / 64 文件） |
 | 软件 | 启动器自身的生命周期、关键操作、诊断与降级事件 | 关 | 30 天；单文件 8 MiB；总计 128 MiB；最多 128 文件 |
 | 崩溃 | UI、AppDomain、未观察 Task 的未处理异常堆栈，以及退出超时备注 | 关 | 全局最近 5 份 |
 
@@ -30,20 +29,17 @@
 
 ### 2.1 优先级
 
-1. `runtime-overrides.json` 存在有效「日志」对象时，**整组覆盖** `config.json` 的「日志」默认值；
-   不是按字段合并。未出现的三类开关也因此回到代码默认值（关闭）。
-2. 运行覆盖缺少「日志」、节点类型错误或解析失败时，回落到 `config.json` 的「日志」；
-   两者都没有有效值时使用代码默认值，并保留配置诊断。
+1. `config.json` 存在有效「日志」节点时以它为准（节点内各字段归一化）；旧 `runtime-overrides.json` 仅在 `config.json` 缺少「日志」节点或解析失败时整组只读兜底，不按字段合并。
+2. 两者都没有有效值时使用代码默认值（三类均关），并保留配置诊断。
 3. `config.json` 的「日志」单独解析与归一化：该节点损坏只让日志回落默认值，
    不拖垮引擎、模型、目录或测速配置。
-4. `config.json` 全文件只读。UI 的「恢复默认」也是把默认日志组写入运行覆盖，不删除或改写配置文件。
+4. `config.json` 是唯一可写载体。UI 保存设置或「恢复默认」+保存都写回 `config.json` 的「日志」节点；旧 `runtime-overrides.json` 不再更新。
 
 ### 2.2 原子写与兼容
 
-`ConfigService.SaveLoggingSettings` 先归一化，再由 `RuntimeOverrideStore.SaveLogging` 写
-`runtime-overrides.json`。保存沿用进程内锁、跨进程 `.lock`、临时文件刷盘与原子替换；
-已有文件生成单份 `.bak`。模型环境变量、目录与日志共用这一写入口，保存任一类都会保留
-其他根节点（包括未识别节点）。损坏的运行覆盖文件不会被静默覆盖，保存失败时保留原文件与内存设置。
+`ConfigService.SaveLoggingSettings` 先归一化，再经 `MutateConfig` 原子写回唯一 `config.json` 的「日志」节点；
+保存沿用进程内锁、跨进程 `.lock`、临时文件刷盘与原子替换。模型环境变量、目录、参数档与日志共用这一写入口，
+保存任一类都会保留其他根节点（包括未识别节点）。保存失败时保留原配置与内存设置；历史 `runtime-overrides.json` 只读兼容。
 
 ### 2.3 校验边界
 
@@ -170,7 +166,7 @@
 | 引擎分段与健康状态 | `LlmLauncher.Core/Launch/LogFile.cs:LogFile` |
 | 软件会话、按天/大小轮转 | `LlmLauncher.Core/Logging/SoftwareLog.cs:SoftwareLog` |
 | 崩溃安装、运行时切换、全局保留 | `LlmLauncher.App/Services/CrashLog.cs:CrashLog` |
-| 配置优先级与原子保存 | `LlmLauncher.Core/Config/ConfigService.cs:SaveLoggingSettings`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs:SaveLogging` |
+| 配置优先级与原子保存 | `LlmLauncher.Core/Config/ConfigService.cs:SaveLoggingSettings`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs:LoadSnapshot` |
 | 设置应用、运行中切换、导出 | `LlmLauncher.App/ViewModels/MainViewModel.cs:ApplyLoggingSettings`、`LlmLauncher.App/ViewModels/MainViewModel.cs:ExportLogAsync` |
 | 设置对话框 | `LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs:LoggingSettingsDialog` |
 

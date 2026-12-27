@@ -1,12 +1,12 @@
-# UI：附属界面（测速 / 监控 / 环境变量）
+# UI：附属界面（测速 / 监控 / 环境变量 / 引擎与目录设置）
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：a8ebc01（2026-12-15 监控关闭路径复校）
+> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Dialogs/EngineDialog.axaml`、`LlmLauncher.App/Dialogs/EngineDialog.axaml.cs`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：4ba6cea（2026-12-27 首启向导/引擎与目录对话框复校）
 
 ## 0. 一句话
 
-测速与性能监控是**主窗内的两个模式页**（`BenchPanel` / `MonitorPanel`），不再各自弹独立窗；性能监控另保留一个可选的独立壳（`MonitorWindow`，里面装的仍是同一个 `MonitorPanel`）。环境变量是主窗内的模态对话框。三者**与主窗同构：XAML（`.axaml`）+ 后台（`.axaml.cs`）+ ViewModel（VM）**；没有 WinForms 的 Designer 层。
+测速与性能监控是**主窗内的两个模式页**（`BenchPanel` / `MonitorPanel`），不再各自弹独立窗；性能监控另保留一个可选的独立壳（`MonitorWindow`，里面装的仍是同一个 `MonitorPanel`）。环境变量、添加/编辑引擎、目录设置是主窗内的模态对话框。三者**与主窗同构：XAML（`.axaml`）+ 后台（`.axaml.cs`）+ ViewModel（VM）**；没有 WinForms 的 Designer 层。
 
 ## 1. 共同规矩
 
@@ -130,7 +130,7 @@ UR-04 已实施为 Arc 操作台：
 UR-06 已实施：
 
 - 顶部说明、`Textarea`、内联 `Alert` 同一层级；解析失败不关闭对话框，并把输入框标为 invalid。
-- 取消 / Esc / 遮罩仍返回 `null`；保存返回完整字典；`config.json` 仍只读。
+- 取消 / Esc / 遮罩仍返回 `null`；保存返回完整字典；保存结果写回唯一 `config.json`。
 - 启动确认框用可滚动 Arc `Textarea` 显示完整命令，并保留显存预检 `Alert`；端口占用仍以 Warning `Alert` 呈现。
 - 确认框取消动作是 Secondary，普通确认是 Primary，危险确认是 Danger。
 
@@ -139,9 +139,23 @@ UR-06 已实施：
 | 输入格式 | 每行 `变量名=值`；**空行与 `#` 开头行忽略**；容忍行首 `set ` 前缀（可直接粘贴终端命令） |
 | 解析 | `LlmLauncher.App/Dialogs/EnvDialog.axaml.cs:Parse`：后行覆盖同名；**出现没有 `=` 或变量名为空的行 → 整体返回 `null`**（宁可拒绝也不猜，逐字移植旧版规则） |
 | 打开 | `EnvDialog.Edit(owner, modelDisplay, current)`：保存 → 字典，取消 → `null`；`Closing` 时若解析为 null 则拒绝关闭并提示 |
-| 写回 | 主窗 `LlmLauncher.App/ViewModels/MainViewModel.cs:OpenEnvironmentAsync` 拿到字典后调 `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`，最终落到 AppRoot 下 `runtime-overrides.json`（原子替换 + 单份 `.bak`）；`config.json` 始终只读 |
+| 写回 | 主窗 `LlmLauncher.App/ViewModels/MainViewModel.cs:OpenEnvironmentAsync` 拿到字典后调 `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`，写回唯一 `config.json` 的「模型」节点（原子替换）；历史 `runtime-overrides.json` 只读兼容 |
 
-## 5. 排查清单
+## 5. `EngineDialog` —— 添加 / 编辑引擎
+
+- 常驻 `arc:Dialog`，由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。
+- `PresetBox` 提供四类家族模板与「自定义（不使用模板）」：**llama.cpp CUDA / llama.cpp CPU**（gguf、`-m`、日志族 llama、metrics prometheus）、**NInfer**（ninfer、位置参数、日志族 ninfer）、**Strata**（strata、`--config`、日志族/metrics strata）、**Basalt**（basalt、位置参数、日志族/metrics basalt）。模板只预填本机引擎约定与默认参数（含 `--host`/`--port`），不下载、不联网、不引用外部链接。
+- 探针（`EngineProbe.ProbeAsync`）可对本地 exe / 转发壳执行 `--help` 或空跑，给出建议字段、原始输出与依据；已人工改过的字段锁定，不被后续探针覆盖。
+- 保存前校验：exe 路径存在、显示名非空、模型格式为无空格扩展名；默认参数缺少有效 `--host` / `--port` 时必须勾选「仅命令行使用」确认；模型格式与已有其他引擎相同必须勾选确认共用同一模型目录。校验失败保持对话框打开并显示 `StatusAlert`。
+- 编辑模式回填全部字段并保留原配置键；模型参数模式按 `--config` → config、空串 → positional、否则 flag 推导；保存结果由主窗写回唯一 `config.json` 的「引擎」节点。
+
+## 6. `DirectoryDialog` —— 目录设置
+
+- 常驻 `arc:Dialog`，由准备页「目录…」或设置菜单「目录设置…」打开；三行路径：**引擎目录 / 模型目录 / 模板目录**，每行各带浏览与打开按钮。
+- 保存前只校验改动过的项：引擎目录、模型目录改动后不能为空且目录必须存在；模板目录可留空，非空时须存在。失败内联 `ValidationAlert` 提示，不另弹窗。
+- 若旧 `runtime-overrides.json` 存在目录覆盖，对话框显示覆盖提示与「恢复配置值」按钮（`ResetOverrides=true`）；取消 / Esc / 遮罩返回 `null`，不保存。
+
+## 7. 排查清单
 
 | 现象 | 查什么 |
 |---|---|

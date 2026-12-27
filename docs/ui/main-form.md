@@ -2,7 +2,7 @@
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
 > 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
-> 校对：a8ebc01（2026-12-15 监控生命周期复校）
+> 校对：4ba6cea（2026-12-27 首启向导/参数编辑复校）
 
 ## 0. 一句话
 
@@ -36,8 +36,10 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
-- 准备页为两列：左侧自上而下是页标题（右端「目录…」+「重新扫描」）→ 推理引擎 → 模型（匹配数 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 → 「最近」chips（无记录时整块隐藏）；右侧只有**一组**摘要（标题「服务参数」）：显存预算整行 + 仅在不足/未知时出现的 Alert + 启动命令折叠区 + 环境变量 / 参数文件两个入口（「打开配置文件」与「日志设置…」在左侧导航栏「设置」菜单里）。
+- 准备页为两列：左侧自上而下是页标题行（「目录…」+「重新扫描」）→ **首启向导卡**（按目录 → 引擎 → 模型只显示当前一步）→ 推理引擎行（「添加引擎 / 编辑 / 删除」+ `arc:Select`）→ 模型行（匹配数 + 「导入模型…」+ 打开模型目录 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 `arc:Select` → 常用组合 / 「最近」chips；右侧只有**一组**摘要（标题「服务参数」）：模型摘要、服务端点 / 参数来源 / 环境变量 / 显存预算、就地 token 行编辑器（含「恢复默认参数档」）、参数警告 Alert、显存 Alert、「查看启动命令」折叠区，以及「环境变量」「重新导入 .txt」两个按钮。左侧导航栏「设置」菜单含：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断。
 - 目录就近：**推理引擎**标签右边一个 18 DIP 文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行的匹配数右边一个同样的图标（`OpenModelDirCommand`）；「目录…」是改路径入口，放在页标题行右端（`EditDirectoriesCommand` 开目录设置弹层）—— 图标紧贴标签而不是被 `*` 列推到行尾，改/看目录与选引擎、选模型在同一视觉块。空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
+- **首启向导卡**：`MainViewModel.cs:RefreshSetupGuide` 按 `ShowSetupDirectories`（缺引擎且目录未就绪）→ `ShowSetupEngine`（缺引擎但目录已就绪）→ `ShowSetupModel`（已有引擎且当前引擎没有匹配模型）只显示当前一步；第 1 步「目录设置…」，第 2 步「添加引擎…」+「重新扫描」，第 3 步「导入模型…」+「重新扫描」。不隐藏现有五页或专家界面。
+- **引擎编辑/删除**：推理引擎行提供「添加引擎」「编辑」「删除」入口，分别走 `AddEngineCommand` / `EditCurrentEngineCommand` / `DeleteCurrentEngineCommand`；编辑保留原配置键，删除只移除引擎节点，不删模型与参数档。
 - **参数档跟着模型走**：换模型就换一整套档位，所以它排在模型卡网格下方（单选下拉，220 至 320 DIP），不再和引擎挤在首行。
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
@@ -52,7 +54,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 左侧导航栏五档：准备 / 运行 / 测速 / 监控 / 测试。五档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速；切走监控档后停止面板刷新，运行中的隐藏态能耗计量规则见[监控模块](../modules/monitor.md) §5；测试页无会话依赖，没选引擎/模型也能进。
 - **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
   五档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` / `IsTestView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标），第五项「测试」用 `FlaskConical` 图标；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 5），菜单向上弹出，四项：电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录只在准备页「目录…」（就近），日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到运行覆盖并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则挪到准备页的引擎行与模型标题行（一件事实一处）。原「保存上次配置 / 端点」两行已删（行为文案读起来像按钮却不可点），后加的状态圆点也删（与命令头状态药丸重复）；端点与状态在命令头、会话侧栏各有一处。
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 5），菜单向上弹出，五项：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录也可从准备页「目录…」就近进入，日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到唯一 `config.json` 并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则放在准备页的引擎行与模型标题行（一件事实一处）。
   **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定只读显示 `CurrentEngineDisplay` / `SelectedModelFile`，并用 `arc:ToggleGroup` 在「调参任务书 / 能力题集」两个分区之间切换；任务书卡右上「复制任务书」把与正文同一份填充结果（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` + 当前引擎/模型/显存/模型名 + 目标/档名/次数/分钟/显存备选单选选项）写进剪贴板，所有占位项均由选择或当前上下文自动填入、无需手改，正文是只读可选中复制的调参任务书（协议单一来源见 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)）；「能力题集」用 `arc:Accordion` 按分类折叠展示固定题集（`LocalModelTestBank`，默认展开第一类、可多开、可全部收起，题面 + 检查点 + 依据，逐题可复制），不自动执行/评分；复制成功/失败用 Arc `Toast.Show` 提示；顶部上下文条固定，内容区 `ScrollViewer`，`MaxWidth=1040`，窄窗纵向滚动。
@@ -82,16 +84,17 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
-| ① 引擎 | `RefreshBtn` | Button | 重新扫描（下拉行右端）：后台重读配置并建立新 `CatalogSnapshot`；扫描中保留旧列表，新请求会取消旧请求 |
-| ① | `EngineLbl` `EngineCb` | `TextBlock` + `ComboBox` | 引擎下拉；普通 Avalonia `ComboBox`（主题自动套用，见 §1）；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序 |
-| ② 模型 | `ModelCards` | **`arc:RadioCards`** | **模型卡片网格**：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 文件名 / 格式徽章 / 大小 / 参数档数。见 §3.1 |
-| ③ 参数 | `CmdTitleLbl` | Label | 参数卡标题（「所见即所执行」） |
-| ③ | `LaunchCommandText` | `TextBlock` / 折叠区 | 启动摘要中的完整命令来源；未绑定的 `ParamPreview` 旧文本投影已删除。模型、参数文件、环境变量和诊断不再维护第二份隐藏字符串 |
-| ③ | `CopyBtn` `OpenParamBtn` | Button | 复制命令 / 用系统默认程序打开同名 `.txt`（无参数文件时给「打开所在文件夹」出路） |
-| ③ | `PresetLbl` `PresetCb` | Label + ComboBox | **参数档**选择（在模型卡网格下方）：档列表来自 `Model.Presets`，不再在 UI 线程扫目录。**没有预设档时两者都隐藏**。只决定「读哪一份」，参数文件仍然只读，命名规则见 [`../reference/params.md`](../reference/params.md) §1.1 |
+| 页标题 | `EditDirectoriesCommand` `RefreshCommand` | Button | 「目录…」打开三行目录设置；「重新扫描」后台重读配置并建立新 `CatalogSnapshot`，扫描中保留旧列表，新请求会取消旧请求 |
+| 首启向导 | `ShowSetupDirectories` / `ShowSetupEngine` / `ShowSetupModel` | Border 卡片 | 按当前缺口只显示一步：设置目录 → 添加引擎 → 导入模型；不隐藏现有五页 |
+| ① 引擎 | `EngineChoices` `SelectedEngineIndex` | `arc:Select` | 引擎下拉；顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序；行内另有「添加引擎」「编辑」「删除」按钮 |
+| ② 模型 | `Cards` / `SelectedModelKey` | **`arc:RadioCards`** | **模型卡片网格**：只列**当前引擎格式**的模型，一张卡一个模型，卡上直接写 文件名 / 格式徽章 / 大小 / 参数档摘要。见 §3.1；模型行另有「导入模型…」与打开模型目录按钮 |
+| ③ 参数 | `SelectedModelTitle` `EndpointValue` `ParamSourceText` `EnvironmentCountText` `VramText` | 摘要行 | 「服务参数」摘要显示当前模型、端点、参数来源、环境变量条数与显存预算 |
+| ③ | `ToggleParamEditorCommand` `CopyCommand` | Button | 「编辑参数 / 收起参数编辑」与「复制启动命令」；`IsEnabled` 绑 `CanEditParam`（`CanSelectConfiguration && 已选引擎与模型`），无选中模型时禁用 |
+| ③ | 就地参数编辑器 | `IsParamEditorOpen` + `ParamLines` | 逐行 token 编辑（注释/禁用/添加/删除）；`RestoreDefaultParamDraftCommand` 用当前引擎默认参数填充当前档草稿，保存只替换当前档、不删除其他档位；`SaveParamDraftCommand` 拒绝未闭合引号，缺有效 `--host/--port` 时强确认（纯命令行引擎可显式「仍然保存」豁免）；`ParamDraftDiagnosticText` / `ParamDraftPreviewText` 实时显示诊断与草稿命令；切换引擎/模型/参数档前若有未保存草稿，弹「保存 / 放弃 / 取消」确认 |
+| ③ | `ParamDiagnosticText` | `arc:Alert` | 标题「参数警告」，常驻显示本次选择产生的全部诊断（含「已按当前引擎规范化」）；无诊断自动隐藏 |
+| ③ | `Presets` `SelectedPresetIndex` | Label + `arc:Select` | **参数档**选择（在模型卡网格下方）：来自 `Model.Presets`（「默认」+ 具名档），始终显示；只决定读哪一档，参数档存在唯一 `config.json` 的「参数档」节点，规则见 [`../reference/params.md`](../reference/params.md) §1 |
 | ③ | `RecentChips`（`ItemsControl`） | Button chips | **最近**：模型卡下方一行 chips，每组 = 「引擎 + 模型 + 参数档」，一键切回；标题行**不再有「最近使用」下拉**（同一功能两个控件）。只在启动成功后记账（`RememberRecent`）；没有记录时整块隐藏（`HasRecents`），引擎已不在配置 / 模型文件已不在的条目**置灰而非隐藏**。见 §9 |
-| ③ | `EnvBtn` `ConfigBtn` | Button | 编辑**当前模型的环境变量**（写 `runtime-overrides.json`，启动时注入）；在系统默认程序中打开只读 `config.json` |
-| ③ | `ConfigBtn` | Button | 用 `explorer /select` 定位 `config.json`（缺配置/加引擎时的常驻出路） |
+| ③ | `OpenEnvironmentCommand` `ImportParamTxtCommand` | Button | 编辑当前模型的环境变量（写回唯一 `config.json`）；「重新导入 .txt」从模型目录旧同名 `.txt` 重建结构化参数档（原 `.txt` 只读不动） |
 | 运行页连接 | `ClientConnectionPanel` | `arc:Accordion` + 独立 `ClientConnectionViewModel` | 「连接到客户端」默认收起；运行页常驻入口，窄窗内部换行；详细契约见 [客户端连接模块](../modules/client-connection.md) |
 | ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾 → **日志操作**（图标下拉：打开日志目录 / 导出日志 / 清空界面日志）。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；配置诊断在左侧导航栏「设置」菜单，清空仍只推进本窗游标 |
 | ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
@@ -101,7 +104,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 AppRoot 的写入路径（自定义日志根目录在 AppRoot 之外则显示绝对路径）；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
 | 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含共用日志文件夹（浏览 / 打开）、三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
-| ④ | `StartBtn` `StopBtn` `WebBtn` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 启动 / 停止 / 网页对话；测速与监控只在模式条，不重复给按钮 |
+| 命令头 | `StartButton` `StopButton` `WebAction` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | `StartButton.IsVisible=!IsSessionActive`、`IsEnabled=CanStart`、`Command=StartCommand`；`StopButton.IsVisible=IsSessionActive`、`IsEnabled=CanStop`、`Command=StopCommand`；`WebAction.IsEnabled=CanOpenWeb`；测速与监控只在左侧导航，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
@@ -140,25 +143,18 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
   draft 与 prefill 同一行到达，共用 `PrefillAt`（解析器只有这一个时刻）。
 - **会话隔离**：Hub 在新 `RunId` 时新建解析器；主窗不再持有 `_live` 或 `_liveGate`。
 
-## 4. 参数卡（`UpdateParamCard`）
+## 4. 参数卡与参数编辑器
 
-**读取入口只有 `ReloadParam()` 一个**：读生效的参数文件 + 刷参数卡。选中模型、点「启动」前、
-点「复制」前各调一次。读哪一份由 `CurrentParamPath()` 决定：选了预设档 → 那个档文件；
-否则 → 模型同名 `.txt`。档文件在选完之后被删掉时退回同名 `.txt`（`File.Exists` 守卫）。
+**读取入口只有 `ReloadParam()` 一个**：它调用 `ParamSelectionReader.Read`，从唯一 `config.json` 的「参数档」节点读取当前模型 + 当前档（`ConfigService.GetParamProfile`），按当前引擎与格式重新规范化并生成 `LaunchPlan`。切换引擎/模型/参数档、点「复制」前和启动前都走这一条；预览与实际启动同源。
 
 **换模型 = 换一整套档位**：`OnModelChanged` 里先 `FillPresets()` 再 `ReloadParam()`。
 档位选择按模型路径记在 `_presetPick` 里（仅本次会话，不落 `ui-state.json`）——
 切回来还是上次那档，重启后回默认档。
 
-> 为什么启动前要重读：在记事本里改完 `.txt` 直接点「启动」是最常见的用法，**不会重选模型**。
-> 若只在选中模型时读一次，改完的参数既不会进摘要区的预览、也不会进真正执行的命令 ——
-> 「看到的 = 执行的」在那一刻就不成立。复制命令同理（复制的必须是将要执行的那条）。
-
 **服务参数**：`LlmLauncher.App/ViewModels/MainViewModel.cs:ReloadParam` 更新 `LaunchCommandText`、当前模型环境变量缓存和选择摘要。完整命令只由摘要区的折叠块展示，与命令头「启动服务」实际执行的是同一个 `LaunchPlan`。
-读取/路径诊断由本次选择结果生成 `ParamDiagnosticText`，准备页摘要中的「参数警告」Alert 常驻显示本次全部诊断；
-切换模型或参数档后随重读更新，没有诊断时自动隐藏。无参数文件只显示「引擎默认参数」来源，不产生警告；
-读取失败时警告说明已使用默认参数，无法解析的路径继续原样进入预览与启动计划。参数规范化和回退规则见
-[`../reference/params.md`](../reference/params.md)。
+本次选择的诊断写入 `ParamDiagnosticText`，准备页摘要中的「参数警告」Alert 常驻显示；切换模型或参数档后随重读更新，没有诊断时自动隐藏。读取失败时警告说明已使用默认参数，无法解析的路径继续原样进入预览与启动计划；参数档含旧模型参数/旧引擎名/可重写路径时给出「已按当前引擎规范化」提示。参数规范化和回退规则见 [`../reference/params.md`](../reference/params.md)。
+
+**就地 token 行编辑器**（`IsParamEditorOpen`）：编辑当前模型当前档的 token 行（每行一个 token，行首 `#` 为注释，可禁用/添加/删除行），`ParamDraftDiagnosticText` 与 `ParamDraftPreviewText` 实时显示草稿诊断与命令。保存（`SaveParamDraftCommand`）前拒绝引号未闭合；缺少有效 `--host` / `--port` 时弹出强确认，纯命令行引擎可显式选择「仍然保存（仅命令行使用）」豁免。切换引擎/模型/参数档前若存在未保存草稿，先弹出「保存 / 放弃 / 取消」确认，不静默丢弃。`RestoreDefaultParamDraftCommand` 用当前引擎的 `默认参数` 填充当前档草稿；保存只替换当前档，不删除模型的其他具名档位。
 
 ## 5. 事件
 
@@ -166,13 +162,13 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 
 1. 每次点击新建 `CancellationTokenSource` 并递增 generation，取消上一次扫描；按钮文案切「扫描中…」。
 2. `ConfigService.LoadSnapshot` 与 `CatalogService.Scan` 一起在后台执行；期间旧引擎/模型列表仍可选。
-3. 只有最新 generation、未取消且窗口仍存活时，才原子发布配置候选、运行覆盖候选与 `CatalogSnapshot`。
+3. 只有最新 generation、未取消且窗口仍存活时，才原子发布配置候选与 `CatalogSnapshot`。
 4. 选择恢复用 **引擎名 + 模型相对键**，并优先读取扫描完成瞬间用户仍选中的组合；模型根迁移或盘符变化不丢选择。
 5. 扫描失败保留旧列表，只在状态行显示原因；不先清空界面。
 
 ### 5.1 启动（`OnStartClick`）
 1. 未选引擎或模型 → 提示返回。
-2. **`ReloadParam()`** —— 重读 `.txt`，让摘要区预览与真正执行的命令都用改后的参数（见 §4）。
+2. **`ReloadParam()`** —— 重读 `config.json` 的当前参数档并重新规范化，让摘要区预览与真正执行的命令都用同一份参数（见 §4）。
 3. **没有「确认启动」模态**：完整命令行常驻在摘要区的折叠块里，模态只是把同一段字再念一遍；
    唯一还会停下来问的路口是端口被占用（见下）。
 4. `ClearLog()` 只推进本窗游标并刷新 `LogPathText`，**不解除旧 RunId、不预建磁盘文件** →

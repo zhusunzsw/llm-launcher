@@ -7,6 +7,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace LlmLauncher.Core;
 
@@ -1061,45 +1062,110 @@ public sealed class ConfigService
         }
     }
 
-    /// <summary>交付门禁校对：内置默认模板与仓库文件一致、字段 schema 与强类型一致、
-    /// 模板无本机路径/密钥；若状态目录已有导出快照，则必须与当前唯一 config.json 一致。</summary>
+    /// <summary>自动门禁校对（纯计算，不读取也不写入真实状态目录）：内置默认模板与仓库文件逐字一致、
+    /// 模板字段递归 ⊆ 强类型 schema、模板无本机路径/密钥。导出快照往返由 selftest 在隔离临时目录验证。</summary>
     internal static string? VerifyTemplateAndExport()
     {
         var templatePath = FindFileUp(AppContext.BaseDirectory, Path.Combine("LlmLauncher.App", "config.json.example"));
-        if (templatePath is not null &&
-            !string.Equals(File.ReadAllText(templatePath).Replace("\r\n", "\n"), DefaultTemplate.Replace("\r\n", "\n"), StringComparison.Ordinal))
+        if (templatePath is null) return "找不到仓库模板 LlmLauncher.App/config.json.example";
+        if (!string.Equals(File.ReadAllText(templatePath).Replace("\r\n", "\n"), DefaultTemplate.Replace("\r\n", "\n"), StringComparison.Ordinal))
             return "内置默认模板与 LlmLauncher.App/config.json.example 不一致";
 
         var root = ParseConfigJson(DefaultTemplate);
-        var unknownTop = root.Select(k => k.Key).Where(k => !PropertyNames<Config>().Contains(k)).ToArray();
-        if (unknownTop.Length > 0) return "内置默认模板含未知顶层键：" + string.Join("、", unknownTop);
+        if (ValidateTemplateSchema(root) is { } schemaError) return schemaError;
+        if (FindLocalPathOrSecret(DefaultTemplate) is { } sensitive)
+            return "内置默认模板含本机路径或密钥：" + sensitive;
+        return null;
+    }
 
-        if (root["引擎"] is JsonObject engines)
+    /// <summary>模板中出现的每个字段都必须落在强类型 JSON schema 内（递归检查对象节点）。</summary>
+    private static string? ValidateTemplateSchema(JsonObject root)
+    {
+        if (CheckTemplateKeys(root, "顶层", PropertyNames<Config>()) is { } top) return top;
+
+        if (root.TryGetPropertyValue("引擎", out var enginesNode))
         {
-            var knownEngine = PropertyNames<EngineConfig>();
-            foreach (var engine in engines)
+            if (enginesNode is not JsonObject engines) return "内置默认模板「引擎」不是对象";
+            foreach (var (name, node) in engines)
             {
-                if (engine.Value is not JsonObject obj) continue;
-                var unknown = obj.Select(k => k.Key).Where(k => !knownEngine.Contains(k)).ToArray();
-                if (unknown.Length > 0)
-                    return $"内置默认模板引擎 {engine.Key} 含未知字段：" + string.Join("、", unknown);
+                if (node is not JsonObject obj) return $"内置默认模板「引擎.{name}」不是对象";
+                if (CheckTemplateKeys(obj, "引擎." + name, PropertyNames<EngineConfig>()) is { } err) return err;
             }
         }
-        if (DefaultTemplate.Contains("C:\\", StringComparison.OrdinalIgnoreCase) ||
-            DefaultTemplate.Contains("--api-key", StringComparison.OrdinalIgnoreCase))
-            return "内置默认模板含本机路径或 API 密钥";
-
-        var stateRoot = StateDirectory.Root;
-        if (File.Exists(Path.Combine(stateRoot, "config.json")))
+        if (root.TryGetPropertyValue("模型", out var modelsNode))
         {
-            var live = new ConfigService();
-            var exportDir = ConfigExport.DirectoryFor(live.StateRoot);
-            // 首次升级尚无导出目录时生成一次；已存在的快照不自动重写，以便检出不一致性。
-            if (!Directory.Exists(exportDir) && live.ExportSnapshot() is { } exportError)
-                return $"导出快照目录缺失且生成失败：{exportError}";
-            return ConfigExport.Verify(live.Current, exportDir);
+            if (modelsNode is not JsonObject models) return "内置默认模板「模型」不是对象";
+            foreach (var (name, node) in models)
+            {
+                if (node is not JsonObject obj) return $"内置默认模板「模型.{name}」不是对象";
+                if (CheckTemplateKeys(obj, "模型." + name, PropertyNames<ModelConfig>()) is { } err) return err;
+            }
+        }
+        if (root.TryGetPropertyValue("参数档", out var profilesNode))
+        {
+            if (profilesNode is not JsonObject profiles) return "内置默认模板「参数档」不是对象";
+            foreach (var (model, modelNode) in profiles)
+            {
+                if (modelNode is not JsonObject modelObj) return $"内置默认模板「参数档.{model}」不是对象";
+                if (CheckTemplateKeys(modelObj, "参数档." + model, PropertyNames<ModelParamProfiles>()) is { } err) return err;
+                if (!modelObj.TryGetPropertyValue("档", out var tiersNode)) continue;
+                if (tiersNode is not JsonObject tiers) return $"内置默认模板「参数档.{model}.档」不是对象";
+                foreach (var (tier, tierNode) in tiers)
+                {
+                    var path = $"参数档.{model}.档.{tier}";
+                    if (tierNode is not JsonObject tierObj) return $"内置默认模板「{path}」不是对象";
+                    if (CheckTemplateKeys(tierObj, path, PropertyNames<ParamProfile>()) is { } tierErr) return tierErr;
+                    if (!tierObj.TryGetPropertyValue("行", out var linesNode) || linesNode is null) continue;
+                    if (linesNode is not JsonArray lines) return $"内置默认模板「{path}.行」不是数组";
+                    foreach (var line in lines)
+                    {
+                        if (line is not JsonObject lineObj) return $"内置默认模板「{path}.行」元素不是对象";
+                        if (CheckTemplateKeys(lineObj, path + ".行[]", PropertyNames<ParamEditorLine>()) is { } lineErr) return lineErr;
+                    }
+                }
+            }
+        }
+        if (root.TryGetPropertyValue("测速", out var benchmarkNode))
+        {
+            if (benchmarkNode is not JsonObject benchmark) return "内置默认模板「测速」不是对象";
+            if (CheckTemplateKeys(benchmark, "测速", PropertyNames<BenchmarkConfig>()) is { } err) return err;
+        }
+        if (root.TryGetPropertyValue("日志", out var loggingNode))
+        {
+            if (loggingNode is not JsonObject logging) return "内置默认模板「日志」不是对象";
+            if (CheckTemplateKeys(logging, "日志", PropertyNames<LoggingConfig>()) is { } err) return err;
+            if (logging.TryGetPropertyValue("引擎", out var engineNode))
+            {
+                if (engineNode is not JsonObject engineSection) return "内置默认模板「日志.引擎」不是对象";
+                if (CheckTemplateKeys(engineSection, "日志.引擎", PropertyNames<EngineLoggingConfig>()) is { } engineErr) return engineErr;
+            }
+            if (logging.TryGetPropertyValue("软件", out var softwareNode))
+            {
+                if (softwareNode is not JsonObject softwareSection) return "内置默认模板「日志.软件」不是对象";
+                if (CheckTemplateKeys(softwareSection, "日志.软件", PropertyNames<SoftwareLoggingConfig>()) is { } softwareErr) return softwareErr;
+            }
+            if (logging.TryGetPropertyValue("崩溃", out var crashNode))
+            {
+                if (crashNode is not JsonObject crashSection) return "内置默认模板「日志.崩溃」不是对象";
+                if (CheckTemplateKeys(crashSection, "日志.崩溃", PropertyNames<CrashLoggingConfig>()) is { } crashErr) return crashErr;
+            }
         }
         return null;
+    }
+
+    private static string? CheckTemplateKeys(JsonObject obj, string path, HashSet<string> known)
+    {
+        var unknown = obj.Select(k => k.Key).Where(k => !known.Contains(k)).ToArray();
+        return unknown.Length == 0 ? null : $"内置默认模板「{path}」含未知字段：" + string.Join("、", unknown);
+    }
+
+    private static string? FindLocalPathOrSecret(string template)
+    {
+        var localPath = Regex.Match(template, @"(?i)(?<![A-Za-z0-9])[A-Z]:[\\/]");
+        if (localPath.Success) return "本机盘符路径 " + localPath.Value;
+        var secret = Regex.Match(template,
+            @"(?i)(--api-key|api[_-]?key\s*[""']?\s*[:=]|[""']?(password|passwd|secret|token)[""']?\s*[:=]\s*[""'][^""']+[""']|\bbearer\s+[A-Za-z0-9._-]{8,}|\bsk-[A-Za-z0-9_-]{8,})");
+        return secret.Success ? "疑似密钥 " + secret.Value : null;
     }
 
     private static HashSet<string> PropertyNames<T>() => new(
@@ -1120,6 +1186,11 @@ public sealed class ConfigService
 
     internal static void RunSelfTest()
     {
+        var realConfig = Path.Combine(StateDirectory.Root, "config.json");
+        var realExportDir = ConfigExport.DirectoryFor(StateDirectory.Root);
+        var realBefore = FileState(realConfig);
+        var realExportBefore = DirectoryState(realExportDir);
+
         var templateDrift = VerifyTemplateAndExport();
         Check(templateDrift is null, "template/export consistency: " + (templateDrift ?? "ok"));
 
@@ -1435,13 +1506,25 @@ public sealed class ConfigService
                 "SaveEngine keeps existing engines");
             EngineProbe.RunSelfTest();
 
-            // 导出快照只读落状态目录，内容与唯一 config.json 同源。
+            // 导出快照往返只在随机临时目录：ConfigService(root, tempState) 导出后 Verify 一致，篡改可检出。
+            Check(!SamePath(writable.StateRoot, StateDirectory.Root) && !SamePath(fresh.StateRoot, StateDirectory.Root) &&
+                  !SamePath(fresh.StateRoot, freshApp),
+                "selftest config services use isolated temp state roots");
             var exportDir = ConfigExport.DirectoryFor(freshState);
             Check(writable.ExportSnapshot() is null && Directory.Exists(exportDir) &&
                   ConfigExport.Verify(writable.Current, exportDir) is null &&
                   File.GetAttributes(Path.Combine(exportDir, "engines.md")).HasFlag(FileAttributes.ReadOnly) &&
                   File.ReadAllText(Path.Combine(exportDir, "engines.md")).Contains("probe_engine"),
                   "ConfigExport writes read-only snapshots matching config");
+            var enginesPath = Path.Combine(exportDir, "engines.md");
+            File.SetAttributes(enginesPath, FileAttributes.Normal);
+            File.AppendAllText(enginesPath, "\n<!-- tampered -->\n");
+            Check(ConfigExport.Verify(writable.Current, exportDir) is not null,
+                "ConfigExport.Verify detects tampered snapshot in temp export dir");
+
+            // 自检全程不得触碰真实用户状态目录（config.json 与 export 快照保持原样）。
+            Check(FileState(realConfig) == realBefore && DirectoryState(realExportDir) == realExportBefore,
+                "selftest leaves real user StateDirectory.Root untouched");
         }
         finally
         {
@@ -1456,6 +1539,21 @@ public sealed class ConfigService
             }
             catch { }
         }
+    }
+
+    private static string FileState(string path)
+    {
+        var info = new FileInfo(path);
+        return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : "absent";
+    }
+
+    private static string DirectoryState(string path)
+    {
+        var dir = new DirectoryInfo(path);
+        if (!dir.Exists) return "absent";
+        return dir.LastWriteTimeUtc.Ticks + "|" + string.Join(";", dir.GetFiles()
+            .OrderBy(f => f.Name, StringComparer.Ordinal)
+            .Select(f => $"{f.Name}:{f.Length}:{f.LastWriteTimeUtc.Ticks}"));
     }
 
     private static void Check(bool condition, string name)

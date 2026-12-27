@@ -1,5 +1,7 @@
 name: release
 
+# 职责边界：CI 只执行自动门禁（scripts/verify.ps1）、打包，并在 tag push 时创建 GitHub Release。
+# 发版手工清单（docs/plan/manual-check.md 等）与任何豁免记录不在 CI 执行，由发版人在打 tag / 发布前负责完成并留存。
 on:
   push:
     tags:
@@ -17,7 +19,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Verify
+      - name: 自动门禁（构建 0 错误 0 警告 + 文档校验 + selftest + 版本/LICENSE）
         shell: pwsh
         run: ./scripts/verify.ps1
       - name: Publish single

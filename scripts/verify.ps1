@@ -1,12 +1,25 @@
-# 交付门禁：dotnet build + LlmLauncher --selftest + 版本/许可证检查，退出码即结果（0 = 通过）。
+# 交付门禁：dotnet build（0 错误 0 警告）+ verify-docs + LlmLauncher --selftest + 版本/许可证检查，退出码即结果（0 = 通过）。
 # 用法：pwsh -NoProfile -File scripts/verify.ps1
-# 自动化跑不到的 App 层冒烟路径见 docs/plan/manual-check.md。
+# 自动化跑不到的 App 层冒烟路径见 docs/plan/manual-check.md；CI 只执行自动门禁，手工发版清单由发版人负责。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
-    & dotnet build LlmLauncher.slnx --nologo
-    if ($LASTEXITCODE -ne 0) { throw "构建失败，退出码 $LASTEXITCODE" }
+    # 捕获构建输出并原样打印；独立扫描 warning 诊断，不依赖 csproj 的 TreatWarningsAsErrors 是否漂移。
+    $buildOutput = @(& dotnet build LlmLauncher.slnx --nologo 2>&1)
+    $buildExit = $LASTEXITCODE
+    foreach ($line in $buildOutput) { Write-Host $line }
+    if ($buildExit -ne 0) { throw "构建失败，退出码 $buildExit" }
+    $warningLines = @($buildOutput | ForEach-Object { $_.ToString() } | Where-Object { $_ -match '(: warning [A-Z]+\d+|: warning )' })
+    if ($warningLines.Count -gt 0) {
+        throw "构建输出含 warning 诊断（csproj 警告即错误可能已漂移）：`n$($warningLines -join "`n")"
+    }
+
+    # 文档结构/链接/源码符号校验（由独立脚本拥有；非零退出即失败）。
+    $verifyDocs = Join-Path $PSScriptRoot 'verify-docs.ps1'
+    if (-not (Test-Path -LiteralPath $verifyDocs)) { throw "找不到 $verifyDocs" }
+    & $verifyDocs
+    if ($LASTEXITCODE -ne 0) { throw "文档校验失败，退出码 $LASTEXITCODE" }
 
     # 应用清单为 asInvoker；自检与版本统一走 dll，避免 WinExe 控制台附着差异。
     $dll = Join-Path $root 'LlmLauncher.App/bin/Debug/net10.0-windows/LlmLauncher.dll'
@@ -26,15 +39,6 @@ try {
     if (-not (Test-Path -LiteralPath $license)) { throw '缺少 LICENSE' }
     if ((Get-Content -LiteralPath $license -Raw) -notmatch 'MITNC-1\.1') { throw 'LICENSE 不是 MITNC-1.1 文本' }
 
-    # 文档防漂：reference 页不得手抄引擎表或参数清单，示例一律看导出快照。
-    $docs = Get-ChildItem -LiteralPath (Join-Path $root 'docs/reference') -Filter '*.md'
-    foreach ($doc in $docs) {
-        $text = Get-Content -LiteralPath $doc.FullName -Raw
-        if ($text -match '当前引擎表|照抄范例：现有引擎') {
-            throw "文档防漂：$($doc.Name) 含手抄引擎表/参数清单，改为指向 %LOCALAPPDATA%\LlmLauncher\export\"
-        }
-    }
-
-    Write-Host "verify OK: 构建 0 错误 0 警告，自检（含模板/导出快照一致性）、--version（$version）、LICENSE 与文档防漂全绿"
+    Write-Host "verify OK: 构建 0 错误 0 警告；自检通过（含内置模板=仓库 config.json.example、模板字段⊆强类型 schema、模板无本机路径/密钥、隔离临时目录导出快照往返与篡改检出）；--version（$version）、LICENSE 与文档校验全绿"
 }
 finally { Pop-Location }

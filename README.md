@@ -6,7 +6,12 @@ C# / Avalonia 12.1.6 + TKCode.Arc 1.3.0，.NET 10（10.0.401），Windows x64。
 ## 快速开始
 
 1. 仓库使用**全英文路径**（中文路径会导致部分引擎读不到模型文件）。
-2. 首次克隆后必须复制配置模板：
+2. 发行包（zip）解压后**无需复制配置模板**：首次启动由程序内置默认模板在
+   `%LOCALAPPDATA%\LlmLauncher\config.json` 自动生成（不含作者本机路径），随后在 UI
+   手动添加引擎并探针确认；zip 不附带 `config.json.example` 或真 `config.json`。
+   引擎与模型不在仓库内，需自备并指向本机路径。
+
+   从仓库源码开发时仍使用模板：
 
    ```powershell
    copy LlmLauncher.App\config.json.example LlmLauncher.App\config.json

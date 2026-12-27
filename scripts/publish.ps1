@@ -37,8 +37,10 @@ if (-not (Test-Path -LiteralPath $propsPath)) { throw "缺少版本源：$propsP
 
 $version = ([regex]::Match((Get-Content -LiteralPath $propsPath -Raw), '<Version>([^<]+)</Version>')).Groups[1].Value.Trim()
 if ([string]::IsNullOrWhiteSpace($version)) { throw 'Directory.Build.props 缺少 <Version>' }
-$sha = (& git -C $root rev-parse --short HEAD 2>$null | Select-Object -First 1)
-if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { throw '无法读取当前 git 提交，拒绝发布不可追溯产物' }
+$shaRaw = & git -C $root rev-parse --short HEAD 2>$null
+$shaExit = $LASTEXITCODE
+$sha = ($shaRaw | Select-Object -First 1)
+if ($shaExit -ne 0 -or [string]::IsNullOrWhiteSpace($sha)) { throw '无法读取当前 git 提交，拒绝发布不可追溯产物' }
 $sha = $sha.Trim()
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

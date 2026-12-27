@@ -74,6 +74,10 @@ public sealed class EngineConfig
     [JsonPropertyName("模型格式")] public string ModelFormat { get; set; } = string.Empty;   // gguf / ninfer
     [JsonPropertyName("exe名")]    public string ExeName { get; set; } = string.Empty;       // 搜索用：llama-server.exe
     [JsonPropertyName("exe路径")]  public string ExePath { get; set; } = string.Empty;       // 显式指定优先；可空
+    /// <summary>模板占位条目：仅作字段示例，不参与引擎发现、首启向导判定与格式冲突检查。</summary>
+    [JsonPropertyName("占位")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Placeholder { get; set; }
     [JsonIgnore] public bool ExePathInvalid { get; set; }
     [JsonPropertyName("模型参数")] public string ModelArgFlag { get; set; } = string.Empty;  // "-m" 或 ""（位置参数）
     [JsonPropertyName("模型参数模式")] public string ModelParameterMode { get; set; } = string.Empty;
@@ -1147,6 +1151,10 @@ public sealed class ConfigService
                   templateRoot.ContainsKey("日志") && templateRoot.ContainsKey("引擎目录") &&
                   templateRoot.ContainsKey("模型目录") && templateRoot.ContainsKey("模板目录"),
                 "default template has usable shape");
+            var templateEngine = templateRoot["引擎"]?["llama_cpp_CUDA"] as JsonObject;
+            Check(templateEngine?["占位"] is JsonValue placeholderValue &&
+                  placeholderValue.TryGetValue<bool>(out var isPlaceholder) && isPlaceholder,
+                "default template engine is marked as placeholder");
 
             // 首启无 config.json：按内置模板在状态目录生成可用默认配置，AppRoot 不落配置文件。
             var freshApp = Path.Combine(root, "fresh-app");
@@ -1156,7 +1164,8 @@ public sealed class ConfigService
             var freshConfig = Path.Combine(freshState, "config.json");
             Check(File.Exists(freshConfig) && !File.Exists(Path.Combine(freshApp, "config.json")),
                 "first launch generates config in state root only");
-            Check(fresh.Current.Engines.ContainsKey("llama_cpp_CUDA") && fresh.Current.EngineDir.Length == 0,
+            Check(fresh.Current.Engines.TryGetValue("llama_cpp_CUDA", out var freshEngine) &&
+                  freshEngine.Placeholder && fresh.Current.EngineDir.Length == 0,
                 "generated config is usable default");
             Check(fresh.LoadSnapshot().Diagnostics.Count == 0, "first launch has no warning");
             Check(!Directory.Exists(Path.Combine(freshState, "logs")), "no eager logs directory");

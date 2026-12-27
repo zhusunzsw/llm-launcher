@@ -320,7 +320,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         get => _selectedEngineName;
         set
         {
-            if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal)) return;
+            if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal) &&
+                string.Equals(_selEngine?.Name, value, StringComparison.OrdinalIgnoreCase)) return;
             if (!_applyingParamSwitch && HasUnsavedParamDraft)
             {
                 Raise(nameof(SelectedEngineName));
@@ -334,7 +335,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private void ApplyEngineName(string value)
     {
-        if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal)) return;
+        if (string.Equals(_selectedEngineName, value, StringComparison.Ordinal) &&
+            string.Equals(_selEngine?.Name, value, StringComparison.OrdinalIgnoreCase)) return;
         _selectedEngineName = value;
         Raise(nameof(SelectedEngineName));
         Raise(nameof(SelectedEngineIndex));
@@ -1201,6 +1203,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             SelectedEngineName = _engines[0].Name;
         }
         if (_models.Count > 0 && SelectedModelIndex < 0) SelectedModelIndex = 0;
+        // EngineChoices 清空重建会让 Arc Select 把 SelectedIndex 复位为 -1；即使选中名未变，也要重新通知索引。
+        Raise(nameof(SelectedEngineIndex));
 
         // 引擎级诊断（缺 exe、格式不认识）必须计入警告：否则 0 引擎时「配置诊断」静默无内容。
         _warnLines = snapshot.Diagnostics

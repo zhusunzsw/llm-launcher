@@ -193,9 +193,12 @@ public sealed partial class EngineDialog : UserControl
     {
         if (_editingKey is not null) return _editingKey;
         var baseKey = SanitizeKey(exePath);
-        if (!_existing.ContainsKey(baseKey)) return baseKey;
+        if (!_existing.TryGetValue(baseKey, out var baseExisting) || baseExisting.Placeholder) return baseKey;
         for (var i = 2; i < 1000; i++)
-            if (!_existing.ContainsKey(baseKey + "_" + i)) return baseKey + "_" + i;
+        {
+            var candidate = baseKey + "_" + i;
+            if (!_existing.TryGetValue(candidate, out var existing) || existing.Placeholder) return candidate;
+        }
         return baseKey + "_" + Guid.NewGuid().ToString("N")[..6];
     }
 
@@ -294,6 +297,7 @@ public sealed partial class EngineDialog : UserControl
         var format = FormatBox.Text?.Trim().TrimStart('.') ?? string.Empty;
         var conflict = format.Length > 0 && _existing.Any(pair =>
             !string.Equals(pair.Key, _editingKey, StringComparison.OrdinalIgnoreCase) &&
+            !pair.Value.Placeholder &&
             string.Equals(pair.Value.ModelFormat.Trim().TrimStart('.'), format, StringComparison.OrdinalIgnoreCase));
         ConflictAlert.Content = conflict
             ? $"模型格式「{format}」与已有引擎相同，会互相扫到对方的模型。除非确认共用同一模型目录，请改用一个新格式名。"

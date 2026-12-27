@@ -48,6 +48,8 @@ public sealed class EngineService
                     CatalogDiagnosticKind.Config, $"引擎 {name}：模型格式为空，不列入列表", Engine: name));
                 continue;
             }
+            // 模板占位条目只用于示例字段，不参与自动搜索/可用引擎列表，避免首启向导误判与格式冲突。
+            if (ec.Placeholder) continue;
             var bin = ResolveBinary(cfg, name, ec, diagnostics, cancel);
             if (bin == null)
             {

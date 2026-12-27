@@ -126,6 +126,14 @@ public sealed class CatalogService
                         ModelArgFlag = "--config",
                         LogFamily = "strata",
                     },
+                    ["template_placeholder"] = new()
+                    {
+                        Display = "template placeholder",
+                        ExePath = string.Empty,
+                        ExeName = "llama-server.exe",
+                        ModelFormat = "gguf",
+                        Placeholder = true,
+                    },
                 },
             };
 
@@ -142,6 +150,9 @@ public sealed class CatalogService
             Check(snapshot.Diagnostics.Any(x => x.Engine == "broken" &&
                                                 x.Message.Contains("显式 exe路径", StringComparison.Ordinal)),
                   "explicit missing binary fails closed");
+            Check(snapshot.Engines.All(x => x.Name != "template_placeholder") &&
+                  snapshot.Diagnostics.All(x => x.Engine != "template_placeholder"),
+                  "template placeholder is not discovered and emits no diagnostic");
             var models = snapshot.ModelsFor("llama");
             Check(models.Count == 2 && models.All(x => !Path.GetFileName(x.Path).StartsWith("mmproj-")),
                   "model format and auxiliary prefix");

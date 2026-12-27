@@ -29,6 +29,8 @@ public sealed class SingleBenchResult
     public int PromptTokens { get; init; }
     public int CompletionTokens { get; init; }
     public int MaxTokens { get; init; }
+    /// <summary>并发轮：是否所有请求都各自跑满；null = 单路按 CompletionTokens/MaxTokens 判定。</summary>
+    public bool? AllRoutesFull { get; init; }
     public double PrefillTokS { get; init; }
     public double DecodeTokS { get; init; }
     public double ItlP50Ms { get; init; } = -1;       // 内容 chunk 间隔中位（-1 = 不足两个内容块）
@@ -49,7 +51,7 @@ public sealed class SingleBenchResult
     /// （投机解码可能超出 max_tokens 几个，卡 100% 会把正常轮误判成未跑满）。</summary>
     public bool RanFull =>
         Ok && CompletionTokens > 0 &&
-        (CompletionTokens >= MaxTokens * 0.98 || FinishReason.Contains("limit", StringComparison.OrdinalIgnoreCase));
+        (AllRoutesFull ?? (CompletionTokens >= MaxTokens * 0.98 || FinishReason.Contains("limit", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>TPOT 口径：首 token 之后每个 token 的均摊耗时（含序列化开销）；单 token 轮 / 无 TTFT 返回 -1。</summary>
     internal static double TpotMsOf(double ttftMs, double totalMs, int completionTokens) =>
@@ -182,7 +184,7 @@ public sealed class BenchmarkService
             if (!resp.IsSuccessStatusCode)
             {
                 var code = (int)resp.StatusCode;
-                var body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                var body = ReadErrorBody(resp.Content, cts.Token);
                 throw new BenchHttpException(code, $"HTTP {code}：{Truncate(body, 300)}");
             }
 
@@ -582,6 +584,32 @@ public sealed class BenchmarkService
                 : $"{a}/{b}";                                     // 无自报百分比：留 a/b
         }
         return d;
+    }
+
+    /// <summary>非 2xx 错误正文：受取消/超时与 2KB 大小上限约束，绝不无限阻塞测速线程。</summary>
+    private static string ReadErrorBody(HttpContent content, CancellationToken token)
+    {
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+            linked.CancelAfter(TimeSpan.FromSeconds(3));
+            using var stream = content.ReadAsStream(linked.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var buffer = new char[1024];
+            var sb = new StringBuilder();
+            while (sb.Length < 2048)
+            {
+                var n = reader.ReadAsync(buffer.AsMemory(0, buffer.Length), linked.Token)
+                    .AsTask().GetAwaiter().GetResult();
+                if (n <= 0) break;
+                sb.Append(buffer, 0, Math.Min(n, 2048 - sb.Length));
+            }
+            return sb.ToString();
+        }
+        catch (Exception)
+        {
+            return string.Empty;
+        }
     }
 
     internal static string Truncate(string s, int n)

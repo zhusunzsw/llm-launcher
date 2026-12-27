@@ -157,10 +157,6 @@ public sealed class LogFile : IDisposable
             PublishHealth(session);
     }
 
-    /// <summary>兼容旧调用签名；未显式提供配置时保持“默认关闭”。</summary>
-    public void Begin(string appRoot, string engineDisplay)
-        => Begin(appRoot, new EngineLogMetadata { Engine = engineDisplay ?? string.Empty }, new EngineLoggingConfig(), null);
-
     public void Write(string line)
     {
         line ??= string.Empty;

@@ -63,15 +63,22 @@ public sealed class ParamService
         return new ParamReadResult(p, diagnostics);
     }
 
-    /// <summary>读 config.json 里的结构化档：只做路径重写与诊断，不再读 .txt。</summary>
-    public ParamReadResult ReadProfile(ParamProfile? profile, string modelRoot, string templateRoot)
+    /// <summary>读 config.json 里的结构化档：按当前引擎重新剔除模型 flag/旧 exe 名，再做路径重写；不再读 .txt。</summary>
+    public ParamReadResult ReadProfile(ParamProfile? profile, string modelRoot, string templateRoot,
+                                       Engine? engine = null, IReadOnlyCollection<string>? modelFormats = null)
     {
         var p = new Param();
         var diagnostics = new List<CatalogDiagnostic>();
         if (profile is null || profile.Args is null || profile.Args.Count == 0)
             return new ParamReadResult(p, diagnostics);
         p.ProfileSource = string.IsNullOrWhiteSpace(profile.Source) ? "config.json" : profile.Source;
-        var args = RewritePaths(profile.Args, modelRoot, templateRoot, p, diagnostics);
+        var tokens = StripEngineName(profile.Args, engine?.BinaryName);
+        var before = tokens.Count;
+        tokens = StripModelArgs(tokens, engine?.Capabilities, modelFormats ?? Array.Empty<string>());
+        if (tokens.Count != before)
+            diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Parameter,
+                "参数档含与当前引擎不匹配的模型参数，已按当前引擎剔除（模型路径由 UI 选择决定）。", null));
+        var args = RewritePaths(tokens, modelRoot, templateRoot, p, diagnostics);
         p.Args.AddRange(args);
         return new ParamReadResult(p, diagnostics);
     }

@@ -129,15 +129,8 @@ public sealed class BenchmarkRunner
     /// <summary>仅由 Run 收尾调用；此时结果集合已稳定，正常结束和取消都只写入一次。</summary>
     private void WriteHistory(IReadOnlyList<BenchScenarioResult> results)
     {
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            if (AppendHistoryCsv(results)) return;
-            if (attempt == 0)
-            {
-                Log("[历史] 首次写入失败，250ms 后重试一次");
-                Thread.Sleep(250);
-            }
-        }
+        // 不盲目重试：追加中途失败可能已写入部分行，再试一次会把整批重复追加进 CSV。
+        if (!AppendHistoryCsv(results)) Log("[历史] 写入失败（不重试，避免部分写入后重复追加）");
     }
 
     /// <summary>场景总数（<see cref="Run"/> 开始后才有值；0 = 还没开跑）。
@@ -432,7 +425,8 @@ public sealed class BenchmarkRunner
         return sb.ToString();
     }
 
-    private SingleBenchResult Request(Scenario sc, int outTokens, JsonArray? messages = null, bool useEngineLine = true) =>
+    private SingleBenchResult Request(Scenario sc, int outTokens, JsonArray? messages = null, bool useEngineLine = true,
+                                      int? timeoutSeconds = null) =>
         _svc.RunOnce(new BenchRequest
         {
             Endpoint = _endpoint,
@@ -441,7 +435,7 @@ public sealed class BenchmarkRunner
             Prompt = messages == null ? BuildPrompt(sc) : "",
             Messages = messages,
             MaxTokens = outTokens,
-            TimeoutSeconds = _opt.TimeoutSeconds,
+            TimeoutSeconds = timeoutSeconds ?? _opt.TimeoutSeconds,
             ReasoningEffort = _opt.ReasoningEffort,
             SendStreamOptions = _opt.SendStreamOptions,
             UseEngineLine = useEngineLine,
@@ -494,7 +488,8 @@ public sealed class BenchmarkRunner
             TotalMs = sw.Elapsed.TotalMilliseconds,
             PromptTokens = (int)Median(ok.Select(x => (double)x.PromptTokens).ToList()),
             CompletionTokens = totalTok,
-            MaxTokens = sc.OutTokens,
+            MaxTokens = sc.OutTokens * ok.Count,
+            AllRoutesFull = ok.Count == results.Count && ok.All(r => r.RanFull),
             PrefillTokS = singleMed,
             DecodeTokS = totalTok / sw.Elapsed.TotalSeconds,
             ItlP50Ms = Median(ok.Select(x => x.ItlP50Ms).Where(x => x >= 0).ToList()),
@@ -592,10 +587,17 @@ public sealed class BenchmarkRunner
         var errors = new List<string>();
         var sw = Stopwatch.StartNew();
         var interrupted = false;
-        while (sw.Elapsed < duration && sw.Elapsed < cap)
+        while (sw.Elapsed < duration)
         {
             if (_cts.IsCancellationRequested) { interrupted = true; break; }
-            var res = Request(sc, sc.OutTokens);
+            var remaining = cap - sw.Elapsed;
+            if (remaining <= TimeSpan.Zero)
+            {
+                errors.Add("达到长稳硬上限，已停止");
+                break;
+            }
+            var requestTimeout = Math.Max(1, Math.Min(_opt.TimeoutSeconds, (int)Math.Ceiling(remaining.TotalSeconds)));
+            var res = Request(sc, sc.OutTokens, timeoutSeconds: requestTimeout);
             if (res.Cancelled) { interrupted = true; break; }
             if (!res.Ok)
             {

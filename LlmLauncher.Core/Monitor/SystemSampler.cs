@@ -187,6 +187,13 @@ public sealed class SystemSampler : IAsyncDisposable
         // 以下是 LHM 的 Throughput 传感器原值，单位 **字节/秒**（不是 MiB/s，换算放在返回处）。
         double? diskReadBps = null, diskWriteBps = null, pcieRxBps = null, pcieTxBps = null;
 
+        // 多 GPU 机器只从同一块主 GPU 取所有字段，避免把核显的占用和独显的显存拼成一张快照。
+        var primaryGpu = pc.Hardware
+            .Where(h => h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel)
+            .OrderByDescending(h => h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd ? 1 : 0)
+            .ThenByDescending(h => Sensor(h, SensorType.SmallData, "GPU Memory Total") ?? 0)
+            .FirstOrDefault();
+
         foreach (var hw in pc.Hardware)
         {
             switch (hw.HardwareType)
@@ -219,7 +226,8 @@ public sealed class SystemSampler : IAsyncDisposable
                 case HardwareType.GpuNvidia:
                 case HardwareType.GpuAmd:
                 case HardwareType.GpuIntel:
-                    gpuName ??= hw.Name;
+                    if (!ReferenceEquals(hw, primaryGpu)) break;
+                    gpuName = hw.Name;
                     gpuLoad ??= Sensor(hw, SensorType.Load, "GPU Core");
                     gpuTemp ??= Sensor(hw, SensorType.Temperature, "GPU Core");
                     gpuMemTotal ??= Sensor(hw, SensorType.SmallData, "GPU Memory Total");
@@ -310,15 +318,6 @@ public sealed class SystemSampler : IAsyncDisposable
         Check(PickDriveTemp(new[] { ("Temperature 2", (double?)38), ("Temperature 3", (double?)41) }) == 38,
             "退化路径取最低值");
         Check(PickDriveTemp(Array.Empty<(string, double?)>()) is null, "空输入");
-    }
-
-    /// <summary>名字完全相等（忽略大小写）才命中 —— 用来区分「Temperature」与「Temperature 2」。</summary>
-    private static double? SensorExact(IHardware hardware, SensorType type, string name)
-    {
-        foreach (var s in hardware.Sensors)
-            if (s.SensorType == type && s.Value is { } v && string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase))
-                return v;
-        return null;
     }
 
     /// <summary>SMART 里的告警/临界阈值是「传感器」，但它是限值不是当前读数。</summary>

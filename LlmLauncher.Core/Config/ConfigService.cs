@@ -282,12 +282,31 @@ public sealed class ConfigService
             error = null;
             try
             {
-                var root = ReadConfigRoot();
-                if (directories.EngineDir != null) SetStringKey(root, "引擎目录", directories.EngineDir);
-                if (directories.ModelDir != null) SetStringKey(root, "模型目录", directories.ModelDir);
-                if (!WriteConfig(root, out error)) return false;
-                ApplySnapshot(LoadSnapshot());
-                return true;
+                if (!MutateConfig(root =>
+                {
+                    if (directories.EngineDir != null) SetStringKey(root, "引擎目录", directories.EngineDir);
+                    if (directories.ModelDir != null) SetStringKey(root, "模型目录", directories.ModelDir);
+                }, out error)) return false;
+                return CommitLoadedSnapshot(out error);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
+    /// <summary>写唯一载体 config.json 的可选「模板目录」键（空串 = 清空）；随后刷新生效。</summary>
+    public bool SaveTemplateDir(string templateDir, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+            try
+            {
+                if (!MutateConfig(root => SetStringKey(root, "模板目录", templateDir ?? string.Empty), out error)) return false;
+                return CommitLoadedSnapshot(out error);
             }
             catch (Exception ex)
             {
@@ -322,9 +341,7 @@ public sealed class ConfigService
             }
 
             var normalized = NormalizeLogging(settings.Clone(), new List<CatalogDiagnostic>());
-            var root = ReadConfigRoot();
-            root["日志"] = JsonSerializer.SerializeToNode(normalized, WriteOptions);
-            if (!WriteConfig(root, out error))
+            if (!MutateConfig(root => root["日志"] = JsonSerializer.SerializeToNode(normalized, WriteOptions), out error))
                 return false;
 
             Current.Logging = normalized.Clone();
@@ -355,13 +372,39 @@ public sealed class ConfigService
             }
             try
             {
-                var root = ReadConfigRoot();
-                var engines = root["引擎"] as JsonObject ?? new JsonObject();
-                engines[key.Trim()] = JsonSerializer.SerializeToNode(engine, WriteOptions);
-                root["引擎"] = engines;
-                if (!WriteConfig(root, out error)) return false;
-                ApplySnapshot(LoadSnapshot());
-                return true;
+                if (!MutateConfig(root =>
+                {
+                    var engines = root["引擎"] as JsonObject ?? new JsonObject();
+                    engines[key.Trim()] = JsonSerializer.SerializeToNode(engine, WriteOptions);
+                    root["引擎"] = engines;
+                }, out error)) return false;
+                return CommitLoadedSnapshot(out error);
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }
+    }
+
+    /// <summary>从唯一载体 config.json 删除一个引擎条目；模型文件与参数档不动。</summary>
+    public bool DeleteEngine(string key, out string? error)
+    {
+        lock (_gate)
+        {
+            error = null;
+            if (string.IsNullOrWhiteSpace(key)) { error = "引擎键不能为空"; return false; }
+            try
+            {
+                var removed = false;
+                if (!MutateConfig(root =>
+                {
+                    if (root["引擎"] is JsonObject engines)
+                        removed = engines.Remove(key.Trim());
+                }, out error)) return false;
+                if (!removed) { error = "找不到要删除的引擎：" + key; return false; }
+                return CommitLoadedSnapshot(out error);
             }
             catch (Exception ex)
             {
@@ -393,11 +436,8 @@ public sealed class ConfigService
             error = null;
             try
             {
-                var root = ReadConfigRoot();
-                root["参数档"] = JsonSerializer.SerializeToNode(profiles, WriteOptions);
-                if (!WriteConfig(root, out error)) return false;
-                ApplySnapshot(LoadSnapshot());
-                return true;
+                if (!MutateConfig(root => root["参数档"] = JsonSerializer.SerializeToNode(profiles, WriteOptions), out error)) return false;
+                return CommitLoadedSnapshot(out error);
             }
             catch (Exception ex)
             {
@@ -416,34 +456,34 @@ public sealed class ConfigService
             error = null;
             try
             {
-                var root = ReadConfigRoot();
-                if (root["参数档"] is not JsonObject profiles)
+                if (!MutateConfig(root =>
                 {
-                    profiles = new JsonObject();
-                    root["参数档"] = profiles;
-                }
-                if (profiles[modelKey] is not JsonObject modelNode)
-                {
-                    modelNode = new JsonObject();
-                    profiles[modelKey] = modelNode;
-                }
-                if (modelNode["档"] is not JsonObject tiers)
-                {
-                    tiers = new JsonObject();
-                    modelNode["档"] = tiers;
-                }
-                var tag = string.IsNullOrWhiteSpace(tierTag) ? "默认" : tierTag;
-                var profile = new JsonObject
-                {
-                    ["参数"] = JsonSerializer.SerializeToNode(args, WriteOptions),
-                    ["来源"] = source,
-                };
-                if (lines is not null)
-                    profile["行"] = JsonSerializer.SerializeToNode(lines, WriteOptions);
-                tiers[tag] = profile;
-                if (!WriteConfig(root, out error)) return false;
-                ApplySnapshot(LoadSnapshot());
-                return true;
+                    if (root["参数档"] is not JsonObject profiles)
+                    {
+                        profiles = new JsonObject();
+                        root["参数档"] = profiles;
+                    }
+                    if (profiles[modelKey] is not JsonObject modelNode)
+                    {
+                        modelNode = new JsonObject();
+                        profiles[modelKey] = modelNode;
+                    }
+                    if (modelNode["档"] is not JsonObject tiers)
+                    {
+                        tiers = new JsonObject();
+                        modelNode["档"] = tiers;
+                    }
+                    var tag = string.IsNullOrWhiteSpace(tierTag) ? "默认" : tierTag;
+                    var profile = new JsonObject
+                    {
+                        ["参数"] = JsonSerializer.SerializeToNode(args, WriteOptions),
+                        ["来源"] = source,
+                    };
+                    if (lines is not null)
+                        profile["行"] = JsonSerializer.SerializeToNode(lines, WriteOptions);
+                    tiers[tag] = profile;
+                }, out error)) return false;
+                return CommitLoadedSnapshot(out error);
             }
             catch (Exception ex)
             {
@@ -832,21 +872,25 @@ public sealed class ConfigService
                 var hasLegacyOverride = _runtimeOverrides.TryGetModelEnv(key, out var legacyEnv) &&
                                         legacyEnv.Count > 0;
 
-                var root = ReadConfigRoot();
-                var models = root["模型"] as JsonObject ?? new JsonObject();
-                var model = models[key] as JsonObject ?? new JsonObject();
-                model["环境变量"] = JsonSerializer.SerializeToNode(
-                    env.Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
-                       .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
-                       .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
-                    WriteOptions);
-                models[key] = model;
-                root["模型"] = models;
-                if (!WriteConfig(root, out var error))
+                if (!MutateConfig(root =>
+                {
+                    var models = root["模型"] as JsonObject ?? new JsonObject();
+                    var model = models[key] as JsonObject ?? new JsonObject();
+                    model["环境变量"] = JsonSerializer.SerializeToNode(
+                        env.Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
+                           .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+                           .ToDictionary(kv => kv.Key, kv => kv.Value, StringComparer.Ordinal),
+                        WriteOptions);
+                    models[key] = model;
+                    root["模型"] = models;
+                }, out var error))
                     return new ModelEnvSaveResult(
                         false,
                         new[] { new CatalogDiagnostic(CatalogDiagnosticKind.Config, $"config.json 写入失败：{error}") });
-                ApplySnapshot(LoadSnapshot());
+                if (!CommitLoadedSnapshot(out var applyError))
+                    return new ModelEnvSaveResult(
+                        false,
+                        new[] { new CatalogDiagnostic(CatalogDiagnosticKind.Config, $"配置刷新失败：{applyError}") });
 
                 CatalogDiagnostic? migration = null;
                 if (!_legacyMigrationNoticeAdded && hasLegacyOverride)
@@ -971,13 +1015,16 @@ public sealed class ConfigService
     private JsonObject ReadConfigRoot() =>
         File.Exists(ConfigPath) ? ParseConfigJson(File.ReadAllText(ConfigPath)) : new JsonObject();
 
-    private bool WriteConfig(JsonObject root, out string? error)
+    /// <summary>跨进程锁覆盖「读根→修改→原子写」全过程，避免两个保存者互相覆盖对方节点。</summary>
+    private bool MutateConfig(Action<JsonObject> mutate, out string? error)
     {
         error = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
             using var processLock = AtomicJson.AcquireLock(ConfigPath + ".lock");
+            var root = ReadConfigRoot();
+            mutate(root);
             AtomicJson.WriteAtomically(ConfigPath, root.ToJsonString(WriteOptions));
             return true;
         }
@@ -986,6 +1033,16 @@ public sealed class ConfigService
             error = ex.Message;
             return false;
         }
+    }
+
+    /// <summary>写入成功后重读并提交到 Current；候选运行覆盖失效时返回 false，不能假装保存成功。</summary>
+    private bool CommitLoadedSnapshot(out string? error)
+    {
+        error = null;
+        var result = ApplySnapshot(LoadSnapshot());
+        if (result.Applied) return true;
+        error = result.Diagnostic?.Message ?? "配置刷新失败";
+        return false;
     }
 
     private static bool SamePath(string a, string b)

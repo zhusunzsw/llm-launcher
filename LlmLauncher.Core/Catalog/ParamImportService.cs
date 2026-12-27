@@ -30,6 +30,10 @@ public sealed class ParamImportService
     {
         var diagnostics = new List<CatalogDiagnostic>();
         var profiles = new Dictionary<string, ModelParamProfiles>(StringComparer.Ordinal);
+        // 目录尚未挂载/引擎未配置时不要写入空「参数档」：否则 ParamProfiles 非 null，后续扫描永久跳过自动导入。
+        var hasScannableModel = catalog.Engines.Any(e => !e.ModelIsConfigFile && catalog.ModelsFor(e.Name).Count > 0);
+        if (!hasScannableModel)
+            return new ParamImportResult(false, 0, 0, diagnostics);
         var modelRoot = catalog.ModelDir.Length > 0 ? catalog.ModelDir : config.ModelDir;
         var models = 0;
         var tiers = 0;
@@ -170,6 +174,20 @@ public sealed class ParamImportService
             var afterReimport = ParamSelectionReader.Read(new ParamService(), cfg, engine, scanned, "",
                 modelDir, root, fresh.ModelFormats, "默认");
             Check(afterReimport.Param?.Args.Contains("8192") == true, "reimport picks up edited txt");
+
+            // 目录/模型尚未就绪时不得把空「参数档」写死，否则后续扫描永远不再自动导入。
+            var emptyRoot = Path.Combine(root, "empty");
+            Directory.CreateDirectory(emptyRoot);
+            var emptyCfg = new ConfigService(emptyRoot, emptyRoot);
+            var emptyCatalog = new CatalogService().Scan(new Config
+            {
+                EngineDir = Path.Combine(emptyRoot, "engines"),
+                ModelDir = Path.Combine(emptyRoot, "models"),
+                TemplateDir = emptyRoot,
+            }, 99);
+            var noModels = new ParamImportService(emptyCfg).EnsureImported(new Config { ParamProfiles = null }, emptyCatalog);
+            Check(noModels is { Changed: false, Models: 0 } && emptyCfg.Current.ParamProfiles is null,
+                "empty catalog does not persist empty profiles");
         }
         finally
         {

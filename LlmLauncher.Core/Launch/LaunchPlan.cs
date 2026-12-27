@@ -111,10 +111,6 @@ public static class LaunchPlanBuilder
                 args.Add(model.Path);
                 break;
             case ModelParameterMode.ConfigFile:
-                if (!string.IsNullOrWhiteSpace(capabilities.ModelArgFlag))
-                    args.Add(capabilities.ModelArgFlag);
-                args.Add(model.Path);
-                break;
             default:
                 if (!string.IsNullOrWhiteSpace(capabilities.ModelArgFlag))
                     args.Add(capabilities.ModelArgFlag);
@@ -297,6 +293,10 @@ public static class LaunchPlanBuilder
         // 负数不是开关；交给调用方按值计数并跳过。
         return argument.Length > 1 && !char.IsDigit(argument[1]);
     }
+
+    /// <summary>公开的脱敏参数列表：报告/CLI 输出复用同一套凭据掩码规则。</summary>
+    public static IReadOnlyList<string> RedactArguments(IReadOnlyList<string> arguments)
+        => RedactArgs(arguments).ToList();
 
     private static IEnumerable<string> RedactArgs(IEnumerable<string> quotedArgs)
     {

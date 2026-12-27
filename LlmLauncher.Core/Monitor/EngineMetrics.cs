@@ -273,10 +273,14 @@ public sealed class EngineMetrics : IDisposable
         && parent.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString() : null;
 
+    private int _disposed;
+
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _stop.Set();
-        _thread.Join(3000);
-        _stop.Dispose();
+        // 线程仍在 Fetch/解析时不要提前释放 wait handle，否则后台线程可能抛 ObjectDisposedException。
+        // Join 超时就留给 GC 回收句柄；重复 Dispose 由 _disposed 拦住。
+        if (_thread.Join(3000)) _stop.Dispose();
     }
 }

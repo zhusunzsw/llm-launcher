@@ -480,7 +480,7 @@ public static class BenchCli
 
     private static Param CloneParam(Param source, IReadOnlyList<string> extra)
     {
-        var clone = new Param { SourceFile = source.SourceFile };
+        var clone = new Param { SourceFile = source.SourceFile, ProfileSource = source.ProfileSource };
         clone.Args.AddRange(source.Args);
         clone.Args.AddRange(extra);
         clone.Rewritten.AddRange(source.Rewritten);
@@ -879,7 +879,8 @@ public static class BenchCli
             ["paramSource"] = plan.ParamSourceFile,
             ["binary"] = plan.BinaryPath,
             ["workingDirectory"] = plan.WorkingDirectory,
-            ["arguments"] = StringArray(plan.Arguments),
+            // 报告默认脱敏：--api-key 等凭据不得进入 --out 文件或 dry-run stdout。
+            ["arguments"] = StringArray(LaunchPlanBuilder.RedactArguments(plan.Arguments)),
             ["environment"] = EnvironmentJson(plan.Environment),
             ["endpoint"] = plan.Endpoint?.Display ?? "",
             ["apiKeyPresent"] = !string.IsNullOrEmpty(plan.ApiKey),
@@ -1107,6 +1108,17 @@ public static class BenchCli
             "bench parses host:port endpoint");
         Check(!TryParseEndpoint("127.0.0.1", out _),
             "bench rejects endpoint without port");
+
+        var structured = new Param { ProfileSource = "config.json" };
+        structured.Args.AddRange(new[] { "--host", "127.0.0.1", "--port", "8093" });
+        var cloned = CloneParam(structured, new[] { "--arg", "value" });
+        Check(cloned.HasFile && cloned.ProfileSource == "config.json" &&
+              cloned.Args.Contains("--host") && cloned.Args[^1] == "value",
+            "clone keeps structured profile and appends extra args");
+
+        var redacted = LaunchPlanBuilder.RedactArguments(new[] { "--api-key", "top-secret", "--port", "8093" });
+        Check(!redacted.Contains("top-secret") && redacted.Contains("***") && redacted.Contains("8093"),
+            "report arguments redact credentials");
     }
 
     private static void Check(bool ok, string what)

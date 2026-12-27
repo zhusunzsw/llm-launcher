@@ -1,4 +1,5 @@
 using System;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
@@ -19,6 +20,16 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // 版本入口：`LlmLauncher.exe --version` 在 Avalonia 初始化前输出产品版本（含 git 短哈希）并退出 0。
+        if (args.Length > 0 && (args[0] == "--version" || args[0] == "-v"))
+        {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+            try { Console.OutputEncoding = Encoding.UTF8; } catch (Exception) { }
+            Console.WriteLine("LlmLauncher " + ProductVersion());
+            Environment.Exit(0);
+            return;
+        }
+
         // 解析器自检入口：`LlmLauncher.exe --selftest` 无界面跑一遍全部内部断言，
         // 在 Avalonia 初始化之前带退出码结束（不建窗口、不起 Dispatcher）。
         if (args.Length > 0 && args[0] == "--selftest")
@@ -117,6 +128,15 @@ static class Program
             Console.WriteLine(e.Message);
             return 1;
         }
+    }
+
+    /// <summary>产品版本：优先 InformationalVersion（含 +git 短哈希），回退程序集版本。</summary>
+    private static string ProductVersion()
+    {
+        var info = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return string.IsNullOrWhiteSpace(info)
+            ? typeof(Program).Assembly.GetName().Version?.ToString(3) ?? "0.0.0"
+            : info;
     }
 
     private const int ATTACH_PARENT_PROCESS = -1;

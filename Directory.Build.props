@@ -1,0 +1,9 @@
+<Project>
+  <!-- 单一版本源：App 与 Core 共用；SDK 自动把 git 提交短哈希附到 InformationalVersion/ProductVersion。 -->
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <Product>LlmLauncher</Product>
+    <Company>The Shop</Company>
+    <Copyright>Copyright (c) 2026 The Shop</Copyright>
+  </PropertyGroup>
+</Project>

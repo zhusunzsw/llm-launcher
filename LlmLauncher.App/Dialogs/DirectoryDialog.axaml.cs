@@ -44,6 +44,7 @@ public sealed partial class DirectoryDialog : UserControl
         ModelBox.Text = request.ModelDir;
         OverrideHint.Text = BuildHint(request) ?? string.Empty;
         OverrideHint.IsVisible = OverrideHint.Text.Length > 0;
+        ResetButton.IsVisible = OverrideHint.IsVisible;
         ClearValidation();
         _result = null;
         _pending = new TaskCompletionSource<DirectoryEditResult?>(TaskCreationOptions.RunContinuationsAsynchronously);

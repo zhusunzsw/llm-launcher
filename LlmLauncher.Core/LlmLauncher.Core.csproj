@@ -16,4 +16,9 @@
     <!-- 与旧 exe 同一版本钉死：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0。 -->
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- 内置默认配置模板的唯一来源：程序生成 config.json 时直接读这份脱敏模板，不再人工同步。 -->
+    <EmbeddedResource Include="..\LlmLauncher.App\config.json.example" LogicalName="LlmLauncher.Core.DefaultConfig.json" />
+  </ItemGroup>
 </Project>

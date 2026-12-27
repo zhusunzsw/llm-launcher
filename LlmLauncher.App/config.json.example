@@ -1,18 +1,13 @@
-// config.json 模板 —— 首次克隆后复制成同目录的 config.json 再改：
-//     copy LlmLauncher\config.json.example LlmLauncher\config.json
-//
-// 为什么 config.json 本身不进 git：它含本机绝对路径（各引擎 exe 位置），随机器而变；
-// 进 git 只会让别人的路径覆盖你的。进 git 的是这份模板。
-//
-// 三个目录键可写绝对路径，也可写相对 AppRoot（即 LlmLauncher/）的相对路径。
+// 内置默认配置模板 —— 首次启动时由程序在 %LOCALAPPDATA%\LlmLauncher\config.json 自动生成，
+// 不再手工复制本文件；生成后由程序与 UI 共同维护这一份唯一可写事实源。
+// 本文件只作为内置模板来源进 git，不含任何作者本机路径，也不含真实 API 密钥。
+// 三个目录键可写绝对路径；留空时第一次启动后可在「目录设置」里填写。
 {
-  "引擎目录": "C:\\Local_Llm\\engines",
-  "模型目录": "C:\\Local_Llm\\models",
-  "模板目录": "C:\\Local_Llm\\models\\templates",
-  // 日志持久化设置：三类默认关闭。UI 保存时只写 runtime-overrides.json 的「日志」节点，
-  // 不会改写 config.json；运行覆盖存在时整组优先于这里的默认值。
+  "引擎目录": "",
+  "模型目录": "",
+  "模板目录": "",
+  // 日志持久化设置：三类默认关闭；UI 保存时直接写回上方唯一 config.json。
   "日志": {
-    // 日志根目录：留空（或省略）使用程序目录下的 logs；相对路径按程序目录解析，绝对路径原样使用。
     "文件夹": "",
     "引擎": {
       "启用": false,
@@ -33,122 +28,22 @@
       "保留份数": 5
     }
   },
-  // 可选能力（缺省保持旧行为）：日志族(none/llama/ninfer/strata/basalt)、流式用量、
-  // metrics格式(auto/none)、网页对话、网页对话路径、引擎版本、模型参数模式、额外模型参数、路径参数。
-  // 字段语义见 docs/reference/config.md §2。
+  // 一条通用引擎条目：exe路径留空，首次在 UI「添加引擎」指定 exe/转发壳并跑探针确认能力字段。
+  // 字段语义见 docs/reference/config.md §2；未探测前不要填真实路径与端口以外的参数。
   "引擎": {
-    // 键 = 引擎内部名（可任意增删）。字段含义见 docs/reference/config.md §2。
     "llama_cpp_CUDA": {
       "显示名": "llama.cpp CUDA",
       "模型格式": "gguf",
       "exe名": "llama-server.exe",
-      "exe路径": "C:\\Local_Llm\\engines\\llama-b12977-bin-win-cuda-13.5-x64\\llama-server.exe",
+      "exe路径": "",
       "模型参数": "-m",
       "辅助模型前缀": "mmproj-",
       "日志族": "llama",
       "metrics格式": "prometheus",
       "默认参数": ["--host", "127.0.0.1", "--port", "8093", "--metrics", "-ngl", "99", "-fa", "on", "-np", "1", "-c", "16384"]
-    },
-    "llama_cpp_CPU": {
-      "显示名": "llama.cpp CPU",
-      "模型格式": "gguf",
-      "exe名": "llama-server.exe",
-      "exe路径": "C:\\Local_Llm\\engines\\llama-b12973-bin-win-cpu-x64\\llama-server.exe",
-      "模型参数": "-m",
-      "辅助模型前缀": "mmproj-",
-      "日志族": "llama",
-      "metrics格式": "prometheus",
-      "默认参数": ["--host", "127.0.0.1", "--port", "8094", "--metrics", "-np", "1", "-c", "16384"]
-    },
-    "llama-kvmem_cpp": {
-      "显示名": "llama-kvmem.cpp",
-      "模型格式": "gguf",
-      "exe名": "llama-kvmem-server.exe",
-      "exe路径": "C:\\Local_Llm\\engines\\kvmem-v0.16.0-rc3-windows-x86_64-cuda13.2.86\\bin\\llama-kvmem-server.exe",
-      "模型参数": "-m",
-      "辅助模型前缀": "mmproj-",
-      "默认参数": ["--host", "127.0.0.1", "--port", "24548", "-ngl", "99", "-c", "4096", "-t", "8"]
-    },
-    // NInfer 系：模型参数留空 = 位置参数传模型路径（不是 -m）。
-    "Kvmem_NInfer_SSS": {
-      "显示名": "Kvmem_NInfer_SSS",
-      "模型格式": "ninfer",
-      "exe名": "ninfer-serve-120a.exe",
-      "exe路径": "C:\\Local_Llm\\engines\\infer-engine-sm120a-20261002\\engine\\ninfer-serve-120a.exe",
-      "模型参数": "",
-      "默认参数": [
-        "--host", "127.0.0.1", "--port", "8080", "--host-kv-mib", "2048",
-        "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto",
-        "--kv-dtype", "nvfp4", "--max-concurrency", "1"
-      ]
-    },
-    "Kvmem_NInfer": {
-      "显示名": "Kvmem_NInfer",
-      "模型格式": "ninfer",
-      "exe名": "ninfer-kvmem-server.exe",
-      "exe路径": "C:\\Local_Llm\\engines\\ninfer-server-rtx50-sm120a-ui-ae48ec0\\workers\\ninfer\\ninfer-kvmem-server.exe",
-      "模型参数": "",
-      "默认参数": [
-        "--host", "127.0.0.1", "--port", "8080", "--host-kv-mib", "2048",
-        "--host-state-slots", "2", "--max-context", "195000", "--kv-capacity", "auto",
-        "--kv-dtype", "nvfp4", "--max-concurrency", "1"
-      ]
-    },
-    // Strata：引擎本体是 python 前端（serve/server.py），exe 是引擎目录里现成的转发 .bat；
-    // 「模型」= 它自己的运行配置 JSON，扩展名改成 .strata 才能被 模型目录 扫到。见 docs/reference/config.md §2。
-    "strata": {
-      "显示名": "Strata",
-      "模型格式": "strata",
-      "exe名": "run-strata.bat",
-      "exe路径": "C:\\Local_Llm\\Strata\\run-strata.bat",
-      "模型参数": "--config",
-      "日志族": "strata",
-      "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8080"]
-    },
-    // Cyber-Strata（cyber-on-strata 分发包）：同一套 python 前端，但引擎是分发包里的 strata.exe，
-    // 上游主线 serve 层硬拒这个模型的 --no-ple，故用包内 _src\ 的源码；运行配置扩展名 .cyber。
-    "cyber-strata": {
-      "显示名": "Cyber-Strata (beta v3)",
-      "模型格式": "cyber",
-      "exe名": "run-strata.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\cyber-on-strata-beta-v3-20261010\\run-strata.bat",
-      "模型参数": "--config",
-      "日志族": "strata",
-      "默认参数": ["--engine", "strata", "--host", "127.0.0.1", "--port", "8091"]
-    },
-    // Basalt（Blackwell 专用引擎 v0.11.0 发行版；模型格式 .basalt，模型路径是位置参数，
-    // run-basalt.bat 转发壳补 serve 子命令）。日志族与 metrics 都有 basalt 专用解析。
-    // 一个引擎条目驱动全部 .basalt 模型：模型专属参数一律写进「模型同名 .txt / .档名.txt」，
-    // 这里的默认参数只留所有 basalt 模型都接受的通用最小集（Qwen4 / Gemma 4 都认这些旗）。
-    "basalt-main": {
-      "显示名": "Basalt v0.11.0",
-      "引擎版本": "0.11.0",
-      "模型格式": "basalt",
-      "exe名": "run-basalt.bat",
-      "exe路径": "C:\\Local_Llm\\engines\\basalt-v0.11.0-windows-x64\\run-basalt.bat",
-      "模型参数": "",
-      "模型参数模式": "positional",
-      "日志族": "basalt",
-      "metrics格式": "basalt",
-      // 默认参数 = 通用最小集（只在模型没有同名 .txt 时兜底使用）。
-      // 模型专属旗（--prefill / --resident-experts / --adapt-* / --ple-io / --drafter /
-      // --control-vector-* 等）不进这里 —— 它们按模型校验，Gemma 4 会直接拒收其中大半。
-      // 0.7.0 起 --batch / --slots 已删除、槽位由 KV 池自建；0.7.2 起 --max-running 默认就是 1。
-      // 0.11.0：未删除任何旗；新增 --kv-disk（Qwen4 流式 int8 KV 落盘，但限单活跃会话）、
-      // --conversation-cache-park-mode/--conversation-cache-page-lock、--vision-cache-mib、--listen-fd；
-      // --prompt-cache-every 默认改为 0（关）；网页控制台可改配置，故 --api-key 必须保留。
-      // 模型专属旗仍只进 .txt；Qwen4 包有 dmtp 段时默认 drafter=dmtp，显式 --drafter 档位照旧生效。
-      "默认参数": [
-        "--host", "127.0.0.1", "--port", "8092", "--api-key", "1111", "--gpu", "0",
-        "--kv", "int8", "--max-context", "262144", "--max-running", "1", "--vision", "dynamic",
-        "--spec", "8", "--expert-cache", "auto",
-        "--vram-reserve-mib", "512", "--ram-reserve-mib", "2048",
-        "--prompt-cache", "6", "--checkpoint-pool-mib", "4096", "--stall-seconds", "60"
-      ]
-    },
-
+    }
   },
-  // 旧版兼容：这里的环境变量只读。新值由 EnvBtn 写入 runtime-overrides.json（运行覆盖优先）。
+  // 旧版兼容：这里的环境变量只读；新值由 UI 直接写回上方唯一 config.json。
   // 键 = 相对 模型目录 的路径（/ 分隔、含扩展名）。
   "模型": {}
 }

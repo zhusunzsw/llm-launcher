@@ -13,7 +13,7 @@
                 <TextBlock Text="引擎目录" VerticalAlignment="Center" FontSize="12" />
                 <arc:Input x:Name="EngineBox" Grid.Column="1"
                            AutomationProperties.Name="引擎目录"
-                           Placeholder="C:\Local_Llm\engines"
+                           Placeholder="选择引擎所在目录"
                            FontFamily="Consolas,monospace" FontSize="12"
                            TextChanged="OnPathTextChanged" />
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseEngine" />
@@ -23,7 +23,7 @@
                 <TextBlock Text="模型目录" VerticalAlignment="Center" FontSize="12" />
                 <arc:Input x:Name="ModelBox" Grid.Column="1"
                            AutomationProperties.Name="模型目录"
-                           Placeholder="C:\Local_Llm\models"
+                           Placeholder="选择模型所在目录"
                            FontFamily="Consolas,monospace" FontSize="12"
                            TextChanged="OnPathTextChanged" />
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseModel" />
@@ -36,7 +36,7 @@
         <arc:Dialog.Actions>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
                 <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
-                <arc:Button Content="恢复配置值" Variant="Secondary" arc:Dialog.Result="reset" />
+                <arc:Button x:Name="ResetButton" Content="恢复配置值" Variant="Secondary" IsVisible="False" arc:Dialog.Result="reset" />
                 <arc:Button Content="应用并重新扫描" Variant="Primary" arc:Dialog.Result="save" />
             </StackPanel>
         </arc:Dialog.Actions>

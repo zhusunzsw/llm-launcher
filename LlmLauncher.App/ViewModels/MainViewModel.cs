@@ -1078,7 +1078,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Raise(nameof(WarningCount));
         Raise(nameof(ConfigWarningsToolTip));
         SetStatus(_engines.Count == 0
-            ? $"未加载到引擎 · 配置根 {_cfg.AppRoot}"
+            ? $"未加载到引擎 · 配置目录 {_cfg.StateRoot}"
             : _warnCount > 0 ? $"配置已加载（{_warnCount} 项警告）" : "配置已加载",
             _engines.Count == 0);
         // 配置加载完就刷新「最近」：引擎显示名来自本次快照，启动时再补一次。
@@ -1918,7 +1918,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
         if (saved.MigrationNotice is { } notice)
             await _dialogs.ShowAsync("环境变量已迁移", notice.Message,
-                "旧位置的环境变量已迁移到 runtime-overrides.json，config.json 保持不变。",
+                "旧运行覆盖中的环境变量已合拢进唯一 config.json，历史文件保留只读兼容。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
@@ -1942,19 +1942,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private void OpenConfigFile()
     {
-        var path = Path.Combine(_cfg.AppRoot, "config.json");
+        var path = _cfg.ConfigPath;
         if (!File.Exists(path))
         {
             SetStatus("配置文件不存在：" + path, true);
             _ = _dialogs.ShowAsync("配置文件不存在",
-                $"未在程序根目录找到 config.json：\n{path}\n\n可从 config.json.example 复制一份后修改。",
+                $"未在状态目录找到 config.json：\n{path}\n\n请检查首次配置生成的诊断信息。",
                 string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
             return;
         }
         if (OpenFile(path, "配置文件")) SetStatus("已打开配置文件");
     }
 
-    /// <summary>目录设置：改动只写 runtime-overrides.json；应用后重新扫描一次让三页一起换目录。</summary>
+    /// <summary>目录设置：改动写唯一载体 config.json；应用后重新扫描一次让三页一起换目录。</summary>
     private async Task EditDirectoriesAsync()
     {
         if (IsRunning || IsStarting)
@@ -1969,27 +1969,37 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             applied.EngineDir is not null, applied.ModelDir is not null));
         if (result is null) return;
 
-        var next = applied.Clone();
         if (result.ResetOverrides)
         {
-            next = new DirectoryOverrides();
-        }
-        else
-        {
-            next.EngineDir = KeepOrOverride(applied.EngineDir, result.EngineDir, CatalogEngineDir);
-            next.ModelDir = KeepOrOverride(applied.ModelDir, result.ModelDir, CatalogModelDir);
+            if (!_cfg.ClearLegacyDirectoryOverride(out var resetError))
+            {
+                SetStatus("恢复配置值失败：" + resetError, true);
+                _ = _dialogs.ShowAsync("恢复失败", resetError ?? "未知原因", "旧运行覆盖写入失败。",
+                    new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+                return;
+            }
+
+            Audit("directory.settings_reset", "legacy directory override cleared");
+            SetStatus("已恢复 config.json 的目录，正在重新扫描");
+            RefreshAll();
+            return;
         }
 
+        var next = new DirectoryOverrides
+        {
+            EngineDir = result.EngineDir,
+            ModelDir = result.ModelDir,
+        };
         if (!_cfg.SaveDirectoryOverrides(next, out var error))
         {
             SetStatus("目录保存失败：" + error, true);
-            _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "runtime-overrides.json 写入失败。",
+            _ = _dialogs.ShowAsync("保存失败", error ?? "未知原因", "config.json 写入失败。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
             return;
         }
 
         Audit("directory.settings_saved", result.ResetOverrides ? "directory overrides reset" : "directory overrides updated");
-        SetStatus(result.ResetOverrides ? "已恢复 config.json 的目录，正在重新扫描" : "目录已更新，正在重新扫描");
+        SetStatus("目录已更新，正在重新扫描");
         RefreshAll();
     }
 
@@ -2010,7 +2020,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             : "电费已关闭（单价为 0）");
     }
 
-    /// <summary>日志设置：三类独立开关，默认全关；写入 runtime-overrides.json，当前进程立即生效。</summary>
+    /// <summary>日志设置：三类独立开关，默认全关；写入唯一 config.json，当前进程立即生效。</summary>
     private async Task EditLoggingSettingsAsync()
     {
         var current = _cfg.GetLoggingSettings();
@@ -2024,7 +2034,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             var why = error ?? "未知原因";
             Audit("logging.settings_failed", why, "Warn");
             SetStatus("日志设置保存失败：" + why, true);
-            await _dialogs.ShowAsync("保存失败", why, "runtime-overrides.json 写入失败。",
+                await _dialogs.ShowAsync("保存失败", why, "config.json 写入失败。",
                 new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
             return;
         }
@@ -2103,12 +2113,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         string.Equals(left.Folder, right.Folder, StringComparison.OrdinalIgnoreCase) &&
         left.Crash.Enabled == right.Crash.Enabled &&
         left.Crash.KeepFiles == right.Crash.KeepFiles;
-
-    /// <summary>没改的项保持原覆盖状态；改了才写成覆盖（清覆盖只走「恢复配置值」）。</summary>
-    private static string? KeepOrOverride(string? current, string picked, string effective) =>
-        string.Equals(picked.TrimEnd('\\', '/'), effective.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)
-            ? current
-            : picked;
 
     private void OpenWeb()
     {

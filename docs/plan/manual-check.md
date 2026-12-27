@@ -39,3 +39,29 @@
 | 20 | 测试页 | 左侧「测试」档随时可进：顶部固定显示当前引擎/模型，未选时分别为「未选择」/「—」且页面不空；默认在「调参任务书」分区，点「能力题集」切到题集、再点「调参任务书」切回；点「复制任务书」后出现 Arc Toast「已复制任务书」，粘贴到记事本与页面任务书逐字一致；无引擎、无模型、无运行会话时仍可复制；窗口压到最小宽度时任务书只纵向滚动；收起侧栏后第五个页签与两个分区仍可达；题集默认展开第一类，能多开分类，点「收起全部」全收起；展开任一分类能看到题面/检查点/依据，点单题「复制题面」后粘贴内容以「标题 + 空行 + 题面」开头且末尾含检查点，出现「已复制：标题」Toast；切换引擎/模型后任务书「引擎 / 模型文件 / 模型名」随之更新；点选任务书卡内「目标 / 新档名 / 加载次数 / 墙钟分钟 / 显存备选」五组单选选项，任务书对应行即时更新（默认 decode +10% / tuned / 5 次 / 20 分钟 / 12 GB），再「复制任务书」粘贴结果与页面逐字一致且无残留【】占位符；未跑过引擎（显存显示「—」）时显存行按备选选项值填入、跑过一次后填入读数 |
 | 21 | 常用组合 | 准备页固定当前组合，填写名称/备注；同组合再次固定为编辑；重启后保留；切回精确恢复引擎/模型/具名档且不启动；删除具名档后重新扫描，条目保留、切回置灰且不冒用默认档；运行中不能切回，仍可编辑备注和取消固定 |
 | 22 | 客户端连接与自检 | 运行页展开「连接到客户端」；Base URL、实际模型 ID 可复制，密钥显示掩码且仅明确复制密钥才取原文，示例使用环境变量占位；刷新只读模型列表；手动验证依次确认模型可读/首字/正常结束，错误与取消不报成功；慢请求期间停止服务并开启新会话，旧请求和旧复制回调不能覆盖新卡片；窄窗入口可达，测试页仍只读 |
+
+## 真机回归记录（2026-12-27，#36）
+
+范围：在真实 `C:\Local_Llm\engines` / `C:\Local_Llm\models` 上跑当前 config 的 llama.cpp CUDA/CPU 与 Basalt；不改配置、不下载。
+
+| 路径 | 实测结果 |
+|---|---|
+| llama.cpp CUDA（b12977，MiniCPM5-15B-A2.5B-Q4_K_M.gguf，fast/rounds1/max-tokens128） | 退出码 0；TTFT 156.4 ms，prefill 4184.7 tok/s，decode 163.4 tok/s，128/128；日志监听 127.0.0.1:8093；`/metrics` 可读（差分 decode 162.3/自报 161.0，prefill 2,841.7/自报 2,841.7，窗口 2.0 s） |
+| llama.cpp CPU（b12973，同一模型，fast/rounds1/max-tokens32） | 退出码 0；TTFT 5151 ms，prefill 122.6 tok/s，decode 28.5 tok/s，32/32；`/metrics` 可读（差分 decode 29.1/自报 28.2，prefill 122.6，窗口 12.6 s） |
+| Basalt v0.11.0（Swift-Qwen4-35B-A3B-NVFP4.basalt，fast/rounds1/max-tokens128） | 退出码 0；TTFT 319 ms，prefill 4181.2 tok/s，decode 445.2 tok/s，128/128；响应 timings 来源；加载期 `/metrics` 503 导致备注“不可读”，加载后手工 GET 200（2632 字节，含 `hardware.gpus[0]`）→ 已开 bug #37 |
+| 并发基准（CUDA 2 路 × 出 256，Full 并发场景，rounds1，预热 1 + 正式 1） | CompletionMed 512 = 2×256 全跑满；TTFT 中位 1880.3 ms；单路 prefill 中位 161.8 tok/s；合计 decode 147.4 tok/s；`/metrics` 差分 decode 162.0（自报 161.3）、prefill 3,542.6；墙钟 5.3 s；无早停 |
+| 并发早停判定（单轮 2 路：一路 256/256 跑满，另一路 12/256 EOS 早停，调 `CompleteConcurrentRound`） | `AllRoutesFull=false`、`MaxTokens=512`、`CompletionTokens=268`（上限按路数累计，不因早停缩水） |
+| 长稳（CUDA 1 分钟，数数字 pp≈1100 出 256，硬上限 = 60+120=180 s） | 实际 63.1 s 结束，38 轮；CompletionMed 256；TTFT 中位 140.6 ms；prefill 4691.9 tok/s；decode 中位 174.8 tok/s；首窗 172.5 → 末窗 175.1 tok/s（101.5%，无掉速）；未触硬上限；监控窗未开故温/功耗未采 |
+| 硬件监控（SystemSampler 3 s 后） | Available=true；RTX 5060 Ti：load 1%，VRAM 1821/16311 MiB，temp 40.1 °C，power 21.2 W，clock 2632 MHz，VRAM 结温 50 °C，PCIe Rx/Tx 8.2/3.7 MB/s；CPU load 7.4%；内存 16.3/95.7 GB；CPU 温度/功耗、SSD 温度、磁盘读写为 null（非管理员/PawnIO 限制，按约定 null 不顶 0） |
+| 引擎清理 | 回归后 `Get-Process` 无 llama/ninfer/basalt/strata 残留 |
+| 历史 CSV | 主 `%LOCALAPPDATA%\LlmLauncher\bench-history.csv` 41 行（含表头）整行去重无重复；并发/长稳隔离历史各 2 行（表头+1 条）无重复 |
+
+未验证项（明确记录，不以源码推断冒充实测）：
+- NInfer：`C:\Local_Llm` 下无 `ninfer-serve.exe` 与 `.ninfer` 模型文件，未验证。
+- Strata：无 `run-strata.bat` / 推理可执行与 `.strata` 运行配置；仅有 Strata Terminal 与 `qwen4-35b-a3b/trunk40.gguf`，未验证。
+- 双 GPU / 核显+独显：本机只有一块 RTX 5060 Ti，其余为虚拟显示适配器，无法验证“监控字段来自同一主 GPU”。
+- 完整托盘/UI 交互未在本次自动化回归中覆盖，仍按清单 #1–#22 人工验收。
+
+观察（未复现，不单独开票）：首采 `GpuFanPct` 曾读到 640，复采为 0；原始 LHM 风扇传感器两次均为 Fan=0，暂记为初始化瞬态。
+
+证据文件：`C:\Temp\regression-36\cuda-fast.json`、`cpu-fast.json`、`basalt-fast.json`、`concurrent\concurrent-result.json`、`longrun\longrun-result.json`、`monitor-snapshot.json`。

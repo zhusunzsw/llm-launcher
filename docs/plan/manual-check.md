@@ -65,3 +65,29 @@
 观察（未复现，不单独开票）：首采 `GpuFanPct` 曾读到 640，复采为 0；原始 LHM 风扇传感器两次均为 Fan=0，暂记为初始化瞬态。
 
 证据文件：`C:\Temp\regression-36\cuda-fast.json`、`cpu-fast.json`、`basalt-fast.json`、`concurrent\concurrent-result.json`、`longrun\longrun-result.json`、`monitor-snapshot.json`。
+
+## 发行双 SKU 与真实首启验收记录（2026-12-27，#28）
+
+范围：从最终 HEAD 重新发布 v0.1.0 双 SKU，并在干净 `%LOCALAPPDATA%\LlmLauncher` 状态目录用 single SKU 走真实首启。
+
+| 项目 | 结果 |
+|---|---|
+| single SKU | `publish/LlmLauncher-single.zip` 与 `publish/SHA256SUMS-single.txt` 已生成；zip 哈希与清单一致，解压 5 个文件（LlmLauncher.exe、README.md、LICENSE、RELEASE-NOTES.md、SHA256SUMS.txt），内层校验 4 条全对 |
+| folder SKU | `publish/LlmLauncher-folder.zip` 与 `publish/SHA256SUMS-folder.txt` 已生成；zip 哈希与清单一致，解压 236 个文件，内层校验 235 条全对 |
+| 版本/内容 | 两 SKU 的 `LlmLauncher.exe` ProductVersion 均为 `0.1.0+<发布时 HEAD 短 SHA>`（发布时已核对）；zip 均含 README/LICENSE/RELEASE-NOTES/SHA256SUMS，均不含 `config.json` / `config.json.example` |
+| folder SKU 入口 | `LlmLauncher.exe --version` 输出 `LlmLauncher 0.1.0+<发布时 HEAD 短 SHA>`、退出码 0；`--selftest` 退出码 0 且输出 selftest OK |
+| 真实首启（single SKU） | 空状态目录启动自动生成 `config.json`；向导首屏为「首次使用 · 第 1 步：设置目录」；填引擎目录 `C:\Local_Llm\engines`、模型目录空目录并应用 |
+| 添加引擎/探针 | 添加引擎选 `llama.cpp CUDA` 预设，exe 指向 `llama-b12977-bin-win-cuda-13.5-x64\llama-server.exe`，运行探针成功（`--help` 依据、默认参数含 `--host 127.0.0.1 --port 8093 --metrics` 等）；保存后重新扫描 |
+| 本地导入模型 | 通过「导入模型…」选择 `C:\Local_Llm\models\MiniCPM\MiniCPM5-15B-A2.5B-Q4_K_M.gguf`，复制到隔离模型目录完成（9,115,883,936 字节）；界面识别 1 个匹配项并自动选中 |
+| 启动 | 点「启动服务」后 llama-server 启动，模型加载完成；界面显示「服务已就绪 · 127.0.0.1:8093」，日志含 `model loaded` / `listening on http://127.0.0.1:8093` |
+| 客户端连接自检 | 运行页展开「连接到客户端」，Base URL `http://127.0.0.1:8093/v1`；刷新连接信息显示「模型列表可读」；点「验证生成」后显示「模型列表可读 · 已收到首字 · 生成正常结束 · 首字 73 ms」 |
+| 停止 | 点「停止服务」后界面显示「已停止」「引擎已停止，显存已释放」；`Get-Process llama-server` 无进程，`GET /health` 不可达 |
+| 未签名/SmartScreen | README「系统要求与限制」已写明当前发行包未做代码签名、SmartScreen 可能提示未知发布者及「更多信息 → 仍要运行」说明 |
+
+首启过程发现的问题（已开 bug #38，不影响本次启动/连接自检/停止最终通过）：
+- 默认模板自带空 exe 的 `llama_cpp_CUDA` 占位条目，导致设置目录后向导直接跳到第 3 步、跳过第 2 步；添加真实引擎时因 `gguf` 已被占位条目占用触发冲突确认，并产生两个同名 `llama.cpp CUDA` 条目，需要手动删除空占位条目。
+- 导入模型并自动选中真实引擎 `llama-server` 后，「推理引擎」下拉框显示占位「选择推理引擎」，但 `ui-state.json` 的 `引擎=llama-server`，启动命令与启动行为使用真实引擎。
+
+发布脚本修复：`scripts/publish.ps1` 原先在管道后读取 `$LASTEXITCODE` 得到空值，导致“无法读取当前 git 提交”误报；已改为在管道前保存退出码并提交 `966ea1d`。
+
+验证：`pwsh -NoProfile -File scripts/verify.ps1` 全绿（构建 0 错误 0 警告、selftest OK、--version 0.1.0、LICENSE 与模板/导出门禁通过）。

@@ -419,6 +419,17 @@
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
     </Style>
+    <Style Selector="Button.recent-chip.on">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="Button.recent-chip:disabled">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
     <Style Selector="arc|Button.log-follow">
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />

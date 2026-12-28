@@ -49,7 +49,7 @@ public sealed class ParamLine : ObservableObject
     }
 }
 
-/// <summary>准备页「服务参数」摘要内就地展开的 token 行编辑器（不另起对话框）。</summary>
+/// <summary>准备页左侧参数档行下方就地展开的 token 行编辑器（不另起对话框）。</summary>
 public sealed partial class MainViewModel
 {
     public ICommand ToggleParamEditorCommand { get; }

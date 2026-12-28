@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using LlmLauncher.Core;
 using LlmLauncher.ViewModels;
 
@@ -18,6 +20,7 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        ModelCardsHost.AddHandler(KeyDownEvent, OnModelCardsKeyDown, RoutingStrategies.Tunnel);
         SizeChanged += OnSizeChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -45,6 +48,7 @@ public partial class MainView : UserControl
             _wired = true;
             _vm.ScrollRequested += OnScrollRequested;
             _vm.NextErrorRequested += OnNextErrorRequested;
+            _vm.FocusParamRequested += OnFocusParamRequested;
             LogBox.AddHandler(PointerWheelChangedEvent, OnLogWheel, RoutingStrategies.Bubble);
         }
         try { _vm.Initialize(this); }
@@ -60,6 +64,7 @@ public partial class MainView : UserControl
         {
             _vm.ScrollRequested -= OnScrollRequested;
             _vm.NextErrorRequested -= OnNextErrorRequested;
+            _vm.FocusParamRequested -= OnFocusParamRequested;
         }
         LogBox.RemoveHandler(PointerWheelChangedEvent, OnLogWheel);
     }
@@ -89,7 +94,7 @@ public partial class MainView : UserControl
             PrepareLayout.RowDefinitions = new RowDefinitions("Auto,Auto");
             Grid.SetColumn(SummaryPane, 0);
             Grid.SetRow(SummaryPane, 1);
-            SummaryPane.BorderThickness = new Thickness(0, 1, 0, 0);
+            SummaryPane.BorderThickness = new Thickness(1);
 
             RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*");
             RunWorkspace.RowDefinitions = new RowDefinitions("Auto,*");
@@ -103,11 +108,11 @@ public partial class MainView : UserControl
         }
         else
         {
-            PrepareLayout.ColumnDefinitions = new ColumnDefinitions("*,360");
+            PrepareLayout.ColumnDefinitions = new ColumnDefinitions("*,366");
             PrepareLayout.RowDefinitions = new RowDefinitions("*");
             Grid.SetColumn(SummaryPane, 1);
             Grid.SetRow(SummaryPane, 0);
-            SummaryPane.BorderThickness = new Thickness(1, 0, 0, 0);
+            SummaryPane.BorderThickness = new Thickness(1);
 
             RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*,264");
             RunWorkspace.RowDefinitions = new RowDefinitions("*");
@@ -132,6 +137,36 @@ public partial class MainView : UserControl
     }
 
     private void OnNextErrorRequested() => FindNextError();
+
+    /// <summary>模型卡自绘模板后补回单选组的方向键移动：同一组内循环并立即切换选择。</summary>
+    private void OnModelCardsKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End)) return;
+        var radios = ModelCardsHost.GetVisualDescendants().OfType<RadioButton>().ToList();
+        if (radios.Count == 0) return;
+        var current = radios.FindIndex(r => r.IsFocused);
+        if (current < 0) return;
+        var next = e.Key switch
+        {
+            Key.Home => 0,
+            Key.End => radios.Count - 1,
+            Key.Left or Key.Up => (current - 1 + radios.Count) % radios.Count,
+            _ => (current + 1) % radios.Count,
+        };
+        if (next != current)
+        {
+            radios[next].IsChecked = true;
+            radios[next].Focus();
+        }
+        e.Handled = true;
+    }
+
+    private void OnFocusParamRequested()
+    {
+        if (_vm is null || !_wired) return;
+        ParamPresetSelect.BringIntoView();
+        ParamPresetSelect.Focus();
+    }
 
     private void FindNextError()
     {

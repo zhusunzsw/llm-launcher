@@ -36,7 +36,7 @@
 | [`agents/domain.md`](agents/domain.md) | 现行 | 领域文档约定（single-context）：`GLOSSARY.md` 与 `docs/adr/` 的读取、术语使用与懒创建 | （无对应源码；技能配置） |
 | [`agents/issue-tracker.md`](agents/issue-tracker.md) | 现行 | GitHub Issue 操作约定：`gh` 用法、原生 sub-issue / blocked-by 关系、实现追踪与 wayfinder 的分界 | （无对应源码；技能配置） |
 | [`agents/triage-labels.md`](agents/triage-labels.md) | 现行 | triage 标签角色（状态 / 类别 / 主题）与冲突处理规则 | （无对应源码；技能配置） |
-| [`release-notes.md`](release-notes.md) | 现行 | 面向最终用户的发行说明：下载与运行、首次使用、本版重点、已知限制、许可 | （无对应源码；发行说明） |
+| [`release-notes.md`](release-notes.md) | 现行 | 面向最终用户的发行说明：下载与运行、签名决策、发行包体积、首次使用、本版重点、已知限制、许可 | （无对应源码；发行说明） |
 | [`decisions.md`](decisions.md) | 现行 | 错误处理策略、风险与对策、已定项 | 全局 |
 | [`plan/manual-check.md`](plan/manual-check.md) | 现行 | **交付手工清单**：自动化门禁跑不到的 UI/托盘/进程树冒烟路径 | （无对应源码；手工清单） |
 | [`plan/review-standard.md`](plan/review-standard.md) | 现行 | **评审标准**：七维评分尺子、证据铁律、评审节奏 | （无对应源码；纯流程） |

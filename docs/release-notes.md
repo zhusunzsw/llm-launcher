@@ -10,11 +10,17 @@
 - 首次启动自动在 `%LOCALAPPDATA%\LlmLauncher\config.json` 生成脱敏配置。
 - **代码签名：首版暂不签名。** v0.1.0 决定暂不购买代码签名证书、不引入签名流程与证书依赖（首版以功能可用来优先，签名留待后续版本评估）；因此 Windows SmartScreen 可能提示未知发布者，请确认来源后选择「更多信息 → 仍要运行」。
 
+## 发行包体积
+
+- `LlmLauncher-single.zip` 约 46.4 MB，解压后 `LlmLauncher.exe` 约 51.8 MB。
+- `LlmLauncher-folder.zip` 约 51.5 MB，解压后约 117.3 MB（232 个文件）。
+- 体积为 v0.1.0 实测值；发行包为 SelfContained 且未裁剪（`PublishTrimmed=false`），随版本略有浮动。
+
 ## 首次使用
 
 1. 解压到全英文路径，双击 `LlmLauncher.exe`。
-2. 准备页首启向导：目录设置 → 添加引擎（llama.cpp / NInfer / Strata / Basalt 模板或自定义）→ 导入本地模型 → 启动服务。
-3. 运行页展开「连接到客户端」，把 Base URL 和模型 ID 填入 OpenAI 兼容客户端；可用「验证生成」自检。
+2. 在准备页完成配置：页头「目录」设置引擎/模型目录；引擎下拉右侧「⋯」→「添加引擎…」选择引擎家族模板（llama.cpp / NInfer / Strata / Basalt / 自定义）并确认 exe；模型区「导入模型」复制本地模型文件（也可自己放进模型目录后点「重新扫描」）。
+3. 选好引擎、模型与参数档后点「启动服务」；在运行页展开「连接到客户端」，把 Base URL 和模型 ID 填入 OpenAI 兼容客户端，可用「验证生成」自检。
 
 ## 本版重点
 

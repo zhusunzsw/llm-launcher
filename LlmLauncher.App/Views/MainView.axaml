@@ -6,24 +6,10 @@
              xmlns:views="using:LlmLauncher.Views"
              x:Class="LlmLauncher.Views.MainView">
     <UserControl.Styles>
-        <Style Selector="TextBlock.field-label">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-            <Setter Property="Margin" Value="0,0,0,7" />
-        </Style>
         <Style Selector="Border.summary-row">
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="Padding" Value="0,8" />
-        </Style>
-        <Style Selector="Button.recent-chip">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="8,4" />
-            <Setter Property="FontSize" Value="11" />
         </Style>
         <!-- 日志计数徽章：无告警时整块隐藏（HasLogIssues），有错误才转 Danger —— 橙色留给"需要注意"。 -->
         <Style Selector="Border.log-badge">
@@ -41,26 +27,6 @@
         <Style Selector="Border.log-badge.errors TextBlock">
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
         </Style>
-        <Style Selector="arc|Button.log-follow">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
-        <Style Selector="arc|Button.log-follow:pointerover">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Surface}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderStrong}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
-        </Style>
-        <Style Selector="arc|Button.log-follow.active">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-        </Style>
         <Style Selector="arc|RadioCard">
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
@@ -70,54 +36,6 @@
             <Setter Property="FontSize" Value="20" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
-        </Style>
-        <!-- 右侧导航栏条目：竖排图标 + 文字，激活档用浅底 + 强调色 -->
-        <Style Selector="Border.rail">
-            <Setter Property="Width" Value="88" />
-        </Style>
-        <Style Selector="Border.rail.collapsed">
-            <Setter Property="Width" Value="52" />
-        </Style>
-        <Style Selector="Border.rail.collapsed TextBlock.rail-label">
-            <Setter Property="IsVisible" Value="False" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab">
-            <Setter Property="Width" Value="76" />
-            <Setter Property="Height" Value="60" />
-            <Setter Property="MinWidth" Value="76" />
-            <Setter Property="MinHeight" Value="60" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab:pointerover">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab.active">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
-        </Style>
-        <!-- 图标与文字自己上色：Arc 按钮的 Foreground 跟变体走，竖排小字在深底上会被压成近黑 -->
-        <Style Selector="arc|Button.rail-tab TextBlock">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab.active TextBlock">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab lucide|LucideIcon">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
-        <Style Selector="arc|Button.rail-tab.active lucide|LucideIcon">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-        </Style>
-        <!-- 收起态覆盖必须写在基础 rail-tab 之后：Avalonia 的样式按声明顺序后写者胜，不按选择器特异性。 -->
-        <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
-            <Setter Property="Width" Value="40" />
-            <Setter Property="Height" Value="44" />
-            <Setter Property="MinWidth" Value="40" />
-            <Setter Property="MinHeight" Value="44" />
         </Style>
     </UserControl.Styles>
 

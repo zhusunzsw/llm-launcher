@@ -1,6 +1,7 @@
 <Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc">
+        xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+        xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide">
     <Style Selector="TextBlock.section-title">
         <Setter Property="FontSize" Value="15" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -185,5 +186,211 @@
         <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+
+    <!-- ===== Shared inputs, choice controls and compact actions (Calm Console REV 1.1) ===== -->
+    <!-- Base field geometry: standard fields 40 DIP; select keeps Arc's Small size at Compact 32 DIP. -->
+    <Style Selector="arc|Input">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeBodySize}" />
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusMd}" />
+        <Setter Property="Background" Value="{DynamicResource CalmInputBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        <Setter Property="CaretBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="SelectionBrush" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="PlaceholderForeground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="LabelFontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="arc|Input:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Input:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmFocusRingBrush}" />
+    </Style>
+    <Style Selector="arc|Input[IsInvalid=True]">
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="arc|Input:disabled">
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+
+    <Style Selector="arc|Select">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeBodySize}" />
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusMd}" />
+        <Setter Property="Background" Value="{DynamicResource CalmInputBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="arc|Select[Size=Small]">
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+    </Style>
+    <Style Selector="arc|Select:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Select:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmFocusRingBrush}" />
+    </Style>
+    <Style Selector="arc|Select:disabled">
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+
+    <Style Selector="arc|Textarea">
+        <Setter Property="Padding" Value="12,8" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusLg}" />
+        <Setter Property="Background" Value="{DynamicResource CalmInputBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+        <Setter Property="CaretBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="SelectionBrush" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+    </Style>
+    <Style Selector="arc|Textarea:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Textarea:focus-within">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmFocusRingBrush}" />
+    </Style>
+    <Style Selector="arc|Textarea:disabled">
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+
+    <!-- Choice controls: 32 DIP minimum hit height; 18-20 DIP visual mark stays inside. -->
+    <Style Selector="arc|Checkbox">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="arc|Checkbox:disabled">
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+    <Style Selector="arc|Switch">
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="MinWidth" Value="44" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|SegmentedControl">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+    </Style>
+    <Style Selector="arc|ToggleGroup">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+    </Style>
+
+    <!-- Moved out of MainView: page-private button classes now consume shared tokens here. -->
+    <Style Selector="TextBlock.field-label">
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="Margin" Value="0,0,0,8" />
+    </Style>
+    <Style Selector="Button.recent-chip">
+        <Setter Property="Height" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="Padding" Value="12,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusPill}" />
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.recent-chip:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CalmOverlayBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="Button.recent-chip:pressed">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button.log-follow">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinWidth" Value="32" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="arc|Button.log-follow:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CalmOverlayBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="arc|Button.log-follow.active">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab">
+        <Setter Property="Width" Value="76" />
+        <Setter Property="Height" Value="60" />
+        <Setter Property="MinWidth" Value="76" />
+        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusLg}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab:pointerover">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab.active">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab.active TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab lucide|LucideIcon">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="arc|Button.rail-tab.active lucide|LucideIcon">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
+    <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="44" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="44" />
     </Style>
 </Styles>

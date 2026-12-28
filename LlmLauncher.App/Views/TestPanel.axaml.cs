@@ -32,7 +32,7 @@ public partial class TestPanel : UserControl
 
         ## 硬约束
         1. 不改 config.json（唯一可写事实源，由程序与 UI 共同维护）。
-        2. 不改任何原参数文件（.txt 只读）；新档另存为【模型名】.【档名】.txt，与模型同目录。
+        2. 不改任何原参数文件（.txt 只读）；新档另存为【模型名】.【档名】.txt（与模型同目录），并提醒用户在准备页点「重新导入 .txt」——运行时参数档只读 config.json，仅写 .txt 不会被自动加载。
         3. 单次试验只动一个变量；读数不稳（CV 超过 5%）先停下修环境，不要在噪声上搜参。
         4. 只停自己启动的引擎进程；结束前释放显存与临时文件。
 
@@ -40,7 +40,7 @@ public partial class TestPanel : UserControl
         - 最多加载【次数】次，总墙钟不超过【分钟】分钟。超预算立即停，不“再试最后一个”。
 
         ## 做法
-        1. 先用 --dry-run 打印启动计划，核对显存预算：权重 + KV + 计算缓冲 + 系统预留。
+        1. 先用 LlmLauncher.exe --bench --engine <名> --model <名> --dry-run 打印启动计划，核对显存预算：权重 + KV + 计算缓冲 + 系统预留。
         2. 基线：最小安全配置（ctx 取验收下限、batch/ubatch 最小、ngl 全量、KV f16、关投机）跑 3-5 次，报中位数与 CV；环境不稳先修环境。
         3. 单因子（OFAT）：顺序固定为 KV 类型 → flash-attn → ngl/offload → ctx → batch/ubatch → threads/NUMA → 投机解码 → mmap/mlock，一次只动一个，提升超过基线噪声才保留。
         4. 小矩阵：只留互相作用的 3-4 个轴，20-40 组，每组一次加载、一次测量，拒绝项一并记录。

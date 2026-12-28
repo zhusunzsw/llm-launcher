@@ -142,10 +142,15 @@ UR-06 已实施：
 
 ## 5. `EngineDialog` —— 添加 / 编辑引擎
 
-- 常驻 `arc:Dialog`，由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。
-- `PresetBox` 提供四类家族模板与「自定义（不使用模板）」：**llama.cpp CUDA / llama.cpp CPU**（gguf、`-m`、日志族 llama、metrics prometheus）、**NInfer**（ninfer、位置参数、日志族 ninfer）、**Strata**（strata、`--config`、日志族/metrics strata）、**Basalt**（basalt、位置参数、日志族/metrics basalt）。模板只预填本机引擎约定与默认参数（含 `--host`/`--port`），不下载、不联网、不引用外部链接。
+- 常驻 `arc:Dialog`（`Size=Large`，打开时 `Surface.MaxWidth=900`、`MaxHeight=min(760, 视口高-48)`；窄窗由 ModalHost 自动收窄，860 窗口下实测 828 宽），由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。`Dlg.Description` 实时显示「配置键：<key>」。
+- **三 Tab**（`arc:Tabs`）：`基本配置` / `启动与协议` / `默认参数`。每个 Tab 内容各自包一层 `ScrollViewer`（打开时按 `MaxHeight - 420` 动态设上限）；`取消`（Ghost）/`保存并重新扫描`（Primary，带 Check 图标）固定在 `arc:Dialog.Actions`，不随内容滚动。
+- **基本配置**：`PresetBox`（四类家族模板 +「自定义（不使用模板）」，占位符「选择引擎家族模板（可选，不联网下载）」）；exe 路径 +「浏览…」+「运行探针」；探针状态 `StatusAlert`（运行中「探针」/ 成功「探针给出初值」/ 失败「探针失败 · 未生成条目」）+ `EvidenceText`（`探针（{ProbeCommand}）依据：…`）+ `RawBox`（Textarea 120px）；两列字段：显示名 / 模型格式 / 模型参数 / 引擎版本 / 日志族 / metrics格式；底部默认参数摘要（项数、前 3 组 `--flag value` 摘要、「编辑默认参数」切到默认参数 Tab）。
+- **启动与协议**：网页路径 / 流式用量三态 `CheckBox`（未定 = 不声明）/ 额外模型参数 / 路径参数（逗号分隔，可空）；`EndpointAlert`（Warning「缺少服务端点」）与 `ConfirmNoEndpoint`；`ConflictAlert`（Warning「模型格式冲突」）与 `ConfirmConflict`。
+- **默认参数**：两列可编辑 token 列表（`ItemsControl` + `UniformGrid Columns=2`，每项 `TextBox` 双向绑定 `EngineTokenLine.Text`；任一行改动即时刷新项数/摘要与端点校验）；「恢复默认」（有选中的模板则用模板默认值，否则回落上次载入的原值）与「＋ 添加行」（追加一行空 token）。
+- `PresetBox` 说明：**llama.cpp CUDA / llama.cpp CPU**（gguf、`-m`、日志族 llama、metrics prometheus）、**NInfer**（ninfer、位置参数、日志族 ninfer）、**Strata**（strata、`--config`、日志族/metrics strata）、**Basalt**（basalt、位置参数、日志族/metrics basalt）。模板只预填本机引擎约定与默认参数（含 `--host`/`--port`），不下载、不联网、不引用外部链接。
 - 探针（`EngineProbe.ProbeAsync`）可对本地 exe / 转发壳执行 `--help` 或空跑，给出建议字段、原始输出与依据；已人工改过的字段锁定，不被后续探针覆盖。
-- 保存前校验：exe 路径存在、显示名非空、模型格式为无空格扩展名；默认参数缺少有效 `--host` / `--port` 时必须勾选「仅命令行使用」确认；模型格式与已有其他引擎相同必须勾选确认共用同一模型目录。校验失败保持对话框打开并显示 `StatusAlert`。
+- 保存前校验：exe 路径存在、显示名非空、模型格式为无空格扩展名；默认参数缺少有效 `--host` / `--port` 时必须勾选「仅命令行使用」确认；模型格式与已有其他引擎相同必须勾选确认共用同一模型目录。校验失败保持对话框打开并显示 `StatusAlert`（Danger「无法保存」），自动切到含首错的 Tab、标 `IsInvalid` 并把焦点滚到首错控件；字段编辑会清掉自身红框。
+- 长说明文字统一收进标题后的 `?` 小图标（`ToolTip.Tip` 原文 + 可读 `AutomationProperties.Name`），不再铺正文段落。
 - 编辑模式回填全部字段并保留原配置键；模型参数模式按 `--config` → config、空串 → positional、否则 flag 推导；保存结果由主窗写回唯一 `config.json` 的「引擎」节点。
 
 ## 6. `DirectoryDialog` —— 目录设置

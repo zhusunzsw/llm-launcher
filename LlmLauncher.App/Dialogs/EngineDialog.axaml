@@ -1,101 +1,205 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
+             xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              x:Class="LlmLauncher.Dialogs.EngineDialog">
+    <UserControl.Styles>
+        <Style Selector="Border.qtip">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Border.qtip TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="14" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+    </UserControl.Styles>
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
-    <arc:Dialog x:Name="Dlg" Size="Large"
+    <arc:Dialog x:Name="Dlg" Size="Large" Width="900" Height="780"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
-        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="10">
-                <TextBlock x:Name="KeyHint" FontSize="11" TextWrapping="Wrap"
-                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
-                <Grid ColumnDefinitions="110,*" ColumnSpacing="8">
-                    <TextBlock Text="引擎家族模板" VerticalAlignment="Center" FontSize="12" />
-                    <ComboBox x:Name="PresetBox" Grid.Column="1"
-                              PlaceholderText="选择引擎家族模板（可选，不联网下载）"
-                              HorizontalAlignment="Stretch"
-                              SelectionChanged="OnPresetChanged"
-                              AutomationProperties.Name="引擎家族模板" />
-                </Grid>
-                <arc:Alert x:Name="StatusAlert" Tone="Info" Title="探针" IsOpen="False" />
-                <Grid ColumnDefinitions="100,*,Auto,Auto" ColumnSpacing="8">
-                    <TextBlock Text="exe路径" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="ExeBox" Grid.Column="1"
-                               AutomationProperties.Name="exe路径"
-                               Placeholder=".exe 或 .bat / .cmd 转发壳完整路径"
-                               FontFamily="Consolas,monospace" FontSize="12"
-                               TextChanged="OnExeChanged" />
-                    <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseExe" />
-                    <arc:Button x:Name="ProbeButton" Grid.Column="3" Content="运行探针" Variant="Secondary" Click="OnProbe" />
-                </Grid>
-                <TextBlock x:Name="EvidenceText" FontSize="11" TextWrapping="Wrap" IsVisible="False"
-                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-                <arc:Textarea x:Name="RawBox" AutomationProperties.Name="探针原始输出"
-                              IsReadOnly="True" IsResizable="False" FrameMinHeight="96"
-                              FrameHeight="120" FontFamily="Consolas,monospace" FontSize="11"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{arc:ArcDesignTokenResource TextMuted}"
-                           Text="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目：可先选择上方引擎家族模板，再确认 exe 可直接运行、能响应 --help 或空跑；也可直接手工填写下方字段。" />
-                <Grid ColumnDefinitions="100,*,100,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
-                    <TextBlock Grid.Row="0" Text="显示名" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="DisplayBox" Grid.Row="0" Grid.Column="1"
-                               AutomationProperties.Name="显示名" Placeholder="必须人工确认" />
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="模型格式" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="FormatBox" Grid.Row="0" Grid.Column="3"
-                               AutomationProperties.Name="模型格式" Placeholder="如 gguf / ninfer"
-                               TextChanged="OnSuggestionChanged" />
+        <Grid RowDefinitions="Auto,*" RowSpacing="10">
+            <arc:Alert x:Name="StatusAlert" Grid.Row="0" Tone="Info" Title="探针" IsOpen="False" />
+            <arc:Tabs x:Name="FormTabs" Grid.Row="1" SelectedIndex="0">
+                <arc:TabItem Header="基本配置">
+                    <ScrollViewer x:Name="BasicScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="10" Margin="0,2,8,2">
+                            <Grid ColumnDefinitions="130,*" ColumnSpacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="引擎家族模板" VerticalAlignment="Center" FontSize="12" />
+                                    <Border Classes="qtip" ToolTip.Tip="只预填本机引擎约定，不下载、不联网。"
+                                            AutomationProperties.Name="关于引擎家族模板">
+                                        <TextBlock Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <ComboBox x:Name="PresetBox" Grid.Column="1"
+                                          PlaceholderText="选择引擎家族模板（可选，不联网下载）"
+                                          HorizontalAlignment="Stretch"
+                                          SelectionChanged="OnPresetChanged"
+                                          AutomationProperties.Name="引擎家族模板" />
+                            </Grid>
+                            <Grid ColumnDefinitions="130,*,Auto,Auto" ColumnSpacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="exe路径" VerticalAlignment="Center" FontSize="12" />
+                                    <Border Classes="qtip"
+                                            ToolTip.Tip="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目：可先选择上方引擎家族模板，再确认 exe 可直接运行、能响应 --help 或空跑；也可手工填写下方字段。"
+                                            AutomationProperties.Name="关于探针">
+                                        <TextBlock Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <arc:Input x:Name="ExeBox" Grid.Column="1"
+                                           AutomationProperties.Name="exe路径"
+                                           Placeholder=".exe 或 .bat / .cmd 转发壳完整路径"
+                                           FontFamily="Consolas,monospace" FontSize="12"
+                                           TextChanged="OnExeChanged" />
+                                <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseExe" />
+                                <arc:Button x:Name="ProbeButton" Grid.Column="3" Content="运行探针" Variant="Secondary" Click="OnProbe" />
+                            </Grid>
+                            <TextBlock x:Name="EvidenceText" FontSize="11" TextWrapping="Wrap" IsVisible="False"
+                                       Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
+                            <arc:Textarea x:Name="RawBox" AutomationProperties.Name="探针原始输出"
+                                          IsReadOnly="True" IsResizable="False" FrameMinHeight="96" FrameHeight="120"
+                                          FontFamily="Consolas,monospace" FontSize="11"
+                                          ScrollViewer.VerticalScrollBarVisibility="Auto" IsVisible="False" />
+                            <Grid ColumnDefinitions="120,*,120,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                <TextBlock Grid.Row="0" Text="显示名" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="DisplayBox" Grid.Row="0" Grid.Column="1"
+                                           AutomationProperties.Name="显示名" Placeholder="必须人工确认"
+                                           TextChanged="OnFieldEdited" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="模型格式" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="FormatBox" Grid.Row="0" Grid.Column="3"
+                                           AutomationProperties.Name="模型格式" Placeholder="如 gguf / ninfer"
+                                           TextChanged="OnSuggestionChanged" />
 
-                    <TextBlock Grid.Row="1" Text="模型参数" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="ModelArgBox" Grid.Row="1" Grid.Column="1"
-                               AutomationProperties.Name="模型参数" Placeholder="-m / --config / 空串(位置参数)"
-                               TextChanged="OnSuggestionChanged" />
-                    <TextBlock Grid.Row="1" Grid.Column="2" Text="引擎版本" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="VersionBox" Grid.Row="1" Grid.Column="3"
-                               AutomationProperties.Name="引擎版本" Placeholder="转发壳底层版本，可空" />
+                                <TextBlock Grid.Row="1" Text="模型参数" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="ModelArgBox" Grid.Row="1" Grid.Column="1"
+                                           AutomationProperties.Name="模型参数" Placeholder="-m / --config / 空串(位置参数)"
+                                           TextChanged="OnSuggestionChanged" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="引擎版本" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="VersionBox" Grid.Row="1" Grid.Column="3"
+                                           AutomationProperties.Name="引擎版本" Placeholder="转发壳底层版本，可空" />
 
-                    <TextBlock Grid.Row="2" Text="日志族" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="LogFamilyBox" Grid.Row="2" Grid.Column="1"
-                               AutomationProperties.Name="日志族" Placeholder="llama / ninfer / strata / basalt / none"
-                               TextChanged="OnSuggestionChanged" />
-                    <TextBlock Grid.Row="2" Grid.Column="2" Text="metrics格式" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="MetricsBox" Grid.Row="2" Grid.Column="3"
-                               AutomationProperties.Name="metrics格式" Placeholder="strata / basalt / prometheus / none"
-                               TextChanged="OnSuggestionChanged" />
+                                <TextBlock Grid.Row="2" Text="日志族" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="LogFamilyBox" Grid.Row="2" Grid.Column="1"
+                                           AutomationProperties.Name="日志族" Placeholder="llama / ninfer / strata / basalt / none"
+                                           TextChanged="OnSuggestionChanged" />
+                                <TextBlock Grid.Row="2" Grid.Column="2" Text="metrics格式" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="MetricsBox" Grid.Row="2" Grid.Column="3"
+                                           AutomationProperties.Name="metrics格式" Placeholder="strata / basalt / prometheus / none"
+                                           TextChanged="OnSuggestionChanged" />
+                            </Grid>
+                            <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}" BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1" CornerRadius="8" Padding="12,8">
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                            <TextBlock Text="默认参数" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                            <TextBlock x:Name="DefaultArgsCount" Text="0 项" FontSize="12"
+                                                       Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
+                                            <Border Classes="qtip" ToolTip.Tip="每行一个 token，必须人工确认；含 --host 与 --port"
+                                                    AutomationProperties.Name="关于默认参数">
+                                                <TextBlock Text="?" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock x:Name="DefaultArgsSummary" FontFamily="Consolas,monospace" FontSize="12"
+                                                   Foreground="{arc:ArcDesignTokenResource TextSecondary}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <arc:Button Grid.Column="1" Variant="Secondary" Size="Small" Content="编辑默认参数"
+                                                Click="OnEditDefaultArgs" VerticalAlignment="Center" AutomationProperties.Name="编辑默认参数" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </arc:TabItem>
+                <arc:TabItem Header="启动与协议">
+                    <ScrollViewer x:Name="ProtocolScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="10" Margin="0,2,8,2">
+                            <Grid ColumnDefinitions="120,*,120,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                                <TextBlock Grid.Row="0" Text="网页路径" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="WebUiBox" Grid.Row="0" Grid.Column="1"
+                                           AutomationProperties.Name="网页对话路径" Placeholder="/"
+                                           TextChanged="OnSuggestionChanged" />
+                                <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="流式用量" VerticalAlignment="Center" FontSize="12" />
+                                    <Border Classes="qtip" ToolTip.Tip="三态复选框：未定 = 不声明。"
+                                            AutomationProperties.Name="关于流式用量">
+                                        <TextBlock Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <CheckBox x:Name="StreamCheck" Grid.Row="0" Grid.Column="3"
+                                          IsThreeState="True" VerticalAlignment="Center"
+                                          Content="未定 = 不声明" AutomationProperties.Name="流式用量" />
 
-                    <TextBlock Grid.Row="3" Text="网页路径" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="WebUiBox" Grid.Row="3" Grid.Column="1"
-                               AutomationProperties.Name="网页对话路径" Placeholder="/"
-                               TextChanged="OnSuggestionChanged" />
-                    <CheckBox x:Name="StreamCheck" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2"
-                              IsThreeState="True" VerticalAlignment="Center"
-                              Content="流式用量（未定 = 不声明）" />
-
-                    <TextBlock Grid.Row="4" Text="额外模型参数" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="ExtraFlagsBox" Grid.Row="4" Grid.Column="1"
-                               AutomationProperties.Name="额外模型参数" Placeholder="逗号分隔，可空" />
-                    <TextBlock Grid.Row="4" Grid.Column="2" Text="路径参数" VerticalAlignment="Center" FontSize="12" />
-                    <arc:Input x:Name="PathFlagsBox" Grid.Row="4" Grid.Column="3"
-                               AutomationProperties.Name="路径参数" Placeholder="逗号分隔，可空" />
-                </Grid>
-                <TextBlock FontSize="12" Text="默认参数（每行一个 token，必须人工确认；含 --host 与 --port）"
-                           Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-                <arc:Textarea x:Name="DefaultArgsBox" AutomationProperties.Name="默认参数"
-                              AcceptsReturn="True" IsResizable="False" FrameMinHeight="68"
-                              Placeholder="--host&#10;127.0.0.1&#10;--port&#10;8080"
-                              FontFamily="Consolas,monospace" FontSize="12"
-                              TextChanged="OnDefaultArgsChanged"
-                              ScrollViewer.VerticalScrollBarVisibility="Auto" />
-                <arc:Alert x:Name="EndpointAlert" Tone="Warning" Title="缺少服务端点" IsOpen="False" />
-                <CheckBox x:Name="ConfirmNoEndpoint" Content="我确认这是纯命令行引擎，不使用网页对话、连接与测速" IsVisible="False" />
-                <arc:Alert x:Name="ConflictAlert" Tone="Warning" Title="模型格式冲突" IsOpen="False" />
-                <CheckBox x:Name="ConfirmConflict" Content="已知与现有引擎共用模型格式，仍要保存" IsVisible="False" />
-            </StackPanel>
-        </ScrollViewer>
+                                <TextBlock Grid.Row="1" Text="额外模型参数" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="ExtraFlagsBox" Grid.Row="1" Grid.Column="1"
+                                           AutomationProperties.Name="额外模型参数" Placeholder="逗号分隔，可空" />
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="路径参数" VerticalAlignment="Center" FontSize="12" />
+                                <arc:Input x:Name="PathFlagsBox" Grid.Row="1" Grid.Column="3"
+                                           AutomationProperties.Name="路径参数" Placeholder="逗号分隔，可空" />
+                            </Grid>
+                            <arc:Alert x:Name="EndpointAlert" Tone="Warning" Title="缺少服务端点" IsOpen="False" />
+                            <CheckBox x:Name="ConfirmNoEndpoint" Content="我确认这是纯命令行引擎，不使用网页对话、连接与测速" IsVisible="False" />
+                            <arc:Alert x:Name="ConflictAlert" Tone="Warning" Title="模型格式冲突" IsOpen="False" />
+                            <CheckBox x:Name="ConfirmConflict" Content="已知与现有引擎共用模型格式，仍要保存" IsVisible="False" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </arc:TabItem>
+                <arc:TabItem Header="默认参数">
+                    <ScrollViewer x:Name="DefaultArgsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="10" Margin="0,2,8,2">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                    <TextBlock Text="默认参数" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DefaultArgsTabCount" Text="0 项" FontSize="12"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
+                                    <Border Classes="qtip" ToolTip.Tip="每行一个 token，必须人工确认；含 --host 与 --port"
+                                            AutomationProperties.Name="关于默认参数">
+                                        <TextBlock Text="?" />
+                                    </Border>
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <arc:Button Variant="Ghost" Size="Small" Content="恢复默认"
+                                                Click="OnRestoreDefaultArgs" AutomationProperties.Name="恢复默认参数" />
+                                    <arc:Button Variant="Ghost" Size="Small" Content="＋ 添加行"
+                                                Click="OnAddTokenLine" AutomationProperties.Name="添加默认参数行" />
+                                </StackPanel>
+                            </Grid>
+                            <ItemsControl x:Name="TokenItems">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <UniformGrid Columns="2" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBox Text="{Binding Text, Mode=TwoWay}"
+                                                 Margin="0,0,8,6"
+                                                 FontFamily="Consolas,monospace"
+                                                 FontSize="12"
+                                                 MinHeight="30"
+                                                 Padding="8,4"
+                                                 BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </ScrollViewer>
+                </arc:TabItem>
+            </arc:Tabs>
+        </Grid>
         <arc:Dialog.Actions>
             <StackPanel Classes="dialog-actions">
                 <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
-                <arc:Button Content="保存并重新扫描" Variant="Primary" arc:Dialog.Result="save" />
+                <arc:Button Variant="Primary" arc:Dialog.Result="save">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <lucide:LucideIcon Kind="Check" Size="14" />
+                        <TextBlock Text="保存并重新扫描" />
+                    </StackPanel>
+                </arc:Button>
             </StackPanel>
         </arc:Dialog.Actions>
     </arc:Dialog>

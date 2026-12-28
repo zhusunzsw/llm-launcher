@@ -18,6 +18,8 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
     private bool _isBusy;
     private bool _manuallyChecked;
     private int _statusVersion;
+    private int _copyFeedbackVersion;
+    private string _copyFeedbackText = string.Empty;
     private string _sessionText = "未运行服务";
     private string _statusText = "启动服务后可读取客户端连接信息。";
 
@@ -27,11 +29,11 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
         RefreshCommand = new RelayCommand(_ => _ = RunAsync(false), _ => CanOperate && !IsBusy);
         VerifyCommand = new RelayCommand(_ => _ = RunAsync(true), _ => CanOperate && !IsBusy);
         CancelCommand = new RelayCommand(_ => Cancel(), _ => IsBusy);
-        CopyBaseUrlCommand = new RelayCommand(_ => _ = CopyAsync(BaseUrl), _ => CanOperate);
-        CopyModelIdCommand = new RelayCommand(_ => _ = CopyAsync(ModelId), _ => CanOperate && HasModelId);
-        CopyApiKeyCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.GetApiKeyForExplicitCopy() ?? string.Empty),
+        CopyBaseUrlCommand = new RelayCommand(_ => _ = CopyAsync(BaseUrl, "Base URL"), _ => CanOperate);
+        CopyModelIdCommand = new RelayCommand(_ => _ = CopyAsync(ModelId, "模型 ID"), _ => CanOperate && HasModelId);
+        CopyApiKeyCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.GetApiKeyForExplicitCopy() ?? string.Empty, "会话密钥"),
             _ => CanOperate && _connection?.HasApiKey == true);
-        CopyExampleCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.BuildPowerShellExample() ?? string.Empty),
+        CopyExampleCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.BuildPowerShellExample() ?? string.Empty, "调用示例"),
             _ => CanOperate && HasModelId);
         _launch.RunChanged += OnRunChanged;
         ApplyCurrentRun();
@@ -52,6 +54,15 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
         _connection.HasApiKey ? "Bearer · ***" : "未配置密钥";
     public string SessionText { get => _sessionText; private set => SetProperty(ref _sessionText, value); }
     public string StatusText { get => _statusText; private set { if (SetProperty(ref _statusText, value)) _statusVersion++; } }
+    public string CopyFeedbackText
+    {
+        get => _copyFeedbackText;
+        private set
+        {
+            if (SetProperty(ref _copyFeedbackText, value)) Raise(nameof(HasCopyFeedback));
+        }
+    }
+    public bool HasCopyFeedback => CopyFeedbackText.Length > 0;
     public bool IsBusy { get => _isBusy; private set { if (SetProperty(ref _isBusy, value)) RefreshCommands(); } }
     private bool CanOperate => !_disposed && _connection is not null &&
         _launch.CurrentRun is { State: RunState.Running } run && run.RunId == _runId;
@@ -142,18 +153,45 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
         var operation = _operation;
         _operation = null;
         try { operation?.Cancel(); } catch (ObjectDisposedException) { }
+        _copyFeedbackVersion++;
+        CopyFeedbackText = string.Empty;
         IsBusy = false;
     }
 
-    private async Task CopyAsync(string value)
+    private async Task CopyAsync(string value, string label)
     {
         if (!CanOperate || string.IsNullOrEmpty(value) || CopyTextAsync is null) return;
         var runId = _runId;
         var connection = _connection;
-        var statusVersion = _statusVersion;
-        bool Current() => CanOperate && _runId == runId && ReferenceEquals(connection, _connection) && _statusVersion == statusVersion;
-        try { await CopyTextAsync(value); if (Current()) StatusText = "已复制到剪贴板"; }
-        catch (Exception) { if (Current()) StatusText = "复制失败，剪贴板暂不可用。"; }
+        var version = ++_copyFeedbackVersion;
+        bool Current() => CanOperate && _runId == runId && ReferenceEquals(connection, _connection) && version == _copyFeedbackVersion;
+        try
+        {
+            await CopyTextAsync(value);
+            if (Current())
+            {
+                CopyFeedbackText = $"已复制 {label}";
+                _ = ClearCopyFeedbackAsync(version);
+            }
+        }
+        catch (Exception)
+        {
+            if (Current())
+            {
+                CopyFeedbackText = "复制失败，剪贴板暂不可用。";
+                _ = ClearCopyFeedbackAsync(version);
+            }
+        }
+    }
+
+    private async Task ClearCopyFeedbackAsync(int version)
+    {
+        await Task.Delay(1600);
+        if (_disposed || version != _copyFeedbackVersion) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_disposed && version == _copyFeedbackVersion) CopyFeedbackText = string.Empty;
+        });
     }
 
     private void RefreshInformation()

@@ -92,6 +92,17 @@
         <Style Selector="TextBlock.vram-value.warn">
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Warning}" />
         </Style>
+        <!-- 运行日志行紧凑排布：去掉 ListBoxItem 的默认内边距与最小高度。 -->
+        <Style Selector="ListBox#LogBox ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+        <Style Selector="ListBox#LogBox ListBoxItem:selected">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        </Style>
     </UserControl.Styles>
 
     <Grid ColumnDefinitions="Auto,*" RowDefinitions="68,*,30"
@@ -705,186 +716,224 @@
                 </Grid>
             </ScrollViewer>
 
-            <!-- 运行工作区：会话快照 / 六指标 / 日志 + 工具 -->
+            <!-- 运行页：指标带 + 日志卡 + 当前会话 / 客户端连接 -->
             <Grid IsVisible="{Binding IsRunView}"
-                  RowDefinitions="Auto,Auto,*">
+                  Margin="28,22,28,22"
+                  RowDefinitions="Auto,*"
+                  RowSpacing="14">
                 <Border Grid.Row="0"
-                        Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                        Background="{arc:ArcDesignTokenResource Surface}"
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                        BorderThickness="0,0,0,1">
+                        BorderThickness="1"
+                        CornerRadius="14">
                     <UniformGrid Columns="5">
-                        <Border Classes="metric-cell"
-                                Opacity="{Binding MetricsOpacity}">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="解码" Classes="metric-label" />
+                        <Border Padding="17,12,18,13" Opacity="{Binding MetricsOpacity}">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="解码" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                                 <TextBlock Text="{Binding MetricDecode}"
-                                           Classes="metric-value" />
+                                           FontFamily="{DynamicResource CalmDisplayFontFamily}"
+                                           FontSize="{DynamicResource CalmTypePageSize}" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource Accent}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
-                        <Border Classes="metric-cell"
-                                Opacity="{Binding MetricsOpacity}">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Prefill" Classes="metric-label" />
+                        <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1,0,0,0"
+                                Padding="17,12,18,13" Opacity="{Binding MetricsOpacity}">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="Prefill" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                                 <TextBlock Text="{Binding MetricPrefill}"
-                                           Classes="metric-value" />
+                                           FontFamily="{DynamicResource CalmDisplayFontFamily}"
+                                           FontSize="{DynamicResource CalmTypePageSize}" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
-                        <Border Classes="metric-cell"
-                                Opacity="{Binding MetricsOpacity}">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="Draft 命中" Classes="metric-label" />
+                        <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1,0,0,0"
+                                Padding="17,12,18,13" Opacity="{Binding MetricsOpacity}">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="Draft 命中" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                                 <TextBlock Text="{Binding MetricDraft}"
-                                           Classes="metric-value" />
+                                           FontFamily="{DynamicResource CalmDisplayFontFamily}"
+                                           FontSize="{DynamicResource CalmTypePageSize}" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
-                        <Border Classes="metric-cell"
-                                Opacity="{Binding MetricsOpacity}">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="KV 占用" Classes="metric-label" />
+                        <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1,0,0,0"
+                                Padding="17,12,18,13" Opacity="{Binding MetricsOpacity}">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="KV 占用" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                                 <TextBlock Text="{Binding MetricKv}"
-                                           Classes="metric-value" />
+                                           FontFamily="{DynamicResource CalmDisplayFontFamily}"
+                                           FontSize="{DynamicResource CalmTypePageSize}" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
-                        <Border Classes="metric-cell"
-                                Opacity="{Binding MetricsOpacity}">
-                            <StackPanel Spacing="4">
-                                <TextBlock Text="负载" Classes="metric-label" />
+                        <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1,0,0,0"
+                                Padding="17,12,18,13" Opacity="{Binding MetricsOpacity}">
+                            <StackPanel Spacing="3">
+                                <TextBlock Text="负载" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                                 <TextBlock Text="{Binding MetricLoad}"
-                                           Classes="metric-value" />
+                                           FontFamily="{DynamicResource CalmDisplayFontFamily}"
+                                           FontSize="{DynamicResource CalmTypePageSize}" FontWeight="SemiBold"
+                                           Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                           TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Border>
                     </UniformGrid>
                 </Border>
 
-                <Border Grid.Row="1" Margin="16,10,16,0"
-                        Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                        BorderBrush="{arc:ArcDesignTokenResource Border}"
-                        BorderThickness="1" CornerRadius="8" Padding="10,4">
-                    <views:ClientConnectionPanel DataContext="{Binding ClientConnection}" />
-                </Border>
-
                 <Grid x:Name="RunWorkspace"
-                      Grid.Row="2"
-                      ColumnDefinitions="*,264"
+                      Grid.Row="1"
+                      ColumnDefinitions="*,292"
                       RowDefinitions="*"
-                      ColumnSpacing="12"
-                      Margin="16,12,16,12">
+                      ColumnSpacing="14">
                     <Border x:Name="LogPanel"
                             Grid.Column="0"
                             Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                            BorderBrush="{arc:ArcDesignTokenResource Border}"
+                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                             BorderThickness="1"
-                            CornerRadius="8"
+                            CornerRadius="16"
                             ClipToBounds="True">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Grid.Row="0"
-                                  ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto"
-                                  ColumnSpacing="7"
-                                  Margin="12,9">
-                                <StackPanel Grid.Column="0"
-                                            Orientation="Horizontal"
-                                            Spacing="7"
-                                            VerticalAlignment="Center">
-                                    <lucide:LucideIcon Kind="Terminal" Size="15" />
-                                    <TextBlock Text="运行日志"
-                                               FontSize="13"
-                                               FontWeight="SemiBold"
-                                               Foreground="{arc:ArcDesignTokenResource Foreground}" />
-                                </StackPanel>
-                                <!-- P1-9：无告警整块隐藏，有错误才转 Danger；清空已收进命令头「更多」。 -->
-                                <Border Grid.Column="1"
-                                        Classes="badge warning"
-                                        Classes.danger="{Binding HasLogErrors}"
-                                        IsVisible="{Binding HasLogIssues}"
-                                        VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding SessionLogSummary}" />
-                                </Border>
-                                <arc:SegmentedControl Grid.Column="2"
-                                                      SelectedIndex="{Binding LogFilter, Mode=TwoWay}"
-                                                      AutomationProperties.Name="日志等级">
-                                    <arc:SegmentedOption Value="all" Label="全部" />
-                                    <arc:SegmentedOption Value="warn" Label="警告+" />
-                                    <arc:SegmentedOption Value="error" Label="错误" />
-                                </arc:SegmentedControl>
-                                <!-- 跳错误与「错误」档是同一条任务线，故紧跟其后并带 2 字标签。 -->
-                                <arc:Button Grid.Column="4"
-                                            Variant="Ghost"
-                                            Size="Small"
-                                            Command="{Binding NextErrorCommand}"
-                                            ToolTip.Tip="跳到下一条错误"
-                                            AutomationProperties.Name="下一条错误">
-                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                        <lucide:LucideIcon Kind="ShieldAlert" Size="13" />
-                                        <TextBlock Text="下一条错误" FontSize="11" />
+                        <Grid RowDefinitions="Auto,*,Auto">
+                            <Border Grid.Row="0"
+                                    Background="{arc:ArcDesignTokenResource Surface}"
+                                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="14,9">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <lucide:LucideIcon Kind="Terminal" Size="16"
+                                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                                        <TextBlock Text="运行日志"
+                                                   FontSize="{DynamicResource CalmTypeBodySize}" FontWeight="SemiBold"
+                                                   Foreground="{arc:ArcDesignTokenResource Foreground}" />
+                                        <Border Classes="badge warning"
+                                                Classes.danger="{Binding HasLogErrors}"
+                                                IsVisible="{Binding HasLogIssues}"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SessionLogSummary}" />
+                                        </Border>
                                     </StackPanel>
-                                </arc:Button>
-                                <arc:Button Grid.Column="5"
-                                            Classes="log-follow"
-                                            Classes.active="{Binding AutoScroll}"
-                                            Variant="Ghost"
-                                            Size="Small"
-                                            Command="{Binding ToggleAutoScrollCommand}"
-                                            ToolTip.Tip="{Binding AutoScrollActionText}"
-                                            AutomationProperties.Name="{Binding AutoScrollActionText}">
-                                    <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
-                                </arc:Button>
-                                <!-- 日志类动作只在运行页：目录 / 导出 / 清空合成一个入口，不占工具条宽度。 -->
-                                <arc:DropdownMenu Grid.Column="6"
-                                                  VerticalAlignment="Center">
-                                    <arc:DropdownMenu.Trigger>
-                                        <arc:Button Variant="Ghost"
-                                                    Size="Small"
-                                                    AutomationProperties.Name="日志操作"
-                                                    ToolTip.Tip="日志操作">
-                                            <lucide:LucideIcon Kind="FileText" Size="13" />
+                                    <WrapPanel Grid.Column="1" Orientation="Horizontal"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <arc:SegmentedControl SelectedIndex="{Binding LogFilter, Mode=TwoWay}"
+                                                              AutomationProperties.Name="日志等级"
+                                                              Margin="0,4,6,4">
+                                            <arc:SegmentedOption Value="all" Label="全部" />
+                                            <arc:SegmentedOption Value="warn" Label="警告+" />
+                                            <arc:SegmentedOption Value="error" Label="错误" />
+                                        </arc:SegmentedControl>
+                                        <arc:Button Variant="Secondary" Size="Small"
+                                                    Command="{Binding NextErrorCommand}"
+                                                    ToolTip.Tip="跳到下一条错误"
+                                                    AutomationProperties.Name="下一条错误"
+                                                    Margin="0,4,6,4">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <lucide:LucideIcon Kind="TriangleAlert" Size="13" />
+                                                <TextBlock Text="下一条错误" FontSize="{DynamicResource CalmTypeMetaSize}" />
+                                            </StackPanel>
                                         </arc:Button>
-                                    </arc:DropdownMenu.Trigger>
-                                    <arc:MenuEntry Header="打开日志目录"
-                                                   Command="{Binding OpenLogsCommand}" />
-                                    <arc:MenuEntry Header="导出日志"
-                                                   Command="{Binding ExportLogCommand}" />
-                                    <arc:MenuEntry Header="清空界面日志"
-                                                   Command="{Binding ClearLogCommand}" />
-                                </arc:DropdownMenu>
-                            </Grid>
-                            <Grid Grid.Row="1">
-                                <ListBox x:Name="LogBox"
-                                         ItemsSource="{Binding LogLines}"
-                                         Background="Transparent"
-                                         BorderThickness="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                                         FontFamily="Consolas,monospace"
-                                         FontSize="13">
-                                    <ListBox.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <VirtualizingStackPanel />
-                                        </ItemsPanelTemplate>
-                                    </ListBox.ItemsPanel>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <TextBlock Text="{Binding Text}"
-                                                       Foreground="{Binding Brush}"
-                                                       TextWrapping="NoWrap"
-                                                       FontFamily="Consolas,monospace"
-                                                       FontSize="13"
-                                                       LineHeight="17" />
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                                <!-- P2-13：空态讲下一步，不复述系统怎么工作。 -->
-                                <TextBlock Text="还没有运行日志 —— 点右上「启动服务」"
-                                           IsVisible="{Binding !HasLogLines}"
-                                           Classes="meta"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           TextAlignment="Center"
-                                           TextWrapping="Wrap"
-                                           MaxWidth="420" />
-                            </Grid>
+                                        <arc:Button Variant="Ghost" Size="Small"
+                                                    Command="{Binding ToggleAutoScrollCommand}"
+                                                    ToolTip.Tip="{Binding AutoScrollActionText}"
+                                                    AutomationProperties.Name="{Binding AutoScrollActionText}"
+                                                    Margin="0,4,6,4">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <lucide:LucideIcon Kind="Pause" Size="13" IsVisible="{Binding AutoScroll}" />
+                                                <lucide:LucideIcon Kind="Play" Size="13" IsVisible="{Binding !AutoScroll}" />
+                                                <TextBlock Text="{Binding AutoScrollActionText}" FontSize="{DynamicResource CalmTypeMetaSize}" />
+                                            </StackPanel>
+                                        </arc:Button>
+                                        <arc:Button Variant="Secondary" Size="Small"
+                                                    Command="{Binding ExportLogCommand}"
+                                                    ToolTip.Tip="导出日志"
+                                                    AutomationProperties.Name="导出日志"
+                                                    Margin="0,4,6,4">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
+                                                <TextBlock Text="导出" FontSize="{DynamicResource CalmTypeMetaSize}" />
+                                            </StackPanel>
+                                        </arc:Button>
+                                        <arc:DropdownMenu VerticalAlignment="Center" Margin="0,4,0,4">
+                                            <arc:DropdownMenu.Trigger>
+                                                <arc:Button Variant="Ghost" Size="Small" Width="32" Padding="0"
+                                                            AutomationProperties.Name="日志操作"
+                                                            ToolTip.Tip="打开日志目录 / 清空界面日志">
+                                                    <lucide:LucideIcon Kind="FileText" Size="14" />
+                                                </arc:Button>
+                                            </arc:DropdownMenu.Trigger>
+                                            <arc:MenuEntry Header="打开日志目录" Command="{Binding OpenLogsCommand}" />
+                                            <arc:MenuEntry Header="清空界面日志" Command="{Binding ClearLogCommand}" />
+                                        </arc:DropdownMenu>
+                                    </WrapPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Row="1" Background="{DynamicResource CalmChromeBrush}">
+                                <Grid>
+                                    <ListBox x:Name="LogBox"
+                                             ItemsSource="{Binding LogLines}"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Padding="18,12,18,12"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                             FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                             FontSize="{DynamicResource CalmTypeMonoSize}">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <VirtualizingStackPanel />
+                                            </ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Text}"
+                                                           Foreground="{Binding Brush}"
+                                                           TextWrapping="NoWrap"
+                                                           FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                                           FontSize="{DynamicResource CalmTypeMonoSize}"
+                                                           LineHeight="19" />
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <TextBlock Text="{Binding LogEmptyText}"
+                                               IsVisible="{Binding !HasLogLines}"
+                                               FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               MaxWidth="420" />
+                                </Grid>
+                            </Border>
+
+                            <Border Grid.Row="2" Height="28"
+                                    Background="{DynamicResource CalmChromeBrush}"
+                                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                    BorderThickness="0,1,0,0"
+                                    Padding="16,0">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock Text="{Binding LogFollowFooterText}"
+                                               FontSize="11"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{Binding LogBufferText}"
+                                               FontSize="11"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
                         </Grid>
                     </Border>
 
-                    <!-- 收窄到 980 以下时侧栏让位给这个单行会话条；网页对话只在命令头一份（P0-4）。 -->
+                    <!-- 收窄到 980 以下时侧栏让位给这个单行会话条；窄窗细节归 #58。 -->
                     <Border x:Name="CompactSessionBar"
                             Grid.Row="0"
                             Grid.Column="0"
@@ -895,7 +944,7 @@
                             BorderThickness="1"
                             CornerRadius="8">
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                            <TextBlock Text="{Binding SelectedModelTitle}"
+                            <TextBlock Text="{Binding SessionModelTitle}"
                                        VerticalAlignment="Center"
                                        FontSize="11"
                                        FontWeight="SemiBold"
@@ -908,71 +957,92 @@
                         </Grid>
                     </Border>
 
-                    <Border x:Name="SessionPanel"
-                            Grid.Column="1"
-                            Background="{arc:ArcDesignTokenResource SurfaceMuted}"
-                            BorderBrush="{arc:ArcDesignTokenResource Border}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="13">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
-                            <StackPanel Spacing="12">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock Text="当前会话"
-                                               FontSize="11"
-                                               FontWeight="SemiBold"
-                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
-                                    <TextBlock Grid.Column="1"
-                                               Text="{Binding SessionRunIdText}"
-                                               Classes="meta" />
-                                </Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="9">
-                                    <Border Width="30" Height="30"
-                                            CornerRadius="6"
-                                            Background="{arc:ArcDesignTokenResource AccentSubtle}">
-                                        <lucide:LucideIcon Kind="Layers" Size="14" />
-                                    </Border>
-                                    <StackPanel Spacing="2">
-                                        <TextBlock Text="{Binding SelectedModelTitle}"
-                                                   FontSize="11"
-                                                   FontWeight="SemiBold"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   MaxWidth="180" />
+                    <Grid x:Name="RunSideStack"
+                          Grid.Column="1"
+                          RowDefinitions="Auto,*"
+                          RowSpacing="12">
+                        <Border x:Name="SessionPanel"
+                                Grid.Row="0"
+                                Background="{arc:ArcDesignTokenResource Surface}"
+                                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                BorderThickness="1"
+                                CornerRadius="16"
+                                Padding="16,15">
+                            <StackPanel>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,0,0,12">
+                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <lucide:LucideIcon Kind="Activity" Size="16"
+                                                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                                        <TextBlock Text="当前会话"
+                                                   FontSize="{DynamicResource CalmTypeBodySize}" FontWeight="SemiBold"
+                                                   Foreground="{arc:ArcDesignTokenResource Foreground}" />
                                     </StackPanel>
-                                </StackPanel>
-                                <Border Height="1"
-                                        Background="{arc:ArcDesignTokenResource BorderSubtle}" />
-                                <!-- P0-4：只读档案 —— 动作只在命令头/摘要区各一份，这里不再放按钮。 -->
-                                <StackPanel Spacing="7">
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="状态" Classes="meta" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding RunStatusLabel}"
-                                                   Classes="secondary" />
+                                    <Border Grid.Column="1" Classes="badge"
+                                            Classes.success="{Binding IsRunning}"
+                                            Classes.warning="{Binding IsStarting}"
+                                            Classes.danger="{Binding RunStatusFailed}"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding RunStatusLabel}" />
+                                    </Border>
+                                </Grid>
+                                <Border Background="{DynamicResource CalmTileBrush}"
+                                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="10,9"
+                                        Margin="0,0,0,10">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                        <Border Width="32" Height="32" CornerRadius="9"
+                                                Background="{arc:ArcDesignTokenResource AccentSubtle}">
+                                            <lucide:LucideIcon Kind="Layers" Size="17"
+                                                               Foreground="{arc:ArcDesignTokenResource Accent}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding SessionModelTitle}"
+                                                       FontSize="{DynamicResource CalmTypeMetaSize}" FontWeight="SemiBold"
+                                                       Foreground="{arc:ArcDesignTokenResource Foreground}"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding SessionModelSubtitle}"
+                                                       FontSize="11"
+                                                       Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                                                       TextWrapping="Wrap" />
+                                        </StackPanel>
                                     </Grid>
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="参数档" Classes="meta" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding ActivePresetValue}"
-                                                   Classes="secondary" />
-                                    </Grid>
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="上下文" Classes="meta" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding ActiveContextValue}"
-                                                   Classes="secondary" />
-                                    </Grid>
-                                    <Grid ColumnDefinitions="*,Auto">
-                                        <TextBlock Text="端点" Classes="meta" />
-                                        <TextBlock Grid.Column="1"
-                                                   Text="{Binding ActiveEndpointValue}"
-                                                   Classes="secondary" />
-                                    </Grid>
-                                </StackPanel>
+                                </Border>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,3">
+                                    <TextBlock Text="上下文" FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ActiveContextValue}"
+                                               FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                               FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="170" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,3">
+                                    <TextBlock Text="端点" FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding ActiveEndpointValue}"
+                                               FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                               FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="170" />
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="0,3">
+                                    <TextBlock Text="显存读取" FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                                    <TextBlock Grid.Column="1" Text="{Binding VramText}"
+                                               FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                               FontSize="{DynamicResource CalmTypeMetaSize}"
+                                               Foreground="{arc:ArcDesignTokenResource TextSecondary}"
+                                               TextTrimming="CharacterEllipsis" MaxWidth="180"
+                                               ToolTip.Tip="{Binding VramToolTip}" />
+                                </Grid>
                             </StackPanel>
-                        </ScrollViewer>
-                    </Border>
+                        </Border>
+                        <views:ClientConnectionPanel Grid.Row="1"
+                                                   DataContext="{Binding ClientConnection}" />
+                    </Grid>
                 </Grid>
             </Grid>
 

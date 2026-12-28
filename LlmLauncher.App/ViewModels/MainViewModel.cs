@@ -657,6 +657,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         private set => SetProperty(ref _hasLogLines, value);
     }
 
+    private string _logEmptyText = "还没有运行日志";
+    public string LogEmptyText
+    {
+        get => _logEmptyText;
+        private set => SetProperty(ref _logEmptyText, value);
+    }
+
+    private string _logBufferText = "缓冲 0 / 2,000 行";
+    public string LogBufferText
+    {
+        get => _logBufferText;
+        private set => SetProperty(ref _logBufferText, value);
+    }
+
+    public string LogFollowFooterText => AutoScroll
+        ? "自动跟随最新 · 80 ms 批量刷新"
+        : "已暂停自动跟随 · 80 ms 批量刷新";
+
     /// <summary>本会话的错误是否曾因超过 2000 行窗口被裁掉（IR-04：跳错要能区分「没有」与「已滚出」）。</summary>
     public bool HasTrimmedErrors => _logFeed.TrimmedErrors || _launch.Output.Snapshot().TrimmedErrors > 0;
 
@@ -751,7 +769,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         set
         {
             if (SetProperty(ref _autoScroll, value))
+            {
                 Raise(nameof(AutoScrollActionText));
+                Raise(nameof(LogFollowFooterText));
+            }
         }
     }
 
@@ -861,6 +882,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         get => _selectedModelSubtitle;
         private set => SetProperty(ref _selectedModelSubtitle, value);
+    }
+
+    private string _sessionModelTitle = "未选择模型";
+    public string SessionModelTitle
+    {
+        get => _sessionModelTitle;
+        private set => SetProperty(ref _sessionModelTitle, value);
+    }
+
+    private string _sessionModelSubtitle = "尚未启动会话";
+    public string SessionModelSubtitle
+    {
+        get => _sessionModelSubtitle;
+        private set => SetProperty(ref _sessionModelSubtitle, value);
     }
 
     private string _selectedModelContext = "上下文未声明";
@@ -1897,9 +1932,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             ? ContextTextFromArgs(activePlan.Arguments)
             : _runSnapshot?.Context ?? "—";
         SessionRunIdText = active is { RunId: > 0 } ? $"#{active.RunId}" : string.Empty;
+        var sessionPlan = active?.Plan;
+        SessionModelTitle = sessionPlan is not null
+            ? Path.GetFileNameWithoutExtension(sessionPlan.ModelPath)
+            : _runSnapshot is not null ? Path.GetFileNameWithoutExtension(_runSnapshot.Model)
+            : _selModel is null ? Dash : Path.GetFileNameWithoutExtension(_selModel.Path);
+        var sessionTier = sessionPlan?.ParameterTier;
+        if (string.IsNullOrEmpty(sessionTier)) sessionTier = _runSnapshot?.Preset;
+        if (string.IsNullOrEmpty(sessionTier)) sessionTier = CurrentParamTier();
+        SessionModelSubtitle = sessionPlan is not null || _runSnapshot is not null
+            ? $"{sessionPlan?.EngineDisplay ?? _runSnapshot?.Engine ?? CurrentEngineDisplay} · 参数档 {(string.IsNullOrEmpty(sessionTier) ? "默认" : sessionTier)}"
+            : "尚未启动会话";
         if (!string.IsNullOrEmpty(_logFile.Path))
             LogPathText = "日志写入 " + DisplayLogPath(_logFile.Path);
         RefreshCanExecute();
+        RefreshLogEmptyText();
     }
 
     private void UpdateVramSummary((double FreeMib, double NeedMib)? budget)
@@ -2157,6 +2204,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         SessionErrorCount = _logFeed.ErrorCount;
         SessionLogSummary = $"{_logFeed.WarningCount} 警告 · {_logFeed.ErrorCount} 错误";
         HasLogLines = LogLines.Count > 0;
+        LogBufferText = $"缓冲 {LogLines.Count:N0} / {LogFeed.MaxVisibleLines:N0} 行";
+        RefreshLogEmptyText();
+    }
+
+    private void RefreshLogEmptyText()
+    {
+        var active = _launch.CurrentRun;
+        var state = _stopping ? RunState.Stopping : active?.State ?? RunState.Idle;
+        string text;
+        if (_logFeed.Filter != 0 && active is not null &&
+            state is RunState.Starting or RunState.Running or RunState.Stopping)
+        {
+            text = "当前过滤档下没有匹配日志";
+        }
+        else
+        {
+            text = state switch
+            {
+                RunState.Starting => "等待引擎输出…",
+                RunState.Running => "等待引擎输出…",
+                RunState.Stopping => "正在停止，等待引擎退出…",
+                RunState.Failed => "运行失败，当前没有可显示的日志",
+                RunState.Stopped => "会话已停止，当前没有可显示的日志",
+                _ => HasRunSession ? "会话已结束，当前没有可显示的日志" : "还没有运行日志",
+            };
+        }
+        LogEmptyText = text;
     }
 
     // ---------- 最近使用 ----------

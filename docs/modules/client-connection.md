@@ -17,12 +17,12 @@
 
 ## 界面接线
 
-运行页的指标条下方、日志工作区上方放置默认收起的「连接到客户端」折叠卡；控件与复制按钮由 `LlmLauncher.App/Views/ClientConnectionPanel.axaml` 提供，不新增导航页。
+运行页右侧下方常显「连接到客户端」卡片（位于「当前会话」卡下方）；控件与复制按钮由 `LlmLauncher.App/Views/ClientConnectionPanel.axaml` 提供，不新增导航页。窄窗（<980 DIP）下右侧两张卡暂时收起，完整 860 窄窗重排归 #68。
 `LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs:ApplyCurrentRun` 只接受当前运行会话；端点缺失或服务停止时撤下连接信息并禁用操作。
 `LlmLauncher.App/ViewModels/MainViewModel.cs:ProbeReadyAsync` 将已有就绪探测取得的实际模型 ID 提供给连接 VM，用户也可手动「刷新连接信息」。
 「复制调用示例」需要已取得模型 ID；密钥仍只通过「复制密钥」明确动作进入剪贴板。
 「验证生成」与「取消自检」只操作本模块请求，不停止服务、不创建测速任务、不改动只读测试页。
-`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs:RunAsync` 按会话与操作身份接受进度和结果；服务停止、会话更换或 VM 释放时取消未完成请求。异步复制结果也核对连接对象、会话与状态版本，旧回调不能覆盖新卡片状态。
+`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs:RunAsync` 按会话与操作身份接受进度和结果；服务停止、会话更换或 VM 释放时取消未完成请求。异步复制结果核对连接对象、会话与反馈版本，写入独立的 `CopyFeedbackText`（约 1.6 s 自动消失），不覆盖自检/刷新状态 `StatusText`；旧回调不能覆盖新卡片状态。
 
 ## 手动检查契约
 

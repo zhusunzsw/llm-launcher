@@ -98,13 +98,15 @@ public partial class MainView : UserControl
 
             RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*");
             RunWorkspace.RowDefinitions = new RowDefinitions("Auto,*");
+            RunWorkspace.ColumnSpacing = 0;
+            RunWorkspace.RowSpacing = 8;
             Grid.SetRow(CompactSessionBar, 0);
             Grid.SetColumn(CompactSessionBar, 0);
             Grid.SetRow(LogPanel, 1);
             Grid.SetColumn(LogPanel, 0);
             CompactSessionBar.IsVisible = true;
-            SessionPanel.IsVisible = false;
-            CompactSessionBar.Margin = new Thickness(0, 0, 0, 8);
+            RunSideStack.IsVisible = false;
+            CompactSessionBar.Margin = new Thickness(0, 0, 0, 0);
         }
         else
         {
@@ -114,12 +116,16 @@ public partial class MainView : UserControl
             Grid.SetRow(SummaryPane, 0);
             SummaryPane.BorderThickness = new Thickness(1);
 
-            RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*,264");
+            RunWorkspace.ColumnDefinitions = new ColumnDefinitions("*,292");
             RunWorkspace.RowDefinitions = new RowDefinitions("*");
+            RunWorkspace.ColumnSpacing = 14;
+            RunWorkspace.RowSpacing = 0;
             Grid.SetRow(LogPanel, 0);
             Grid.SetColumn(LogPanel, 0);
+            Grid.SetRow(RunSideStack, 0);
+            Grid.SetColumn(RunSideStack, 1);
             CompactSessionBar.IsVisible = false;
-            SessionPanel.IsVisible = true;
+            RunSideStack.IsVisible = true;
             CompactSessionBar.Margin = default;
         }
     }

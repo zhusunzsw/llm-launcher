@@ -2,17 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using TKCode.Arc;
 
 namespace LlmLauncher.Views;
 
 /// <summary>
-/// 测试页：调参任务书与本地模型题集两个分区。只读页面，不新建 VM，
-/// 引擎/模型/显存直接绑定主窗 DataContext；任务书模板 + 选项同源用于显示与复制。
+/// 测试页：调参任务书（左选项栏 + 右 Markdown 预览）与能力题集（手风琴两列题卡）。
+/// 只读页面，不新建 VM；引擎/模型/显存直接绑定主窗 DataContext，任务书模板与题集数据同源。
 /// </summary>
 public partial class TestPanel : UserControl
 {
@@ -49,7 +53,6 @@ public partial class TestPanel : UserControl
 
         结论要能被别人复现；不要只回一句“这个配置更快”。
         """;
-
     // 目标选项值 → 写进任务书的完整描述。
     private static readonly Dictionary<string, string> GoalTexts = new()
     {
@@ -59,6 +62,9 @@ public partial class TestPanel : UserControl
         ["quality"] = "质量题集全对，速度保持当前档位不回退",
     };
 
+    private static readonly Regex OrderedItemRegex = new(@"^(\d+)\.\s+(.*)$", RegexOptions.Compiled);
+    private static readonly Regex InlineTokenRegex = new(@"(\u0060[^\u0060]+\u0060|【[^】]+】)", RegexOptions.Compiled);
+
     // 选项默认值与 XAML 的 SelectedValues 对齐；ValueChanged 只由人点击触发，代码赋值不触发。
     private string _goal = "decode10";
     private string _tier = "tuned";
@@ -67,6 +73,7 @@ public partial class TestPanel : UserControl
     private string _vramOverride = "12";
 
     private string _promptText = string.Empty;
+    private bool _canCopyPrompt;
 
     public TestPanel()
     {
@@ -94,7 +101,7 @@ public partial class TestPanel : UserControl
         }
     }
 
-    /// <summary>任一选项被点选：更新对应字段并重填任务书。</summary>
+    /// <summary>任一选项被点选：更新对应字段并重填任务书与预览。</summary>
     private void OnOptionChanged(object? sender, ToggleGroupValueChangedEventArgs e)
     {
         if (e.Value is not string value) return;
@@ -106,26 +113,48 @@ public partial class TestPanel : UserControl
         RefreshPrompt();
     }
 
-    /// <summary>用当前选择与选项填入所有占位符；显存无读数时用「显存备选」选项值。</summary>
+    /// <summary>
+    /// 用当前选择与选项填入任务书占位符：引擎/模型未选时保留占位符；显存无读数时用「显存备选」选项值。
+    /// 预览（Markdown 排版）与复制共用同一份 <see cref="_promptText"/>。
+    /// </summary>
     private void RefreshPrompt()
     {
-        var engine = (DataContext as ViewModels.MainViewModel)?.CurrentEngineDisplay;
-        var model = (DataContext as ViewModels.MainViewModel)?.SelectedModelFile;
-        var vram = (DataContext as ViewModels.MainViewModel)?.VramText;
+        var vm = DataContext as ViewModels.MainViewModel;
+        var engine = vm?.CurrentEngineDisplay;
+        var model = vm?.SelectedModelFile;
+        var vram = vm?.VramText;
+
+        var hasEngine = !string.IsNullOrWhiteSpace(engine) && engine != "未选择" && engine != "—";
+        var hasModel = !string.IsNullOrWhiteSpace(model) && model != "—";
+        _canCopyPrompt = hasEngine && hasModel;
+
         _promptText = PromptText
-            .Replace("【引擎名】", string.IsNullOrWhiteSpace(engine) ? "【引擎名】" : engine)
-            .Replace("【模型文件名】", string.IsNullOrWhiteSpace(model) || model == "—" ? "【模型文件名】" : model)
+            .Replace("【引擎名】", hasEngine ? engine : "【引擎名】")
+            .Replace("【模型文件名】", hasModel ? model : "【模型文件名】")
             // VramText 形如 "12.3 / 24.00 GB 可用"（余量/需求）：只取第一个数当"可用显存"，
             // 避免把整句塞进 "【显存 GB】GB" 造成单位重复；没有读数时用「显存备选」选项值。
             .Replace("【显存 GB】", VramNumber(vram, _vramOverride))
             .Replace("【目标，例：标准测档 decode tok/s 提升 10%，质量不降】",
                      GoalTexts.TryGetValue(_goal, out var goal) ? goal : _goal)
-            .Replace("【模型名】", string.IsNullOrWhiteSpace(model) || model == "—"
-                         ? "【模型名】" : Path.GetFileNameWithoutExtension(model))
+            .Replace("【模型名】", hasModel ? Path.GetFileNameWithoutExtension(model) : "【模型名】")
             .Replace("【档名】", _tier)
             .Replace("【次数】", _loads)
             .Replace("【分钟】", _minutes);
-        PromptTextBlock.Text = _promptText;
+
+        RenderPromptPreview(_promptText);
+
+        CopyPromptButton.IsEnabled = _canCopyPrompt;
+        CopyDisabledAlert.IsOpen = !_canCopyPrompt;
+        CopyDisabledAlert.Content = !hasEngine && !hasModel
+            ? "未选择引擎和模型，暂不能复制任务书。请先在「准备」页选择推理引擎与模型。"
+            : !hasEngine
+                ? "未选择推理引擎，暂不能复制任务书。请先在「准备」页选择推理引擎。"
+                : "未选择模型，暂不能复制任务书。请先在「准备」页选择一个匹配模型。";
+
+        var vramReading = !string.IsNullOrWhiteSpace(vram) && vram != "—";
+        VramNoteText.Text = vramReading
+            ? "读数 " + VramNumber(vram, _vramOverride) + " GB（优先）"
+            : "无读数 · 用备选值 " + _vramOverride + " GB";
     }
 
     /// <summary>从 VramText 取可用显存（GB）；无读数时用选项备选值。</summary>
@@ -134,6 +163,83 @@ public partial class TestPanel : UserControl
         if (string.IsNullOrWhiteSpace(vram) || vram == "—") return fallback;
         var match = Regex.Match(vram, @"[0-9]+(?:\.[0-9]+)?");
         return match.Success ? match.Value : fallback;
+    }
+
+    /// <summary>把填充后的 PromptText 渲染成只读可复制的 Markdown 预览：## 标题、- 列表、有序列表、行内 code 与占位符高亮。</summary>
+    private void RenderPromptPreview(string markdown)
+    {
+        PromptPreview.Children.Clear();
+        foreach (var rawLine in markdown.Split('\n'))
+        {
+            var line = rawLine.TrimEnd();
+            if (line.Length == 0) continue;
+
+            if (line.StartsWith("## ", StringComparison.Ordinal))
+            {
+                var heading = CreateSelectable("md md-h");
+                heading.Inlines!.Add(new Run(line[3..].Trim()));
+                PromptPreview.Children.Add(heading);
+                continue;
+            }
+
+            if (line.StartsWith("- ", StringComparison.Ordinal))
+            {
+                var item = CreateSelectable("md md-item");
+                AppendInlineRuns(item, line[2..], "• ");
+                PromptPreview.Children.Add(item);
+                continue;
+            }
+
+            var ordered = OrderedItemRegex.Match(line);
+            if (ordered.Success)
+            {
+                var item = CreateSelectable("md md-item");
+                AppendInlineRuns(item, ordered.Groups[2].Value, ordered.Groups[1].Value + ". ");
+                PromptPreview.Children.Add(item);
+                continue;
+            }
+
+            var paragraph = CreateSelectable("md");
+            AppendInlineRuns(paragraph, line, null);
+            PromptPreview.Children.Add(paragraph);
+        }
+    }
+
+    private static SelectableTextBlock CreateSelectable(string classes)
+    {
+        var block = new SelectableTextBlock { Inlines = new InlineCollection() };
+        foreach (var cls in classes.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            block.Classes.Add(cls);
+        return block;
+    }
+
+    private static void AppendInlineRuns(SelectableTextBlock block, string text, string? prefix)
+    {
+        if (prefix is not null) block.Inlines!.Add(new Run(prefix));
+        var pos = 0;
+        foreach (Match match in InlineTokenRegex.Matches(text))
+        {
+            if (match.Index > pos) block.Inlines!.Add(new Run(text[pos..match.Index]));
+            var token = match.Value;
+            if (token.Length >= 2 && token.StartsWith((char)96) && token.EndsWith((char)96))
+            {
+                var code = new Run(token[1..^1]);
+                code.Classes.Add("md-code");
+                block.Inlines!.Add(code);
+            }
+            else if (token.Length >= 2 && token.StartsWith('【') && token.EndsWith('】'))
+            {
+                var ph = new Run(token);
+                ph.Classes.Add("md-ph");
+                block.Inlines!.Add(ph);
+            }
+            else
+            {
+                block.Inlines!.Add(new Run(token));
+            }
+            pos = match.Index + token.Length;
+        }
+        if (pos < text.Length) block.Inlines!.Add(new Run(text[pos..]));
     }
 
     /// <summary>切换任务书与题集；两个分区各自滚动，切换不重置对方的滚动位置。</summary>
@@ -152,32 +258,46 @@ public partial class TestPanel : UserControl
     /// <summary>复制任务书：显示与复制共用同一份填充后的 <see cref="_promptText"/>，失败只提示不抛出。</summary>
     private async void OnCopyPrompt(object? sender, RoutedEventArgs e)
     {
-        try
+        if (!_canCopyPrompt)
         {
-            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
-            if (clipboard is null)
-            {
-                Toast.Show(this, "复制失败：剪贴板不可用", ToastKind.Error);
-                return;
-            }
-
-            await clipboard.SetTextAsync(_promptText);
-            Toast.Show(this, "已复制任务书", ToastKind.Success);
-        }
-        catch (Exception ex)
-        {
-            Toast.Show(this, "复制失败：" + ex.Message, ToastKind.Error);
-        }
-    }
-
-    /// <summary>复制单题题面；题面与标题来自当前 DataContext，避免另拼一份。</summary>
-    private async void OnCopyQuestion(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Control { DataContext: LocalModelTestQuestion question })
-        {
+            Toast.Show(this, "请先选择引擎与模型", ToastKind.Warning);
             return;
         }
+        await CopyTextAsync(_promptText, "已复制任务书", null);
+    }
 
+    /// <summary>复制纯题面：标题 + 空行 + 题面（不含检查点与依据）。</summary>
+    private async void OnCopyQuestion(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: LocalModelTestQuestion question }) return;
+        await CopyTextAsync(question.Title + "\n\n" + question.Prompt, "已复制题面", question.Title);
+    }
+
+    /// <summary>复制题面 + 检查点：标题 + 空行 + 题面 + 空行 + 检查点（不含依据）。</summary>
+    private async void OnCopyQuestionWithCheck(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control { DataContext: LocalModelTestQuestion question }) return;
+        await CopyTextAsync(question.Title + "\n\n" + question.Prompt + "\n\n" + question.CheckText,
+            "已复制题面+检查点", question.Title);
+    }
+
+    /// <summary>复制本类：与增强逐题同源（标题 + 空行 + 题面 + 空行 + 检查点），题间空行分隔，不含依据；e.Handled 防冒泡折叠。</summary>
+    private async void OnCopyCategory(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Control { DataContext: LocalModelTestCategory category }) return;
+        if (category.Questions.Count == 0)
+        {
+            Toast.Show(this, "该分类暂无题目", ToastKind.Warning);
+            return;
+        }
+        var text = string.Join("\n\n", category.Questions.Select(q =>
+            q.Title + "\n\n" + q.Prompt + "\n\n" + q.CheckText));
+        await CopyTextAsync(text, "已复制本类题面", category.Name);
+    }
+
+    private async Task CopyTextAsync(string text, string successTitle, string? description)
+    {
         try
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -187,9 +307,11 @@ public partial class TestPanel : UserControl
                 return;
             }
 
-            // 检查点一并复制：实际流程是"复制题面→问模型→回界面核对"，带上检查点省去来回切换。
-            await clipboard.SetTextAsync(question.Title + "\n\n" + question.Prompt + "\n\n" + question.CheckText);
-            Toast.Show(this, "已复制：" + question.Title, ToastKind.Success);
+            await clipboard.SetTextAsync(text);
+            if (string.IsNullOrEmpty(description))
+                Toast.Show(this, successTitle, ToastKind.Success);
+            else
+                Toast.Show(this, successTitle, ToastKind.Success, description);
         }
         catch (Exception ex)
         {

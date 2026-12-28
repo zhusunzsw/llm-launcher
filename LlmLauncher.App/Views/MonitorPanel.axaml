@@ -50,23 +50,6 @@
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
-        <Style Selector="ToggleButton.toolbar">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Padding" Value="9,5" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
-        <Style Selector="ToggleButton.toolbar:pointerover">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
-        </Style>
-        <Style Selector="ToggleButton.toolbar:checked">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
-        </Style>
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
@@ -105,27 +88,25 @@
                       ToolTip.Tip="窗口置顶">
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <lucide:LucideIcon Kind="Pin" Size="14" />
-                <TextBlock Text="置顶" FontSize="11" />
+                <TextBlock Text="置顶" />
             </StackPanel>
         </ToggleButton>
                 <arc:Button Variant="Text"
-                            Padding="9,5"
                             Command="{Binding ClearPeaksCommand}"
                             AutomationProperties.Name="清峰值"
                             ToolTip.Tip="清空本轮峰值记录">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <lucide:LucideIcon Kind="RefreshCw" Size="14" />
-                        <TextBlock Text="清峰值" FontSize="11" />
+                        <TextBlock Text="清峰值" />
                     </StackPanel>
                 </arc:Button>
                 <arc:Button Variant="Text"
-                            Padding="9,5"
                             Command="{Binding ResetBoundsCommand}"
                             AutomationProperties.Name="重置窗口位置"
                             ToolTip.Tip="重置窗口位置">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <lucide:LucideIcon Kind="Target" Size="14" />
-                        <TextBlock Text="复位" FontSize="11" />
+                        <TextBlock Text="复位" />
                     </StackPanel>
                 </arc:Button>
         </StackPanel>
@@ -1050,4 +1031,3 @@
         </ScrollViewer>
     </Grid>
 </UserControl>
-

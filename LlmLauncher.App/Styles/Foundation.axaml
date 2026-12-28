@@ -445,4 +445,61 @@
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="Spacing" Value="8" />
     </Style>
+
+    <!-- Compact numeric field and toolbar toggle share the same control geometry as Arc controls. -->
+    <Style Selector="TextBox.number">
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMonoSize}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+        <Setter Property="Background" Value="{DynamicResource CalmInputBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="TextBox.number:pointerover">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="TextBox.number:focus">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmFocusRingBrush}" />
+    </Style>
+    <Style Selector="TextBox.number:disabled">
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
+
+    <Style Selector="ToggleButton.toolbar">
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar:pointerover">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar:checked">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar:focus">
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmFocusRingBrush}" />
+    </Style>
+    <Style Selector="ToggleButton.toolbar:disabled">
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
+    </Style>
 </Styles>

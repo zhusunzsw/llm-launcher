@@ -26,7 +26,7 @@
                                FontFamily="Consolas,monospace" FontSize="12"
                                TextChanged="OnExeChanged" />
                     <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseExe" />
-                    <arc:Button x:Name="ProbeButton" Grid.Column="3" Content="运行探针" Variant="Primary" Click="OnProbe" />
+                    <arc:Button x:Name="ProbeButton" Grid.Column="3" Content="运行探针" Variant="Secondary" Click="OnProbe" />
                 </Grid>
                 <TextBlock x:Name="EvidenceText" FontSize="11" TextWrapping="Wrap" IsVisible="False"
                            Foreground="{arc:ArcDesignTokenResource TextSecondary}" />

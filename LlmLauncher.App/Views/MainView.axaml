@@ -11,31 +11,10 @@
             <Setter Property="BorderThickness" Value="0,0,0,1" />
             <Setter Property="Padding" Value="0,8" />
         </Style>
-        <!-- 日志计数徽章：无告警时整块隐藏（HasLogIssues），有错误才转 Danger —— 橙色留给"需要注意"。 -->
-        <Style Selector="Border.log-badge">
-            <Setter Property="Padding" Value="5,1" />
-            <Setter Property="CornerRadius" Value="4" />
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource WarningSubtle}" />
-        </Style>
-        <Style Selector="Border.log-badge TextBlock">
-            <Setter Property="FontSize" Value="10" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Warning}" />
-        </Style>
-        <Style Selector="Border.log-badge.errors">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource DangerSubtle}" />
-        </Style>
-        <Style Selector="Border.log-badge.errors TextBlock">
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
-        </Style>
         <Style Selector="arc|RadioCard">
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
             <Setter Property="Padding" Value="9" />
-        </Style>
-        <Style Selector="TextBlock.metric-reading">
-            <Setter Property="FontSize" Value="20" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
         </Style>
     </UserControl.Styles>
 
@@ -689,7 +668,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="解码" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricDecode}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                         <Border Classes="metric-cell"
@@ -697,7 +676,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="Prefill" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricPrefill}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                         <Border Classes="metric-cell"
@@ -705,7 +684,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="Draft 命中" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricDraft}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                         <Border Classes="metric-cell"
@@ -713,7 +692,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="KV 占用" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricKv}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                         <Border Classes="metric-cell"
@@ -721,7 +700,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="负载" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricLoad}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                         <Border Classes="metric-cell"
@@ -730,7 +709,7 @@
                             <StackPanel Spacing="4">
                                 <TextBlock Text="运行时长" Classes="metric-label" />
                                 <TextBlock Text="{Binding MetricUptime}"
-                                           Classes="metric-reading" />
+                                           Classes="metric-value" />
                             </StackPanel>
                         </Border>
                     </UniformGrid>
@@ -773,8 +752,8 @@
                                 </StackPanel>
                                 <!-- P1-9：无告警整块隐藏，有错误才转 Danger；清空已收进命令头「更多」。 -->
                                 <Border Grid.Column="1"
-                                        Classes="log-badge"
-                                        Classes.errors="{Binding HasLogErrors}"
+                                        Classes="badge warning"
+                                        Classes.danger="{Binding HasLogErrors}"
                                         IsVisible="{Binding HasLogIssues}"
                                         VerticalAlignment="Center">
                                     <TextBlock Text="{Binding SessionLogSummary}" />

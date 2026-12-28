@@ -43,6 +43,51 @@
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource DangerSubtle}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
     </Style>
+    <!-- Shared badges: compact status/count pills; state is always text + tone, never color alone. -->
+    <Style Selector="Border.badge">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusPill}" />
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge TextBlock">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.badge.accent">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="Border.badge.accent TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="Border.badge.success">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SuccessSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Success}" />
+    </Style>
+    <Style Selector="Border.badge.success TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Success}" />
+    </Style>
+    <Style Selector="Border.badge.warning">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource WarningSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Warning}" />
+    </Style>
+    <Style Selector="Border.badge.warning TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Warning}" />
+    </Style>
+    <Style Selector="Border.badge.danger">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource DangerSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="Border.badge.danger TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
     <Style Selector="TextBlock.eyebrow">
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -392,5 +437,12 @@
         <Setter Property="Height" Value="44" />
         <Setter Property="MinWidth" Value="40" />
         <Setter Property="MinHeight" Value="44" />
+    </Style>
+
+    <!-- Dialog footers stay outside the scroll area; dialog content uses arc:Dialog.Actions. -->
+    <Style Selector="StackPanel.dialog-actions">
+        <Setter Property="Orientation" Value="Horizontal" />
+        <Setter Property="HorizontalAlignment" Value="Right" />
+        <Setter Property="Spacing" Value="8" />
     </Style>
 </Styles>

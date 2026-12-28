@@ -27,7 +27,7 @@
             </Grid>
         </Grid>
         <arc:Dialog.Actions>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <StackPanel Classes="dialog-actions">
                 <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
                 <arc:Button Content="保存" Variant="Primary" arc:Dialog.Result="save" />
             </StackPanel>

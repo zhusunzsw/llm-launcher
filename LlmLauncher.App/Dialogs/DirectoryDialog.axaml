@@ -44,7 +44,7 @@
                        Foreground="{arc:ArcDesignTokenResource TextMuted}" />
         </Grid>
         <arc:Dialog.Actions>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+            <StackPanel Classes="dialog-actions">
                 <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
                 <arc:Button x:Name="ResetButton" Content="恢复配置值" Variant="Secondary" IsVisible="False" arc:Dialog.Result="reset" />
                 <arc:Button Content="应用并重新扫描" Variant="Primary" arc:Dialog.Result="save" />

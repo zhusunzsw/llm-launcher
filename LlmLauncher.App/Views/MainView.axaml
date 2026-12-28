@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
+             xmlns:controls="using:LlmLauncher.Controls"
              xmlns:dialogs="using:LlmLauncher.Dialogs"
              xmlns:views="using:LlmLauncher.Views"
              x:Class="LlmLauncher.Views.MainView">
@@ -387,42 +388,63 @@
                                 BorderBrush="{arc:ArcDesignTokenResource Border}"
                                 BorderThickness="1">
                             <StackPanel Spacing="8">
-                                <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6">
-                                    <TextBlock Text="参数档 token 行（每行一个 token，行首 # 为注释）"
-                                               Classes="meta" VerticalAlignment="Center" />
-                                    <arc:Button Grid.Column="1" Variant="Ghost" Size="Small"
-                                                Content="恢复默认参数档" Command="{Binding RestoreDefaultParamDraftCommand}"
-                                                ToolTip.Tip="用当前引擎默认参数填充草稿；保存后仅替换当前档，不删除其他档位"
-                                                AutomationProperties.Name="恢复默认参数档" />
-                                    <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
-                                                Content="＋ 添加行" Command="{Binding AddParamLineCommand}" />
-                                    <arc:Button Grid.Column="3" Variant="Primary" Size="Small"
-                                                Content="保存" Command="{Binding SaveParamDraftCommand}"
-                                                AutomationProperties.Name="保存参数档" />
-                                    <arc:Button Grid.Column="4" Variant="Ghost" Size="Small"
-                                                Content="取消" Command="{Binding CancelParamDraftCommand}"
-                                                AutomationProperties.Name="取消参数编辑" />
-                                </Grid>
+                                <!-- 工具栏：按钮固定在右，标题占剩余宽度自动折行 —— 窄窗下按钮不被裁切。 -->
+                                <DockPanel LastChildFill="True">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" Margin="10,0,0,0">
+                                        <arc:Button Variant="Ghost" Size="Small"
+                                                    Content="恢复默认参数档" Command="{Binding RestoreDefaultParamDraftCommand}"
+                                                    ToolTip.Tip="用当前引擎默认参数填充草稿；保存后仅替换当前档，不删除其他档位"
+                                                    AutomationProperties.Name="恢复默认参数档" />
+                                        <arc:Button Variant="Secondary" Size="Small"
+                                                    Content="＋ 添加行" Command="{Binding AddParamLineCommand}"
+                                                    AutomationProperties.Name="添加参数行"
+                                                    ToolTip.Tip="在末尾添加一个空 token 行" />
+                                        <arc:Button Variant="Ghost" Size="Small"
+                                                    Content="取消" Command="{Binding CancelParamDraftCommand}"
+                                                    AutomationProperties.Name="取消参数编辑" />
+                                        <arc:Button Variant="Primary" Size="Small"
+                                                    Content="保存" Command="{Binding SaveParamDraftCommand}"
+                                                    AutomationProperties.Name="保存参数档" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ParamEditorHeaderText}"
+                                               Classes="meta" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                </DockPanel>
                                 <ItemsControl ItemsSource="{Binding ParamLines}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <controls:ParameterTokenPanel />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6" Margin="0,2">
-                                                <CheckBox Grid.Column="0"
-                                                          IsChecked="{Binding Enabled, Mode=TwoWay}"
-                                                          IsEnabled="{Binding !IsComment}"
-                                                          VerticalAlignment="Center" />
-                                                <TextBox Grid.Column="1"
-                                                         Text="{Binding Text, Mode=TwoWay}"
-                                                         FontFamily="Consolas,monospace"
-                                                         FontSize="11"
-                                                         Padding="6,4"
-                                                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" />
-                                                <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
-                                                            Content="×"
-                                                            Command="{Binding DataContext.RemoveParamLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            CommandParameter="{Binding}"
-                                                            ToolTip.Tip="删除此行" />
-                                            </Grid>
+                                            <Border Padding="6,3,4,3" CornerRadius="8"
+                                                    Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1"
+                                                    controls:ParameterTokenPanel.FullRow="{Binding IsFullRow}">
+                                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                                                    <CheckBox Grid.Column="0"
+                                                              IsChecked="{Binding Enabled, Mode=TwoWay}"
+                                                              IsEnabled="{Binding !IsComment}"
+                                                              VerticalAlignment="Center"
+                                                              AutomationProperties.Name="启用此行" />
+                                                    <TextBox Grid.Column="1"
+                                                             Text="{Binding Text, Mode=TwoWay}"
+                                                             FontFamily="Consolas,monospace"
+                                                             FontSize="12"
+                                                             MinHeight="28" MaxHeight="28"
+                                                             Padding="6,3"
+                                                             VerticalContentAlignment="Center"
+                                                             BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                                             AutomationProperties.Name="参数 token 输入" />
+                                                    <arc:Button Grid.Column="2" Variant="Ghost" Size="Small"
+                                                                Width="26" Padding="0" Height="28"
+                                                                Content="×"
+                                                                Command="{Binding DataContext.RemoveParamLineCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                CommandParameter="{Binding}"
+                                                                ToolTip.Tip="删除此 token 行"
+                                                                AutomationProperties.Name="删除此参数行" />
+                                                </Grid>
+                                            </Border>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>

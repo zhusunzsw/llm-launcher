@@ -316,6 +316,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             if (p is string mode) MainViewMode = mode;
         });
         InitializeFavorites();
+        // 参数编辑器标题里的项数跟着草稿行数走（打开/添加/删除/恢复默认都会变）。
+        ParamLines.CollectionChanged += (_, _) => Raise(nameof(ParamEditorHeaderText));
 
         // Core 事件全在后台线程触发 —— 订阅统一走 UiPost 回 UI 线程（带关闭 guard）。
         _launch.Output.LineAdded += OnOutputLineAdded;

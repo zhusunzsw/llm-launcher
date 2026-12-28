@@ -26,6 +26,9 @@ public sealed class ParamLine : ObservableObject
 
     public bool IsComment => _text.TrimStart().StartsWith("#", StringComparison.Ordinal);
 
+    /// <summary>超过 40 字符的长 token（路径等）在参数面板中独占整行。</summary>
+    public bool IsFullRow => _text.Length > 40;
+
     public string Text
     {
         get => _text;
@@ -34,6 +37,7 @@ public sealed class ParamLine : ObservableObject
             if (SetProperty(ref _text, value))
             {
                 Raise(nameof(IsComment));
+                Raise(nameof(IsFullRow));
                 _changed?.Invoke();
             }
         }
@@ -78,6 +82,10 @@ public sealed partial class MainViewModel
     }
 
     public string EditParamButtonText => IsParamEditorOpen ? "收起参数编辑" : "编辑参数";
+
+    /// <summary>参数面板标题：项数与当前档 token 行同源。</summary>
+    public string ParamEditorHeaderText =>
+        $"当前参数（每行一个 token，与 config.json 同源共 {ParamLines.Count} 项；勾选启用、直接修改）";
 
     private string _paramDraftPreviewText = string.Empty;
     public string ParamDraftPreviewText

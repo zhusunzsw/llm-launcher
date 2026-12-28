@@ -79,7 +79,41 @@ public partial class TestPanel : UserControl
     {
         InitializeComponent();
         CategoryAccordion.ItemsSource = LocalModelTestBank.Categories;
+        SizeChanged += OnTestSizeChanged;
         RefreshPrompt();
+    }
+
+    private bool? _narrow;
+
+    /// <summary>窄窗（&lt;980）：选项区与预览上下堆叠单列，对齐 Narrow 画布 STATE 04。</summary>
+    private void OnTestSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Width <= 0) return;
+        var narrow = e.NewSize.Width < 980;
+        if (_narrow == narrow) return;
+        _narrow = narrow;
+        if (narrow)
+        {
+            PromptLayout.ColumnDefinitions = new ColumnDefinitions("*");
+            PromptLayout.RowDefinitions = new RowDefinitions("Auto,Auto");
+            PromptLayout.ColumnSpacing = 0;
+            PromptLayout.RowSpacing = 12;
+            Grid.SetColumn(PromptOptionsCard, 0);
+            Grid.SetRow(PromptOptionsCard, 0);
+            Grid.SetColumn(PromptPreviewCard, 0);
+            Grid.SetRow(PromptPreviewCard, 1);
+        }
+        else
+        {
+            PromptLayout.ColumnDefinitions = new ColumnDefinitions("310,*");
+            PromptLayout.RowDefinitions = new RowDefinitions("*");
+            PromptLayout.ColumnSpacing = 16;
+            PromptLayout.RowSpacing = 0;
+            Grid.SetColumn(PromptOptionsCard, 0);
+            Grid.SetRow(PromptOptionsCard, 0);
+            Grid.SetColumn(PromptPreviewCard, 1);
+            Grid.SetRow(PromptPreviewCard, 0);
+        }
     }
 
     /// <summary>DataContext 由 MainView.Initialize 稍后注入，订阅属性变化以便选择变更时刷新任务书。</summary>

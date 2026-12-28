@@ -474,9 +474,9 @@
                         </Border>
                     </Grid>
 
-                    <Grid Grid.Row="2" ColumnDefinitions="1.48*,0.92*" ColumnSpacing="12" Height="536">
+                    <Grid x:Name="ResultsLayout" Grid.Row="2" ColumnDefinitions="1.48*,0.92*" ColumnSpacing="12" Height="536">
                         <!-- 场景结果表：5 列（场景+长度 / 首字 / PREFILL / DECODE / 接受率） -->
-                        <Border Grid.Column="0" Classes="bench-card" ClipToBounds="True">
+                        <Border x:Name="ResultsTableCard" Grid.Column="0" Classes="bench-card" ClipToBounds="True">
                             <Grid RowDefinitions="Auto,Auto,*,Auto">
                                 <Border Grid.Row="0" Height="46" Padding="16,0,12,0"
                                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="0,0,0,1">
@@ -502,7 +502,7 @@
                                 <Border Grid.Row="1" Height="34" Padding="16,0"
                                         Background="{DynamicResource CalmTileBrush}"
                                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="0,0,0,1">
-                                    <Grid ColumnDefinitions="*,64,72,68,60" ColumnSpacing="8">
+                                    <Grid ColumnDefinitions="*,64,72,68,92" ColumnSpacing="8">
                                         <TextBlock Grid.Column="0" Text="场景" FontSize="11" FontWeight="SemiBold"
                                                    Foreground="{arc:ArcDesignTokenResource TextMuted}" VerticalAlignment="Center" />
                                         <TextBlock Grid.Column="1" Text="首字 ms" FontSize="11" FontWeight="SemiBold"
@@ -527,7 +527,7 @@
                                                 <Border Padding="16,0" MinHeight="41"
                                                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="0,0,0,1"
                                                         ToolTip.Tip="{Binding NoteTooltip}">
-                                                    <Grid ColumnDefinitions="*,64,72,68,60" ColumnSpacing="8">
+                                                    <Grid ColumnDefinitions="*,64,72,68,92" ColumnSpacing="8">
                                                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                                                             <TextBlock Classes="row-scene" Text="{Binding SceneTitle}"
                                                                        TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Scene}" />
@@ -562,7 +562,7 @@
                         </Border>
 
                         <!-- 右侧：所选场景曲线 + 4 项统计 + 执行日志入口 -->
-                        <Border Grid.Column="1" Classes="bench-card" Padding="15,13,16,12">
+                        <Border x:Name="ResultsDetailCard" Grid.Column="1" Classes="bench-card" Padding="15,13,16,12">
                             <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10">
                                 <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <StackPanel Spacing="2">

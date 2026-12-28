@@ -67,7 +67,7 @@
         </Style>
     </UserControl.Styles>
 
-    <Grid RowDefinitions="Auto,*">
+    <Grid RowDefinitions="44,*">
     <!-- 会话级电量与电费：进程级累计（打开软件开始、退出清零），不持久化。
          做成高亮胶囊而不是一行小字 —— 本页唯一带钱的数字，混在 11 DIP 灰字里没人看见。 -->
     <Border Grid.Row="0"

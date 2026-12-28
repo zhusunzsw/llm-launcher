@@ -51,7 +51,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 主操作只在命令头出现；准备页不再重复“启动服务”按钮。
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移到左列下方（仍为一张卡片）；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在左侧导航栏，不再有独立按钮）。
-- 运行页去掉页内标题条（页面身份由左侧导航承担）；顶部是一张五格指标带（解码 / Prefill / Draft 命中 / KV 占用 / 负载，全部复用现有运行会话遥测，无实时读数一律 `—`，运行时长只在命令头显示）；下方日志卡占满左侧，右侧两张卡：**当前会话**（模型、引擎/参数档、上下文、端点、显存读取，只读）与**连接到客户端**。窄窗（`<980 DIP`）暂时收起右侧两张卡，改用日志上方单行会话条；整页 860 窄窗重排归 #68。
+- 运行页去掉页内标题条（页面身份由左侧导航承担）；顶部是一张五格指标带（解码 / Prefill / Draft 命中 / KV 占用 / 负载，全部复用现有运行会话遥测，无实时读数一律 `—`，运行时长只在命令头显示）；下方日志卡占满左侧，右侧两张卡：**当前会话**（模型、引擎/参数档、上下文、端点、显存读取，只读）与**连接到客户端**。窄窗（`<980 DIP`）收起右侧两张卡，改用日志上方单行会话条。
 - **客户端连接卡**：运行页右侧下方常显卡「连接到客户端」，展示当前运行会话的 Base URL、实际模型 ID、鉴权状态（`Bearer · ***` / `未配置密钥`）、复制调用示例、验证生成、取消自检与隐私说明；刷新连接信息收在卡头图标按钮。复制反馈使用独立 `ClientConnectionViewModel.cs:CopyFeedbackText`（约 1.6 s 自动消失），不覆盖自检/刷新状态行 `StatusText`。详细行为、凭据边界、取消与会话隔离见 [客户端连接模块](../modules/client-connection.md)，不在测试页执行。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
@@ -258,7 +258,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 - **复制任务书**：唯一主按钮位于左侧 310px 选项卡底部（`CopyPromptButton`，带 Copy 图标）。引擎或模型未选（仍含占位符）时按钮禁用（`IsEnabled=false`，Foundation 禁用色无叠透明度）并在上方显示 `arc:Alert`（Warning）缺项说明：缺引擎与模型 / 只缺引擎 / 只缺模型三套文案；选中后点击走 `OnCopyPrompt` → 共用 `CopyTextAsync` 写 `TopLevel.GetTopLevel(this)?.Clipboard`。成功/失败走 Arc `Toast.Show`（成功文案「已复制任务书」；失败「复制失败：剪贴板不可用」或「复制失败：{msg}」），不抛异常；无「复制模板」按钮，无页面顶部复制入口。
 - **固定题集**：`LlmLauncher.App/Views/LocalModelTestBank.cs` 按指令遵循 / 结构化输出 / 数学推理 / 代码 / 长上下文 / 中文知识 / 工具调用 / 可靠性八类组织，共 16 题；`arc:Accordion` 用 `ExpandMode=Multiple`、`Size=Medium`、`ExpandedIndex=0`，默认展开第一类、可同时展开多类，右上「收起全部」调用 `CollapseAll()`；展开内容用 `UniformGrid Columns="2"` 两列题卡（标题 + 题面 `SelectableTextBlock` + 检查点 + 依据 + 右下操作）。整类复制「复制本类」只在**展开**的分类头右侧显示（绑定 `$parent[arc:AccordionItem].IsExpanded`），Click 设 `e.Handled=true` 防冒泡折叠；格式与「复制题面+检查点」同源（每题「标题 + 空行 + 题面 + 空行 + 检查点」，题间空行分隔、不含依据），成功 Toast 标题「已复制本类题面」+ 副文案分类名。
 - **逐题复制**：`复制题面`（Secondary compact）只写「标题 + 空行 + 纯题面」，不含检查点与依据；`复制题面+检查点`（Ghost compact）写「标题 + 空行 + 题面 + 空行 + 检查点」，不含依据；两者按钮可见名、Tooltip、`AutomationProperties.Name`、成功 Toast 标题保持一致（Toast 副文案为题名）。题面/整类复制与模型会话无关，未选模型时不禁用（只有「复制任务书」受引擎/模型选择门控）。
-- **布局**：根 `Grid RowDefinitions="Auto,*"`；顶部上下文条为 `MaxWidth=1040` 卡片（`Margin=24,14,24,0`）；任务书内容 `MaxWidth=1040` 两列（左 310px 选项卡 + 右 * 预览卡，`ColumnSpacing=16`），题集单列 `MaxWidth=1040` 纵向滚动；窄窗只纵向滚动，切换分区不互相重置滚动位置。切到「测试」档不启动、不停止引擎，也不建测速 VM。
+- **布局**：根 `Grid RowDefinitions="Auto,*"`；顶部上下文条为 `MaxWidth=1040` 卡片（`Margin=24,14,24,0`）；任务书内容 `MaxWidth=1040` 两列（左 310px 选项卡 + 右 * 预览卡，`ColumnSpacing=16`），题集单列 `MaxWidth=1040` 纵向滚动；宽度 `<980 DIP` 时（`TestPanel.axaml.cs:OnTestSizeChanged`）任务书两列收为单列：选项卡在上、预览在下、`RowSpacing=12`，宽窗恢复两列；切换分区不互相重置滚动位置。切到「测试」档不启动、不停止引擎，也不建测速 VM。
 ### 5.6 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
 与「打开参数文件」同一套做法）。地址 = `LlmLauncher.Core/Launch/EngineEndpoint.cs:WebUiUrl`

@@ -36,8 +36,8 @@ UR-05 已实施为 Arc 操作台：
 - **页头**：页标题「测速」+ 快测/标准测/全面测 `SegmentedControl` + 实时状态文本（Tooltip / `LiveSetting=Polite`）+ 历史 CSV（Ghost）；开始测速（Primary）/停止（Danger）共用一个位次，测速运行中显示「停止」。面板不再有独立页脚；会话身份由标题栏/运行页承担。
 - **配置默认收起**：页头下方「测速配置」面板由 `IsOptionsOpen` / `ToggleOptionsCommand` 控制；语料、长度阶梯、轮数、最大输出 token、超时秒常显在展开区，专项、长稳、题集、自定义语料、复用、换页、并发收在同一「高级选项」`Accordion`。原「长稳（opt-in）」「题集（opt-in）」改为「长稳（可选）」「题集（可选）」；快测禁用项给出「标准测起可用」提示，非全面测禁用项给出「仅全面测可用」提示，自定义语料提示需先在 config 填写 prompt。
 - **结果态**（有行或测速中）：一行配置摘要（档位 badge + PlanSummaryText + 调整配置）；三张 KPI 卡：最佳 DECODE 中位（保留 1 位小数 / tok/s）、最低首字延迟（ms）、场景完成（已完成行数 / 全部有效或失败徽章 / 用时与总轮数）。
-- **左右分栏**：左侧场景结果表 5 列（场景+长度 tag / 首字 ms / PREFILL / DECODE / 接受率），选中行蓝色洗底，底部显示选中提示与「N 行 · 成功 x · 失败 y」；完整场景名、备注与旧字段保留在 Tooltip / `BenchRow` 与 CSV。右侧所选场景「逐段 decode 速度」曲线（`arc:LineChart` + 均值虚线）、2×2 统计（中位 DECODE / 峰值 DECODE / 首字延迟 / 投机接受率）、底部 Prefill/输出摘要与「执行日志」切换（详情卡内切换执行日志 ListBox，再点收起）。
-- **高度与窄窗**：结果内容放在纵向 ScrollViewer 中，主分栏 536 DIP 高，9 行结果完整可见；展开配置或窗口较矮时整块可滚动，结果表/曲线不被挤没。窄窗下五列按 `*` + 固定数值列可达，行文本超长省略并保留 Tooltip；不裁列、不越出内容区。
+- **左右分栏**：左侧场景结果表 5 列（场景+长度 tag / 首字 ms / PREFILL / DECODE / 接受率；数值列宽 `64/72/68/92`，接受率列 92 以完整显示 `96/128 (75%)`），选中行蓝色洗底，底部显示选中提示与「N 行 · 成功 x · 失败 y」；完整场景名、备注与旧字段保留在 Tooltip / `BenchRow` 与 CSV。右侧所选场景「逐段 decode 速度」曲线（`arc:LineChart` + 均值虚线）、2×2 统计（中位 DECODE / 峰值 DECODE / 首字延迟 / 投机接受率）、底部 Prefill/输出摘要与「执行日志」切换（详情卡内切换执行日志 ListBox，再点收起）。
+- **高度与窄窗**：结果内容放在纵向 ScrollViewer 中，主分栏 536 DIP 高；展开配置或窗口较矮时整块可滚动，结果表/曲线不被挤没。面板宽度 `<900 DIP`（约窗口 `<980`）时 `BenchPanel.axaml.cs` 的 SizeChanged 把 `ResultsLayout` 由两列（`1.48*,0.92*`）收为上下堆叠单列：`ResultsTableCard` 420 DIP 在上、`ResultsDetailCard` 536 DIP 在下、`RowSpacing=12`，宽窗恢复左右两列；窄窗下五列按 `*` + `64/72/68/92` 固定数值列可达，接受率列不裁切、行文本超长省略并保留 Tooltip。
 - **空态/禁用原因**：`StartHint` 按会话、失效状态、档位与待选项给出真实原因（无会话先启动服务；缺待选提示至少勾选一个语料或长度阶梯；运行中提示可停止）；状态文本只在页头显示，不在空态再复述旧引导。
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
@@ -101,7 +101,7 @@ UR-04 已实施为 Arc 操作台：
 - **一次归因（#49）**：无运行会话 / 该引擎无 `/metrics` / 读取失败（保留真实 `e.Error`）/ 不提供请求记录 / 缺管理员（「部分硬件读数不可用」）只在页面级 `arc:Alert` 说明一次；格内只写 `—` 或极短原因（管理员锁图标）；无读数环用同尺寸轨道环 + `—` 占位，不写伪 `0%`。
 - **最近请求四态**：无会话 →「服务未运行」+ 引导启动；无 `/metrics`、或可达但没有 `requests` 字段 → 隐藏空表、只留右上原因（不教用户启动对话）；有数组 0 行 →「还没有完成的请求」+ 引导发起对话；有行 → 8 列表格（时间 / 状态 / 提示词 / 复用 / 输出 / 词元/秒 / 首字 / 时长）。
 - **电费胶囊**：面板顶部左侧单枚「累计 … Wh」胶囊（`HasEnergy=false` 整枚隐藏；按 GPU+CPU 实际功耗积分，进程内累计、退出清零，不持久化；电价 ≤ 0 只显 Wh，不足一分显 `＜¥0.01`）。
-- 窄窗自然减少列数并允许纵向滚动；20 个稳定 `tile-00`..`tile-19` AutomationId 保留（下标与位置无关）。
+- 窄窗自然减少列数并允许纵向滚动；20 个稳定 `tile-00`..`tile-19` AutomationId 保留（下标与位置无关）。根 Grid 顶行固定 44 DIP，为右上「独立窗口」按钮留位，无会话态顶部 Alert 不被悬浮钮叠压。
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`（无运行会话时面板只显示硬件指标，身份看准备页/运行页）
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
@@ -145,7 +145,7 @@ UR-06 已实施：
 
 ## 5. `EngineDialog` —— 添加 / 编辑引擎
 
-- 常驻 `arc:Dialog`（`Size=Large`，打开时 `Surface.MaxWidth=900`、`MaxHeight=min(760, 视口高-48)`；窄窗由 ModalHost 自动收窄，860 窗口下实测 828 宽），由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。`Dlg.Description` 实时显示「配置键：<key>」。
+- 常驻 `arc:Dialog`（`Size=Large`，打开时 `Surface.MaxWidth=900`、`MaxHeight=Math.Max(360, Math.Min(760, 视口高-48))`；窄窗由 ModalHost 自动收窄，860 窗口下实测 828 宽），由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。`Dlg.Description` 实时显示「配置键：<key>」。
 - **三 Tab**（`arc:Tabs`）：`基本配置` / `启动与协议` / `默认参数`。每个 Tab 内容各自包一层 `ScrollViewer`（打开时按 `MaxHeight - 420` 动态设上限）；`取消`（Ghost）/`保存并重新扫描`（Primary，带 Check 图标）固定在 `arc:Dialog.Actions`，不随内容滚动。
 - **基本配置**：`PresetBox`（四类家族模板 +「自定义（不使用模板）」，占位符「选择引擎家族模板（可选，不联网下载）」）；exe 路径 +「浏览…」+「运行探针」；探针状态 `StatusAlert`（运行中「探针」/ 成功「探针给出初值」/ 失败「探针失败 · 未生成条目」）+ `EvidenceText`（`探针（{ProbeCommand}）依据：…`）+ `RawBox`（Textarea 120px）；两列字段：显示名 / 模型格式 / 模型参数 / 引擎版本 / 日志族 / metrics格式；底部默认参数摘要（项数、前 3 组 `--flag value` 摘要、「编辑默认参数」切到默认参数 Tab）。
 - **启动与协议**：网页路径 / 流式用量三态 `CheckBox`（未定 = 不声明）/ 额外模型参数 / 路径参数（逗号分隔，可空）；`EndpointAlert`（Warning「缺少服务端点」）与 `ConfirmNoEndpoint`；`ConflictAlert`（Warning「模型格式冲突」）与 `ConfirmConflict`。
@@ -164,7 +164,7 @@ UR-06 已实施：
 
 ## 7. `LoggingSettingsDialog` —— 日志设置
 
-- 常驻 `arc:Dialog`（`Size=Large Height=860`），由设置菜单「日志设置…」经 `DialogService.EditLoggingSettingsAsync(current, stateRoot)` 打开；返回 `LoggingConfig?`，取消 / Esc / 遮罩返回 null。
+- 常驻 `arc:Dialog`（`Size=Large`；打开时按视口动态约束 `Surface.MaxWidth=780`、`Surface.MaxHeight=Math.Max(360, Math.Min(820, 视口高-48))`、正文 `BodyScroll.MaxHeight=Math.Max(120, surfaceMaxH-228)`，860×700 实测 footer 可见、正文滚动），由设置菜单「日志设置…」经 `DialogService.EditLoggingSettingsAsync(current, stateRoot)` 打开；返回 `LoggingConfig?`，取消 / Esc / 遮罩返回 null。
 - 顶部共用「日志文件夹」：`arc:Input` 占位符「留空 = 默认日志目录」，? tooltip 给完整路径 `%LOCALAPPDATA%\LlmLauncher\logs`，右侧「浏览…」「打开」；「打开」留空时按 `stateRoot\logs` 解析，目录不存在时 `ValidationAlert`（Title「无法打开日志目录」）内联写明路径并聚焦输入框（#47）。
 - 三类日志（引擎 / 软件 / 崩溃）各自：标题 + `?` 小图标（`ToolTip.Tip` 原说明，`AutomationProperties.Name` 可读）+ `arc:Switch` + 保留参数行（单位列独立：天 / 份 / MiB）。开关关闭时，该组输入 `IsEnabled=false`（Foundation 禁用色，opacity 1）、保存跳过该组解析与校验并保留 `_current` 原值；重新开启恢复可编辑。
 - 默认值：引擎 14 / 64 / 32 MiB / 512 MiB，软件 30 / 128 / 8 MiB / 128 MiB，崩溃 5 份（`LoggingConfig` 是唯一事实源）。

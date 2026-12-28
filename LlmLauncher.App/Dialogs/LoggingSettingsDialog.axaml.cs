@@ -57,6 +57,16 @@ public sealed partial class LoggingSettingsDialog : UserControl
         _result = null;
         _pending = new TaskCompletionSource<LoggingConfig?>(TaskCreationOptions.RunContinuationsAsynchronously);
         Dlg.IsOpen = true;
+        if (Dlg.Surface is { } surface)
+        {
+            // 窄窗收口（#68）：窗口高度不足时把对话框压在视口内，正文滚动、footer 始终可点。
+            var viewport = TopLevel.GetTopLevel(this)?.ClientSize ?? new Size(900, 760);
+            surface.MaxWidth = 780;
+            var surfaceMaxH = Math.Max(360, Math.Min(820, viewport.Height - 48));
+            surface.MaxHeight = surfaceMaxH;
+            // 内容 ScrollViewer 不随 Surface 收缩，需显式限量，否则会把 footer（取消/恢复默认/保存）顶出视口。
+            BodyScroll.MaxHeight = Math.Max(120, surfaceMaxH - 228);
+        }
         return await _pending.Task.ConfigureAwait(true);
     }
 

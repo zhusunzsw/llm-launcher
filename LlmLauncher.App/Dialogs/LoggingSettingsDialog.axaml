@@ -24,7 +24,8 @@
                 Title="日志设置"
                 Description="分别控制引擎、软件与崩溃日志；容量以 MiB 计。"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
+        <ScrollViewer x:Name="BodyScroll"
+                      VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="12">
                 <arc:Alert x:Name="ValidationAlert"

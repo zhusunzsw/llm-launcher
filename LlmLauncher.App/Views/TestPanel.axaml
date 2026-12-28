@@ -81,8 +81,8 @@
         <ScrollViewer x:Name="PromptScroll" Grid.Row="1"
                       VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <Grid MaxWidth="1040" Margin="24,14,24,24" HorizontalAlignment="Stretch" VerticalAlignment="Top">
-                <Grid ColumnDefinitions="310,*" ColumnSpacing="16">
-                    <Border Classes="card" Padding="14" VerticalAlignment="Top">
+                <Grid x:Name="PromptLayout" ColumnDefinitions="310,*" ColumnSpacing="16">
+                    <Border x:Name="PromptOptionsCard" Classes="card" Padding="14" VerticalAlignment="Top">
                         <StackPanel Spacing="12">
                             <StackPanel Spacing="2">
                                 <TextBlock Classes="section-title" Text="任务书选项" />
@@ -171,7 +171,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Column="1" Classes="card" Padding="16,14" VerticalAlignment="Top">
+                    <Border x:Name="PromptPreviewCard" Grid.Column="1" Classes="card" Padding="16,14" VerticalAlignment="Top">
                         <StackPanel Spacing="6">
                             <Grid ColumnDefinitions="*,Auto">
                                 <TextBlock Classes="section-title" Text="任务书预览" />

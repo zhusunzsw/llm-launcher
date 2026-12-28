@@ -68,7 +68,7 @@ public partial class MainWindow : ArcWindow
         if (_exitRequested) { SaveGeometry(); return; }  // 真退出，放行
         e.Cancel = true;
 
-        var choice = await _vm.Dialogs.ShowCloseAsync();
+        var choice = await _vm.Dialogs.ShowCloseAsync(_vm.IsRunning, _vm.BenchRunning);
         if (choice == CloseChoice.Minimize) { SaveGeometry(); Hide(); return; }
         if (choice != CloseChoice.Exit) return;          // Esc / 遮罩 / 取消
 

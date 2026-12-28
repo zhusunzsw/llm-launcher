@@ -26,7 +26,7 @@ public interface IDialogService
     Task<object?> ShowAsync(string title, object content, string description, params DialogAction[] actions);
     Task<object?> ShowAsync(Visual owner, string title, object content, string description,
         params DialogAction[] actions);
-    Task<CloseChoice> ShowCloseAsync();
+    Task<CloseChoice> ShowCloseAsync(bool hasRunningEngine, bool hasRunningBench);
     void RegisterEnvironmentDialog(EnvDialog dialog);
     Task<Dictionary<string, string>?> EditEnvironmentAsync(string modelDisplay,
         IEnumerable<KeyValuePair<string, string>> current);
@@ -109,11 +109,15 @@ public sealed class DialogService : IDialogService
         => OnUiAsync(async () => await Dialog.ShowAsync(owner, title, content, description, actions)
             .ConfigureAwait(true));
 
-    /// <summary>关窗三按钮。Esc / 遮罩 / 关闭按钮都返回 null —— 与「取消」同一分支。</summary>
-    public async Task<CloseChoice> ShowCloseAsync()
+    /// <summary>关窗三按钮。Esc / 遮罩 / 关闭按钮都返回 null —— 与「取消」同一分支。
+    /// 说明按真实后台任务（引擎/测速）分支；按钮统一叫「最小化到托盘」。</summary>
+    public async Task<CloseChoice> ShowCloseAsync(bool hasRunningEngine, bool hasRunningBench)
     {
-        var result = await ShowAsync("本地大模型启动器", "关闭窗口", "缩小到托盘（引擎继续运行），还是退出程序？",
-            new DialogAction("最小化", "minimize", ButtonVariant.Secondary),
+        var description = hasRunningEngine || hasRunningBench
+            ? "最小化到托盘（后台任务继续运行），还是退出程序？"
+            : "最小化到托盘，还是退出程序？";
+        var result = await ShowAsync("本地大模型启动器", "关闭窗口", description,
+            new DialogAction("最小化到托盘", "minimize", ButtonVariant.Secondary),
             new DialogAction("退出", "exit", ButtonVariant.Primary),
             new DialogAction("取消", "cancel", ButtonVariant.Ghost));
         return result switch

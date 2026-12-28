@@ -8,7 +8,7 @@
 
 ## 0. 一句话
 
-Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志；测速与性能监控是同一窗体内的两个页，不再各弹独立窗；测试页只展示一份只读的调参任务书与分类固定题集，不启动任何测试。关窗缩到托盘，引擎继续跑。
+Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/模型 → 核对启动摘要 → 启动 → 流式日志；测速与性能监控是同一窗体内的两个页，不再各弹独立窗；测试页只展示一份只读的调参任务书与分类固定题集，不启动任何测试。关窗经确认后可最小化到托盘（后台任务按实际状态继续运行）。
 实时日志始终显示；磁盘日志由「日志设置…」独立控制，默认全关，细则见 [`../modules/logging.md`](../modules/logging.md)。
 
 ## 1. 窗体属性
@@ -110,7 +110,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 AppRoot 的写入路径（自定义日志根目录在 AppRoot 之外则显示绝对路径）；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
 | 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含共用日志文件夹（浏览 / 打开）、三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
 | 命令头 | `StartButton` `StopButton` `WebAction` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 宽窗三枚按钮均为 Standard 40 DIP（`Size` 缺省）并显式设 `AutomationProperties.Name`（网页对话 / 启动服务 / 停止服务）；`StartButton.IsVisible=!IsSessionActive`、`IsEnabled=CanStart`、`Command=StartCommand`；`StopButton.IsVisible=IsSessionActive`、`IsEnabled=CanStop`、`Command=StopCommand`；`WebAction.IsEnabled=CanOpenWeb`；测速与监控只在左侧导航，不重复给按钮 |
-| 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
+| 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化到托盘/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
 | 测试页 | `TestPanel` | `LlmLauncher.App/Views/TestPanel.axaml` + `.cs`、`LocalModelTestBank.cs`（**无 VM**） | 左侧导航「测试」档；继承主窗 `DataContext`，只读显示 `CurrentEngineDisplay` / `SelectedModelFile`；`arc:ToggleGroup` 切换「调参任务书 / 能力题集」，任务书以 `TestPanel.axaml.cs:PromptText` 为模板，填入当前引擎/模型/显存/模型名与目标/档名/次数/分钟/显存备选单选选项后同时用于显示与「复制任务书」（选中选项即时重填，复制无需手改）；题集用 `arc:Accordion` 分类折叠、逐题可复制；复制结果用 Arc Toast 提示；不自动执行/评分 |
@@ -366,12 +366,12 @@ XAML 只放固定的「显示主窗口 / 退出」；`LlmLauncher.App/Services/T
 
 ### 7.1 关窗确认框
 
-点右上角 × 时由 `LlmLauncher.App/Services/DialogService.cs:ShowCloseAsync` 弹**三按钮对话框**
-（Arc `Dialog` + `DialogAction[]`，**不用只支持「是/否」的MessageBox**），按钮文本即动作：
+点右上角 × 时由 `LlmLauncher.App/Services/DialogService.cs:ShowCloseAsync(hasRunningEngine, hasRunningBench)` 弹**三按钮对话框**
+（Arc `Dialog` + `DialogAction[]`，**不用只支持「是/否」的MessageBox**），按钮文本即动作。说明按真实后台任务分支：空闲时「最小化到托盘，还是退出程序？」；引擎运行或测速进行中时「最小化到托盘（后台任务继续运行），还是退出程序？」。
 
 | 按钮 | 结果 |
 |---|---|
-| 最小化 | `e.Cancel = true` + `Hide()`，缩进托盘，引擎继续跑 |
+| 最小化到托盘 | `e.Cancel = true` + `Hide()`，缩进托盘；后台任务按实际状态继续运行 |
 | 退出 | 继续往下走真退出流程（引擎在跑则再问一次，见下） |
 | 取消 | `e.Cancel = true`，什么都不做 |
 

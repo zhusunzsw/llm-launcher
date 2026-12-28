@@ -22,6 +22,7 @@
 | 按钮 | `arc:Button Variant`（`Primary` / `Secondary` / `Ghost` / `Text` / `Danger`）表达语义；`Size=Small` = Compact 32 DIP，默认/`Medium` = Standard 40 DIP；共享样式在 `Styles/Foundation.axaml`，不再 `MouseEnter`/`MouseLeave` 手工换底色或写页面私有主按钮样式 |
 | 后台回调 | 一律 `Dispatcher.UIThread.Post/Invoke/InvokeAsync` 回 UI 线程；窗口 `Closing` 后投递要吞 `ObjectDisposedException` / `InvalidOperationException` |
 | 窗口几何 | `LlmLauncher.App/Services/WindowGeometry.cs` 统一读写 `ui-state.json`；`Position` 是物理像素、`Width`/`Height` 是 DIP，屏幕信息用 `Avalonia.Platform.Screen` |
+| 模态键盘 | 五个 `arc:Dialog` 对话框打开时焦点落在可见初始控件（默认关闭按钮），Tab 在对话框内循环、不逃到背景；Esc / 取消关闭后焦点回到触发入口（`EngineDialog` / `LoggingSettingsDialog` / `DirectoryDialog` / `ElectricityDialog` / `EnvDialog` 已走查） |
 | 自绘 | 仅 `MetricBar`（进度条 + 60 点 sparkline）自绘；Arc `ChartSeries.Values` 缺值按 0，会破坏 `double?[]` 的 null=断点语义，故此处不用 Arc 曲线控件（已知坑 8） |
 
 > **缩放重绘**：旧 WinForms 版需要在 `Resize` 里 `Invalidate(true)` 防梳齿状残影；Avalonia 由布局系统自动重绘，

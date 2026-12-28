@@ -16,6 +16,7 @@ public sealed class ParamLine : ObservableObject
     private readonly Action? _changed;
     private string _text = string.Empty;
     private bool _enabled = true;
+    private int _displayIndex = 1;
 
     public ParamLine(string text, bool enabled = true, Action? changed = null)
     {
@@ -29,6 +30,35 @@ public sealed class ParamLine : ObservableObject
     /// <summary>超过 40 字符的长 token（路径等）在参数面板中独占整行。</summary>
     public bool IsFullRow => _text.Length > 40;
 
+    /// <summary>当前行号（从 1 开始），用于可访问名称；增删行后由集合变更统一刷新。</summary>
+    public int DisplayIndex
+    {
+        get => _displayIndex;
+        set
+        {
+            if (SetProperty(ref _displayIndex, value))
+            {
+                Raise(nameof(EnableAccessibleName));
+                Raise(nameof(ValueAccessibleName));
+                Raise(nameof(DeleteAccessibleName));
+            }
+        }
+    }
+
+    private string TokenSummary
+    {
+        get
+        {
+            var text = _text.Trim();
+            if (text.Length == 0) return "（空）";
+            return text.Length > 24 ? text[..24] + "…" : text;
+        }
+    }
+
+    public string EnableAccessibleName => $"启用第 {DisplayIndex} 行参数 {TokenSummary}";
+    public string ValueAccessibleName => $"第 {DisplayIndex} 行参数 {TokenSummary}";
+    public string DeleteAccessibleName => $"删除第 {DisplayIndex} 行参数 {TokenSummary}";
+
     public string Text
     {
         get => _text;
@@ -38,6 +68,9 @@ public sealed class ParamLine : ObservableObject
             {
                 Raise(nameof(IsComment));
                 Raise(nameof(IsFullRow));
+                Raise(nameof(EnableAccessibleName));
+                Raise(nameof(ValueAccessibleName));
+                Raise(nameof(DeleteAccessibleName));
                 _changed?.Invoke();
             }
         }
@@ -185,6 +218,11 @@ public sealed partial class MainViewModel
     {
         _paramDraftDirty = true;
         UpdateParamDraft();
+    }
+
+    private void RefreshParamLineIndexes()
+    {
+        for (var i = 0; i < ParamLines.Count; i++) ParamLines[i].DisplayIndex = i + 1;
     }
 
     private List<ParamEditorLine> SnapshotParamLines() => ParamLines.Select(l => new ParamEditorLine

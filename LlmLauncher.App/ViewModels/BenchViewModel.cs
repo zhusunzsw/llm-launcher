@@ -11,6 +11,7 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Threading;
 using TKCode.Arc;
 using LlmLauncher.Core;
 using LlmLauncher.Dialogs;
@@ -23,6 +24,11 @@ namespace LlmLauncher.ViewModels;
 public sealed class BenchRow
 {
     public string Scene { get; }
+    public string SceneTitle { get; }
+    public string SceneTag { get; }
+    public string DisplayLabel => SceneTag.Length > 0 ? $"{SceneTitle} · {SceneTag}" : SceneTitle;
+    public bool Failed { get; }
+    public bool Cancelled { get; }
     public string PromptTok { get; }
     public string OutTok { get; }
     public string Concurrency { get; }
@@ -62,17 +68,20 @@ public sealed class BenchRow
     private BenchRow(BenchScenarioResult r)
     {
         Scene = r.Name;
+        Failed = r.Failed;
+        Cancelled = r.Cancelled;
+        (SceneTitle, SceneTag) = SplitScene(r.Name);
         PromptTok = F(r.PromptTokens, "N0");
         OutTok = F(r.CompletionMed >= 0 ? r.CompletionMed : r.OutTokens, "N0");
         Concurrency = r.Concurrency > 1 ? "×" + r.Concurrency.ToString(CultureInfo.InvariantCulture) : "1";
         Rounds = r.Rounds > 0 ? r.Rounds.ToString(CultureInfo.InvariantCulture) : "-";
         TtftMed = F(r.TtftMed, "N0");
         PrefillMed = F(r.PrefillMed, "N0");
-        DecodeMed = F(r.DecodeMed, "N0");
-        DecodeBest = F(r.DecodeBest, "N0");
-        DecodeP95 = F(r.DecodeP95, "N0");
-        DecodeMean = F(r.DecodeMean, "N0");
-        DecodeStd = F(r.DecodeStd, "N0");
+        DecodeMed = F(r.DecodeMed, "N1");
+        DecodeBest = F(r.DecodeBest, "N1");
+        DecodeP95 = F(r.DecodeP95, "N1");
+        DecodeMean = F(r.DecodeMean, "N1");
+        DecodeStd = F(r.DecodeStd, "N1");
         ColdStart = string.IsNullOrEmpty(r.ColdStart) ? "-" : r.ColdStart;
         ItlP50 = F(r.ItlP50Med, "N0");
         ItlP95 = F(r.ItlP95Med, "N0");
@@ -89,6 +98,25 @@ public sealed class BenchRow
         Source = r.Source;
         HistoryFingerprint = r.HistoryFingerprint;
         Stamp = r.Stamp;
+    }
+
+    private static (string Title, string Tag) SplitScene(string name)
+    {
+        foreach (var corpus in new[] { "数数字", "随机四位数", "散文", "自定义语料" })
+        {
+            var prefix = corpus + " pp≈";
+            if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            var rest = name[prefix.Length..];
+            var split = rest.IndexOf(' ');
+            if (split <= 0 || !int.TryParse(rest[..split], NumberStyles.None, CultureInfo.InvariantCulture, out var pp)) continue;
+            var outPart = rest[(split + 1)..];
+            if (!outPart.StartsWith('出')) continue;
+            var outDigits = outPart[1..];
+            if (outDigits.Length == 0 || !outDigits.All(char.IsDigit)) continue;
+            var tag = pp >= 1024 ? $"{pp / 1024d:0.#}K" : pp.ToString(CultureInfo.InvariantCulture);
+            return (corpus, tag);
+        }
+        return (name, string.Empty);
     }
 
     public static BenchRow FromResult(BenchScenarioResult r) => new(r);
@@ -124,6 +152,19 @@ public sealed class BenchLogEntry
     public IBrush Brush { get; }
 }
 
+/// <summary>空态卡里的当前预设 Chips（真实来自当前档位与待选项）。</summary>
+public sealed class BenchPlanChip
+{
+    public BenchPlanChip(string text, bool isAccent = false)
+    {
+        Text = text;
+        IsAccent = isAccent;
+    }
+
+    public string Text { get; }
+    public bool IsAccent { get; }
+}
+
 /// <summary>AV-07 测速窗的逻辑宿主：包装 Core 的 BenchmarkService/BenchmarkRunner/BenchOptions，
 /// 只暴露界面需要的状态与命令。所有 Core 事件在 Run 线程触发，统一经 UiPost 回 UI 线程。</summary>
 public sealed class BenchViewModel : ObservableObject, IDisposable
@@ -145,7 +186,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
 
     private BenchmarkRunner? _runner;
     private CancellationTokenSource? _readyCts;
-    private BenchRow? _selected;
     private List<(DateTime At, double TokS)>? _trendRaw;
     private bool _invalid;
     private bool _allDoneReceived;
@@ -154,6 +194,11 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private int _logLineCount;
     /// <summary>引擎会话启动后的首跑 = 冷；本窗口（单 RunId）只标一次。</summary>
     private bool _coldPending = true;
+    private readonly DispatcherTimer _elapsedTimer;
+    private DateTime _runStartedAt;
+    private bool _hasAttemptedRun;
+    private bool _stopRequested;
+    private BenchRow? _selectedRow;
 
     private const int MaxLogLines = 2000;
     private const int LogTrimChunk = 200;
@@ -192,6 +237,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         _plan = plan;
         _sensorProbe = sensorProbe;   // 长稳场景的温/功耗探针；监控窗没开就为 null（结果里注明未采）
         _svc = new BenchmarkService(launch.Output, runId);
+        _elapsedTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, (_, _) => UpdateElapsed());
 
         RoundsText = Math.Clamp(_benchCfg.Rounds, 1, 10).ToString(CultureInfo.InvariantCulture);
         MaxTokensText = _benchCfg.MaxTokens.ToString(CultureInfo.InvariantCulture);
@@ -207,8 +253,13 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         StopCommand = new RelayCommand(_ => Stop());
         OpenHistoryCommand = new RelayCommand(_ => _ = OpenHistoryAsync());
         ToggleTrendCommand = new RelayCommand(_ => ToggleTrend());
+        ToggleOptionsCommand = new RelayCommand(_ => IsOptionsOpen = !IsOptionsOpen);
+        ToggleLogCommand = new RelayCommand(_ => IsLogOpen = !IsLogOpen);
 
         _launch.RunChanged += OnRunChanged;
+        PropertyChanged += OnBenchPropertyChanged;
+        SetStatus(_runId > 0 ? "服务已就绪" : "未启动服务", StatusNormal);
+        RefreshPlanSummary();
     }
 
     public long RunId => _runId;
@@ -220,6 +271,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public ObservableCollection<BenchChartPoint> CurvePoints { get; } = new();
     public ObservableCollection<BenchChartPoint> TrendPoints { get; } = new();
     public ObservableCollection<BenchLogEntry> Logs { get; } = new();
+    public ObservableCollection<BenchPlanChip> PlanChips { get; } = new();
 
     private BenchLevel _level;
     public BenchLevel Level
@@ -333,6 +385,19 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             {
                 Raise(nameof(CanStart));
                 Raise(nameof(CanStop));
+                Raise(nameof(StartHint));
+                if (value)
+                {
+                    _runStartedAt = DateTime.Now;
+                    _elapsedTimer.Start();
+                    UpdateElapsed();
+                }
+                else
+                {
+                    _elapsedTimer.Stop();
+                    UpdateElapsed();
+                }
+                RefreshModeState();
             }
         }
     }
@@ -347,6 +412,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             {
                 Raise(nameof(CanStart));
                 Raise(nameof(WindowTitle));
+                Raise(nameof(StartHint));
+                RefreshModeState();
             }
         }
     }
@@ -399,7 +466,6 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private string _selectedRowDetails = "选中一条结果后显示完整指标";
     public string SelectedRowDetails { get => _selectedRowDetails; private set => SetProperty(ref _selectedRowDetails, value); }
 
-    public string EmptyMessageText => EmptyMessage;
 
     /// <summary>头条数字：本轮最佳 decode 中位与最低首字中位（失败/取消行不计）。</summary>
     private double _bestDecode = -1;
@@ -423,6 +489,110 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public ICommand StopCommand { get; }
     public ICommand OpenHistoryCommand { get; }
     public ICommand ToggleTrendCommand { get; }
+    public ICommand ToggleOptionsCommand { get; }
+    public ICommand ToggleLogCommand { get; }
+
+    private bool _isOptionsOpen;
+    public bool IsOptionsOpen
+    {
+        get => _isOptionsOpen;
+        set { if (SetProperty(ref _isOptionsOpen, value)) Raise(nameof(OptionsToggleText)); }
+    }
+    public string OptionsToggleText => IsOptionsOpen ? "收起配置" : "调整配置";
+
+    private bool _isLogOpen;
+    public bool IsLogOpen
+    {
+        get => _isLogOpen;
+        set { if (SetProperty(ref _isLogOpen, value)) Raise(nameof(LogToggleText)); }
+    }
+    public string LogToggleText => IsLogOpen ? "收起执行日志" : "执行日志";
+
+    private string _planSummaryText = "";
+    public string PlanSummaryText { get => _planSummaryText; private set => SetProperty(ref _planSummaryText, value); }
+    private string _planLevelLabel = "标准测";
+    public string PlanLevelLabel { get => _planLevelLabel; private set => SetProperty(ref _planLevelLabel, value); }
+
+    public bool ShowEmptyState => !HasRows && !IsRunning;
+    public bool ShowResultsState => HasRows || IsRunning;
+    public string EmptyTitle => IsInvalid ? "测速会话已失效。"
+        : _runId <= 0 ? "先启动服务，再开始测速。"
+        : _hasAttemptedRun ? "本轮尚未产出结果。" : "可以开始测速。";
+    public string EmptyDescription => IsInvalid ? InvalidReason
+        : _runId <= 0 ? $"当前预设是「{PlanLevelLabel}」。服务就绪后，这里会生成逐场景结果与逐段速度曲线。"
+        : _hasAttemptedRun ? "本轮测速已结束，但没有可展示的场景结果；调整配置后可重试。"
+        : $"当前预设是「{PlanLevelLabel}」。点右上「开始测速」，这里会生成逐场景结果与逐段速度曲线。";
+    public string EmptyStatusLabel => IsInvalid ? "会话已失效"
+        : _runId <= 0 ? "未启动服务"
+        : _hasAttemptedRun ? "无结果" : "服务已就绪";
+    public string EmptyHintTail => "· 耗时预期：" + LevelExpectedSummary(Level);
+    public string EmptyMessageText => IsRunning ? "测速进行中 · 正在等待第一个场景完成…"
+        : _hasAttemptedRun ? "本轮没有产出结果" : "尚未开始测速";
+
+    private static string LevelExpectedSummary(BenchLevel level) => level switch
+    {
+        BenchLevel.Fast => "快测约 1 分钟",
+        BenchLevel.Standard => "标准测约 5–10 分钟",
+        _ => "全面测 30 分钟以上",
+    };
+
+    public string StartHint
+    {
+        get
+        {
+            if (IsRunning) return "测速进行中，可点「停止」取消";
+            if (IsInvalid) return InvalidReason;
+            if (_runId <= 0) return "先启动服务，再开始测速";
+            if (!_launch.IsRunning) return $"引擎会话 #{_runId} 已停止";
+            if (Level != BenchLevel.Fast)
+            {
+                var corpora = (UseCount ? 1 : 0) + (UseRandom ? 1 : 0) + (UseProse ? 1 : 0) +
+                              (UseCustom && CanEditCustom ? 1 : 0);
+                var ladder = (Use128 ? 1 : 0) + (Use4K ? 1 : 0) + (Use16K ? 1 : 0) + (Use64K ? 1 : 0);
+                if (corpora == 0 && ladder == 0) return "至少勾选一个语料或长度阶梯";
+            }
+            return "按当前配置开始测速";
+        }
+    }
+
+    public BenchRow? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (ReferenceEquals(_selectedRow, value)) return;
+            _selectedRow = value;
+            Raise();
+            ApplySelectedRow(value);
+        }
+    }
+
+    private string _tableFooterHint = "选择一行查看逐段速度";
+    public string TableFooterHint { get => _tableFooterHint; private set => SetProperty(ref _tableFooterHint, value); }
+    private string _rowsSummaryText = "0 行";
+    public string RowsSummaryText { get => _rowsSummaryText; private set => SetProperty(ref _rowsSummaryText, value); }
+    private string _completedBadgeText = "";
+    public string CompletedBadgeText { get => _completedBadgeText; private set => SetProperty(ref _completedBadgeText, value); }
+    public bool HasCompletedBadge => Rows.Count > 0;
+    private string _completedCountValue = "—";
+    public string CompletedCountValue { get => _completedCountValue; private set => SetProperty(ref _completedCountValue, value); }
+    private string _completedSummaryText = "尚未产生结果";
+    public string CompletedSummaryText { get => _completedSummaryText; private set => SetProperty(ref _completedSummaryText, value); }
+    private string _elapsedText = "00:00";
+    public string ElapsedText { get => _elapsedText; private set => SetProperty(ref _elapsedText, value); }
+
+    private string _detailSubtitle = "选择结果行查看逐段速度";
+    public string DetailSubtitle { get => _detailSubtitle; private set => SetProperty(ref _detailSubtitle, value); }
+    private string _detailDecodeMedian = "—";
+    public string DetailDecodeMedian { get => _detailDecodeMedian; private set => SetProperty(ref _detailDecodeMedian, value); }
+    private string _detailPeakDecode = "—";
+    public string DetailPeakDecode { get => _detailPeakDecode; private set => SetProperty(ref _detailPeakDecode, value); }
+    private string _detailTtft = "—";
+    public string DetailTtft { get => _detailTtft; private set => SetProperty(ref _detailTtft, value); }
+    private string _detailAcceptance = "—";
+    public string DetailAcceptance { get => _detailAcceptance; private set => SetProperty(ref _detailAcceptance, value); }
+    private string _detailFooterText = "";
+    public string DetailFooterText { get => _detailFooterText; private set => SetProperty(ref _detailFooterText, value); }
 
     // ---------- 档位与选项 ----------
     private void SetLevel(BenchLevel level)
@@ -571,8 +741,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             Logs.Clear();
             _logLineCount = 0;
             RefreshLogState();
-            _selected = null;
-            SelectedRowDetails = "选中一条结果后显示完整指标";
+            SelectedRow = null;
             _bestDecode = -1;
             _minTtft = -1;
             HeadlineDecodeValue = "—";
@@ -585,6 +754,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             CurveTitleTooltip = "选中结果行后显示逐段 decode 读数；" + CurveHintSuffix;
             LegendText = "";
             CurveEmptyLabelText = CurveEmptyLabel;
+            _hasAttemptedRun = true;
+            _stopRequested = false;
             IsRunning = true;
             SetStatus("正在等待服务就绪…", StatusNormal);
         });
@@ -649,8 +820,15 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
                 if (!_allDoneReceived)
                 {
                     IsRunning = false;
-                    if (string.IsNullOrEmpty(StatusText) || StatusText == "测速进行中…（每完成一个场景写一行）")
-                        SetStatus("测速已结束（未收到完成事件）", StatusWarnBrush);
+                    if (string.IsNullOrEmpty(StatusText) || StatusText == "测速进行中…（每完成一个场景写一行）" ||
+                        StatusText.StartsWith("正在停止", StringComparison.Ordinal) ||
+                        StatusText.StartsWith("正在等待服务就绪", StringComparison.Ordinal))
+                    {
+                        var end = StatusText.StartsWith("正在等待服务就绪", StringComparison.Ordinal)
+                            ? "未开始测速（服务未就绪）"
+                            : _stopRequested ? "测速已停止" : "测速已结束（未收到完成事件）";
+                        SetStatus(end, StatusWarnBrush);
+                    }
                 }
             });
         }
@@ -691,6 +869,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
                 return;
             }
         }
+        _stopRequested = true;
         CancelActiveWork();
         _audit?.Invoke("bench.stop_requested", "active benchmark cancelled; completed scenarios retained", "Info");
         UiPost(() => SetStatus("正在停止（当前请求收尾后结束）…", StatusWarnBrush));
@@ -709,6 +888,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             if (_closing) return;
             Rows.Add(BenchRow.FromResult(result));
             TrackHeadline(result);
+            if (SelectedRow is null) SelectedRow = Rows[0];
             RefreshResultState();
         });
 
@@ -731,6 +911,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
             IsRunning = false;
             SetStatus($"结束：{ok} 个场景有效" + (fail > 0 ? $" · {fail} 个失败" : ""),
                 fail > 0 ? StatusError : StatusOk);
+            RefreshResultState();
             _notifications.Show("测速结束", $"「{_plan.ModelDisplay}」{ok} 个场景有效"
                 + (fail > 0 ? $"，{fail} 个失败" : ""));
         });
@@ -801,10 +982,24 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     }
 
     // ---------- 选中 / 曲线 / 趋势 ----------
-    internal void OnSelectionChanged(IReadOnlyList<object> selected)
+    private void ApplySelectedRow(BenchRow? row)
     {
-        if (_closing || selected.Count == 0 || selected[0] is not BenchRow row) return;
-        _selected = row;
+        if (row is null)
+        {
+            _trendRaw = null;
+            IsTrend = false;
+            TrendButtonTextChanged();
+            CurvePoints.Clear();
+            CurveTitle = "逐段 decode 速度";
+            CurveTitleTooltip = "选中结果行后显示逐段 decode 读数；" + CurveHintSuffix;
+            LegendText = "";
+            CurveEmptyLabelText = CurveEmptyLabel;
+            DetailSubtitle = "选择结果行查看逐段速度";
+            DetailDecodeMedian = DetailPeakDecode = DetailTtft = DetailAcceptance = "—";
+            DetailFooterText = "";
+            TableFooterHint = "选择一行查看逐段速度";
+            return;
+        }
         SelectedRowDetails = $"完整指标 · 首字 {row.TtftMed} ms · prefill {row.PrefillMed} tok/s" +
                              $" · decode 中位 {row.DecodeMed} / 最优 {row.DecodeBest} / P95 {row.DecodeP95} / 均值±σ {row.DecodeMean}±{row.DecodeStd} tok/s" +
                              $" · ITL {row.ItlP50}/{row.ItlP95} ms · TPOT {row.Tpot} ms · E2E {row.E2e} ms" +
@@ -813,7 +1008,22 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         _trendRaw = null;
         IsTrend = false;
         TrendButtonTextChanged();
+        UpdateDetailStats(row);
+        TableFooterHint = $"选中「{row.DisplayLabel}」查看逐段速度";
         BuildCurve(row);
+    }
+
+    private void UpdateDetailStats(BenchRow row)
+    {
+        DetailSubtitle = row.DisplayLabel + (row.Rounds != "-" ? $" · {row.Rounds} 轮中位" : "");
+        DetailDecodeMedian = row.DecodeMed;
+        DetailPeakDecode = row.Curve.Count > 0
+            ? row.Curve.Max(p => p.TokS).ToString("N1", CultureInfo.InvariantCulture)
+            : row.DecodeBest;
+        DetailTtft = row.TtftMed;
+        DetailAcceptance = string.IsNullOrWhiteSpace(row.SpecAccepted) || row.SpecAccepted == "-"
+            ? "—" : row.SpecAccepted;
+        DetailFooterText = $"Prefill {row.PrefillMed} tok/s · 输出 {row.OutTok} token";
     }
 
     private void TrackHeadline(BenchScenarioResult r)
@@ -822,7 +1032,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         if (r.DecodeMed >= 0 && r.DecodeMed > _bestDecode)
         {
             _bestDecode = r.DecodeMed;
-            HeadlineDecodeValue = r.DecodeMed.ToString("N0", CultureInfo.InvariantCulture);
+            HeadlineDecodeValue = r.DecodeMed.ToString("N1", CultureInfo.InvariantCulture);
             HeadlineDecodeScene = r.Name;
         }
         if (r.TtftMed >= 0 && (_minTtft < 0 || r.TtftMed < _minTtft))
@@ -873,7 +1083,7 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     private void ToggleTrend()
     {
         if (_closing) return;
-        var row = _selected;
+        var row = SelectedRow;
         if (row is null)
         {
             SetStatus("请先选中一条结果行，再看历史趋势", StatusWarnBrush);
@@ -974,6 +1184,112 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     {
         HasRows = Rows.Count > 0;
         ResultCountText = $"{Rows.Count} 个场景";
+        var ok = Rows.Count(r => !r.Failed && !r.Cancelled);
+        var fail = Rows.Count(r => r.Failed);
+        var cancelled = Rows.Count(r => r.Cancelled);
+        RowsSummaryText = Rows.Count == 0
+            ? "0 行"
+            : $"{Rows.Count} 行 · 成功 {ok}"
+              + (fail > 0 ? $" · 失败 {fail}" : "")
+              + (cancelled > 0 ? $" · 取消 {cancelled}" : "");
+        CompletedBadgeText = Rows.Count == 0 ? string.Empty
+            : fail > 0 ? $"失败 {fail}"
+            : cancelled > 0 ? $"取消 {cancelled}" : "全部有效";
+        CompletedCountValue = Rows.Count == 0 ? "—" : Rows.Count.ToString(CultureInfo.InvariantCulture);
+        Raise(nameof(HasCompletedBadge));
+        UpdateCompletedSummary();
+        TableFooterHint = SelectedRow is null ? "选择一行查看逐段速度" : $"选中「{SelectedRow.DisplayLabel}」查看逐段速度";
+        RefreshModeState();
+    }
+
+    private void RefreshModeState()
+    {
+        Raise(nameof(ShowEmptyState));
+        Raise(nameof(ShowResultsState));
+        Raise(nameof(EmptyTitle));
+        Raise(nameof(EmptyDescription));
+        Raise(nameof(EmptyStatusLabel));
+        Raise(nameof(EmptyHintTail));
+        Raise(nameof(EmptyMessageText));
+        Raise(nameof(StartHint));
+        Raise(nameof(CanStart));
+        Raise(nameof(CanStop));
+    }
+
+    private void RefreshPlanSummary()
+    {
+        var level = Level switch
+        {
+            BenchLevel.Fast => "快测",
+            BenchLevel.Standard => "标准测",
+            _ => "全面测",
+        };
+        PlanLevelLabel = level;
+        var rounds = string.IsNullOrWhiteSpace(RoundsText) ? "—" : RoundsText.Trim();
+        var maxTokens = string.IsNullOrWhiteSpace(MaxTokensText) ? "—" : MaxTokensText.Trim();
+        var timeout = string.IsNullOrWhiteSpace(TimeoutText) ? "—" : TimeoutText.Trim();
+        var corpora = (UseCount ? 1 : 0) + (UseRandom ? 1 : 0) + (UseProse ? 1 : 0) +
+                      (UseCustom && CanEditCustom ? 1 : 0);
+        var ladder = (Use128 ? 1 : 0) + (Use4K ? 1 : 0) + (Use16K ? 1 : 0) + (Use64K ? 1 : 0);
+        var cc = (UseCc2 ? 1 : 0) + (UseCc4 ? 1 : 0) + (UseCc8 ? 1 : 0);
+        var chips = new List<BenchPlanChip>();
+        if (Level == BenchLevel.Fast)
+        {
+            chips.Add(new BenchPlanChip("快测固定场景", true));
+            PlanSummaryText = $"快测固定场景 · {rounds} 轮 / 场景 · max {maxTokens} token · 超时 {timeout}s";
+        }
+        else
+        {
+            chips.Add(new BenchPlanChip($"{corpora} 个语料", corpora > 0));
+            chips.Add(new BenchPlanChip($"{ladder} 个长度档"));
+            if (Level == BenchLevel.Full && cc > 0) chips.Add(new BenchPlanChip($"{cc} 个并发档"));
+            var parts = new List<string> { $"{corpora} 个语料", $"{ladder} 个长度档" };
+            if (Level == BenchLevel.Full) parts.Add($"{cc} 个并发档");
+            parts.Add($"{rounds} 轮 / 场景");
+            parts.Add($"max {maxTokens} token");
+            parts.Add($"超时 {timeout}s");
+            PlanSummaryText = string.Join(" · ", parts);
+        }
+        chips.Add(new BenchPlanChip($"{rounds} 轮 / 场景"));
+        chips.Add(new BenchPlanChip($"max {maxTokens} token"));
+        chips.Add(new BenchPlanChip($"超时 {timeout}s"));
+        PlanChips.Clear();
+        foreach (var chip in chips) PlanChips.Add(chip);
+        RefreshModeState();
+    }
+
+    private void OnBenchPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Level) or nameof(UseCount) or nameof(UseRandom) or nameof(UseProse)
+            or nameof(UseCustom) or nameof(Use128) or nameof(Use4K) or nameof(Use16K) or nameof(Use64K)
+            or nameof(UseCc2) or nameof(UseCc4) or nameof(UseCc8) or nameof(RoundsText)
+            or nameof(MaxTokensText) or nameof(TimeoutText) or nameof(CanEditStd) or nameof(CanEditFull)
+            or nameof(CanEditCustom))
+            RefreshPlanSummary();
+    }
+
+    private void UpdateElapsed()
+    {
+        if (_disposed) return;
+        if (_runStartedAt != default)
+        {
+            var span = DateTime.Now - _runStartedAt;
+            ElapsedText = $"{(int)span.TotalMinutes:00}:{span.Seconds:00}";
+        }
+        UpdateCompletedSummary();
+    }
+
+    private void UpdateCompletedSummary()
+    {
+        if (Rows.Count == 0)
+        {
+            CompletedSummaryText = "尚未产生结果";
+            return;
+        }
+        var rounds = 0;
+        foreach (var row in Rows)
+            if (int.TryParse(row.Rounds, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) rounds += n;
+        CompletedSummaryText = $"用时 {ElapsedText} · {rounds} 轮";
     }
 
     private void RefreshLogState()
@@ -1011,6 +1327,8 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
         _closing = true;
+        _elapsedTimer.Stop();
+        PropertyChanged -= OnBenchPropertyChanged;
         _launch.RunChanged -= OnRunChanged;
         CancelActiveWork();
         lock (_sessionGate)

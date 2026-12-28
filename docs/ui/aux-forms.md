@@ -32,15 +32,13 @@
 UR-05 已实施为 Arc 操作台：
 
 - 宿主是 `BenchPanel.axaml:UserControl`，没有自己的窗口与 `TitleBar`；页名由主窗左侧导航栏的「测速」档体现，标题只出现一次。
-- 无运行会话时页面**照常显示完整面板**：主窗用 `BuildCurrentPlan()` 的计划建一份预览 VM（`RunId = 0`），档位/选项/结果区/曲线都在，只有「开始测速」禁用（`CanStart` 判 `RunId > 0`）；页脚显示「未启动 · 引擎 · 模型」。连引擎/模型都没选时页面才退化为一句兜底文案。
-- 顶部是快测/标准测/全面测 `SegmentedControl`、状态文本与历史 CSV、趋势、开始/停止动作；**只有「开始测速」是 Primary**，其余 Ghost/Danger。状态文本带 Tooltip 与 `AutomationProperties.LiveSetting=Polite`。
-- 语料、长度阶梯、轮数、最大出 token、超时秒常显；专项、长稳、题集、自定义语料、复用、换页、并发收进同一分区内折叠的「高级选项」`Accordion`，不再与基础选项分成两块背景。
-- 结果面板顶部三格**头条数字**：本轮最佳 decode 中位、最低首字中位、场景数；前两格由每行结果增量更新（失败/取消行不计），开跑清零。
-- 结果主表固定显示场景、输入、输出、并发、轮数、首字 ms、decode 中位和备注；数值列使用足够宽度，场景/备注最多两行并保留 Tooltip，不再把 `1,024`、`8,754` 截成 `1…`、`8,7…`。
-- **详情条常显**：未选中时提示「选中一条结果后显示完整指标」，选中后显示首字、prefill、decode 最优/P95/均值±σ、ITL/TPOT/E2E、投机接受、cache、冷热与 BO-05 对比。
-- 曲线与结果同屏但**通栏**：结果表在上、曲线在下（`PlotHeight=150`）、执行日志折叠在最底部；窗口宽度变化只改变内容宽度，顺序不变（原 300 DIP 右侧曲线栏与手写窄窗布局分支已删除）。
-- 结果区高度**固定 300 DIP**，表格在面板内自己滚；高级选项展开或窗口很矮时由这一整块纵向滚动，不会把结果表挤成零高。
-- 页脚只有会话身份（`RunInfoText`：会话号/引擎/模型）；档位耗时提示只在档位选择器下方留一份（页脚那处与它逐字重复，已删除）。旧的静态「运行指纹已锁定」已删除。
+- **空态**：无运行会话时只显示中央一张安静卡片（「先启动服务，再开始测速。」+ 当前预设说明 + 真实 `PlanChips` + 「未启动服务 · 耗时预期…」+「调整配置」）；有会话未开始显示「可以开始测速。」；无结果结束/失效各有真实说明。空态不渲染 KPI 卡、空表、空曲线，开始测速按钮禁用但保持 112×40 尺寸。
+- **页头**：页标题「测速」+ 快测/标准测/全面测 `SegmentedControl` + 实时状态文本（Tooltip / `LiveSetting=Polite`）+ 历史 CSV（Ghost）；开始测速（Primary）/停止（Danger）共用一个位次，测速运行中显示「停止」。面板不再有独立页脚；会话身份由标题栏/运行页承担。
+- **配置默认收起**：页头下方「测速配置」面板由 `IsOptionsOpen` / `ToggleOptionsCommand` 控制；语料、长度阶梯、轮数、最大输出 token、超时秒常显在展开区，专项、长稳、题集、自定义语料、复用、换页、并发收在同一「高级选项」`Accordion`。原「长稳（opt-in）」「题集（opt-in）」改为「长稳（可选）」「题集（可选）」；快测禁用项给出「标准测起可用」提示，非全面测禁用项给出「仅全面测可用」提示，自定义语料提示需先在 config 填写 prompt。
+- **结果态**（有行或测速中）：一行配置摘要（档位 badge + PlanSummaryText + 调整配置）；三张 KPI 卡：最佳 DECODE 中位（保留 1 位小数 / tok/s）、最低首字延迟（ms）、场景完成（已完成行数 / 全部有效或失败徽章 / 用时与总轮数）。
+- **左右分栏**：左侧场景结果表 5 列（场景+长度 tag / 首字 ms / PREFILL / DECODE / 接受率），选中行蓝色洗底，底部显示选中提示与「N 行 · 成功 x · 失败 y」；完整场景名、备注与旧字段保留在 Tooltip / `BenchRow` 与 CSV。右侧所选场景「逐段 decode 速度」曲线（`arc:LineChart` + 均值虚线）、2×2 统计（中位 DECODE / 峰值 DECODE / 首字延迟 / 投机接受率）、底部 Prefill/输出摘要与「执行日志」切换（详情卡内切换执行日志 ListBox，再点收起）。
+- **高度与窄窗**：结果内容放在纵向 ScrollViewer 中，主分栏 536 DIP 高，9 行结果完整可见；展开配置或窗口较矮时整块可滚动，结果表/曲线不被挤没。窄窗下五列按 `*` + 固定数值列可达，行文本超长省略并保留 Tooltip；不裁列、不越出内容区。
+- **空态/禁用原因**：`StartHint` 按会话、失效状态、档位与待选项给出真实原因（无会话先启动服务；缺待选提示至少勾选一个语料或长度阶梯；运行中提示可停止）；状态文本只在页头显示，不在空态再复述旧引导。
 
 **构造注入**：`LauncherService`（运行身份校验与 Hub 查询入口）、`RunId`、
 `LaunchPlan`（端点、API key、模型显示名与冻结 `EngineCapabilities`）、`BenchmarkConfig`、
@@ -50,14 +48,14 @@ UR-05 已实施为 Arc 操作台：
 
 | 区 | 控件 | 说明 |
 |---|---|---|
-| 顶选项 | `RadioButton` 级别（快测 / 标准测 / 全面测）+ 轮数 `NumericUpDown`（1-10，初值 config `rounds`） | 级别切换解锁选项：标准测起 = 语料 / 长度阶梯 / 短出；全面测再 = 并发 / 复用 / 换页 |
+| 顶选项 | 页头 `SegmentedControl` 档位 + 折叠配置面板 | 展开后所有既有语料/长度/轮数/最大输出 token/超时/并发/专项/长稳/题集仍可编辑；级别切换解锁关系不变 |
 | | 语料勾选：数数字 / 随机四位数 / 散文 / 自定义（config `prompt` 空则禁用） | 三语料对照 = 投机解码真实收益 |
 | | 长度阶梯：pp128 / pp4k / pp16k / pp64k + 短出 128 | 默认勾 4k / 16k（64k 需引擎上下文允许） |
 | | 并发 ×2 / ×4 / ×8 路 + 复用测试 + 超窗换页 | L3 专项 |
 | | `arc:Button`：`开始`（Primary）/ `停止`（Secondary）/ `历史 CSV` / `历史趋势`（Ghost）+ 状态标签 | 停止 = 取消当前场景、收尾中请求及时返回 |
-| 结果表 | `arc:Table` + `arc:DataTableColumn`，主表 **8 列**：场景 / 输入tok / 输出tok（实际完成中位）/ 并发 / 轮数 / 首字中位ms / decode中位 / 备注 | 行随 `ScenarioDone` 追加；失败行红、取消行灰、含 ⚠ 备注黄；选中行详情展示 prefill、最优、P95、投机和 cache，全文走 Tooltip |
-| 曲线 | `arc:LineChart` + 两条 `arc:ChartSeries` | X 轴每点标 `"50 tok"`；第二条 `IsDashed=True` 画均值虚线；**没有 DPI 计算、没有 `Panel.Paint`** |
-| 过程日志 | `ListBox`（`ItemsSource` 绑定日志条目，文本按等级着色） | 封顶 2000 行批量裁切（同主窗策略） |
+| 结果表 | `ListBox.bench-table`（`SelectedItem` 绑定 `SelectedRow`），主表 **5 列**：场景+长度 tag / 首字 ms / PREFILL / DECODE / 接受率 | 行随 `ScenarioDone` 追加；选中行蓝色洗底；完整场景名/备注 tooltip；旧输入/输出/并发/轮等字段保留在 `BenchRow` 与 CSV |
+| 曲线/详情 | `arc:LineChart` + 两条 `arc:ChartSeries` + 2×2 统计 | 逐段曲线与历史趋势共用图表；详情卡显示中位/峰值 DECODE、首字、接受率与 Prefill/输出摘要；没有 DPI 计算、没有 `Panel.Paint` |
+| 过程日志 | 详情卡「执行日志」切换（`IsLogOpen` / `ToggleLogCommand`） | `ListBox` 绑定 `Logs`，文本按等级着色，封顶 2000 行批量裁切；未打开时不占结果高度 |
 
 > 结果表不设「语料」列 —— 场景名以语料开头，信息重复。
 
@@ -75,8 +73,7 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 表头与坏行跳过，同一时间戳只留一行（一次运行的多场景共用同一时间戳）。
 旧 17/19 列行缺少完整运行指纹或来源，不混入新曲线；标题显示当前结果行的短指纹与来源。
 
-**空态**：结果表无行时 `arc:Table.EmptyMessage` 显示
-`尚未运行 · 点「开始」后每个场景一行结果`；曲线区用 `LineChart.EmptyLabel` 给出对应提示。
+**空态**：无结果且不在测速时显示空态卡；`ShowEmptyState = !HasRows && !IsRunning`，`ShowResultsState = HasRows || IsRunning`。有行后不再显示空态卡；运行中无行时结果表显示「测速进行中 · 正在等待第一个场景完成…」。
 
 **运行流**：开跑前校验 `RunId == LauncherService.CurrentRunId` 且服务仍运行 →
 `CollectOptions`（勾选项 + config 基线值 → `BenchOptions`）→ `new BenchmarkRunner(_svc, …)`

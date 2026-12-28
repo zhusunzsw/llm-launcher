@@ -492,14 +492,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public string MetricKv { get => _metricKv; private set => SetProperty(ref _metricKv, value); }
     private string _metricLoad = Dash;
     public string MetricLoad { get => _metricLoad; private set => SetProperty(ref _metricLoad, value); }
-    private string _metricUptime = Dash;
-    public string MetricUptime { get => _metricUptime; private set => SetProperty(ref _metricUptime, value); }
 
-    private string _bottomEngine = "引擎: —";
+    private string _bottomEngine = "—";
     public string BottomEngine { get => _bottomEngine; private set => SetProperty(ref _bottomEngine, value); }
-    private string _bottomModel = "模型: —";
+    private string _bottomModel = "—";
     public string BottomModel { get => _bottomModel; private set => SetProperty(ref _bottomModel, value); }
-    private string _bottomPreset = "档: —";
+    private string _bottomPreset = "—";
     public string BottomPreset { get => _bottomPreset; private set => SetProperty(ref _bottomPreset, value); }
     private string _portText = "端口: —";
     public string PortText { get => _portText; private set => SetProperty(ref _portText, value); }
@@ -666,8 +664,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public string RunStatusLabel
     {
         get => _runStatusLabel;
-        private set => SetProperty(ref _runStatusLabel, value);
+        private set
+        {
+            if (SetProperty(ref _runStatusLabel, value)) Raise(nameof(RunStatusFailed));
+        }
     }
+    public bool RunStatusFailed => RunStatusLabel is "运行失败" or "停止失败";
 
     private string _commandMeta = "选择引擎与模型";
     public string CommandMeta
@@ -762,8 +764,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public bool IsRailExpanded
     {
         get => _isRailExpanded;
-        set => SetProperty(ref _isRailExpanded, value);
+        set
+        {
+            if (SetProperty(ref _isRailExpanded, value)) Raise(nameof(RailToggleActionText));
+        }
     }
+    public string RailToggleActionText => IsRailExpanded ? "收起侧栏" : "展开侧栏";
 
     /// <summary>测速页 / 监控页的 VM；页面容器与独立监控壳都绑这两个属性。</summary>
     public BenchViewModel? BenchVm
@@ -1704,19 +1710,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         };
 
         var plan = active?.Plan ?? BuildCurrentPlan();
-        // P1-5：模型名只留标题栏；命令头讲当前态 —— 状态在药丸，这里只给时长 / 不能启动的原因。
-        CommandMeta = IsRunning || IsStarting
-            ? "已运行 " + FormatUptime(_launch.Uptime)
+        // 标题栏给引擎 · 模型；命令头只讲当前态 —— 药丸给状态，这里给运行时长或不能启动的原因。
+        CommandMeta = IsRunning ? "运行时长 " + FormatUptime(_launch.Uptime)
+            : IsStarting || CanStart ? string.Empty
             : StartHint;
 
         // 运行中显示启动那刻的快照；未运行显示当前选择（INV 3）。
-        BottomEngine = "引擎: " + (_runSnapshot is not null && IsRunning ? _runSnapshot.Engine : CurrentEngineDisplay);
-        BottomModel = "模型: " + (_runSnapshot is not null && IsRunning
+        BottomEngine = _runSnapshot is not null && IsRunning ? _runSnapshot.Engine : CurrentEngineDisplay;
+        BottomModel = _runSnapshot is not null && IsRunning
             ? _runSnapshot.Model
-            : (_selModel is null ? Dash : Path.GetFileNameWithoutExtension(_selModel.Path)));
-        BottomPreset = "档: " + (_runSnapshot is not null && IsRunning
+            : (_selModel is null ? Dash : Path.GetFileNameWithoutExtension(_selModel.Path));
+        BottomPreset = _runSnapshot is not null && IsRunning
             ? _runSnapshot.Preset
-            : CurrentParamTier());
+            : CurrentParamTier();
 
         PortText = plan?.Endpoint is { } ep
             ? $"端口: {ep.Display}"
@@ -1791,11 +1797,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 ? $"{live.PromptTotal}/{output.KvCapacity}"
                 : Dash);
         SetMetric(nameof(MetricLoad), running && live.LoadPercent is > 0 ? $"{live.LoadPercent:0} %" : Dash);
-        var uptime = running ? _launch.Uptime : null;
-        SetMetric(nameof(MetricUptime),
-            uptime is { } u ? $"{(int)u.TotalMinutes:00}:{u.Seconds:00}" : Dash);
         MetricsOpacity = tpsOk || pfOk || draftOk ? 1.0 : 0.55;
-        if (running) CommandMeta = "已运行 " + FormatUptime(uptime);
+        if (running) CommandMeta = "运行时长 " + FormatUptime(_launch.Uptime);
     }
 
     private void SetMetric(string name, string value)
@@ -1807,7 +1810,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             case nameof(MetricDraft): if (MetricDraft != value) MetricDraft = value; break;
             case nameof(MetricKv): if (MetricKv != value) MetricKv = value; break;
             case nameof(MetricLoad): if (MetricLoad != value) MetricLoad = value; break;
-            case nameof(MetricUptime): if (MetricUptime != value) MetricUptime = value; break;
         }
     }
 

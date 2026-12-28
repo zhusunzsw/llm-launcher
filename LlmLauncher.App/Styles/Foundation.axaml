@@ -25,23 +25,62 @@
         <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
     </Style>
     <Style Selector="Border.status-pill">
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="11,0" />
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Border}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="999" />
-        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusPill}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.status-pill TextBlock">
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.status-pill Ellipse">
+        <Setter Property="Fill" Value="{arc:ArcDesignTokenResource TextMuted}" />
     </Style>
     <Style Selector="Border.status-pill.running">
-        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
-        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SuccessSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Success}" />
+    </Style>
+    <Style Selector="Border.status-pill.running TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Success}" />
+    </Style>
+    <Style Selector="Border.status-pill.running Ellipse">
+        <Setter Property="Fill" Value="{arc:ArcDesignTokenResource Success}" />
     </Style>
     <Style Selector="Border.status-pill.starting">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource WarningSubtle}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Warning}" />
     </Style>
+    <Style Selector="Border.status-pill.starting TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Warning}" />
+    </Style>
+    <Style Selector="Border.status-pill.starting Ellipse">
+        <Setter Property="Fill" Value="{arc:ArcDesignTokenResource Warning}" />
+    </Style>
     <Style Selector="Border.status-pill.failed">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource DangerSubtle}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="Border.status-pill.failed TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="Border.status-pill.failed Ellipse">
+        <Setter Property="Fill" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="Border.status-pill.info">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="Border.status-pill.info TextBlock">
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="Border.status-pill.info Ellipse">
+        <Setter Property="Fill" Value="{arc:ArcDesignTokenResource Accent}" />
     </Style>
     <!-- Shared badges: compact status/count pills; state is always text + tone, never color alone. -->
     <Style Selector="Border.badge">
@@ -403,40 +442,65 @@
         <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
     </Style>
     <Style Selector="arc|Button.rail-tab">
-        <Setter Property="Width" Value="76" />
-        <Setter Property="Height" Value="60" />
-        <Setter Property="MinWidth" Value="76" />
-        <Setter Property="MinHeight" Value="60" />
+        <Setter Property="Width" Value="68" />
+        <Setter Property="Height" Value="58" />
+        <Setter Property="MinWidth" Value="68" />
+        <Setter Property="MinHeight" Value="58" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusLg}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusXl}" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="arc|Button.rail-tab:pointerover">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
     </Style>
     <Style Selector="arc|Button.rail-tab.active">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmRailActiveBorderBrush}" />
     </Style>
     <Style Selector="arc|Button.rail-tab TextBlock">
         <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style Selector="arc|Button.rail-tab.active TextBlock">
-        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
     </Style>
     <Style Selector="arc|Button.rail-tab lucide|LucideIcon">
         <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
     </Style>
     <Style Selector="arc|Button.rail-tab.active lucide|LucideIcon">
-        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
     </Style>
     <Style Selector="Border.rail.collapsed arc|Button.rail-tab">
         <Setter Property="Width" Value="40" />
         <Setter Property="Height" Value="44" />
         <Setter Property="MinWidth" Value="40" />
         <Setter Property="MinHeight" Value="44" />
+    </Style>
+    <Style Selector="Border.rail.collapsed arc|Button.rail-tab TextBlock">
+        <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="arc|Button.rail-collapse">
+        <Setter Property="Width" Value="40" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="MinWidth" Value="40" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusMd}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="arc|Button.rail-collapse:pointerover">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
     </Style>
 
     <!-- Dialog footers stay outside the scroll area; dialog content uses arc:Dialog.Actions. -->

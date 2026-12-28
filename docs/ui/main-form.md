@@ -15,7 +15,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 
 | 属性 | 值 |
 |---|---|
-| `Title` | 固定 `"本地大模型启动器"`；运行中的模型名显示在托盘 tooltip 与界面命令头（见 §7） |
+| `Title` | 固定 `"本地大模型启动器"`；窗口标题栏左侧显示「引擎 · 模型」上下文（`MainViewModel.cs:BottomEngine` / `MainViewModel.cs:BottomModel`，运行中取启动快照、空闲取当前选择），运行中的模型名另显示在托盘 tooltip（见 §7） |
 | `Width` / `Height` | `MainWindow.axaml` 给定（`1360×860`）；**无 WinForms 的固定分区像素**（选择区/命令卡/底栏的高度由 Grid 行定义决定） |
 | `MinWidth` / `MinHeight` | `860×700` |
 | `WindowStartupLocation` | `CenterScreen` |
@@ -39,7 +39,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 现行状态：**UR-01..07 已实施并冻结**。
 
 - 外层是 `LlmLauncher.App/MainWindow.axaml:ArcWindow` + Arc `TitleBar`，系统 caption buttons 由 Arc 驱动，关窗仍走托盘确认。
-- 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="64,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠命令头 / 内容 / 状态栏。
+- 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="68,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠 68 DIP 命令头 / 内容 / 30 DIP 状态栏。
 - 准备页为两列：左侧自上而下是页标题行（「目录…」+「重新扫描」）→ **首启向导卡**（按目录 → 引擎 → 模型只显示当前一步）→ 推理引擎行（「添加引擎 / 编辑 / 删除」+ `arc:Select`）→ 模型行（匹配数 + 「导入模型…」+ 打开模型目录 + 卡片 `RadioCards`）→ **模型卡下方**的参数档 `arc:Select` → 常用组合 / 「最近」chips；右侧只有**一组**摘要（标题「服务参数」）：模型摘要、服务端点 / 参数来源 / 环境变量 / 显存预算、就地 token 行编辑器（含「恢复默认参数档」）、参数警告 Alert、显存 Alert、「查看启动命令」折叠区，以及「环境变量」「重新导入 .txt」两个按钮。左侧导航栏「设置」菜单含：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断。
 - 目录就近：**推理引擎**标签右边一个 18 DIP 文件夹图标（`OpenEngineDirCommand`，打开引擎目录），**模型**标题行的匹配数右边一个同样的图标（`OpenModelDirCommand`）；「目录…」是改路径入口，放在页标题行右端（`EditDirectoriesCommand` 开目录设置弹层）—— 图标紧贴标签而不是被 `*` 列推到行尾，改/看目录与选引擎、选模型在同一视觉块。空态那张卡里的「打开模型目录」保留（无模型时它才是主动作）。
 - **首启向导卡**：`MainViewModel.cs:RefreshSetupGuide` 按 `ShowSetupDirectories`（缺引擎且目录未就绪）→ `ShowSetupEngine`（缺引擎但目录已就绪）→ `ShowSetupModel`（已有引擎且当前引擎没有匹配模型）只显示当前一步；第 1 步「目录设置…」，第 2 步「添加引擎…」+「重新扫描」，第 3 步「导入模型…」+「重新扫描」。不隐藏现有五页或专家界面。
@@ -56,10 +56,10 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - “跟随日志末尾”是单个 32 DIP Arc 图标按钮，不再使用 Switch + 图标的组合；开启时用绿色浅底，Tooltip/UIA 名称切换为“暂停跟随”。日志查找框及 `Ctrl+F` / `F3` 已移除。
 - 五个页面（准备 / 运行 / 测速 / 监控 / 测试）都不设页标题，页面身份由左侧导航承担；测速面板自己的档位条直接贴在页首，测试页顶部固定「当前引擎 / 当前模型 + 调参任务书/能力题集分区切换」，内容区各自滚动。
 - 左侧导航栏五档：准备 / 运行 / 测速 / 监控 / 测试。五档**随时可进**，不再按会话禁用；测速页在无运行会话时**仍画出完整面板**（档位、选项、结果区、曲线都在），只有页内「开始测速」禁用。切走测速档不停止正在跑的测速；切走监控档后停止面板刷新，运行中的隐藏态能耗计量规则见[监控模块](../modules/monitor.md) §5；测试页无会话依赖，没选引擎/模型也能进。
-- **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，88 DIP 宽，`RowSpan=3` 通高，右侧 1 DIP 描边、`SurfaceMuted` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
-  五档各是一个 `arc:Button Classes="rail-tab"`（76×60，竖排 18 DIP 图标 + 11 DIP 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` / `IsTestView` 决定激活态（`AccentSubtle` 底 + `AccentStrong` 字与图标），第五项「测试」用 `FlaskConical` 图标；
-  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 34 DIP 的收起/展开按钮（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（同样 `rail-tab` 外观、`TabIndex` 5），菜单向上弹出，五项：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录也可从准备页「目录…」就近进入，日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到唯一 `config.json` 并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则放在准备页的引擎行与模型标题行（一件事实一处）。
-  **收起态**：栏宽 88 → 52 DIP、按钮 76×60 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
+- **左侧导航栏**（`LlmLauncher.App/Views/MainView.axaml`）：外层 `ColumnDefinitions="Auto,*"` 的左列，84 DIP 宽（按钮 68 + 两侧留白 8+8），`RowSpan=3` 通高，右侧 1 DIP 描边、`CalmChromeBrush` 底；命令头、内容、状态栏都在右列（`Grid.Column="1"`）。
+  五档各是一个 `arc:Button Classes="rail-tab"`（68×58，竖排 18 DIP 图标 + 12 DIP SemiBold 文字），`Classes.active` 绑 `IsPrepareView` / `IsRunView` / `IsBenchView` / `IsMonitorView` / `IsTestView` 决定激活态（`AccentSubtle` 底 + 细强调描边 + `Accent` 字与图标），第五项「测试」用 `FlaskConical` 图标；
+  点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 40×32 图标按钮收起/展开（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`，`AutomationProperties.Name` / ToolTip 绑 `MainViewModel.cs:RailToggleActionText`，随状态切换「收起侧栏 / 展开侧栏」）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（40×32 图标按钮 `rail-collapse`，不再带文字标签；`TabIndex` 5），菜单向上弹出，五项：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录也可从准备页「目录…」就近进入，日志目录 / 导出 / 清空在运行页日志工具条（右端「日志操作」下拉）；「日志设置…」开常驻 Arc 对话框，保存到唯一 `config.json` 并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则放在准备页的引擎行与模型标题行（一件事实一处）。
+  **收起态**：栏宽 84 → 56 DIP、按钮 68×58 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
 - **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定只读显示 `CurrentEngineDisplay` / `SelectedModelFile`，并用 `arc:ToggleGroup` 在「调参任务书 / 能力题集」两个分区之间切换；任务书卡右上「复制任务书」把与正文同一份填充结果（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText` + 当前引擎/模型/显存/模型名 + 目标/档名/次数/分钟/显存备选单选选项）写进剪贴板，所有占位项均由选择或当前上下文自动填入、无需手改，正文是只读可选中复制的调参任务书（协议单一来源见 [`../plan/ai-tuning-protocol.md`](../plan/ai-tuning-protocol.md)）；「能力题集」用 `arc:Accordion` 按分类折叠展示固定题集（`LocalModelTestBank`，默认展开第一类、可多开、可全部收起，题面 + 检查点 + 依据，逐题可复制），不自动执行/评分；复制成功/失败用 Arc `Toast.Show` 提示；顶部上下文条固定，内容区 `ScrollViewer`，`MaxWidth=1040`，窄窗纵向滚动。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
@@ -101,20 +101,20 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ③ | `OpenEnvironmentCommand` `ImportParamTxtCommand` | Button | 编辑当前模型的环境变量（写回唯一 `config.json`）；「重新导入 .txt」从模型目录旧同名 `.txt` 重建结构化参数档（原 `.txt` 只读不动） |
 | 运行页连接 | `ClientConnectionPanel` | `arc:Accordion` + 独立 `ClientConnectionViewModel` | 「连接到客户端」默认收起；运行页常驻入口，窄窗内部换行；详细契约见 [客户端连接模块](../modules/client-connection.md) |
 | ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 | Label / `Border` / `SegmentedControl` / Button | 工具条从左到右只留：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 跟随末尾 → **日志操作**（图标下拉：打开日志目录 / 导出日志 / 清空界面日志）。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；配置诊断在左侧导航栏「设置」菜单，清空仍只推进本窗游标 |
-| ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×6 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 三组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**6 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。见 §3.2 |
+| ④ | 指标条 | `UniformGrid` + `TextBlock`/`Run` ×5 | **运行指标条**（日志标题行**下方**、日志井**上方**）：解码 / prefill / draft 命中 / KV 占用 / 负载 五组「小字标签 + 大字读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**5 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。运行时长不在此重复，只在命令头显示一次。见 §3.2 |
 | ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |
 | ④ | 日志空态 | Label | 单行「还没有运行日志 —— 点右上「启动服务」」：压在 `LogBox` 上的浮动 Label，首行日志到达时隐藏、`ClearLog()` 时恢复。措辞遵守**空态统一口径**（见 §3.1 末条）。见 §2 的 z 序与 `Paint` 说明 |
 | ④ | `LogBox` | `ListBox`（`ItemsSource` 绑定可见行） | 流式日志；长行不折行，底部横向滚动条查看完整内容；只保存当前通过过滤的可见行，封顶 2000 行；新行由 `DispatcherTimer`（80ms）从 Hub 批量取。过滤/等级着色由 VM 维护的条目对象负责，不靠原生 RichTextBox 选择高亮 |
 | ④ | `StatusDot` `StatusLbl` | Label | 状态点 + 状态/配置/引擎/模型诊断汇总。**有诊断时状态行可点**（手型光标）→ `ShowConfigWarnings()` 弹窗列全文（与 ToolTip 同一份 `_cfgWarnText`）——状态行被 `AutoEllipsis` 截断，光挂 ToolTip 不悬停就看不到全貌 |
 | ④ | `LogPathText` | `TextBlock` | 状态栏的引擎磁盘 sink 状态：已有文件路径时显示相对 AppRoot 的写入路径（自定义日志根目录在 AppRoot 之外则显示绝对路径）；否则按开关显示「将在下次启动创建」或「已关闭」。UI 实时日志不随该状态关闭 |
 | 设置 | `LoggingSettingsDialogHost` | `arc:Dialog` | 左侧导航「日志设置…」的常驻宿主；对话框含共用日志文件夹（浏览 / 打开）、三类开关、保留参数、取消 / 恢复默认 / 保存。保存结果即时应用，目录与保留细则见 [`../modules/logging.md`](../modules/logging.md) |
-| 命令头 | `StartButton` `StopButton` `WebAction` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | `StartButton.IsVisible=!IsSessionActive`、`IsEnabled=CanStart`、`Command=StartCommand`；`StopButton.IsVisible=IsSessionActive`、`IsEnabled=CanStop`、`Command=StopCommand`；`WebAction.IsEnabled=CanOpenWeb`；测速与监控只在左侧导航，不重复给按钮 |
+| 命令头 | `StartButton` `StopButton` `WebAction` | **`arc:Button`**（`Variant` 表达主/次/危险，见 §1） | 宽窗三枚按钮均为 Standard 40 DIP（`Size` 缺省）并显式设 `AutomationProperties.Name`（网页对话 / 启动服务 / 停止服务）；`StartButton.IsVisible=!IsSessionActive`、`IsEnabled=CanStart`、`Command=StartCommand`；`StopButton.IsVisible=IsSessionActive`、`IsEnabled=CanStop`、`Command=StopCommand`；`WebAction.IsEnabled=CanOpenWeb`；测速与监控只在左侧导航，不重复给按钮 |
 | 托盘 | 托盘图标 + 菜单 | `TrayIcon` + `NativeMenu`（`App.axaml` / `TrayIconService.cs`） | 普通关窗弹三选一（最小化/退出/取消，见 §7.1）；菜单项见 §7.2（「打开性能监控」与动态「启动模型 / 停止模型」） |
 | 测速页 | `BenchPanel` | `LlmLauncher.App/Views/BenchPanel.axaml` + `BenchViewModel.cs` | 模式条「测速」档；VM 由主窗按 `RunId` 缓存，换会话即 Dispose 重建。**无会话时用当前选择的引擎/模型建「预览」VM**（`RunId=0`），面板照常显示，`CanStart` 为假所以「开始测速」禁用 |
 | 监控页 | `MonitorPanel` | `LlmLauncher.App/Views/MonitorPanel.axaml` + `MonitorViewModel.cs` | 模式条「监控」档；VM 单实例上移到主窗（**不依赖服务**），采样按可见性启停；「独立窗口」入口在监控页右上（与壳内置顶按钮同排）开 `MonitorWindow`，壳开后自动隐藏 |
 | 测试页 | `TestPanel` | `LlmLauncher.App/Views/TestPanel.axaml` + `.cs`、`LocalModelTestBank.cs`（**无 VM**） | 左侧导航「测试」档；继承主窗 `DataContext`，只读显示 `CurrentEngineDisplay` / `SelectedModelFile`；`arc:ToggleGroup` 切换「调参任务书 / 能力题集」，任务书以 `TestPanel.axaml.cs:PromptText` 为模板，填入当前引擎/模型/显存/模型名与目标/档名/次数/分钟/显存备选单选选项后同时用于显示与「复制任务书」（选中选项即时重填，复制无需手改）；题集用 `arc:Accordion` 分类折叠、逐题可复制；复制结果用 Arc Toast 提示；不自动执行/评分 |
 
-命令头按钮（右起）：启动/停止 一个位次 + 网页对话 —— 原「更多」菜单已整体移入左侧导航栏「设置」。启动与停止**共用一个位次**：未运行时是 Primary「启动服务」，会话活着（启动中 / 运行中）换成 Danger「停止服务」，两者永不同时出现。启动不可用时按钮禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸，右侧一行讲运行时长或不能启动的原因（`CommandMeta`）。
+命令头（68 DIP，`CalmCommandbarBrush` 底，左 28 / 右 24 内边距）按钮（右起）：启动/停止 一个位次 + 网页对话 —— 原「更多」菜单已整体移入左侧导航栏「设置」。宽窗三枚按钮为 Standard 40 DIP（网页对话 Secondary、启动 Primary、停止 Danger）。启动与停止**共用一个位次**：未运行时是 Primary「启动服务」，会话活着（启动中 / 运行中）换成 Danger「停止服务」，两者永不同时出现。启动不可用时按钮禁用并把原因写进 Tooltip（`StartHint`）；左侧状态药丸（运行中绿 / 启动中琥珀 / 运行失败与停止失败红 / 空闲中性），右侧一行 `CommandMeta`：运行中为唯一一处「运行时长 HH:MM:SS」；空闲且可启动、启动中为空（不再复述「用当前选择启动服务」）；只有被阻塞时才写 `StartHint` 的阻塞原因。
 测速与监控**只由左侧导航栏进入**，命令头、紧凑会话条、会话侧栏都不再放同名入口（原三处入口按钮已删除，避免与分页重复）。
 **启动与停止互斥**（网页对话：服务未运行或能力不足时灰字；测速页可随时进、页内开测才判会话；**监控不依赖服务**，始终可点）。
 
@@ -133,8 +133,8 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 
 ### 3.2 运行指标条（`MetricsBar`）
 
-日志标题行**下面**一条指标条，三组读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）。
-用 `UniformGrid` + `TextBlock`/`Run` 摆出「小字标签 + 大字读数」；**6 格全是 `string`**
+日志标题行**下面**一条指标条，五格读数：**解码**（tok/s）、**prefill**（tok/s）、**draft 命中**（%）、**KV 占用**、**负载**；运行时长只在命令头显示一次，不在指标条重复。
+用 `UniformGrid`（5 列）+ `TextBlock` 摆出「小字标签 + 大字读数」；**5 格全是 `string`**
 （Arc `MetricCard.Value` 是 `double`，无法表达陈旧态的 `—`，所以这里不用 `MetricCard`）。
 数据源是 `EngineOutputHub.Snapshot().Live`：每个 `RunId` 只有一份 `LiveGenParser`，
 主窗指标条与监控页读同一份字段快照（解析正则与新鲜度定义见 [`../modules/monitor.md`](../modules/monitor.md) §2）。
@@ -245,7 +245,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，
 **不切主窗页面、也不先把主窗从托盘/最小化恢复**。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
-页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill running` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。会话停止/程序退出时读数写入 `ui-state.json` 的「上次电量」，重启后以「上次计量」前缀继续显示（悬停带记录时间）；新会话开始即清零。没启动模型时只要监控页开着也按本机功率积分，显示为「累计」。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
+页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill info` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。会话停止/程序退出时读数写入 `ui-state.json` 的「上次电量」，重启后以「上次计量」前缀继续显示（悬停带记录时间）；新会话开始即清零。没启动模型时只要监控页开着也按本机功率积分，显示为「累计」。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 测试页（左侧导航栏「测试」档）

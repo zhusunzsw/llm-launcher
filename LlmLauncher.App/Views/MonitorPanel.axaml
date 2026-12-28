@@ -60,7 +60,7 @@
             Padding="10,5"
             HorizontalAlignment="Left"
             VerticalAlignment="Center"
-            Classes="status-pill running"
+            Classes="status-pill info"
             ToolTip.Tip="{Binding EnergyNote}"
             IsVisible="{Binding HasEnergy}">
         <StackPanel Orientation="Horizontal" Spacing="7">

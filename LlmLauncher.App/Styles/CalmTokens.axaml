@@ -24,6 +24,7 @@
     <SolidColorBrush x:Key="CalmDangerSoftBrush" Color="#1AFF8A96" />
     <SolidColorBrush x:Key="CalmDangerLineBrush" Color="#47FF8A96" />
     <SolidColorBrush x:Key="CalmDangerPressedBrush" Color="#2EFF8A96" />
+    <SolidColorBrush x:Key="CalmRailActiveBorderBrush" Color="#2E74ACFF" />
     <SolidColorBrush x:Key="CalmTelemetryBrush" Color="#68D3E0" />
     <SolidColorBrush x:Key="CalmVioletBrush" Color="#B8A9FF" />
 

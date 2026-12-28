@@ -75,8 +75,8 @@ public partial class MainView : UserControl
         {
             _compactHeader = compactHeader;
             WebActionLabel.IsVisible = !compactHeader;
-            WebAction.Width = compactHeader ? 34 : double.NaN;
-            WebAction.Padding = compactHeader ? new Thickness(8) : new Thickness(12, 0);
+            WebAction.Width = compactHeader ? 40 : double.NaN;
+            WebAction.Padding = compactHeader ? new Thickness(0) : new Thickness(16, 0);
         }
 
         var narrow = width > 0 && width < 980;

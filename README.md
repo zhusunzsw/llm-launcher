@@ -33,7 +33,7 @@ Windows 10/11 x64 · C# / Avalonia 12.1.6 + TKCode.Arc 1.3.0 · .NET 10（内置
 - 支持 Windows 10/11 x64；发行包内置 .NET 10 运行时，无需另装。
 - 引擎与模型由用户自备；不同引擎/模型的参数与显存需求不同，请以引擎自身文档为准。
 - 首次启动会生成 `%LOCALAPPDATA%\LlmLauncher\config.json`，所有 UI 设置都写回这一份配置；`publish` 发行包不包含 `config.json`。
-- 当前发行包未做代码签名；Windows SmartScreen 可能提示未知发布者，请确认来源后选择「更多信息 → 仍要运行」。
+- **代码签名决策：首版暂不签名。** v0.1.0 不购买代码签名证书、不在发布脚本中引入 `signtool` 或证书依赖（首次公开发布以功能可用来优先，签名与续签留待后续版本评估）。发行包保持未签名；Windows SmartScreen 可能提示未知发布者，请确认来源后选择「更多信息 → 仍要运行」。
 - 本页为 `v0.1.0` 用户说明；变更见 [`docs/release-notes.md`](docs/release-notes.md)。
 
 ## 开发者

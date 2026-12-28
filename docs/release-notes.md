@@ -8,7 +8,7 @@
 - 提供 `LlmLauncher-single.zip`（单文件 exe）与 `LlmLauncher-folder.zip`（完整运行目录）两种 SKU。
 - 发行包**不包含**引擎、模型或 `config.json`；引擎与模型由用户自备，完全本地使用。
 - 首次启动自动在 `%LOCALAPPDATA%\LlmLauncher\config.json` 生成脱敏配置。
-- 当前未做代码签名；Windows SmartScreen 可能提示未知发布者，请确认来源后选择「更多信息 → 仍要运行」。
+- **代码签名：首版暂不签名。** v0.1.0 决定暂不购买代码签名证书、不引入签名流程与证书依赖（首版以功能可用来优先，签名留待后续版本评估）；因此 Windows SmartScreen 可能提示未知发布者，请确认来源后选择「更多信息 → 仍要运行」。
 
 ## 首次使用
 
@@ -31,7 +31,7 @@
 - 仅 Windows x64；不提供 macOS/Linux 版本。
 - 不做聊天界面；聊天、RAG、Agent 请使用 Open WebUI、Jan、Cherry Studio 等下游客户端。
 - 不提供引擎/模型下载器；引擎与模型需用户自备。
-- 当前发行包未签名。
+- v0.1.0 暂不签名（见「下载与运行」的代码签名决策）。
 
 ## 许可
 

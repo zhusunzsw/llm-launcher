@@ -2136,7 +2136,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
                 // 测速页正开着时立刻换成新会话（或会话结束后换回预览）的 VM，别让页面空白。
                 if (_mainViewMode == "bench") EnsureBenchVm();
             }
-            // 电费按「启动以来」积分：会话一开就让监控 VM 起表，用户没打开监控页也要有读数。
+            // 电耗在会话期间持续积分：会话一开就让监控 VM 起表，用户没打开监控页也要有读数。
             if (run.State is RunState.Starting or RunState.Running) EnsureMonitorVm();
             else StopProbe();
             UpdateRunState();

@@ -245,7 +245,7 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，
 **不切主窗页面、也不先把主窗从托盘/最小化恢复**。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
-页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill info` + Zap 图标）：`启动以来 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，只在采到功率读数时出现；单价为 0 时只显 Wh）。会话停止/程序退出时读数写入 `ui-state.json` 的「上次电量」，重启后以「上次计量」前缀继续显示（悬停带记录时间）；新会话开始即清零。没启动模型时只要监控页开着也按本机功率积分，显示为「累计」。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
+页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill info` + Zap 图标）：`累计 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，`HasEnergy=false` 时整枚隐藏；电价 ≤ 0 时只显 Wh，不足一分显示 `＜¥0.01`）。电耗按 GPU+CPU 实际功耗积分，**进程内累计、退出清零，不持久化**（悬停 `EnergyNote` 写明口径）；没启动模型时只要监控页开着也按本机功率积分。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 测试页（左侧导航栏「测试」档）

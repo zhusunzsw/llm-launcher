@@ -50,6 +50,21 @@
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
             <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
+        <!-- 无读数时的环形占位：与 arc:Gauge 同尺寸的轨道环 + 「—」，不画伪 0%。 -->
+        <Style Selector="Border.ring-fallback">
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
+            <Setter Property="BorderThickness" Value="6" />
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.ring-fallback-text">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
     </UserControl.Styles>
 
     <Grid RowDefinitions="Auto,*">
@@ -118,6 +133,23 @@
                         Spacing="12"
                         HorizontalAlignment="Stretch">
 
+                <!-- 页面级一次归因（#49）：每个不可用原因只说明一次，格内只留 — 或极短原因。 -->
+                <arc:Alert IsOpen="{Binding EngineNoticeWarnOpen}"
+                           IsVisible="{Binding EngineNoticeWarnOpen}"
+                           Tone="Warning"
+                           Title="{Binding EngineNoticeTitle}"
+                           Content="{Binding EngineNoticeBody}" />
+                <arc:Alert IsOpen="{Binding EngineNoticeInfoOpen}"
+                           IsVisible="{Binding EngineNoticeInfoOpen}"
+                           Tone="Info"
+                           Title="{Binding EngineNoticeTitle}"
+                           Content="{Binding EngineNoticeBody}" />
+                <arc:Alert IsOpen="{Binding AdminNoticeVisible}"
+                           IsVisible="{Binding AdminNoticeVisible}"
+                           Tone="Warning"
+                           Title="部分硬件读数不可用"
+                           Content="CPU 温度/功耗、SSD 温度与磁盘读写需管理员权限：请以管理员身份重启启动器（依赖 PawnIO 驱动）。" />
+
             <!-- 模型栏：五张卡（模型状态 / 解码 / Prefill / Draft / 上下文）。
                  每卡三行网格：标题（含右上角存活时间）/ 读数块（垂直居中）+ 小字 / 火花条（贴底）。
                  火花条贴底对齐，卡再高也在同一条基线上；上下文没有火花条 —— 环已经把用量表达完了。 -->
@@ -130,7 +162,7 @@
                         Padding="12,8"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[0].Title}">
-                    <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid RowDefinitions="Auto,*">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding Tiles[0].Title}" Classes="metric-label" />
                             <TextBlock Grid.Column="1"
@@ -139,12 +171,27 @@
                                        VerticalAlignment="Center"
                                        ToolTip.Tip="模型存活时间" />
                         </Grid>
-                        <Grid Grid.Row="1" ColumnDefinitions="*" Margin="0,8,0,0">
-                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,8,0,0">
+                            <Panel Grid.Column="0" Width="64" Height="64" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <arc:Gauge Width="64"
+                                           Height="64"
+                                           Minimum="0"
+                                           Maximum="1"
+                                           Value="{Binding Tiles[0].Fraction}"
+                                           IsVisible="{Binding Tiles[0].HasValue}"
+                                           AutomationProperties.Name="{Binding Tiles[0].Title}" />
+                                <Border Classes="ring-fallback" Width="64" Height="64"
+                                        IsVisible="{Binding !Tiles[0].HasValue}"
+                                        ToolTip.Tip="{Binding Tiles[0].Title}">
+                                    <TextBlock Text="—" Classes="ring-fallback-text" />
+                                </Border>
+                            </Panel>
+                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock x:Name="ValueM0"
                                            Text="{Binding Tiles[0].Value}"
                                            Foreground="{Binding Tiles[0].ValueBrush}"
-                                           Classes="metric-value"
+                                           FontSize="17"
+                                           FontWeight="SemiBold"
                                            TextWrapping="Wrap" />
                                 <TextBlock x:Name="NoteM0"
                                            Text="{Binding Tiles[0].Note}"
@@ -153,12 +200,6 @@
                                            TextWrapping="Wrap" />
                             </StackPanel>
                         </Grid>
-                        <controls:MetricBar Grid.Row="2"
-                                            Height="8"
-                                            Margin="0,6,0,0"
-                                            ShowBaseline="True"
-                                            Fill="{Binding Tiles[0].Fill}"
-                                            Series="{Binding Tiles[0].Series}" />
                     </Grid>
                 </Border>
                 <Border Grid.Column="1"
@@ -271,20 +312,25 @@
                         Padding="12,8"
                         Margin="0,0,8,0"
                         AutomationProperties.Name="{Binding Tiles[13].Title}">
-                    <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid RowDefinitions="Auto,*">
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
                             <TextBlock Grid.Column="0" Text="{Binding Tiles[13].Title}" Classes="metric-label" />
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,8,0,0">
-                        <arc:Gauge Grid.Column="0"
-                                   Width="76"
-                                   Height="76"
-                                   Minimum="0"
-                                   Maximum="1"
-                                   Value="{Binding Tiles[13].Fraction}"
-                                   Margin="0,0,10,0"
-                                   VerticalAlignment="Center"
-                                   AutomationProperties.Name="{Binding Tiles[13].Title}" />
+                            <Panel Grid.Column="0" Width="76" Height="76" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <arc:Gauge Width="76"
+                                           Height="76"
+                                           Minimum="0"
+                                           Maximum="1"
+                                           Value="{Binding Tiles[13].Fraction}"
+                                           IsVisible="{Binding Tiles[13].HasValue}"
+                                           AutomationProperties.Name="{Binding Tiles[13].Title}" />
+                                <Border Classes="ring-fallback" Width="76" Height="76"
+                                        IsVisible="{Binding !Tiles[13].HasValue}"
+                                        ToolTip.Tip="{Binding Tiles[13].Title}">
+                                    <TextBlock Text="—" Classes="ring-fallback-text" />
+                                </Border>
+                            </Panel>
                             <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock x:Name="ValueM13"
                                            Text="{Binding Tiles[13].Value}"
@@ -326,16 +372,20 @@
                         <TextBlock Text="{Binding Tiles[1].Title}"
                                    Classes="metric-label"
                                    HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
+                        <Panel Grid.Row="1" Width="92" Height="92" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <arc:Gauge Width="92"
                                    Height="92"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[1].Fraction}"
                                    IsVisible="{Binding Tiles[1].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[1].Title}" />
+                        <Border Classes="ring-fallback" Width="92" Height="92"
+                                IsVisible="{Binding !Tiles[1].HasValue}"
+                                ToolTip.Tip="{Binding Tiles[1].Title}">
+                            <TextBlock Text="—" Classes="ring-fallback-text" />
+                        </Border>
+                    </Panel>
                         <TextBlock Grid.Row="2"
                                    Text="{Binding Tiles[1].Note}"
                                    Classes="compact-note"
@@ -359,16 +409,20 @@
                         <TextBlock Text="{Binding Tiles[3].Title}"
                                    Classes="metric-label"
                                    HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
+                        <Panel Grid.Row="1" Width="92" Height="92" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <arc:Gauge Width="92"
                                    Height="92"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[3].Fraction}"
                                    IsVisible="{Binding Tiles[3].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[3].Title}" />
+                        <Border Classes="ring-fallback" Width="92" Height="92"
+                                IsVisible="{Binding !Tiles[3].HasValue}"
+                                ToolTip.Tip="{Binding Tiles[3].Title}">
+                            <TextBlock Text="—" Classes="ring-fallback-text" />
+                        </Border>
+                    </Panel>
                         <TextBlock Grid.Row="2"
                                    Text="{Binding Tiles[3].Note}"
                                    Classes="compact-note"
@@ -392,16 +446,20 @@
                         <TextBlock Text="{Binding Tiles[2].Title}"
                                    Classes="metric-label"
                                    HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
+                        <Panel Grid.Row="1" Width="92" Height="92" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <arc:Gauge Width="92"
                                    Height="92"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[2].Fraction}"
                                    IsVisible="{Binding Tiles[2].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[2].Title}" />
+                        <Border Classes="ring-fallback" Width="92" Height="92"
+                                IsVisible="{Binding !Tiles[2].HasValue}"
+                                ToolTip.Tip="{Binding Tiles[2].Title}">
+                            <TextBlock Text="—" Classes="ring-fallback-text" />
+                        </Border>
+                    </Panel>
                         <TextBlock Grid.Row="2"
                                    Text="{Binding Tiles[2].Note}"
                                    Classes="compact-note"
@@ -425,16 +483,20 @@
                         <TextBlock Text="{Binding Tiles[7].Title}"
                                    Classes="metric-label"
                                    HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
+                        <Panel Grid.Row="1" Width="92" Height="92" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <arc:Gauge Width="92"
                                    Height="92"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[7].Fraction}"
                                    IsVisible="{Binding Tiles[7].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[7].Title}" />
+                        <Border Classes="ring-fallback" Width="92" Height="92"
+                                IsVisible="{Binding !Tiles[7].HasValue}"
+                                ToolTip.Tip="{Binding Tiles[7].Title}">
+                            <TextBlock Text="—" Classes="ring-fallback-text" />
+                        </Border>
+                    </Panel>
                         <TextBlock Grid.Row="2"
                                    Text="{Binding Tiles[7].Note}"
                                    Classes="compact-note"
@@ -458,16 +520,20 @@
                         <TextBlock Text="{Binding Tiles[17].Title}"
                                    Classes="metric-label"
                                    HorizontalAlignment="Left" />
-                        <arc:Gauge Grid.Row="1"
-                                   Width="92"
+                        <Panel Grid.Row="1" Width="92" Height="92" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <arc:Gauge Width="92"
                                    Height="92"
                                    Minimum="0"
                                    Maximum="1"
                                    Value="{Binding Tiles[17].Fraction}"
                                    IsVisible="{Binding Tiles[17].HasValue}"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
                                    AutomationProperties.Name="{Binding Tiles[17].Title}" />
+                        <Border Classes="ring-fallback" Width="92" Height="92"
+                                IsVisible="{Binding !Tiles[17].HasValue}"
+                                ToolTip.Tip="{Binding Tiles[17].Title}">
+                            <TextBlock Text="—" Classes="ring-fallback-text" />
+                        </Border>
+                    </Panel>
                         <TextBlock Grid.Row="2"
                                    Text="{Binding Tiles[17].Note}"
                                    Classes="compact-note"
@@ -961,7 +1027,7 @@
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    MinHeight="272"
+                    MinHeight="56"
                     Padding="12,9,12,10">
                 <StackPanel Spacing="5">
                     <Grid ColumnDefinitions="*,Auto">
@@ -982,12 +1048,13 @@
                         <TextBlock Grid.Column="6" Text="首字" Classes="tbl-head" />
                         <TextBlock Grid.Column="7" Text="时长" Classes="tbl-head" />
                     </Grid>
-                    <TextBlock Text="还没有请求记录 · 启动服务并完成一次对话后，这里按请求累积（需引擎提供 /metrics 请求记录）"
-                               Classes="compact-note"
-                               Margin="0,26,0,0"
+                    <TextBlock Text="{Binding RequestsEmptyText}"
+                               FontSize="12"
+                               Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                               Margin="0,8,0,2"
                                MaxWidth="620"
                                TextWrapping="Wrap"
-                               IsVisible="{Binding !HasRequestRows}" />
+                               IsVisible="{Binding HasRequestsEmpty}" />
                     <ItemsControl ItemsSource="{Binding RequestRows}"
                                   IsVisible="{Binding HasRequestRows}">
                         <ItemsControl.ItemTemplate>
@@ -1008,12 +1075,13 @@
                 </StackPanel>
             </Border>
 
-            <!-- 页脚：硬件归因、GPU 名与管理员/权限提示。上下文填充已由主窗页头摘要行承接，面板不再显示。 -->
+            <!-- 页脚：硬件采样状态；GPU 型号放 Tooltip，管理员权限与引擎归因在页面级 Alert。 -->
             <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                     BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                     BorderThickness="1"
                     CornerRadius="8"
-                    Padding="12,9">
+                    Padding="12,9"
+                    ToolTip.Tip="{Binding HardwareTip}">
                 <StackPanel Spacing="3" VerticalAlignment="Center">
                     <TextBlock x:Name="StatusText"
                                Text="{Binding StatusText}"

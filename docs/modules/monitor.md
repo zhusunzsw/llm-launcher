@@ -15,9 +15,9 @@
 | 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | Strata/Basalt 默认 JSON；llama.cpp 需显式启用 Prometheus。可读字段见 §3 |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
-第三路不可用时对应瓷砖显「—」，**原因写在那一格自己的小字行上**（「该引擎无 /metrics」／「服务未运行」／
-「需管理员」），不再只靠底栏那一行 8pt 小字统一解释 —— 用户盯着一排「—」时，原因必须落在同一个视野里。
-不报错、不影响另外两路。
+第三路不可用时对应瓷砖显「—」；**原因只在页面级 Alert 说明一次**（「服务未运行 · 仅显示本机采样」／「该引擎无 /metrics」／
+「引擎 /metrics 读取失败」（保留真实 `e.Error`）／「该引擎的 /metrics 不提供请求记录」／「部分硬件读数不可用」），
+格内只保留 `—` 或极短原因（管理员锁图标）。不报错、不影响另外两路。
 **磁盘与 PCIe 速率两条路都有**（本机 LHM 采 + 引擎自报），本机优先 —— 引擎没启动时这两格照样有数（§1.1）。
 
 
@@ -219,19 +219,19 @@ public readonly record struct Snapshot(
 
 ## 4. `MonitorPanel` 显示
 
-面板是**主窗监控页与独立壳共用的 `UserControl`**：最外一层 `Grid RowDefinitions="Auto,*"` —— 第 0 行是
-「置顶 / 清峰值 / 复位」三个工具按钮（`x:Name="WindowActions"`，只有独立壳用 `ShowWindowActions="True"` 打开，
-主窗内嵌时整行不可见），第 1 行是唯一的 `ScrollViewer`，内容自上而下四条带（模型栏 / 硬件 / 紧凑带 / 最近请求）。几何只属于独立壳
-（`WindowGeometry` 写 `ui-state.json` 的「监控窗」键），主窗页不存几何；瓷砖下标常量 `T_STATE=0 … T_UP=15` 不变。
+面板是**主窗监控页与独立壳共用的 `UserControl`**：最外一层 `Grid RowDefinitions="Auto,*"` —— 第 0 行左是电费胶囊
+（`Border.status-pill info` + Zap 图标 + `EnergyText`，`HasEnergy=false` 时整枚隐藏），右是独立壳专用的「置顶 / 清峰值 / 复位」
+（`x:Name="WindowActions"`，只有独立壳用 `ShowWindowActions="True"` 打开，主窗内嵌时整行不可见）；第 1 行是唯一的 `ScrollViewer`。
+几何只属于独立壳（`WindowGeometry` 写 `ui-state.json` 的「监控窗」键），主窗页不存几何；瓷砖下标常量 `T_STATE=0 … T_SSD=19`（20 块，位置与下标无关）。
 
-| 带 | 内容 |
+| 区域 | 内容 |
 |---|---|
-| 主读数（模型栏） | 六格 `Grid ColumnDefinitions="1.4*,*,*,*,*,*"`：模型状态（状态文字与进度条）/ 解码速度 / Prefill 速度 / Draft 命中 / **上下文**（72 px 环 + `17.0K / 256K`）/ **模型存活时间**。上下文与存活是「会话」事实，不跟硬件混排 |
-| 硬件占用 | 标题 + 右侧「1 秒刷新」；`arc:TilePanel` 内 **4 张卡**（CPU 占用 / GPU 利用率 / 内存 / 显存），每卡 = 左上标题 + 居中 92 px 环 + 环下一行小字（峰值 / 占用总量）+ 火花条（`Series` 才画：面填充 + 折线 + 末点）；卡高 176、列数 1～4 |
-| 紧凑带 | **两栏**（`CompactGpuPanel` / `CompactSysPanel`），每栏独立等分、各自算列数：上栏显卡 5 格（GPU 温度 / 显存温度 / GPU 功耗 / GPU 频率 / PCIe），下栏系统 4 格（CPU 温度 / CPU 功耗 / SSD 温度 / 磁盘 I/O）。每格三行：标题左 / 读数右 → 小字右对齐（与读数同一右边界，限一行）→ **14 px 火花条**（面填充 + 折线 + 末点，`ShowBaseline` 保证空态也有一条基线）。九格全部给火花条：这九项都是时序量（温度、功耗、频率、吞吐），单点读数看不出是「刚跳上去」还是「一直这么高」。9 格挤一行时单格只剩 168 DIP，读数几乎贴边，所以分两栏 |
-| 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳传 `False`）：`MinHeight=272`，表头 + `ItemsControl` 12 行，列为 时间 / 状态 / 提示词 / 复用 / 输出 / 词元每秒 / 首字 / 时长；无行时中间给空态说明，无 `requests` 的引擎把右上角原因换成「不提供请求记录」 |
-| 页脚 | `StatusText`（正常 / 采样异常）+ `StatusSubText`（GPU 名、缺权限提示、无会话时「仅显示硬件读数」） |
-
+| 页面级 Alert | 一次归因（#49）：无会话 Info「服务未运行 · 仅显示本机采样」；运行中无 `/metrics` Warning「该引擎无 /metrics」；读失败 Warning「引擎 /metrics 读取失败」并保留 `e.Error` 原文；有 `/metrics` 无 `requests` 字段 Info「该引擎的 /metrics 不提供请求记录」；缺管理员 Warning「部分硬件读数不可用」。同一原因不在格内重复 |
+| 模型栏 | 5 卡 `Grid ColumnDefinitions="1.4*,*,*,*,*"`：**模型状态**（64 px `arc:Gauge` 环心百分比 + 右侧上下两行：状态值 + 进度小字，无火花条；无会话/无进度时环心与状态显示 `—`，模型存活时间在卡右上角 `Tiles[15]`）/ 解码速度 `T_TPS` / Prefill 速度 `T_PREFILL` / Draft 命中 `T_DRAFT`（数值 + 8 px `MetricBar` 火花条）/ **上下文**（76 px 环 + 值 + 小字） |
+| 硬件占用 | 标题 + 右侧「1 秒刷新」；`arc:TilePanel x:Name="HardwareTilePanel"` **5 张环卡**（CPU 占用 / GPU 利用率 / 内存 / 显存 / GPU 风扇），每卡 = 左上标题 + 居中 92 px 环 + 环心百分比 + 环下单行小字（峰值 / 占用总量 / RPM）+ 底部 18 px 火花条；`ApplyLayout` 按实测宽度动态 1～5 列（每列 ≥ 220 DIP + 8 间距），卡高 162，无读数时环位用同尺寸轨道环 + `—` 占位 |
+| 紧凑带 | 两栏 `CompactGpuPanel`（5 格：GPU 温度 / 显存温度 / GPU 功耗 / GPU 频率 / PCIe）与 `CompactSysPanel`（4 格：CPU 温度 / CPU 功耗 / SSD 温度 / 磁盘 I/O），每栏独立 1～5 列（每格 ≥ 150 DIP，行高 78）；每格 = 左标签 + 右数值 + 右小字（`需管理员` 时换锁图标）+ 14 px 火花条（`MetricBar`） |
+| 最近请求 | 只有主窗监控页显示（`ShowRequestTable`，独立壳 `False`）：8 列表格 时间 / 状态 / 提示词 / 复用 / 输出 / 词元/秒 / 首字 / 时长；四态由 `DescribeRequests` 决定：无会话 → 右上「服务未运行」+ 空态「启动服务并完成一次对话后，这里按请求显示最近记录。」；无 `/metrics` → 右上「该引擎无 /metrics」并隐藏空表；可达但无 `requests` 数组 → 右上「该引擎的 /metrics 不提供请求记录」并隐藏空表（不教用户启动对话）；有数组 0 行 → 右上「还没有完成的请求」+ 空态说明；有行 → 表格 |
+| 页脚 | `StatusText`（硬件监控正常 / 未就绪 / 采样异常 + 真实 `s.Error`）+ `StatusSubText`（「引擎在线 · 硬件采样正常」等简短状态）；GPU 型号在页脚 Tooltip（`HardwareTip`）；管理员与 `/metrics` 原因不再放页脚 |
 **字号与颜色不再本地覆盖**：`.section-title` / `.metric-value` / `.meta` / `.metric-label` /
 `Border.metric-cell` / `Border.status-pill` / `TextBlock.eyebrow` 都定义在 `Styles/Foundation.axaml`，面板只引用；
 VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Program.cs` 注册 Arc token 用的同一张表），
@@ -244,11 +244,11 @@ VM 也不写 RGB —— 颜色统一取 `LlmLauncher.App/Theme/Palette.cs`（`Pr
 
 | 瓷砖 | 口径 |
 |---|---|
-| 模型状态 | `live.state` → loading/reading/generating/idle/unloaded/asleep 中文；进度条：reading 用 `prompt_read/prompt_total`，loading 用 `live.load.percent`（note 写 GiB），generating 有 `max_tokens` 才画 `generated/max_tokens`，否则只写「已生成 N tokens」；note 放 `live.phase` / `live.load.kind` |
+| 模型状态 | `live.state` → loading/reading/generating/idle/unloaded/asleep 中文；64 px `arc:Gauge`：reading 用 `prompt_read/prompt_total`，loading 用 `live.load.percent`（小字写 GiB），generating 有 `max_tokens` 才画 `generated/max_tokens`（小字写 `{generated:N0} / {max_tokens:N0} tokens`），否则环心 `—` 并写「已生成 N tokens」；无会话或读不到进度时环心与状态都写 `—`，不写 0%；模型存活时间在卡右上角（`Tiles[15]`） |
 | 显存 note | `expert_cache_mib` + `expert_slots` 代替「余 X GB」—— 有才知道 14.9 GB 里装了什么；无专家缓存字段回退余量 |
 | GPU 功耗条 | 有 `gpu_power_limit` 才按上限画占比并注明「上限 180 W」，否则不画（无天然上限的满格条毫无意义） |
 | 磁盘 | **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者**并排放在同一个粗体读数**里（读写平级），note 只标 `读 / 写`；只有一边有值时退化成单值 + `读`/`写` |
-| 上下文填充 | `prompt_tokens + generated` / `max_context`（缺 `generated` 时按 0）；有最大上下文时显示「已用 / 上限」，note 放对应 token 数。缺 `max_context` 但有 `prompt_tokens` 时降级显示 KV 占用并标注上限未知；两者都缺时显示「—」。**不再占瓷砖位**（顶部摘要行显示），但 `T_CTX` 仍按此口径计算，下标与曲线历史保持不变 |
+| 上下文填充 | `prompt_tokens + generated` / `max_context`（缺 `generated` 时按 0）；有最大上下文时显示「已用 / 上限」，note 放对应 token 数；缺 `max_context` 但有 `prompt_tokens` 时降级显示 KV 占用并标注上限未知；两者都缺时显示「—」且小字为空（原因在页面级 Alert 一次说明）。占模型栏第 5 卡（`T_CTX`，76 px 环；无 fraction 时用轨道环 + `—` 占位，不写伪 0%）；下标与曲线历史保持不变 |
 | PCIe | 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`；代数/宽度只有引擎自报有 → 无自报时只显示速率。note 放 `↑tx · ↓rx · Gen5 x8`（**代数/宽度才是瓶颈，速率是结果**）。**大字取任一个有速率的方向**（先 rx 后 tx）：`SensorType.Throughput` 实测会只报单向，只看 rx 时大字退成代数或 `—`，而同一格的 note 正在报 ↑ 速率 —— 一块瓷砖两个数互相矛盾 |
 | 实时 tok/s / prefill | 解析器没有而引擎自报有（`state == generating`）时用引擎那份，note 注明「引擎自报」—— 两个来源混着显示而不说，就没法判断该信哪个 |
 | prefill note | `上一请求 · 首 token 5.5 s · 2,410 tok`：首 token **≥1 s 写秒、否则写毫秒**（长上下文的 5.5 s 与预热后的 412 ms 都要读得懂），`FmtTtft` |
@@ -323,12 +323,10 @@ draft 与 prefill 的 `LastRequest` 分支不再套 6 秒新鲜度 —— 它们
 `空闲` 保留** —— 那是引擎状态名（`live.state` → 中文），不是可省掉的补数。
 （`显存` 的 `expert_cache_mib`、`内存` 的 `余 X GB`、磁盘的 `读 / 写`、PCIe 的 `↑tx · ↓rx` 都不受影响。）
 
-**存活时间**读 `_launch.Uptime`（`LauncherService.StartedAt`），**面板不自己数秒**。
-运行中 → 绿色 `Fmt(up)` + note `启动于 {st:HH:mm:ss}`；未运行 → `—` + note `服务未运行`。
+**存活时间**读 `_launch.Uptime`（`LauncherService.StartedAt`），**面板不自己数秒**；只在模型状态卡右上角显示（`Tiles[15]`）。
+运行中 → 绿色 `Fmt(up)`；未运行 → `—`。
 
-**副标题**（诚实措辞）：`s.CpuTempC == null || s.CpuPowerW == null`（任一缺失，PawnIO 半通时只缺一个）时追加
-`" · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"`；第三路不可用时再追加
-`" · 该引擎不提供 /metrics，模型状态等引擎读数不可用"`（磁盘/PCIe 已由本机采样，不再算在这里面）。
+**一次归因（#49）**：`DescribeEngineNotice` 把「无会话 / 该引擎无 `/metrics` / 读取失败（保留 `e.Error` 原文）/ `/metrics` 不提供请求记录」归到页面级 `arc:Alert`；`AdminNoticeVisible` 把缺管理员（`s.CpuTempC == null || s.CpuPowerW == null`）归到单独 Warning Alert「部分硬件读数不可用」。格内不再重复原因，只留 `—` 或锁图标。
 
 ### 4.3 窗口状态（置顶 / 位置记忆，只属于独立壳）
 

@@ -94,11 +94,14 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 UR-04 已实施为 Arc 操作台：
 
 - 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；面板头部的「置顶 / 清峰值 / 复位」只对独立壳有意义，由 `MonitorPanel.ShowWindowActions` 控制——`MonitorWindow.axaml` 置 `True`，主窗内嵌保持默认 `False`（`IsVisible=False`）。独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
-- 面板内容四条带：主读数（模型状态 / decode / prefill / draft，四格一张卡、`metric-cell` 自带分隔）/ 硬件占用（自适应 `TilePanel`）/ 紧凑带（温度、功耗、磁盘、PCIe、存活时间）/ 页脚状态。
+- 面板内容自上而下：页面级归因 `arc:Alert`（无会话 / 无 `/metrics` / 读取失败 / 不提供请求记录 / 缺管理员）→ 模型栏 5 卡（模型状态：64 px `arc:Gauge` 环心百分比 + 右侧状态与进度两行、无火花条；解码 / Prefill / Draft：数值 + 8 px `MetricBar` 火花条；上下文：76 px 环）→ 硬件占用 5 张环卡（CPU 占用 / GPU 利用率 / 内存 / 显存 / GPU 风扇：92 px 环心百分比 + 环下单行小字 + 18 px 火花条，`TilePanel` 自适应列）→ GPU 紧凑带 5 项（GPU 温度 / 显存温度 / GPU 功耗 / GPU 频率 / PCIe）与系统紧凑带 4 项（CPU 温度 / CPU 功耗 / SSD 温度 / 磁盘 I/O，14 px 火花条）→ 最近请求表 → 页脚硬件状态。
 - 模型身份与上下文摘要**不在面板里**，由准备页/运行页承担；独立壳只用 `TitleBar` 显示「性能监控 — 引擎」与会话上下文。
-- 温度、功耗、磁盘、PCIe 和存活时间保留紧凑次级区；传感器读不到仍显示 `—`，不写 0。
+- 温度、功耗、磁盘、PCIe 留在紧凑次级区；模型存活时间在模型状态卡右上角（¤Tiles[15]¤）；传感器读不到仍显示 ¤—¤，不写 0%。
 - 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
-- 窄窗自然减少列数并允许纵向滚动；16 个稳定 `tile-00`..`tile-15` AutomationId 保留。
+- **一次归因（#49）**：无运行会话 / 该引擎无 `/metrics` / 读取失败（保留真实 `e.Error`）/ 不提供请求记录 / 缺管理员（「部分硬件读数不可用」）只在页面级 `arc:Alert` 说明一次；格内只写 `—` 或极短原因（管理员锁图标）；无读数环用同尺寸轨道环 + `—` 占位，不写伪 `0%`。
+- **最近请求四态**：无会话 →「服务未运行」+ 引导启动；无 `/metrics`、或可达但没有 `requests` 字段 → 隐藏空表、只留右上原因（不教用户启动对话）；有数组 0 行 →「还没有完成的请求」+ 引导发起对话；有行 → 8 列表格（时间 / 状态 / 提示词 / 复用 / 输出 / 词元/秒 / 首字 / 时长）。
+- **电费胶囊**：面板顶部左侧单枚「累计 … Wh」胶囊（`HasEnergy=false` 整枚隐藏；按 GPU+CPU 实际功耗积分，进程内累计、退出清零，不持久化；电价 ≤ 0 只显 Wh，不足一分显 `＜¥0.01`）。
+- 窄窗自然减少列数并允许纵向滚动；20 个稳定 `tile-00`..`tile-19` AutomationId 保留（下标与位置无关）。
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`（无运行会话时面板只显示硬件指标，身份看准备页/运行页）
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
@@ -112,11 +115,11 @@ UR-04 已实施为 Arc 操作台：
 
 **独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁；采样线程退出由异步关闭路径等待，等待受主程序退出预算限制。托盘「打开性能监控」复用同一条命令，**不先恢复主窗，也不切主窗页面**。
 
-布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～4 列间取，阈值由 `MinCellSize × 列数 + Spacing` 推导）；每格仍由标题/数值/小字 `TextBlock` + `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
+布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～5 列间取：硬件大卡每列 ≥ 220 DIP + 8 间距、行高 162；紧凑两栏各自 ≥ 150 DIP、行高 78）；每格由标题/数值/小字 `TextBlock` + `arc:Gauge` 环或 `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
 **瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。
 没有 `SizeChanged` / `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
 
-16 块瓷砖的下标常量 `T_STATE=0 … T_UP=15` 与数据来源见
+20 块瓷砖的下标常量 `T_STATE=0 … T_SSD=19` 与数据来源见
 [`../modules/monitor.md`](../modules/monitor.md) §4；采样与线程模型见同文档 §4.1。
 
 ## 4. `EnvDialog` —— 环境变量编辑器

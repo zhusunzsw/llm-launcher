@@ -110,17 +110,15 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private readonly double?[] _peak = new double?[TileCount];
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
-    /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分，换会话归零。</summary>
+    /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分；进程内累计，退出清零。</summary>
     private readonly EnergyMeter _meter = new();
-    /// <summary>当前读数来自 ui-state 的上次计量（还没开始新的计量）。</summary>
-    /// <summary>本次累计确实由启动中的会话贡献过（决定显示「启动以来」还是「累计」）。</summary>
 
     private EngineMetrics? _engine;
     private EngineTarget? _engineTarget;
     private ActiveRun? _activeRun;
     /// <summary>Hub 里开窗前已有的历史读数不算「本窗实时」；只有开窗后收到新行才置真。</summary>
     private volatile bool _liveSinceOpen;
-    /// <summary>当前会话是否在跑（决定「看不见页面也继续采样」，电费要按启动以来积分）。</summary>
+    /// <summary>当前会话是否在跑（决定「看不见页面也继续采样」，电耗持续累计）。</summary>
     private bool _sessionLive;
     private bool _closing;
     private bool _disposed;
@@ -204,7 +202,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
 
     private string _energyText = string.Empty;
-    /// <summary>页头一行：启动以来的电量与电费（只有采样到读数才出现）。</summary>
+    /// <summary>页头胶囊：累计电量与电费（进程内累计、退出清零；只有采样到读数才出现）。</summary>
     public string EnergyText { get => _energyText; set => SetProperty(ref _energyText, value); }
 
     private bool _hasEnergy;
@@ -222,6 +220,25 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 
     private string _statusSubText = string.Empty;
     public string StatusSubText { get => _statusSubText; set => SetProperty(ref _statusSubText, value); }
+
+    private string _hardwareTip = string.Empty;
+    /// <summary>页脚悬停：宿主机 GPU 型号（型号不直接铺在页脚文字里）。</summary>
+    public string HardwareTip { get => _hardwareTip; set => SetProperty(ref _hardwareTip, value); }
+
+    private bool _engineNoticeInfoOpen;
+    public bool EngineNoticeInfoOpen { get => _engineNoticeInfoOpen; set => SetProperty(ref _engineNoticeInfoOpen, value); }
+
+    private bool _engineNoticeWarnOpen;
+    public bool EngineNoticeWarnOpen { get => _engineNoticeWarnOpen; set => SetProperty(ref _engineNoticeWarnOpen, value); }
+
+    private string _engineNoticeTitle = string.Empty;
+    public string EngineNoticeTitle { get => _engineNoticeTitle; set => SetProperty(ref _engineNoticeTitle, value); }
+
+    private string _engineNoticeBody = string.Empty;
+    public string EngineNoticeBody { get => _engineNoticeBody; set => SetProperty(ref _engineNoticeBody, value); }
+
+    private bool _adminNoticeVisible;
+    public bool AdminNoticeVisible { get => _adminNoticeVisible; set => SetProperty(ref _adminNoticeVisible, value); }
 
     public ICommand ClearPeaksCommand { get; }
     public ICommand ResetBoundsCommand { get; }
@@ -517,16 +534,14 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         };
         var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
         var shownState = stopFailed ? "运行中 · 停止失败"
-                       : stateText ?? runStateText ?? (e.Available ? "—" : "无引擎读数");
+                       : stateText ?? runStateText ?? "—";
         SetValue(T_STATE, shownState,
             stateText is "generating" or "reading" or "loading" ? GreenBrush
             : run?.State == RunState.Failed || stopFailed ? RedBrush
             : stateText != null || runStateText != null ? TextBrush : DimBrush);
-        SetNote(T_STATE, progress is { } pg
-            ? Append(phase, $"{pg * 100:F0} %") + (e.Phase is { } ph ? $" · {ph}" : string.Empty)
-            : run?.Error is { } error ? error
-            : Append(phase, e.Phase ?? string.Empty));
-        SetBar(T_STATE, progress, Green, T_STATE, progress * 100, 100);
+        // 环心显示百分比（progress），括号里只给 token 进度；无进度时环心与状态都走「—」，不写 0%。
+        SetNote(T_STATE, progress is not null ? phase : (run?.Error ?? phase));
+        SetBar(T_STATE, progress, Green);
 
         // ── 1/2 CPU 占用、内存 ──
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
@@ -691,7 +706,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         else
         {
             SetValue(T_TPS, "—", DimBrush);
-            SetNote(T_TPS, isLive ? "还没生成过" : "服务未运行");
+            SetNote(T_TPS, string.Empty);
         }
         // stale 喂 0（时间轴继续走、线落基线），只有「从没读到过」才 null（断线）
         SetBar(T_TPS, null, Green, T_TPS, tps is { } tv ? (stale ? 0 : tv) : engineTps, null);
@@ -738,7 +753,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             draft is { } dd2 ? LoadFill(100 - dd2) : Green, T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
 
         // ── 13 上下文填充：完整上下文优先；缺上限时显示 KV 计数器 ──
-        var context = FormatContext(e, isLive);
+        var context = FormatContext(e);
         SetValue(T_CTX, context.Value, context.Fraction is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetNote(T_CTX, context.Note);
         SetBar(T_CTX, context.Fraction, CtxFill((context.Fraction ?? 0) * 100), T_CTX, context.Fraction * 100, 100);
@@ -755,37 +770,51 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                 : ptx is { } tx3 ? $"↑{tx3:F0}" : string.Empty;
         SetNote(T_PCIE, Append(dir, link ?? string.Empty));
 
-        // ── 空态归因：没有 /metrics 时，只靠引擎那一路的四格把原因写在读数同一行 ──
-        if (isLive && !e.Available && e.Error is null)
-            foreach (var ti in new[] { T_CTX, T_PREFILL, T_DRAFT, T_PCIE })
-                if (Tiles[ti].Value == "—") SetNote(ti, "该引擎无 /metrics");
-        else if (!isLive)
-            foreach (var idleTile in new[] { T_CTX, T_PREFILL, T_DRAFT })
-                if (Tiles[idleTile].Value == "—" || Tiles[idleTile].Note.Length == 0) SetNote(idleTile, "服务未运行");
+        // ── 一次归因（#49）：同一原因只在页面级 Alert 说明一次；格内只剩 — / 极短原因 ──
+        var notice = DescribeEngineNotice(isLive, e);
+        EngineNoticeTitle = notice.Visible ? notice.Title : string.Empty;
+        EngineNoticeBody = notice.Visible ? notice.Body : string.Empty;
+        EngineNoticeWarnOpen = notice.Visible && notice.Warning;
+        EngineNoticeInfoOpen = notice.Visible && !notice.Warning;
+        AdminNoticeVisible = s.Error is null && (s.CpuTempC is null || s.CpuPowerW is null);
+        HardwareTip = s.GpuName ?? "未检测到 GPU";
 
         // ── 底栏 ──
         StatusText = s.Error is { } err ? "硬件采样异常：" + err
             : s.Available ? "硬件监控正常"
             : "硬件监控未就绪…";
         StatusBrush = s.Error != null ? WarnBrush : DimBrush;
-        var hint = s.CpuTempC == null || s.CpuPowerW == null
-            ? " · CPU 温度/功耗需以管理员运行（依赖 PawnIO 驱动）"
-            : string.Empty;
-        StatusSubText = (s.GpuName is { } gn ? gn : "未检测到 GPU")
-            + hint
-            + (e.Available ? string.Empty
-                : e.Error is { } ee ? " · " + ee
-                : run is null ? " · 服务未运行时仅显示硬件读数"
-                : !isLive ? " · 引擎未运行"
-                : " · 该引擎不提供 /metrics，模型状态等引擎读数不可用");
+        StatusSubText = (isLive ? "引擎在线 · " : string.Empty)
+            + (s.Error is not null ? "硬件采样异常" : s.Available ? "硬件采样正常" : "硬件采样未就绪");
+    }
+
+    private readonly record struct EngineNotice(bool Visible, bool Warning, string Title, string Body);
+
+    /// <summary>#49 页面级一次归因：无会话 / 无 /metrics / 读失败 / 无 requests 字段，每种原因只写一次。</summary>
+    private static EngineNotice DescribeEngineNotice(bool isLive, EngineMetrics.Snapshot e)
+    {
+        if (!isLive)
+            return new EngineNotice(true, false,
+                "服务未运行 · 仅显示本机采样",
+                "模型状态、解码 / Prefill / Draft 命中与上下文读数需在启动服务后提供。");
+        if (!e.Available)
+            return e.Error is { Length: > 0 } err
+                ? new EngineNotice(true, true, "引擎 /metrics 读取失败", err)
+                : new EngineNotice(true, true,
+                    "该引擎无 /metrics",
+                    "端点不可达或未配置，模型状态 / Prefill / Draft / 上下文不可用；本机硬件读数正常显示。");
+        if (e.Requests is null)
+            return new EngineNotice(true, false,
+                "该引擎的 /metrics 不提供请求记录",
+                "requests 字段缺失；引擎速度与硬件读数正常显示，请求表已隐藏。");
+        return default;
     }
 
     private readonly record struct ContextDisplay(string Value, string Note, double? Fraction);
 
     /// <summary>同一帧决定上下文数值、说明和比例，避免 KV 回退被第二次赋值覆盖。</summary>
-    private static ContextDisplay FormatContext(EngineMetrics.Snapshot e, bool isLive)
+    private static ContextDisplay FormatContext(EngineMetrics.Snapshot e)
     {
-        var missingNote = isLive ? "读不到上下文" : "服务未运行";
         var ctxTokens = e.PromptTokens is { } prompt ? prompt + (e.Generated ?? 0) : (long?)null;
         var fraction = ctxTokens is { } used && e.MaxContext is > 0
             ? used / (double)e.MaxContext.Value : (double?)null;
@@ -796,13 +825,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                 : $"— / {mc / 1024.0:F0}K",
                 ctxTokens is { } noteTokens
                 ? $"{ShortTokens(noteTokens)} / {ShortTokens(mc)}"
-                : missingNote, fraction);
+                : string.Empty, fraction);
         }
         if (e.PromptTokens is { } kvTokens)
         {
             return new ContextDisplay($"KV {kvTokens / 1024.0:F1}K tok", "KV 占用 · 上限未知", null);
         }
-        return new ContextDisplay("—", missingNote, null);
+        return new ContextDisplay("—", string.Empty, null);
     }
 
     /// <summary>直接验收绑定到上下文格的格式化结果；不构造 VM，不启动硬件采样或 Dispatcher。</summary>
@@ -817,25 +846,23 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-            var kv = FormatContext(EngineMetrics.Snapshot.None with { PromptTokens = 2048 }, true);
+            var kv = FormatContext(EngineMetrics.Snapshot.None with { PromptTokens = 2048 });
             Check(kv.Value == "KV 2.0K tok" && kv.Note == "KV 占用 · 上限未知" && kv.Fraction is null,
                 "KV tokens survive missing max context");
             var complete = FormatContext(EngineMetrics.Snapshot.None with
-                { PromptTokens = 2048, Generated = 1024, MaxContext = 8192 }, true);
+                { PromptTokens = 2048, Generated = 1024, MaxContext = 8192 });
             Check(complete.Value == "3K / 8K" && complete.Note == "3.1K / 8.2K"
                   && complete.Fraction == 0.375, "complete context includes generated tokens");
             var noGenerated = FormatContext(EngineMetrics.Snapshot.None with
-                { PromptTokens = 2048, MaxContext = 8192 }, true);
+                { PromptTokens = 2048, MaxContext = 8192 });
             Check(noGenerated.Value == "2K / 8K" && noGenerated.Fraction == 0.25,
                 "missing generated counter preserves prompt usage");
-            var limitOnly = FormatContext(EngineMetrics.Snapshot.None with { MaxContext = 8192 }, true);
-            Check(limitOnly.Value == "— / 8K" && limitOnly.Note == "读不到上下文"
+            var limitOnly = FormatContext(EngineMetrics.Snapshot.None with { MaxContext = 8192 });
+            Check(limitOnly.Value == "— / 8K" && limitOnly.Note == string.Empty
                   && limitOnly.Fraction is null, "limit alone does not fabricate usage");
-            var missing = FormatContext(EngineMetrics.Snapshot.None, true);
-            Check(missing.Value == "—" && missing.Note == "读不到上下文" && missing.Fraction is null,
+            var missing = FormatContext(EngineMetrics.Snapshot.None);
+            Check(missing.Value == "—" && missing.Note == string.Empty && missing.Fraction is null,
                 "missing context has no value or fraction");
-            Check(FormatContext(EngineMetrics.Snapshot.None, false).Note == "服务未运行",
-                "idle missing context explains stopped service");
 
             var energy = new EnergyMeter();
             var start = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
@@ -844,6 +871,40 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             AccumulateEnergyOnly(energy, null, 100, 50, start.AddHours(1));
             Check(Math.Abs(energy.GpuWh - 50) < 0.001 && Math.Abs(energy.CpuWh - 25) < 0.001,
                 "hidden energy sampling preserves fallback and null sample timing");
+
+            var noSessionNotice = DescribeEngineNotice(false, EngineMetrics.Snapshot.None);
+            Check(noSessionNotice.Visible && !noSessionNotice.Warning
+                  && noSessionNotice.Title == "服务未运行 · 仅显示本机采样", "no session notice");
+            var noMetricsNotice = DescribeEngineNotice(true, EngineMetrics.Snapshot.None);
+            Check(noMetricsNotice.Visible && noMetricsNotice.Warning
+                  && noMetricsNotice.Title == "该引擎无 /metrics", "no metrics notice");
+            var metricsFailNotice = DescribeEngineNotice(true,
+                EngineMetrics.Snapshot.None with { Error = "API key 被拒（/metrics 401）" });
+            Check(metricsFailNotice.Visible && metricsFailNotice.Warning
+                  && metricsFailNotice.Body == "API key 被拒（/metrics 401）", "metrics failure keeps real error");
+            var noReqNotice = DescribeEngineNotice(true, EngineMetrics.Snapshot.None with { Available = true });
+            Check(noReqNotice.Visible && !noReqNotice.Warning
+                  && noReqNotice.Title == "该引擎的 /metrics 不提供请求记录", "no requests notice");
+            var healthyNotice = DescribeEngineNotice(true, EngineMetrics.Snapshot.None with
+                { Available = true, Requests = Array.Empty<EngineMetrics.RequestRecord>() });
+            Check(!healthyNotice.Visible || healthyNotice.Title.Length == 0, "healthy has no notice");
+
+            Check(DescribeRequests(false, EngineMetrics.Snapshot.None, 0).Note == "服务未运行",
+                "requests no session");
+            Check(DescribeRequests(true, EngineMetrics.Snapshot.None, 0).Note == "该引擎无 /metrics"
+                  && DescribeRequests(true, EngineMetrics.Snapshot.None, 0).EmptyText == string.Empty,
+                "requests no metrics hides empty table");
+            var noReqArr = EngineMetrics.Snapshot.None with { Available = true };
+            Check(DescribeRequests(true, noReqArr, 0).Note == "该引擎的 /metrics 不提供请求记录"
+                  && DescribeRequests(true, noReqArr, 0).EmptyText == string.Empty,
+                "requests missing array hides empty table");
+            var emptyArr = EngineMetrics.Snapshot.None with
+                { Available = true, Requests = Array.Empty<EngineMetrics.RequestRecord>() };
+            Check(DescribeRequests(true, emptyArr, 0).Note == "还没有完成的请求"
+                  && DescribeRequests(true, emptyArr, 0).EmptyText.Length > 0,
+                "requests empty array guides next step");
+            Check(DescribeRequests(true, emptyArr, 3).Note == "3 条 · 最近在前",
+                "requests count summary");
         }
         finally { CultureInfo.CurrentCulture = previousCulture; }
     }
@@ -853,6 +914,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private IReadOnlyList<EngineMetrics.RequestRecord>? _lastRequests;
     private IReadOnlyList<RequestRow> _requestRows = Array.Empty<RequestRow>();
     private string _requestsNote = "服务未运行";
+    private string _requestsEmptyText = string.Empty;
     private bool _hasRequestRows;
 
     public IReadOnlyList<RequestRow> RequestRows
@@ -865,17 +927,46 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 
     public string RequestsNote { get => _requestsNote; private set => SetProperty(ref _requestsNote, value); }
 
+    /// <summary>空态说明：只有需要引导下一步时才非空；不支持的引擎保持隐藏，不教用户去对话。</summary>
+    public string RequestsEmptyText
+    {
+        get => _requestsEmptyText;
+        private set
+        {
+            if (SetProperty(ref _requestsEmptyText, value)) Raise(nameof(HasRequestsEmpty));
+        }
+    }
+
+    public bool HasRequestsEmpty => _requestsEmptyText.Length > 0;
+
+    private readonly record struct RequestDisplay(string Note, string EmptyText);
+
+    /// <summary>最近请求四态：#49 要求不支持请求记录的引擎不显示空表、也不教用户去启动对话。</summary>
+    private static RequestDisplay DescribeRequests(bool isLive, EngineMetrics.Snapshot e, int rowCount)
+    {
+        if (!isLive)
+            return new RequestDisplay("服务未运行", "启动服务并完成一次对话后，这里按请求显示最近记录。");
+        if (e.Requests is null)
+            return e.Available
+                ? new RequestDisplay("该引擎的 /metrics 不提供请求记录", string.Empty)
+                : new RequestDisplay("该引擎无 /metrics", string.Empty);
+        return rowCount > 0
+            ? new RequestDisplay($"{rowCount} 条 · 最近在前", string.Empty)
+            : new RequestDisplay("还没有完成的请求", "服务运行中且提供请求记录；发起一次对话后，这里按请求累积。");
+    }
+
     /// <summary>只在引擎给出新的一帧请求列表时重建行（引用不同 = 引擎侧 1s 轮询换过帧，内容未必变）。</summary>
     private void UpdateRequests(EngineMetrics.Snapshot e, bool isLive)
     {
+        var display = DescribeRequests(isLive, e, e.Requests?.Count ?? 0);
+        RequestsNote = display.Note;
+        RequestsEmptyText = display.EmptyText;
+
         if (e.Requests is null)
         {
             _lastRequests = null;
             if (_requestRows.Count > 0) RequestRows = Array.Empty<RequestRow>();
             HasRequestRows = false;
-            RequestsNote = isLive
-                ? e.Available ? "该引擎的 /metrics 不提供请求记录" : "该引擎无 /metrics"
-                : "服务未运行";
             return;
         }
 
@@ -886,7 +977,6 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         for (var i = 0; i < e.Requests.Count; i++) rows.Add(RequestRow.From(e.Requests[i]));
         RequestRows = rows;
         HasRequestRows = rows.Count > 0;
-        RequestsNote = rows.Count > 0 ? $"{rows.Count} 条 · 最近在前" : "还没有完成的请求";
     }
 
     /// <summary>表格一行：只放已格式化的显示串，XAML 直接绑，不在视图层做换算。</summary>

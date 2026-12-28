@@ -30,15 +30,6 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="8" />
         </Style>
-        <Style Selector="arc|Button.primary-action">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentForeground}" />
-        </Style>
-        <Style Selector="arc|Button.primary-action:pointerover">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-        </Style>
         <Style Selector="TextBox.number">
             <Setter Property="Height" Value="30" />
             <Setter Property="Padding" Value="8,0" />
@@ -106,8 +97,7 @@
                             <TextBlock Text="停止" FontSize="11" />
                         </StackPanel>
                     </arc:Button>
-                    <arc:Button Classes="primary-action"
-                                Variant="Primary"
+                    <arc:Button Variant="Primary"
                                 Size="Medium"
                                 MinWidth="112"
                                 IsEnabled="{Binding CanStart}"

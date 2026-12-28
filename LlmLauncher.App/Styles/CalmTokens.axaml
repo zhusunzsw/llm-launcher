@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=System.Runtime">
+    <!-- Calm Console REV 1.1 shared tokens. Colors mirrored into ArcDesignTokenKind in Theme/Palette.cs. -->
+
+    <!-- Surfaces and structure -->
+    <SolidColorBrush x:Key="CalmChromeBrush" Color="#080D12" />
+    <SolidColorBrush x:Key="CalmCommandbarBrush" Color="#0A1017" />
+    <SolidColorBrush x:Key="CalmInputBrush" Color="#0A1118" />
+    <SolidColorBrush x:Key="CalmTileBrush" Color="#0B1219" />
+    <SolidColorBrush x:Key="CalmOverlayBrush" Color="#1B2938" />
+    <SolidColorBrush x:Key="CalmTooltipBrush" Color="#1B2A3A" />
+    <SolidColorBrush x:Key="CalmControlBorderBrush" Color="#5A748E" />
+    <SolidColorBrush x:Key="CalmControlBorderHoverBrush" Color="#6A859F" />
+    <SolidColorBrush x:Key="CalmFocusRingBrush" Color="#74ACFF" />
+    <SolidColorBrush x:Key="CalmFocusHaloBrush" Color="#2974ACFF" />
+    <SolidColorBrush x:Key="CalmHoverWashBrush" Color="#0EFFFFFF" />
+    <SolidColorBrush x:Key="CalmPressedWashBrush" Color="#17FFFFFF" />
+    <SolidColorBrush x:Key="CalmDisabledBackgroundBrush" Color="#131E2A" />
+    <SolidColorBrush x:Key="CalmDisabledForegroundBrush" Color="#7F93A8" />
+    <SolidColorBrush x:Key="CalmDisabledBorderBrush" Color="#26374A" />
+    <SolidColorBrush x:Key="CalmActionPressedBrush" Color="#5B98F1" />
+    <SolidColorBrush x:Key="CalmDangerSoftBrush" Color="#1AFF8A96" />
+    <SolidColorBrush x:Key="CalmDangerLineBrush" Color="#47FF8A96" />
+    <SolidColorBrush x:Key="CalmDangerPressedBrush" Color="#2EFF8A96" />
+    <SolidColorBrush x:Key="CalmTelemetryBrush" Color="#68D3E0" />
+    <SolidColorBrush x:Key="CalmVioletBrush" Color="#B8A9FF" />
+
+    <!-- Typography: six-step scale, 12 DIP minimum for text -->
+    <FontFamily x:Key="CalmUiFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="CalmDisplayFontFamily">Segoe UI Variable Display, Segoe UI, Microsoft YaHei UI</FontFamily>
+    <FontFamily x:Key="CalmMonoFontFamily">Cascadia Mono, Consolas, Microsoft YaHei UI</FontFamily>
+    <sys:Double x:Key="CalmTypeDisplaySize">44</sys:Double>
+    <sys:Double x:Key="CalmTypeDisplayLineHeight">52</sys:Double>
+    <sys:Double x:Key="CalmTypePageSize">24</sys:Double>
+    <sys:Double x:Key="CalmTypePageLineHeight">32</sys:Double>
+    <sys:Double x:Key="CalmTypeSectionSize">16</sys:Double>
+    <sys:Double x:Key="CalmTypeSectionLineHeight">24</sys:Double>
+    <sys:Double x:Key="CalmTypeBodySize">14</sys:Double>
+    <sys:Double x:Key="CalmTypeBodyLineHeight">21</sys:Double>
+    <sys:Double x:Key="CalmTypeMetaSize">12</sys:Double>
+    <sys:Double x:Key="CalmTypeMetaLineHeight">18</sys:Double>
+    <sys:Double x:Key="CalmTypeMonoSize">12</sys:Double>
+    <sys:Double x:Key="CalmTypeMonoLineHeight">18</sys:Double>
+
+    <!-- 4-based spacing scale -->
+    <sys:Double x:Key="CalmSpace1">4</sys:Double>
+    <sys:Double x:Key="CalmSpace2">8</sys:Double>
+    <sys:Double x:Key="CalmSpace3">12</sys:Double>
+    <sys:Double x:Key="CalmSpace4">16</sys:Double>
+    <sys:Double x:Key="CalmSpace5">20</sys:Double>
+    <sys:Double x:Key="CalmSpace6">24</sys:Double>
+    <sys:Double x:Key="CalmSpace8">32</sys:Double>
+    <sys:Double x:Key="CalmSpace12">48</sys:Double>
+
+    <!-- Radius and control sizing -->
+    <CornerRadius x:Key="CalmRadiusXs">4</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusSm">7</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusMd">8</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusLg">10</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusXl">12</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusXxl">14</CornerRadius>
+    <CornerRadius x:Key="CalmRadiusPill">999</CornerRadius>
+    <sys:Double x:Key="CalmControlHeightCompact">32</sys:Double>
+    <sys:Double x:Key="CalmControlHeightStandard">40</sys:Double>
+    <sys:Double x:Key="CalmHitTargetMin">32</sys:Double>
+    <Thickness x:Key="CalmButtonPaddingCompact">12,0</Thickness>
+    <Thickness x:Key="CalmButtonPaddingStandard">16,0</Thickness>
+    <Thickness x:Key="CalmButtonPaddingIcon">0</Thickness>
+</ResourceDictionary>

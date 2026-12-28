@@ -17,9 +17,9 @@
 | 建窗口 | `.axaml` 放布局/控件/主题资源，`.axaml.cs` 放窗口生命周期与交互，VM 放状态与命令；`InitializeComponent()` 由生成的 `InitializeComponent` 调用，**没有 `.Designer.cs`** |
 | 构造函数 | 第一句 `InitializeComponent()`，之后只做依赖注入、设 `DataContext` 与事件接线 |
 | 控件字段 | XAML 里 `x:Name` 生成的是内部字段，不需要手工声明、也不存在 `readonly` / CS0191 问题 |
-| 配色 | 统一 Arc 主题 token（`ArcTheme.Appearance(Dark).Accent(Green)`），14 个 token 单一来源见 [`../plan/ui-framework-migration.md`](../plan/ui-framework-migration.md) §6，**本页不复制色值** |
+| 配色 | `Program.cs` 的 `WithTheme` 注册 `Theme/Palette.cs` 的 Calm Console Arc 语义色；`Styles/CalmTokens.axaml` 承载补充色/字号/间距/圆角/命中区资源并由 `App.axaml` 合并，**本页不复制色值** |
 | 布局 | `Grid` + `Border` 分区；尺寸全用 DIP，不写 `Px()`、不按 `DeviceDpi` 手工换算 |
-| 按钮 | `arc:Button Variant`（`Primary` / `Secondary` / `Ghost` / `Text`）表达主/次/危险/文字档；hover/按下由 Arc 主题负责，不再 `MouseEnter`/`MouseLeave` 手工换底色 |
+| 按钮 | `arc:Button Variant`（`Primary` / `Secondary` / `Ghost` / `Text` / `Danger`）表达语义；`Size=Small` = Compact 32 DIP，默认/`Medium` = Standard 40 DIP；共享样式在 `Styles/Foundation.axaml`，不再 `MouseEnter`/`MouseLeave` 手工换底色或写页面私有主按钮样式 |
 | 后台回调 | 一律 `Dispatcher.UIThread.Post/Invoke/InvokeAsync` 回 UI 线程；窗口 `Closing` 后投递要吞 `ObjectDisposedException` / `InvalidOperationException` |
 | 窗口几何 | `LlmLauncher.App/Services/WindowGeometry.cs` 统一读写 `ui-state.json`；`Position` 是物理像素、`Width`/`Height` 是 DIP，屏幕信息用 `Avalonia.Platform.Screen` |
 | 自绘 | 仅 `MetricBar`（进度条 + 60 点 sparkline）自绘；Arc `ChartSeries.Values` 缺值按 0，会破坏 `double?[]` 的 null=断点语义，故此处不用 Arc 曲线控件（已知坑 8） |

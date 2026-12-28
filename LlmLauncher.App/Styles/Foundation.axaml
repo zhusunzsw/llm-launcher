@@ -73,6 +73,31 @@
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
         <Setter Property="Height" Value="1" />
     </Style>
+
+    <!-- ===== Shared buttons (Calm Console REV 1.1) =====
+         Semantic variants map to Arc: Primary / Secondary / Ghost / Text(Tertiary) / Danger.
+         Only Compact 32 (Size=Small) and Standard 40 (default / Medium) are used.
+         Declared after general styles on purpose: Avalonia resolves later styles in this file first. -->
+    <Style Selector="arc|Button">
+        <Setter Property="FontFamily" Value="{DynamicResource CalmUiFontFamily}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeBodySize}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightStandard}" />
+        <Setter Property="Padding" Value="{DynamicResource CalmButtonPaddingStandard}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusMd}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="arc|Button[Size=Small]">
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="Padding" Value="{DynamicResource CalmButtonPaddingCompact}" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+    </Style>
+
+    <!-- Primary: solid action blue; the only strongest fill on a surface. -->
     <Style Selector="arc|Button[Variant=Primary]">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource Accent}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
@@ -81,5 +106,84 @@
     <Style Selector="arc|Button[Variant=Primary]:pointerover">
         <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentStrong}" />
         <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Primary]:pressed">
+        <Setter Property="Background" Value="{DynamicResource CalmActionPressedBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmActionPressedBrush}" />
+    </Style>
+
+    <!-- Secondary: neutral outlined; border meets 3:1 against its surface. -->
+    <Style Selector="arc|Button[Variant=Secondary]">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceRaised}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderBrush}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Secondary]:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CalmOverlayBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmControlBorderHoverBrush}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Secondary]:pressed">
+        <Setter Property="Background" Value="{DynamicResource CalmOverlayBrush}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+
+    <!-- Ghost: low-emphasis tool action, transparent until hovered. -->
+    <Style Selector="arc|Button[Variant=Ghost]">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Ghost]:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CalmHoverWashBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Ghost]:pressed">
+        <Setter Property="Background" Value="{DynamicResource CalmPressedWashBrush}" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+    </Style>
+
+    <!-- Tertiary uses Arc's Text variant: inline action, compact 32 hit target. -->
+    <Style Selector="arc|Button[Variant=Text]">
+        <Setter Property="Height" Value="{DynamicResource CalmControlHeightCompact}" />
+        <Setter Property="MinHeight" Value="{DynamicResource CalmHitTargetMin}" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="FontSize" Value="{DynamicResource CalmTypeMetaSize}" />
+        <Setter Property="CornerRadius" Value="{DynamicResource CalmRadiusSm}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Accent}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Text]:pointerover">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Text]:pressed">
+        <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentSubtle}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmActionPressedBrush}" />
+    </Style>
+
+    <!-- Danger: low-emphasis destructive action, outlined in danger-line. -->
+    <Style Selector="arc|Button[Variant=Danger]">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDangerLineBrush}" />
+        <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Danger]:pointerover">
+        <Setter Property="Background" Value="{DynamicResource CalmDangerSoftBrush}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+    <Style Selector="arc|Button[Variant=Danger]:pressed">
+        <Setter Property="Background" Value="{DynamicResource CalmDangerPressedBrush}" />
+        <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Danger}" />
+    </Style>
+
+    <!-- Disabled state is readable: one solid token layer, no opacity compounding. -->
+    <Style Selector="arc|Button:disabled">
+        <Setter Property="Opacity" Value="1" />
+        <Setter Property="Background" Value="{DynamicResource CalmDisabledBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource CalmDisabledBorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource CalmDisabledForegroundBrush}" />
     </Style>
 </Styles>

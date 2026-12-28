@@ -61,15 +61,6 @@
             <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentStrong}" />
         </Style>
-        <Style Selector="arc|Button.primary-action">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource Accent}" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource AccentForeground}" />
-        </Style>
-        <Style Selector="arc|Button.primary-action:pointerover">
-            <Setter Property="Background" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource AccentStrong}" />
-        </Style>
         <Style Selector="arc|RadioCard">
             <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="AutomationProperties.HelpText" Value="{Binding Tip}" />
@@ -190,7 +181,6 @@
                     </arc:Button>
                     <!-- 启动/停止合成一个位次：会话活着时只留「停止服务」，不再并排两个按钮。 -->
                     <arc:Button x:Name="StartButton"
-                            Classes="primary-action"
                             Variant="Primary"
                             Size="Small"
                             IsVisible="{Binding !IsSessionActive}"
@@ -321,8 +311,8 @@
                                            Margin="0"
                                            VerticalAlignment="Center" />
                                 <arc:Button Variant="Ghost"
-                                            Width="22"
-                                            Height="22"
+                                            Size="Small"
+                                            Width="32"
                                             Padding="0"
                                             Command="{Binding OpenEngineDirCommand}"
                                             ToolTip.Tip="打开引擎目录"
@@ -330,31 +320,28 @@
                                     <lucide:LucideIcon Kind="FolderOpen" Size="18" />
                                 </arc:Button>
                                 <arc:Button Variant="Secondary"
-                                            Height="22"
-                                            Padding="8,0"
+                                            Size="Small"
                                             Command="{Binding AddEngineCommand}"
                                             ToolTip.Tip="手动添加引擎并运行 --help / 空跑探针"
                                             AutomationProperties.Name="添加引擎">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <lucide:LucideIcon Kind="Plus" Size="13" />
-                                        <TextBlock Text="添加引擎" FontSize="11" />
+                                        <TextBlock Text="添加引擎" />
                                     </StackPanel>
                                 </arc:Button>
                                 <arc:Button Variant="Ghost"
-                                            Height="22"
-                                            Padding="8,0"
+                                            Size="Small"
                                             Command="{Binding EditCurrentEngineCommand}"
                                             ToolTip.Tip="编辑当前选中的引擎并重新探测"
                                             AutomationProperties.Name="编辑引擎">
-                                    <TextBlock Text="编辑" FontSize="11" />
+                                    <TextBlock Text="编辑" />
                                 </arc:Button>
                                 <arc:Button Variant="Ghost"
-                                            Height="22"
-                                            Padding="8,0"
+                                            Size="Small"
                                             Command="{Binding DeleteCurrentEngineCommand}"
                                             ToolTip.Tip="从配置中删除当前选中的引擎（不删模型）"
                                             AutomationProperties.Name="删除引擎">
-                                    <TextBlock Text="删除" FontSize="11" />
+                                    <TextBlock Text="删除" />
                                 </arc:Button>
                             </StackPanel>
                             <arc:Select ItemsSource="{Binding EngineChoices}"
@@ -376,19 +363,18 @@
                                        Margin="0"
                                        VerticalAlignment="Center" />
                             <arc:Button Variant="Secondary"
-                                        Height="22"
-                                        Padding="8,0"
+                                        Size="Small"
                                         Command="{Binding ImportModelCommand}"
                                         ToolTip.Tip="从本地选择模型文件并复制到模型目录"
                                         AutomationProperties.Name="导入模型">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
                                     <lucide:LucideIcon Kind="ArrowDownToLine" Size="13" />
-                                    <TextBlock Text="导入模型…" FontSize="11" />
+                                    <TextBlock Text="导入模型…" />
                                 </StackPanel>
                             </arc:Button>
                             <arc:Button Variant="Ghost"
-                                        Width="22"
-                                        Height="22"
+                                        Size="Small"
+                                        Width="32"
                                         Padding="0"
                                         Command="{Binding OpenModelDirCommand}"
                                         ToolTip.Tip="打开模型目录"
@@ -580,8 +566,9 @@
                                                 AutomationProperties.Name="编辑参数" />
                                     <arc:Button Grid.Column="2"
                                                 Variant="Ghost"
+                                                Size="Small"
                                                 Width="32"
-                                                Height="32"
+                                                Padding="0"
                                                 Command="{Binding CopyCommand}"
                                                 IsEnabled="{Binding CanEditParam}"
                                                 ToolTip.Tip="复制启动命令"

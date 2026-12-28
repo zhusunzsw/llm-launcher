@@ -3,34 +3,43 @@ using TKCode.Arc.DesignTokens;
 namespace LlmLauncher.Theme;
 
 /// <summary>
-/// Arc 操作台的语义色值 token：由 Program 注册，供界面通过 Arc 主题引用。
+/// Calm Console REV 1.1 的 Arc 语义色 token：由 Program 注册，供界面与共享样式引用。
+/// 与 Styles/CalmTokens.axaml 共用同一组设计值；两处不能各自漂移。
 /// </summary>
 internal static class Palette
 {
     public static readonly (string Name, string Hex)[] Tokens =
     {
-        (nameof(ArcDesignTokenKind.Background), "#0b0e12"),
-        (nameof(ArcDesignTokenKind.Surface), "#151a20"),
-        (nameof(ArcDesignTokenKind.SurfaceRaised), "#1a2028"),
-        (nameof(ArcDesignTokenKind.SurfaceMuted), "#11161c"),
-        (nameof(ArcDesignTokenKind.BorderSubtle), "#202730"),
-        (nameof(ArcDesignTokenKind.Border), "#29313b"),
-        (nameof(ArcDesignTokenKind.BorderStrong), "#3a4654"),
-        (nameof(ArcDesignTokenKind.Foreground), "#e7ebf0"),
-        (nameof(ArcDesignTokenKind.TextSecondary), "#a3adba"),
-        (nameof(ArcDesignTokenKind.TextMuted), "#768191"),
-        (nameof(ArcDesignTokenKind.Accent), "#4ed18a"),
-        (nameof(ArcDesignTokenKind.AccentStrong), "#72e6a4"),
-        (nameof(ArcDesignTokenKind.AccentSubtle), "#193427"),
-        (nameof(ArcDesignTokenKind.AccentForeground), "#07120c"),
-        (nameof(ArcDesignTokenKind.Success), "#4ed18a"),
-        (nameof(ArcDesignTokenKind.SuccessSubtle), "#183125"),
-        (nameof(ArcDesignTokenKind.Warning), "#e8b04a"),
-        (nameof(ArcDesignTokenKind.WarningSubtle), "#322a1b"),
-        (nameof(ArcDesignTokenKind.Danger), "#ef7c74"),
-        (nameof(ArcDesignTokenKind.DangerSubtle), "#352423"),
-        (nameof(ArcDesignTokenKind.Series1), "#4ed18a"),
-        (nameof(ArcDesignTokenKind.Series2), "#74a9ff"),
-        (nameof(ArcDesignTokenKind.ControlTrack), "#232a35"),
+        (nameof(ArcDesignTokenKind.Background), "#0B1118"),
+        (nameof(ArcDesignTokenKind.Surface), "#101821"),
+        (nameof(ArcDesignTokenKind.SurfaceRaised), "#15202B"),
+        (nameof(ArcDesignTokenKind.SurfaceMuted), "#0A1118"),
+        (nameof(ArcDesignTokenKind.BorderSubtle), "#182431"),
+        (nameof(ArcDesignTokenKind.Border), "#243445"),
+        (nameof(ArcDesignTokenKind.BorderStrong), "#5A748E"),
+        (nameof(ArcDesignTokenKind.Foreground), "#EDF4FA"),
+        (nameof(ArcDesignTokenKind.TextSecondary), "#B9C8D8"),
+        (nameof(ArcDesignTokenKind.TextMuted), "#8296AB"),
+        (nameof(ArcDesignTokenKind.Accent), "#74ACFF"),
+        (nameof(ArcDesignTokenKind.AccentStrong), "#89BBFF"),
+        (nameof(ArcDesignTokenKind.AccentSubtle), "#203144"),
+        (nameof(ArcDesignTokenKind.AccentForeground), "#06111F"),
+        (nameof(ArcDesignTokenKind.Success), "#63DBA7"),
+        (nameof(ArcDesignTokenKind.SuccessSubtle), "#1E3539"),
+        (nameof(ArcDesignTokenKind.Warning), "#F1B966"),
+        (nameof(ArcDesignTokenKind.WarningSubtle), "#2B2F31"),
+        (nameof(ArcDesignTokenKind.Danger), "#FF8A96"),
+        (nameof(ArcDesignTokenKind.DangerSubtle), "#2C2B36"),
+        (nameof(ArcDesignTokenKind.Series1), "#68D3E0"),
+        (nameof(ArcDesignTokenKind.Series2), "#B8A9FF"),
+        (nameof(ArcDesignTokenKind.Series3), "#74ACFF"),
+        (nameof(ArcDesignTokenKind.Series4), "#F1B966"),
+        (nameof(ArcDesignTokenKind.ControlTrack), "#1B2938"),
+        (nameof(ArcDesignTokenKind.ControlTrackHover), "#223347"),
+        (nameof(ArcDesignTokenKind.ControlOn), "#74ACFF"),
+        (nameof(ArcDesignTokenKind.ControlOnSubtle), "#203144"),
+        (nameof(ArcDesignTokenKind.ControlThumb), "#B6C4D3"),
+        (nameof(ArcDesignTokenKind.ControlThumbOn), "#06111F"),
+        (nameof(ArcDesignTokenKind.FocusRing), "#74ACFF"),
     };
 }

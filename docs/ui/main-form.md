@@ -20,14 +20,16 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | `MinWidth` / `MinHeight` | `860×700` |
 | `WindowStartupLocation` | `CenterScreen` |
 | DPI | Avalonia 默认 **per-monitor DPI aware**；布局用 **DIP**，不要 `Px()`，也不要放相互冲突的 `app.manifest` |
-| 主题 | `ArcTheme.Appearance(Dark).Accent(Green)`（`App.axaml.cs` 启动时设置一次） |
+| 主题 | `Program.cs` 的 `WithTheme` 注册 `Theme/Palette.cs` 的 Calm Console REV 1.1 Arc 语义色；`Styles/CalmTokens.axaml` 提供补充色、字号/行高、间距、圆角与命中区资源，由 `App.axaml` 合并 |
 
-**深色主题**：Avalonia + Arc 1.3.0 主题统一配色；14 个颜色 token 只在**一处**维护
-（[`../plan/ui-framework-migration.md`](../plan/ui-framework-migration.md) §6 视觉收尾），本页不复制。
+**深色主题**：Avalonia + Arc 1.3.0 主题统一配色；Calm Console 颜色与共享视觉 token 只在
+`Theme/Palette.cs`、`Styles/CalmTokens.axaml` 维护，本页不复制色值。
 `EnvDialog` 等对话框继承全局主题，无需逐控件设色。
 
-> **按钮描边**：不再自绘。用 `arc:Button` 的 `Variant` 表达主/次/危险语义（Arc 按主题绘制边框与悬停态），
-> WinForms 那个 `BorderSize=0` + `OnPaint` 自绘 1px Rim 的 `ThemedButton` 已删除。
+> **按钮**：不再自绘。`arc:Button` 由 `Styles/Foundation.axaml` 的共享样式统一驱动：`Variant` 支持
+> `Primary` / `Secondary` / `Ghost` / `Text`（对应 Tertiary）/ `Danger`；`Size=Small` 为 Compact 32 DIP，
+> 默认与 `Medium` 为 Standard 40 DIP；悬停/按下/禁用与焦点环统一由共享样式和 Arc 主题表达。
+> 页面不再保留 `Button.primary-action` 这类私有主按钮样式。WinForms 的 `ThemedButton` 已删除。
 
 > **下拉框**：用**普通 Avalonia `ComboBox`** 即可，主题自动套用；`OwnerDrawFixed` / `PaintComboItem`
 > / `MakeDarkCombo()` 等自绘代码全部删除。

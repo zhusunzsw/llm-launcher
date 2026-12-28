@@ -15,8 +15,8 @@ Calm Console 是 2026-12-27 基于全 UI 复核形成的**目标视觉与组件�
 | 标题 | `本地大模型启动器 · Calm Console UI 系统` |
 | 类型 / Artifact id | `design` / `art_0my5rbb0dacafac5a5c50d6ea` |
 | 可编辑源目录 | `artifacts/本地大模型启动器-calm-console-ui-系统/project/`（相对仓库根，即 `C:\llm-launcher\artifacts\本地大模型启动器-calm-console-ui-系统\project\`） |
-| 画布清单 | `project/canvas.json`：页面、13 个 board 的顺序/坐标/标题；launch 指向 `canvas` 第一页 |
-| 画板 | `project/*.dc.html`（共 13 个）；一个文件一个独立 HTML artboard |
+| 画布清单 | `project/canvas.json`：页面、14 个 board 的顺序/坐标/标题；launch 指向 `canvas` 第一页 |
+| 画板 | `project/*.dc.html`（共 14 个）；一个文件一个独立 HTML artboard |
 | 产物元数据 | `../.artifact.json`（位于 artifact 根目录，记录类型与 id） |
 | 打开方式 | Open Artifacts 库按标题或 id 找；agent 用 Artifact list/open |
 
@@ -27,7 +27,7 @@ Calm Console 是 2026-12-27 基于全 UI 复核形成的**目标视觉与组件�
 ```text
 artifacts/本地大模型启动器-calm-console-ui-系统/
 ├─ .artifact.json        # artifact 类型与 id
-├─ project/              # 可编辑源：canvas.json + 13 个 *.dc.html
+├─ project/              # 可编辑源：canvas.json + 14 个 *.dc.html
 ├─ _agent/snapshots/     # 工具生成的渲染快照，勿手改
 └─ history/              # Open Artifacts 生成的历史，勿手改
 ```
@@ -42,7 +42,7 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 |---|---|---|
 | 01 基础与组件 | 系统总览、设计语言（色彩/字体/间距/圆角）、组件库 | [#55](https://github.com/zhusunzsw/llm-launcher/issues/55) |
 | 02 主界面 | 准备 / 运行 → #56；测速 / 监控 / 测试 → #57 | [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57) |
-| 03 对话框与验证 | 日志设置/引擎编辑对话框、最小窗口 860×700 | [#58](https://github.com/zhusunzsw/llm-launcher/issues/58) |
+| 03 对话框与验证 | 日志设置/引擎编辑对话框、最小窗口 860×700（首屏）、860 DIP 共享组件验证板（共享控件基线归 #55，整页窄窗归 #58） | [#58](https://github.com/zhusunzsw/llm-launcher/issues/58)、[#55](https://github.com/zhusunzsw/llm-launcher/issues/55) |
 
 画布里的运行日志、tok/s、温度、时间等是**标注过的示例数据**；实现必须来自真实模型/引擎/遥测状态，禁止把示例值、示例模型名写进生产。图上的当前态表示设计目标，不代表本页撰写时已经上线。
 

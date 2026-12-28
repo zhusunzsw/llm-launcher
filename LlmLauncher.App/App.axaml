@@ -6,6 +6,14 @@
         <StyleInclude Source="avares://LlmLauncher/Styles/Foundation.axaml" />
     </Application.Styles>
 
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceInclude Source="avares://LlmLauncher/Styles/CalmTokens.axaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Application.Resources>
+
     <!-- TrayIcon.Icons 是 Application 附加属性（TrayIcon.SetIcons），必须直接挂在 Application 上。 -->
     <TrayIcon.Icons>
         <TrayIcons>

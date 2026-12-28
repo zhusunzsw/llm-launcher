@@ -67,7 +67,7 @@ static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    /// <summary>Arc token 注册：色值只在 Theme/Palette.cs 里写一份，XAML 与 VM 都从语义 token 取。</summary>
+    /// <summary>Arc token 注册：Arc 语义色在 Theme/Palette.cs，补充的控件/字号/间距/圆角资源在 Styles/CalmTokens.axaml。</summary>
     public static AppBuilder BuildAvaloniaApp()
         => AppBuilder.Configure<App>()
                      .UseWin32()

@@ -211,6 +211,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private readonly DispatcherTimer _logTimer;
     private readonly DispatcherTimer _metricsTimer;
+    private readonly DispatcherTimer _copyFeedbackTimer;
 
     private CatalogSnapshot? _catalog;
     private List<Engine> _engines = new();
@@ -273,13 +274,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         // INV 6：80ms 日志批量、1s 指标刷新。
         _logTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(80), DispatcherPriority.Normal, OnLogTimerTick);
         _metricsTimer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Normal, OnMetricsTimerTick);
+        _copyFeedbackTimer = new DispatcherTimer(TimeSpan.FromSeconds(1.6), DispatcherPriority.Normal, OnCopyFeedbackTick);
         _logTimer.Start();
         _metricsTimer.Start();
 
         RefreshCommand = new RelayCommand(_ => RefreshAll());
         StartCommand = new RelayCommand(_ => _ = StartAsync());
         StopCommand = new RelayCommand(_ => _ = StopAsync());
-        CopyCommand = new RelayCommand(_ => CopyCommandLine());
+        CopyCommand = new RelayCommand(_ => _ = CopyCommandLineAsync());
         FocusParamCommand = new RelayCommand(_ => FocusParamRequested?.Invoke());
         ToggleSummaryDetailsCommand = new RelayCommand(_ => IsSummaryDetailsOpen = !IsSummaryDetailsOpen);
         ShowSummaryDetailsCommand = new RelayCommand(_ => IsSummaryDetailsOpen = true);
@@ -505,6 +507,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     {
         get => _currentPresetLabel;
         private set => SetProperty(ref _currentPresetLabel, value);
+    }
+
+    private string _copyCommandText = "复制启动命令";
+    public string CopyCommandText
+    {
+        get => _copyCommandText;
+        private set => SetProperty(ref _copyCommandText, value);
     }
 
     private string _statusText = "准备就绪";
@@ -1866,7 +1875,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         return (probe.Value.FreeMib, _selModel.SizeBytes / (1024d * 1024));
     }
 
-    private void CopyCommandLine()
+    private void OnCopyFeedbackTick(object? sender, EventArgs e)
+    {
+        _copyFeedbackTimer.Stop();
+        CopyCommandText = "复制启动命令";
+    }
+
+    private async Task CopyCommandLineAsync()
     {
         if (_selEngine is null || _selModel is null) return;
         ReloadParam(); // 与启动同源
@@ -1875,10 +1890,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         try
         {
             var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
-            _ = top?.Clipboard?.SetTextAsync(plan.DisplayCommand);
+            var clipboard = top?.Clipboard;
+            if (clipboard is null) throw new InvalidOperationException("剪贴板不可用");
+            await clipboard.SetTextAsync(plan.DisplayCommand);
+            CopyCommandText = "已复制 ✓";
+            SetStatus("已复制启动命令");
+            _copyFeedbackTimer.Stop();
+            _copyFeedbackTimer.Start();
         }
-        catch (ObjectDisposedException) { }
-        catch (InvalidOperationException) { }
+        catch (Exception)
+        {
+            CopyCommandText = "复制启动命令";
+            SetStatus("复制失败：剪贴板不可用", true);
+            Announce("复制失败", "剪贴板暂不可用，请重试。", NotificationType.Error);
+        }
     }
 
     // ---------- 状态 / 指标 ----------
@@ -2915,7 +2940,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
     private async Task ShowConfigWarningsAsync()
     {
-        if (_warnCount == 0) return;
+        if (_warnCount == 0)
+        {
+            SetStatus("配置诊断：没有配置警告");
+            await _dialogs.ShowAsync("配置诊断", "当前配置没有警告。", string.Empty,
+                new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
+            return;
+        }
         // 一条一段：拼成一行的长句在弹窗里会被截断，读不全。
         var body = new StackPanel { Spacing = 8 };
         foreach (var line in _warnLines)

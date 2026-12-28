@@ -293,10 +293,10 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 - **打开 config**：`explorer /select,"{ConfigPath}"` 一次调用就够（会打开目录并高亮文件）。
 - **清空日志**：`ClearLog()` 把 `_displayStartSeq/_displayCursor` 推到 Hub 当前 `LastSeq`，
   只清本窗可见行；后开窗口仍能回灌完整现存会话。
-- **复制命令**：`LlmLauncher.App/ViewModels/MainViewModel.cs:CopyCommandLine` 用
-  `TopLevel.GetTopLevel(Owner)?.Clipboard?.SetTextAsync(plan.DisplayCommand)` **只复制命令本身、不带任何前缀**；
-  按钮文案变「已复制 ✓」，`_copyTimer.Stop()` + `Start()` 重置倒数（重复点击 = 重新计时）。
-  剪贴板是异步 API，且要吞 `ObjectDisposedException` / `InvalidOperationException`（窗口销毁时点击）。
+- **复制命令**：`LlmLauncher.App/ViewModels/MainViewModel.cs:CopyCommandLineAsync` 用
+  `await TopLevel.GetTopLevel(Owner)?.Clipboard?.SetTextAsync(plan.DisplayCommand)` **只复制命令本身、不带任何前缀**；
+  成功后按钮文案与 UIA 名称变「已复制 ✓」、状态栏提示「已复制启动命令」，`_copyFeedbackTimer.Stop()` + `Start()` 重置倒数（1.6 秒后恢复，重复点击 = 重新计时）；失败时按钮恢复原文、状态栏标红「复制失败：剪贴板不可用」并发 Error 通知（不展示命令内容或密钥）。
+  配置诊断零警告时弹轻量「配置诊断 / 当前配置没有警告。」对话框并在状态栏提示，≥1 条警告保持「N 项配置警告」弹窗；状态栏 `StatusText` 带 `AutomationProperties.LiveSetting="Polite"` 供读屏播报。
 
 ## 6. 日志流
 

@@ -701,10 +701,10 @@
                                                          Foreground="{arc:ArcDesignTokenResource TextSecondary}" />
                                                 <arc:Button Variant="Ghost" Size="Small" HorizontalAlignment="Left"
                                                             Command="{Binding CopyCommand}" IsEnabled="{Binding CanEditParam}"
-                                                            AutomationProperties.Name="复制启动命令">
+                                                            AutomationProperties.Name="{Binding CopyCommandText}">
                                                     <StackPanel Orientation="Horizontal" Spacing="6">
                                                         <lucide:LucideIcon Kind="Copy" Size="14" />
-                                                        <TextBlock Text="复制启动命令" />
+                                                        <TextBlock Text="{Binding CopyCommandText}" />
                                                     </StackPanel>
                                                 </arc:Button>
                                             </StackPanel>
@@ -1248,6 +1248,7 @@
                     <TextBlock Text="{Binding StatusText}"
                                Classes="meta"
                                FontSize="{DynamicResource CalmTypeMetaSize}"
+                               AutomationProperties.LiveSetting="Polite"
                                TextTrimming="CharacterEllipsis" />
                     <TextBlock x:Name="NotificationEcho"
                                FontSize="{DynamicResource CalmTypeMetaSize}"

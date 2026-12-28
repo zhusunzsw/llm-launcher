@@ -134,11 +134,11 @@
                                 </StackPanel>
                                 <StackPanel Spacing="6">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                        <TextBlock Classes="field-label" Margin="0" Text="墙钟预算" />
+                                        <TextBlock Classes="field-label" Margin="0" Text="总时长上限" />
                                         <TextBlock Grid.Column="1" Classes="hint" Text="Minutes" />
                                     </Grid>
                                     <arc:ToggleGroup x:Name="MinutesGroup" Mode="Single" Size="Small" SelectedValues="20"
-                                                    Label="总墙钟分钟" ValueChanged="OnOptionChanged">
+                                                    Label="总时长上限（分钟）" ValueChanged="OnOptionChanged">
                                         <arc:ToggleGroupOption Value="10" Label="10 分钟" />
                                         <arc:ToggleGroupOption Value="20" Label="20 分钟" />
                                         <arc:ToggleGroupOption Value="40" Label="40 分钟" />

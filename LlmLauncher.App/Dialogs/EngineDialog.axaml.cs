@@ -186,9 +186,7 @@ public sealed partial class EngineDialog : UserControl
 
     private void UpdateDescription()
     {
-        var exe = ExeBox.Text?.Trim() ?? string.Empty;
-        var key = exe.Length == 0 ? "（待指定 exe路径）" : UniqueKey(exe);
-        Dlg.Description = "配置键：" + key;
+        Dlg.Description = _editingKey is null ? "填写引擎信息，保存后重新扫描。" : "修改引擎信息，保存后重新扫描。";
     }
 
     private void OnPresetChanged(object? sender, SelectionChangedEventArgs e)

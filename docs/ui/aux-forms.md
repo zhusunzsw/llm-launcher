@@ -145,7 +145,7 @@ UR-06 已实施：
 
 ## 5. `EngineDialog` —— 添加 / 编辑引擎
 
-- 常驻 `arc:Dialog`（`Size=Large`，打开时 `Surface.MaxWidth=900`、`MaxHeight=Math.Max(360, Math.Min(760, 视口高-48))`；窄窗由 ModalHost 自动收窄，860 窗口下实测 828 宽），由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。`Dlg.Description` 实时显示「配置键：<key>」。
+- 常驻 `arc:Dialog`（`Size=Large`，打开时 `Surface.MaxWidth=900`、`MaxHeight=Math.Max(360, Math.Min(760, 视口高-48))`；窄窗由 ModalHost 自动收窄，860 窗口下实测 828 宽），由 `DialogService.EditEngineAsync` 打开；`AddEngineCommand` 走添加（标题「添加引擎」），`EditCurrentEngineCommand` 走编辑（标题「编辑引擎」并回填当前引擎配置）。`Dlg.Description` 显示用户向提示（添加/修改引擎信息，保存后重新扫描），不暴露内部配置键。
 - **三 Tab**（`arc:Tabs`）：`基本配置` / `启动与协议` / `默认参数`。每个 Tab 内容各自包一层 `ScrollViewer`（打开时按 `MaxHeight - 420` 动态设上限）；`取消`（Ghost）/`保存并重新扫描`（Primary，带 Check 图标）固定在 `arc:Dialog.Actions`，不随内容滚动。
 - **基本配置**：`PresetBox`（四类家族模板 +「自定义（不使用模板）」，占位符「选择引擎家族模板（可选，不联网下载）」）；exe 路径 +「浏览…」+「运行探针」；探针状态 `StatusAlert`（运行中「探针」/ 成功「探针给出初值」/ 失败「探针失败 · 未生成条目」）+ `EvidenceText`（`探针（{ProbeCommand}）依据：…`）+ `RawBox`（Textarea 120px）；两列字段：显示名 / 模型格式 / 模型参数 / 引擎版本 / 日志族 / metrics格式；底部默认参数摘要（项数、前 3 组 `--flag value` 摘要、「编辑默认参数」切到默认参数 Tab）。
 - **启动与协议**：网页路径 / 流式用量三态 `CheckBox`（未定 = 不声明）/ 额外模型参数 / 路径参数（逗号分隔，可空）；`EndpointAlert`（Warning「缺少服务端点」）与 `ConfirmNoEndpoint`；`ConflictAlert`（Warning「模型格式冲突」）与 `ConfirmConflict`。
@@ -165,7 +165,7 @@ UR-06 已实施：
 ## 7. `LoggingSettingsDialog` —— 日志设置
 
 - 常驻 `arc:Dialog`（`Size=Large`；打开时按视口动态约束 `Surface.MaxWidth=780`、`Surface.MaxHeight=Math.Max(360, Math.Min(820, 视口高-48))`、正文 `BodyScroll.MaxHeight=Math.Max(120, surfaceMaxH-228)`，860×700 实测 footer 可见、正文滚动），由设置菜单「日志设置…」经 `DialogService.EditLoggingSettingsAsync(current, stateRoot)` 打开；返回 `LoggingConfig?`，取消 / Esc / 遮罩返回 null。
-- 顶部共用「日志文件夹」：`arc:Input` 占位符「留空 = 默认日志目录」，? tooltip 给完整路径 `%LOCALAPPDATA%\LlmLauncher\logs`，右侧「浏览…」「打开」；「打开」留空时按 `stateRoot\logs` 解析，目录不存在时 `ValidationAlert`（Title「无法打开日志目录」）内联写明路径并聚焦输入框（#47）。
+- 顶部共用「日志文件夹」：`arc:Input` 占位符「留空 = %LOCALAPPDATA%\LlmLauncher\logs」（默认路径只在此处出现一次），? tooltip 只写「可填相对路径或绝对路径。」，页头不再复述分区与单位；右侧「浏览…」「打开」；「打开」留空时按 `stateRoot\logs` 解析，目录不存在时 `ValidationAlert`（Title「无法打开日志目录」）内联写明路径并聚焦输入框（#47）。
 - 三类日志（引擎 / 软件 / 崩溃）各自：标题 + `?` 小图标（`ToolTip.Tip` 原说明，`AutomationProperties.Name` 可读）+ `arc:Switch` + 保留参数行（单位列独立：天 / 份 / MiB）。开关关闭时，该组输入 `IsEnabled=false`（Foundation 禁用色，opacity 1）、保存跳过该组解析与校验并保留 `_current` 原值；重新开启恢复可编辑。
 - 默认值：引擎 14 / 64 / 32 MiB / 512 MiB，软件 30 / 128 / 8 MiB / 128 MiB，崩溃 5 份（`LoggingConfig` 是唯一事实源）。
 - Footer 在 `arc:Dialog.Actions`（固定，不随正文滚动）：左 `?` 提示「这些开关只影响写入磁盘的日志，运行页的实时日志不受影响。」，右「取消 / 恢复默认 / 保存」（Standard 40，保存最右 Primary）。

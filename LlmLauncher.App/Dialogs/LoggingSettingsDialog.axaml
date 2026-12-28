@@ -22,7 +22,6 @@
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
     <arc:Dialog x:Name="Dlg" Size="Large" Height="860"
                 Title="日志设置"
-                Description="分别控制引擎、软件与崩溃日志；容量以 MiB 计。"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
         <ScrollViewer x:Name="BodyScroll"
                       VerticalScrollBarVisibility="Auto"
@@ -37,7 +36,7 @@
                         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="16">
                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                 <TextBlock Text="日志文件夹" Classes="section-title" VerticalAlignment="Center" />
-                                <Border Classes="qtip" ToolTip.Tip="留空使用 %LOCALAPPDATA%\LlmLauncher\logs（默认）；可填相对路径或绝对路径。"
+                                <Border Classes="qtip" ToolTip.Tip="可填相对路径或绝对路径。"
                                         AutomationProperties.Name="关于日志文件夹">
                                     <TextBlock Text="?" />
                                 </Border>
@@ -47,7 +46,7 @@
                             <TextBlock Grid.Column="0" Text="根目录" VerticalAlignment="Center" FontSize="12" />
                             <arc:Input x:Name="LogFolderBox" Grid.Column="1"
                                        AutomationProperties.Name="日志文件夹"
-                                       Placeholder="留空 = 默认日志目录"
+                                       Placeholder="留空 = %LOCALAPPDATA%\LlmLauncher\logs"
                                        FontFamily="Consolas,monospace" FontSize="12"
                                        TextChanged="OnSettingsTextChanged" />
                             <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseFolder" />

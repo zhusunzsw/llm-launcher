@@ -47,7 +47,7 @@
                                 <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
                                     <TextBlock Text="exe路径" VerticalAlignment="Center" FontSize="12" />
                                     <Border Classes="qtip"
-                                            ToolTip.Tip="探针只给初值与依据；人工改过的字段会锁定，重新探测不覆盖。探针失败不会生成条目：可先选择上方引擎家族模板，再确认 exe 可直接运行、能响应 --help 或空跑；也可手工填写下方字段。"
+                                            ToolTip.Tip="探针只填初值；人工改过的字段不会被覆盖。"
                                             AutomationProperties.Name="关于探针">
                                         <TextBlock Text="?" />
                                     </Border>

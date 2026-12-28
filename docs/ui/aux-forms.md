@@ -154,7 +154,16 @@ UR-06 已实施：
 - 保存前只校验改动过的项：引擎目录、模型目录改动后不能为空且目录必须存在；模板目录可留空，非空时须存在。失败内联 `ValidationAlert` 提示，不另弹窗。
 - 若旧 `runtime-overrides.json` 存在目录覆盖，对话框显示覆盖提示与「恢复配置值」按钮（`ResetOverrides=true`）；取消 / Esc / 遮罩返回 `null`，不保存。
 
-## 7. 排查清单
+## 7. `LoggingSettingsDialog` —— 日志设置
+
+- 常驻 `arc:Dialog`（`Size=Large Height=860`），由设置菜单「日志设置…」经 `DialogService.EditLoggingSettingsAsync(current, stateRoot)` 打开；返回 `LoggingConfig?`，取消 / Esc / 遮罩返回 null。
+- 顶部共用「日志文件夹」：`arc:Input` 占位符「留空 = 默认日志目录」，? tooltip 给完整路径 `%LOCALAPPDATA%\LlmLauncher\logs`，右侧「浏览…」「打开」；「打开」留空时按 `stateRoot\logs` 解析，目录不存在时 `ValidationAlert`（Title「无法打开日志目录」）内联写明路径并聚焦输入框（#47）。
+- 三类日志（引擎 / 软件 / 崩溃）各自：标题 + `?` 小图标（`ToolTip.Tip` 原说明，`AutomationProperties.Name` 可读）+ `arc:Switch` + 保留参数行（单位列独立：天 / 份 / MiB）。开关关闭时，该组输入 `IsEnabled=false`（Foundation 禁用色，opacity 1）、保存跳过该组解析与校验并保留 `_current` 原值；重新开启恢复可编辑。
+- 默认值：引擎 14 / 64 / 32 MiB / 512 MiB，软件 30 / 128 / 8 MiB / 128 MiB，崩溃 5 份（`LoggingConfig` 是唯一事实源）。
+- Footer 在 `arc:Dialog.Actions`（固定，不随正文滚动）：左 `?` 提示「这些开关只影响写入磁盘的日志，运行页的实时日志不受影响。」，右「取消 / 恢复默认 / 保存」（Standard 40，保存最右 Primary）。
+- 校验失败：`ValidationAlert` Tone=Danger、Title「无法保存」，聚焦第一错字段；保存成功返回克隆，走 `SaveLoggingSettings` → `ApplyLoggingSettings`。
+
+## 8. 排查清单
 
 | 现象 | 查什么 |
 |---|---|

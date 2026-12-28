@@ -2617,7 +2617,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private async Task EditLoggingSettingsAsync()
     {
         var current = _cfg.GetLoggingSettings();
-        var edited = await _dialogs.EditLoggingSettingsAsync(current);
+        var edited = await _dialogs.EditLoggingSettingsAsync(current, _cfg.StateRoot);
         if (edited is null) return;
 
         var next = edited.Clone();

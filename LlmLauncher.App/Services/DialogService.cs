@@ -35,7 +35,7 @@ public interface IDialogService
     void RegisterElectricityDialog(ElectricityDialog dialog);
     Task<ElectricityEditResult?> EditElectricityAsync(ElectricityEditRequest request);
     void RegisterLoggingSettingsDialog(LoggingSettingsDialog dialog);
-    Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current);
+    Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current, string? stateRoot = null);
     void RegisterEngineDialog(EngineDialog dialog);
     Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing,
         string? editKey = null, EngineConfig? editConfig = null);
@@ -144,10 +144,10 @@ public sealed class DialogService : IDialogService
         return OnUiAsync(async () => await _electricityDialog.EditAsync(_owner, request).ConfigureAwait(true));
     }
 
-    public Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current)
+    public Task<LoggingConfig?> EditLoggingSettingsAsync(LoggingConfig current, string? stateRoot = null)
     {
         if (_loggingSettingsDialog is null || _owner is null) return Task.FromResult<LoggingConfig?>(null);
-        return OnUiAsync(async () => await _loggingSettingsDialog.EditAsync(_owner, current).ConfigureAwait(true));
+        return OnUiAsync(async () => await _loggingSettingsDialog.EditAsync(_owner, current, stateRoot).ConfigureAwait(true));
     }
 
     public Task<EngineEditResult?> EditEngineAsync(IReadOnlyDictionary<string, EngineConfig> existing,

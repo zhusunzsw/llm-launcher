@@ -28,6 +28,7 @@ public sealed partial class LoggingSettingsDialog : UserControl
     private static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
 
     private TaskCompletionSource<LoggingConfig?>? _pending;
+    private string? _stateRoot;
     private LoggingConfig? _current;
     private LoggingConfig? _result;
     private Input? _firstInvalid;
@@ -42,10 +43,11 @@ public sealed partial class LoggingSettingsDialog : UserControl
     /// 打开日志设置。owner 只用于保留模态入口语义，Dialog 常驻 owner 的视觉树；
     /// 保存 → 包含当前表单值的克隆配置，取消 / Esc / 遮罩 → null。
     /// </summary>
-    public async Task<LoggingConfig?> EditAsync(Visual owner, LoggingConfig current)
+    public async Task<LoggingConfig?> EditAsync(Visual owner, LoggingConfig current, string? stateRoot = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         _ = owner;
+        _stateRoot = stateRoot;
 
         Dlg.Title = "日志设置";
         var snapshot = current.Clone();
@@ -76,7 +78,30 @@ public sealed partial class LoggingSettingsDialog : UserControl
         CrashKeepFilesBox.Text = current.Crash.KeepFiles.ToString(Invariant);
 
         LogFolderBox.Text = current.Folder;
-        LogFolderHint.Text = "留空使用程序目录下的 logs（默认）；可填相对路径或绝对路径。";
+        UpdateCategoryEnabledState();
+    }
+
+    private void OnSwitchChanged(object? sender, RoutedEventArgs e)
+    {
+        UpdateCategoryEnabledState();
+        if (ValidationAlert.IsOpen) ClearValidation();
+    }
+
+    private void UpdateCategoryEnabledState()
+    {
+        var engineOn = EngineSwitch.IsChecked == true;
+        EngineRetentionBox.IsEnabled = engineOn;
+        EngineMaxFilesBox.IsEnabled = engineOn;
+        EngineMaxFileBytesBox.IsEnabled = engineOn;
+        EngineMaxTotalBytesBox.IsEnabled = engineOn;
+
+        var softwareOn = SoftwareSwitch.IsChecked == true;
+        SoftwareRetentionBox.IsEnabled = softwareOn;
+        SoftwareMaxFilesBox.IsEnabled = softwareOn;
+        SoftwareMaxFileBytesBox.IsEnabled = softwareOn;
+        SoftwareMaxTotalBytesBox.IsEnabled = softwareOn;
+
+        CrashKeepFilesBox.IsEnabled = CrashSwitch.IsChecked == true;
     }
 
     private async void OnBrowseFolder(object? sender, RoutedEventArgs e)
@@ -94,9 +119,27 @@ public sealed partial class LoggingSettingsDialog : UserControl
 
     private void OnOpenFolder(object? sender, RoutedEventArgs e)
     {
-        var path = (LogFolderBox.Text ?? string.Empty).Trim();
-        if (!Directory.Exists(path)) return;
+        var raw = (LogFolderBox.Text ?? string.Empty).Trim();
+        var path = ResolveLogFolderPath(raw);
+        if (!Directory.Exists(path))
+        {
+            ValidationAlert.Title = "无法打开日志目录";
+            ValidationAlert.Content = "目录不存在：" + path + "。可先创建该目录，或用「浏览…」选择现有目录。";
+            ValidationAlert.IsOpen = true;
+            LogFolderBox.IsInvalid = true;
+            LogFolderBox.Focus();
+            return;
+        }
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+    }
+
+    private string ResolveLogFolderPath(string folder)
+    {
+        var root = string.IsNullOrWhiteSpace(_stateRoot)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LlmLauncher")
+            : _stateRoot;
+        if (folder.Length == 0) return Path.Combine(root, "logs");
+        return Path.IsPathRooted(folder) ? folder : Path.Combine(root, folder);
     }
 
     private void OnSettingsTextChanged(object? sender, TextChangedEventArgs e)
@@ -123,40 +166,63 @@ public sealed partial class LoggingSettingsDialog : UserControl
         var folder = (LogFolderBox.Text ?? string.Empty).Trim();
         if (File.Exists(folder))
             errors.Add("日志文件夹路径指向一个文件，请改用目录。");
-        if (!TryReadInt(EngineRetentionBox, 1, 365, out var engineRetentionDays))
-            errors.Add("引擎日志保存天数须为 1–365 的整数。");
-        if (!TryReadInt(EngineMaxFilesBox, 1, MaxCategoryFiles, out var engineMaxFiles))
-            errors.Add($"引擎日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
-        if (!TryReadMiB(EngineMaxFileBytesBox, source.Engine.MaxFileBytes, MaxCategoryFileMiB * MiB, out var engineMaxFileBytes))
-            errors.Add($"引擎日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
-        if (!TryReadMiB(EngineMaxTotalBytesBox, source.Engine.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out var engineMaxTotalBytes))
-            errors.Add($"引擎日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
-        if (engineMaxFileBytes > 0 && engineMaxTotalBytes > 0 && engineMaxTotalBytes < engineMaxFileBytes)
+
+        var engineOn = EngineSwitch.IsChecked == true;
+        var engineRetentionDays = source.Engine.RetentionDays;
+        var engineMaxFiles = source.Engine.MaxFiles;
+        var engineMaxFileBytes = source.Engine.MaxFileBytes;
+        var engineMaxTotalBytes = source.Engine.MaxTotalBytes;
+        if (engineOn)
         {
-            MarkInvalid(EngineMaxTotalBytesBox);
-            errors.Add("引擎日志总容量上限不得小于单文件上限。");
+            if (!TryReadInt(EngineRetentionBox, 1, 365, out engineRetentionDays))
+                errors.Add("引擎日志保存天数须为 1–365 的整数。");
+            if (!TryReadInt(EngineMaxFilesBox, 1, MaxCategoryFiles, out engineMaxFiles))
+                errors.Add($"引擎日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
+            if (!TryReadMiB(EngineMaxFileBytesBox, source.Engine.MaxFileBytes, MaxCategoryFileMiB * MiB, out engineMaxFileBytes))
+                errors.Add($"引擎日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
+            if (!TryReadMiB(EngineMaxTotalBytesBox, source.Engine.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out engineMaxTotalBytes))
+                errors.Add($"引擎日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
+            if (engineMaxFileBytes > 0 && engineMaxTotalBytes > 0 && engineMaxTotalBytes < engineMaxFileBytes)
+            {
+                MarkInvalid(EngineMaxTotalBytesBox);
+                errors.Add("引擎日志总容量上限不得小于单文件上限。");
+            }
         }
 
-        if (!TryReadInt(SoftwareRetentionBox, 1, 365, out var softwareRetentionDays))
-            errors.Add("软件日志保存天数须为 1–365 的整数。");
-        if (!TryReadInt(SoftwareMaxFilesBox, 1, MaxCategoryFiles, out var softwareMaxFiles))
-            errors.Add($"软件日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
-        if (!TryReadMiB(SoftwareMaxFileBytesBox, source.Software.MaxFileBytes, MaxCategoryFileMiB * MiB, out var softwareMaxFileBytes))
-            errors.Add($"软件日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
-        if (!TryReadMiB(SoftwareMaxTotalBytesBox, source.Software.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out var softwareMaxTotalBytes))
-            errors.Add($"软件日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
-        if (softwareMaxFileBytes > 0 && softwareMaxTotalBytes > 0 && softwareMaxTotalBytes < softwareMaxFileBytes)
+        var softwareOn = SoftwareSwitch.IsChecked == true;
+        var softwareRetentionDays = source.Software.RetentionDays;
+        var softwareMaxFiles = source.Software.MaxFiles;
+        var softwareMaxFileBytes = source.Software.MaxFileBytes;
+        var softwareMaxTotalBytes = source.Software.MaxTotalBytes;
+        if (softwareOn)
         {
-            MarkInvalid(SoftwareMaxTotalBytesBox);
-            errors.Add("软件日志总容量上限不得小于单文件上限。");
+            if (!TryReadInt(SoftwareRetentionBox, 1, 365, out softwareRetentionDays))
+                errors.Add("软件日志保存天数须为 1–365 的整数。");
+            if (!TryReadInt(SoftwareMaxFilesBox, 1, MaxCategoryFiles, out softwareMaxFiles))
+                errors.Add($"软件日志最多文件数须为 1–{MaxCategoryFiles} 的整数。");
+            if (!TryReadMiB(SoftwareMaxFileBytesBox, source.Software.MaxFileBytes, MaxCategoryFileMiB * MiB, out softwareMaxFileBytes))
+                errors.Add($"软件日志单文件上限须为大于 0 且不超过 {MaxCategoryFileMiB} MiB 的数值。");
+            if (!TryReadMiB(SoftwareMaxTotalBytesBox, source.Software.MaxTotalBytes, MaxCategoryTotalMiB * MiB, out softwareMaxTotalBytes))
+                errors.Add($"软件日志总容量上限须为大于 0 且不超过 {MaxCategoryTotalMiB} MiB 的数值。");
+            if (softwareMaxFileBytes > 0 && softwareMaxTotalBytes > 0 && softwareMaxTotalBytes < softwareMaxFileBytes)
+            {
+                MarkInvalid(SoftwareMaxTotalBytesBox);
+                errors.Add("软件日志总容量上限不得小于单文件上限。");
+            }
         }
 
-        if (!TryReadInt(CrashKeepFilesBox, 1, MaxCrashKeepFiles, out var crashKeepFiles))
-            errors.Add($"崩溃日志保留份数须为 1–{MaxCrashKeepFiles} 的整数。");
+        var crashOn = CrashSwitch.IsChecked == true;
+        var crashKeepFiles = source.Crash.KeepFiles;
+        if (crashOn)
+        {
+            if (!TryReadInt(CrashKeepFilesBox, 1, MaxCrashKeepFiles, out crashKeepFiles))
+                errors.Add($"崩溃日志保留份数须为 1–{MaxCrashKeepFiles} 的整数。");
+        }
 
         if (errors.Count > 0)
         {
             e.Cancel = true;
+            ValidationAlert.Title = "无法保存";
             ValidationAlert.Content = string.Join(" ", errors);
             ValidationAlert.IsOpen = true;
             _firstInvalid?.Focus();
@@ -165,17 +231,17 @@ public sealed partial class LoggingSettingsDialog : UserControl
 
         // 先深拷贝，再只改副本；调用方持有的配置与三个子配置均保持不变。
         var clone = source.Clone();
-        clone.Engine.Enabled = EngineSwitch.IsChecked == true;
+        clone.Engine.Enabled = engineOn;
         clone.Engine.RetentionDays = engineRetentionDays;
         clone.Engine.MaxFileBytes = engineMaxFileBytes;
         clone.Engine.MaxTotalBytes = engineMaxTotalBytes;
         clone.Engine.MaxFiles = engineMaxFiles;
-        clone.Software.Enabled = SoftwareSwitch.IsChecked == true;
+        clone.Software.Enabled = softwareOn;
         clone.Software.RetentionDays = softwareRetentionDays;
         clone.Software.MaxFileBytes = softwareMaxFileBytes;
         clone.Software.MaxTotalBytes = softwareMaxTotalBytes;
         clone.Software.MaxFiles = softwareMaxFiles;
-        clone.Crash.Enabled = CrashSwitch.IsChecked == true;
+        clone.Crash.Enabled = crashOn;
         clone.Crash.KeepFiles = crashKeepFiles;
         clone.Folder = folder;
         _result = clone;
@@ -237,6 +303,7 @@ public sealed partial class LoggingSettingsDialog : UserControl
     private void ClearValidation()
     {
         ValidationAlert.IsOpen = false;
+        ValidationAlert.Title = "无法保存";
         _firstInvalid = null;
         EngineRetentionBox.IsInvalid = false;
         EngineMaxFilesBox.IsInvalid = false;

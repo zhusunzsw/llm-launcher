@@ -50,10 +50,10 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 
 实施追踪用 GitHub Issues。**#54 是实施追踪母单，不是 wayfinder 地图，不使用 `wayfinder:*` 标签**；父子与阻塞关系以 GitHub 原生 sub-issue / blocked-by 为准，issue 正文只做摘要，不在本页另抄关系表。
 
-- [#54](https://github.com/zhusunzsw/llm-launcher/issues/54) 实施追踪母单：只放画布范围、优先级、全局验收；实现细项拆子 issue，不把母单当大杂烩。
-- [#55](https://github.com/zhusunzsw/llm-launcher/issues/55) 已关闭：共享 token / 共享组件基线已落库。
-- [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57)、[#58](https://github.com/zhusunzsw/llm-launcher/issues/58) 是**追踪容器**：分别管外壳+准备/运行、测速/监控/测试、日志/引擎对话框+窄窗。实现子票 #60–#68、#74 已完成；旧缺陷 #39/#41/#42/#45/#46/#47/#49/#50/#51 已处理，容器待维护者确认与剩余人工实机项后收口。
-- [#39](https://github.com/zhusunzsw/llm-launcher/issues/39)–[#53](https://github.com/zhusunzsw/llm-launcher/issues/53) 是复核发现的缺陷/规范输入（裁切、状态错误、文案瘦身、无障碍、按钮研究等），仍有效；其中 #53 的按钮/排布研究汇入 #55。不要把已在 #39–#52 跟踪的缺陷在本页重复登记。
+- [#54](https://github.com/zhusunzsw/llm-launcher/issues/54) 实施追踪母单：已关闭（子票 #55–#58 全部关闭，旧缺陷 #39–#53 已收口）。
+- [#55](https://github.com/zhusunzsw/llm-launcher/issues/55) 已关闭：共享 token / 共享组件基线（Compact 32 / Standard 40 等）已落库。
+- [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57)、[#58](https://github.com/zhusunzsw/llm-launcher/issues/58) 已关闭：外壳+准备/运行、测速/监控/测试、日志/引擎对话框+窄窗均已实现并实机验证；实现子票 #60–#68、#74 全部关闭。
+- [#39](https://github.com/zhusunzsw/llm-launcher/issues/39)–[#53](https://github.com/zhusunzsw/llm-launcher/issues/53) 复核缺陷/规范输入已全部关闭；其中 #53 的按钮/排布研究由 #55 共享基线吸收。
 - issue 写作规范见 [`../agents/issue-tracker.md`](../agents/issue-tracker.md) 与 [`../agents/triage-labels.md`](../agents/triage-labels.md)：`gh` 是规范写路径；本页只给追踪索引，不抄 issue 正文。
 
 ## 4. 工作流

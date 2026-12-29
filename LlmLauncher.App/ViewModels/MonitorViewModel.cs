@@ -150,6 +150,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private double _prefillSum;
     private int _prefillSamples;
     private DateTime _prefillSampleAt;
+    // 速度/上下文「只要有运行就保留」：读数、均值/峰值与火花线跨空闲、停止、换会话常驻，直到新读数覆盖。
+    private double? _lastTps;
+    private double? _lastPrefill;
+    private double? _lastDraft;
+    private long? _lastDraftAccepted;
+    private long? _lastDraftGenerated;
+    private ContextDisplay? _lastContext;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分；进程内累计，退出清零。</summary>
@@ -421,17 +428,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             DisposeMetricsAsync(_engine);
             _engine = null;
             _engineTarget = null;
-            Array.Clear(_peak, 0, _peak.Length);
-            _gpuPowerSum = 0;
-            _gpuPowerSamples = 0;
-            _lastGpuPowerSampleAt = default;
-            _tpsSum = 0;
-            _tpsSamples = 0;
-            _tpsSampleAt = default;
-            _prefillSum = 0;
-            _prefillSamples = 0;
-            _prefillSampleAt = default;
-            foreach (var history in _hist) history.Clear();
+            // 速度读数 / 均值 / 峰值 / 火花线跨运行保留（用户要求「有运行后就常驻」）；
+            // 仅上下文缓存随新会话清零，避免把上一个模型的上下文占用带到新模型。
+            _lastContext = null;
         }
         WindowTitle = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
         SessionContextText = run?.Plan is { } currentPlan
@@ -813,64 +812,82 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                     || now - tpsAt > StaleAfter;
         // 引擎自报只采正数：llama.cpp Prometheus 空载时 gauge 为 0，0 是「没在测」不是 0 tok/s。
         var engineTps = isLive && e.State == "generating" && e.TokSPerSec is > 0 ? e.TokSPerSec : null;
-        if (tps is { } t && !stale)
+        var tpsLive = LiveSparkSample(tpsFresh, stale, tps);
+        if (tpsLive is { } tLive0) _lastTps = tLive0;
+        else if (tps is { } tDone) _lastTps = tDone;
+        else if (engineTps is { } tEng) _lastTps = tEng;
+        if (tpsLive is { } t)
             SetValue(T_TPS, $"{t:F1} tok/s", TextBrush);
         else if (engineTps is { } et)
             SetValue(T_TPS, $"{et:F1} tok/s", TextBrush);
-        else if (tps is { } last)
+        else if (_lastTps is { } last)
             SetValue(T_TPS, $"{last:F1} tok/s", DimBrush);
         else
             SetValue(T_TPS, "—", DimBrush);
-        var tpsLive = LiveSparkSample(tpsFresh, stale, tps);
         var tpsSample = tpsLive ?? engineTps;   // 日志实时值优先；缺日志实时行时用引擎 /metrics 自报值
         if (tpsSample is { } tv0) Accumulate(ref _tpsSum, ref _tpsSamples, ref _tpsSampleAt, tv0, now);
         var tpsAvg = _tpsSamples > 0 ? _tpsSum / _tpsSamples : (double?)null;
         SetNote(T_TPS, FmtStat(tpsAvg, Peak(T_TPS, tpsSample)));
-        // 火花条只喂真实实时样本（freshness==Live 且未 stale）；非实时传 null 断线，不补 0、不重复旧值。
-        SetBar(T_TPS, null, AccentFill, T_TPS, tpsLive, null);
+        // 火花条只喂真实实时样本（freshness==Live 且未 stale）；非实时不推进历史，上一段曲线常驻不塌缩。
+        // 生成中优先日志实时值、缺日志行时用引擎 /metrics 自报值（与大字同源）；空闲/停止冻结历史。
+        SetBar(T_TPS, null, AccentFill, T_TPS, tpsSample, null, advance: tpsSample is not null);
 
         var enginePf = isLive && e.PrefillTokSPerSec is > 0 ? e.PrefillTokSPerSec : null;
         var pfStale = !_liveSinceOpen || !isLive || now - pfAt > StaleAfter;
-        switch (pfFresh)
-        {
-            case LiveGenParser.Freshness.Live:
-                SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : TextBrush);
-                break;
-            case LiveGenParser.Freshness.LastRequest:
-                SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", DimBrush);
-                break;
-            default:
-                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : TextBrush);
-                break;
-        }
         var pfLive = LiveSparkSample(pfFresh, pfStale, prefill);
+        if (pfLive is { } pLive0) _lastPrefill = pLive0;
+        else if (prefill is { } pDone) _lastPrefill = pDone;
+        else if (enginePf is { } pEng) _lastPrefill = pEng;
+        var pfShown = pfFresh switch
+        {
+            LiveGenParser.Freshness.Live => prefill ?? _lastPrefill,
+            LiveGenParser.Freshness.LastRequest => prefill ?? _lastPrefill,
+            _ => enginePf ?? _lastPrefill,
+        };
+        var pfColor = pfFresh switch
+        {
+            LiveGenParser.Freshness.Live => pfStale ? DimBrush : TextBrush,
+            LiveGenParser.Freshness.LastRequest => DimBrush,
+            _ => enginePf is not null ? TextBrush : DimBrush,
+        };
+        SetValue(T_PREFILL, pfShown is { } pv ? $"{pv:F1} tok/s" : "—", pfShown is null ? DimBrush : pfColor);
         var pfSample = pfLive ?? (pfFresh == LiveGenParser.Freshness.None && isLive ? enginePf : null);
+        var pfSpark = pfLive ?? enginePf;
         if (pfSample is { } pv0) Accumulate(ref _prefillSum, ref _prefillSamples, ref _prefillSampleAt, pv0, now);
         var pfAvg = _prefillSamples > 0 ? _prefillSum / _prefillSamples : (double?)null;
         SetNote(T_PREFILL, FmtStat(pfAvg, Peak(T_PREFILL, pfSample)));
-        SetBar(T_PREFILL, null, VioletFill, T_PREFILL, pfLive, null);
+        SetBar(T_PREFILL, null, VioletFill, T_PREFILL, pfSpark, null, advance: pfSpark is not null);
 
         var dLive = _liveSinceOpen && isLive && draft is > 0;
+        var draftFeed = _liveSinceOpen && isLive
+            ? LiveSparkSample(draftFresh, stale, draft) : (double?)null;
+        if (draftFeed is { } dFeed0) _lastDraft = dFeed0;
+        else if (draft is { } dDone) _lastDraft = dDone;
+        if (dAcc is { } a0) _lastDraftAccepted = a0;
+        if (dGen is { } g0) _lastDraftGenerated = g0;
+        var draftShown = draft ?? _lastDraft;
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
-                SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—", dLive ? GreenBrush : DimBrush);
+                SetValue(T_DRAFT, draftShown is { } d ? $"{d:F1} %" : "—", dLive ? GreenBrush : DimBrush);
                 break;
             case LiveGenParser.Freshness.LastRequest:
-                SetValue(T_DRAFT, draft is { } d3 ? $"{d3:F1} %" : "—", InfoBrush);
+                SetValue(T_DRAFT, draftShown is { } d3 ? $"{d3:F1} %" : "—", InfoBrush);
                 break;
             default:
-                SetValue(T_DRAFT, "—", DimBrush);
+                SetValue(T_DRAFT, draftShown is { } d4 ? $"{d4:F1} %" : "—", DimBrush);
                 break;
         }
-        SetNote(T_DRAFT, FmtDraftCounts(dAcc, dGen));
-        var draftFeed = _liveSinceOpen && isLive
-            ? LiveSparkSample(draftFresh, stale, draft) : (double?)null;
-        SetBar(T_DRAFT, isLive && draft is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
-            SuccessFill, T_DRAFT, draftFeed, 100);
+        SetNote(T_DRAFT, FmtDraftCounts(_lastDraftAccepted, _lastDraftGenerated));
+        SetBar(T_DRAFT, isLive && draftShown is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
+            SuccessFill, T_DRAFT, draftFeed, 100, advance: draftFeed is not null);
 
         // ── 13 上下文填充：完整上下文优先；缺上限时显示 KV 计数器 ──
         var context = FormatContext(e);
+        var contextFresh = context.Fraction is not null
+            || (context.Value.Length > 0 && context.Value != "—" && !context.Value.StartsWith("— ", StringComparison.Ordinal));
+        if (contextFresh) _lastContext = context;
+        else if (_lastContext is { } cachedContext) context = cachedContext;
         SetValue(T_CTX, context.Value, context.Fraction is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetNote(T_CTX, context.Note);
         SetBar(T_CTX, context.Fraction, CtxFill((context.Fraction ?? 0) * 100), T_CTX, context.Fraction * 100, 100);
@@ -1627,9 +1644,11 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private void SetNote(int index, string text) => Tiles[index].Note = text;
 
     private void SetBar(int index, double? fraction, Color fill,
-        int seriesIndex = -1, double? value = null, double? max = null)
+        int seriesIndex = -1, double? value = null, double? max = null, bool advance = true)
     {
-        var series = seriesIndex >= 0 ? Feed(seriesIndex, value, max) : null;
+        // advance=false：本秒没有真实样本，冻结上一段火花线（不推 null、不补 0），让曲线常驻不塌缩。
+        var series = seriesIndex < 0 ? null
+            : advance ? Feed(seriesIndex, value, max) : Tiles[index].Series;
         var tile = Tiles[index];
         tile.Fraction = fraction;
         tile.Fill = fill;

@@ -110,7 +110,7 @@ UR-04 已实施为 Arc 操作台；#77–#80 按画板 `MonitorStrata.dc.html`�
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`（无运行会话时面板只显示硬件指标，身份看准备页/运行页）
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：
-新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；**全进程只有一个 VM 与一个 `SystemSampler`**（主窗持有，页面与独立壳共用），不因换运行关闭重建；实时读数始终读
+新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题与状态；速度卡读数 / 均值 / 峰值 / 火花线跨运行常驻（仅上下文缓存清零，口径见 [`../modules/monitor.md`](../modules/monitor.md) §4）；**全进程只有一个 VM 与一个 `SystemSampler`**（主窗持有，页面与独立壳共用），不因换运行关闭重建；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
 **壳页头三动作**（`WindowActions`，仅独立壳可见）：窗口置顶（`ToggleButton`，写 `IsTopMost`，随几何存 `MonitorTopMost`）、清峰值（`ClearPeaksCommand`：清空 `_peak` 后立即 `Refresh()`，以当前帧读数立刻重建峰值并继续累积——不是等下一次采样；均值累计与 60 点曲线历史不清；Toast「性能监控 / 本轮峰值已清零」）、复位（`ResetBoundsCommand` → `ResetBoundsRequested`，壳设回 940×660 并在当前屏幕居中）。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并开始面板刷新；最后一个离开后不再刷新瓦片和请求表。会话仍运行时保留隐藏态能耗计量，具体节奏见 [`../modules/monitor.md`](../modules/monitor.md) §5。

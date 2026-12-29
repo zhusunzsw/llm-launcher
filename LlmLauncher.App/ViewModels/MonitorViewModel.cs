@@ -198,6 +198,12 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private string _sessionContextText = "无运行会话 · 硬件指标仍可用";
     public string SessionContextText { get => _sessionContextText; set => SetProperty(ref _sessionContextText, value); }
 
+    // #33 顶部白话摘要：模型是否运行 / 显存余量是否够；缺读数保持「—」。
+    private string _plainModelStatusText = "未运行";
+    public string PlainModelStatusText { get => _plainModelStatusText; private set => SetProperty(ref _plainModelStatusText, value); }
+    private string _plainVramSummaryText = "—";
+    public string PlainVramSummaryText { get => _plainVramSummaryText; private set => SetProperty(ref _plainVramSummaryText, value); }
+
     private bool _isTopMost;
     public bool IsTopMost { get => _isTopMost; set => SetProperty(ref _isTopMost, value); }
 
@@ -597,6 +603,8 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         if (liveHit is { } hit) vramNote = Append(vramNote, $"命中 {hit:F0} %");
         SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk
             ? Append(vramNote, $"峰 {vpk / 1024.0:F1} GB") : vramNote);
+        PlainModelStatusText = BuildPlainModelSummary(run, stateText, stopFailed);
+        PlainVramSummaryText = BuildPlainVramSummary(vramUsed, vramTotal);
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
         SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempFill(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
@@ -905,6 +913,18 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                 "requests empty array guides next step");
             Check(DescribeRequests(true, emptyArr, 3).Note == "3 条 · 最近在前",
                 "requests count summary");
+
+            // #33 白话摘要：缺读数不伪造；模型状态按真实会话/引擎状态。
+            Check(BuildPlainModelSummary(null, null, false) == "未运行", "no run summary");
+            Check(BuildPlainModelSummary(new ActiveRun(1, RunState.Starting, null, null, null, false, null), null, false) == "启动中", "starting summary");
+            Check(BuildPlainModelSummary(new ActiveRun(1, RunState.Running, null, null, null, false, null), "生成中", false) == "运行中（生成中）", "generating summary");
+            Check(BuildPlainModelSummary(new ActiveRun(1, RunState.Running, null, null, null, false, null), null, false) == "运行中", "running without metrics");
+            Check(BuildPlainModelSummary(new ActiveRun(1, RunState.Running, null, null, null, false, null), "空闲", true) == "运行中（停止失败）", "stop failed summary");
+            Check(BuildPlainVramSummary(null, 16384) == "—" && BuildPlainVramSummary(1024, null) == "—"
+                  && BuildPlainVramSummary(1024, 0) == "—", "vram missing stays dash");
+            Check(BuildPlainVramSummary(10240, 16384) == "充足 · 余 6.0 GB", "vram ample");
+            Check(BuildPlainVramSummary(15000, 16384) == "偏紧 · 余 1.4 GB", "vram tight");
+            Check(BuildPlainVramSummary(16100, 16384) == "不足 · 余 0.3 GB", "vram low");
         }
         finally { CultureInfo.CurrentCulture = previousCulture; }
     }
@@ -940,6 +960,30 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     public bool HasRequestsEmpty => _requestsEmptyText.Length > 0;
 
     private readonly record struct RequestDisplay(string Note, string EmptyText);
+
+    /// <summary>#33 白话摘要：模型是否在运行（进程与会话状态为真实读数，不伪造）。</summary>
+    private static string BuildPlainModelSummary(ActiveRun? run, string? stateText, bool stopFailed)
+    {
+        if (run is null) return "未运行";
+        return run.State switch
+        {
+            RunState.Running when stopFailed => "运行中（停止失败）",
+            RunState.Running => stateText is { Length: > 0 } ? $"运行中（{stateText}）" : "运行中",
+            RunState.Starting => "启动中",
+            RunState.Stopping => "停止中",
+            _ => "未运行",
+        };
+    }
+
+    /// <summary>#33 白话摘要：显存余量是否够；缺任一读数返回「—」。</summary>
+    private static string BuildPlainVramSummary(double? usedMib, double? totalMib)
+    {
+        if (usedMib is not { } used || totalMib is not { } total || total <= 0) return "—";
+        var free = Math.Max(0, total - used);
+        var ratio = free / total;
+        var word = ratio >= 0.15 ? "充足" : ratio >= 0.05 ? "偏紧" : "不足";
+        return $"{word} · 余 {free / 1024.0:F1} GB";
+    }
 
     /// <summary>最近请求四态：#49 要求不支持请求记录的引擎不显示空表、也不教用户去启动对话。</summary>
     private static RequestDisplay DescribeRequests(bool isLive, EngineMetrics.Snapshot e, int rowCount)

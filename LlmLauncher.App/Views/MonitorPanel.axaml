@@ -133,6 +133,24 @@
                         Spacing="12"
                         HorizontalAlignment="Stretch">
 
+                <!-- 顶部白话摘要（#33）：模型是否运行 / 显存余量是否够；缺读数保持 —。 -->
+                <Border Background="{arc:ArcDesignTokenResource Surface}"
+                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                        BorderThickness="1" CornerRadius="10" Padding="12,9">
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,0,22,0">
+                            <TextBlock Text="模型" Classes="metric-label" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding PlainModelStatusText}" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{arc:ArcDesignTokenResource Foreground}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="显存余量" Classes="metric-label" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding PlainVramSummaryText}" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{arc:ArcDesignTokenResource Foreground}" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </WrapPanel>
+                </Border>
+
                 <!-- 页面级一次归因（#49）：每个不可用原因只说明一次，格内只留 — 或极短原因。 -->
                 <arc:Alert IsOpen="{Binding EngineNoticeWarnOpen}"
                            IsVisible="{Binding EngineNoticeWarnOpen}"

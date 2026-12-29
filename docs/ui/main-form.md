@@ -65,7 +65,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
   点击走带参数的 `MainViewModel.cs:SwitchModeCommand`（参数 `prepare|run|bench|monitor|test`）；五个按钮显式设 `KeyboardNavigation.TabIndex` 0–4，键盘顺序与视觉顺序一致（导航在 XAML 里排在最后，不设就得先 Tab 过整页）。栏顶一个 40×32 图标按钮收起/展开（`ToggleRailCommand`，图标 `PanelLeftClose` ↔ `PanelLeftOpen`，`AutomationProperties.Name` / ToolTip 绑 `MainViewModel.cs:RailToggleActionText`，随状态切换「收起侧栏 / 展开侧栏」）。栏底只剩一个 `arc:DropdownMenu` 触发的「设置」（40×32 图标按钮 `rail-collapse`，不再带文字标签；`TabIndex` 5），菜单向上弹出，五项：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断 —— 改目录也可从准备页「目录…」就近进入，导出日志是运行页日志工具条按钮，日志目录 / 清空界面日志收在右端「日志操作」下拉；「日志设置…」开常驻 Arc 对话框，保存到唯一 `config.json` 并立即应用（细则见 [`../modules/logging.md`](../modules/logging.md)）。「打开引擎目录 / 打开模型目录」按就近原则放在准备页的引擎行与模型标题行（一件事实一处）。
   **收起态**：栏宽 84 → 56 DIP、按钮 68×58 → 40×44，`rail-label` 文字整体隐藏，只留图标。收起状态只存在内存（`MainViewModel.IsRailExpanded`，默认展开），不写 `ui-state`。
   不用 `SegmentedControl`：Arc 没有 NavigationRail，段控只有水平排布；竖排按钮复用主题，也能直接给出每个档的 UIA 名称。
-- **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定常驻上下文条（`CurrentEngineDisplay` / `SelectedModelFile` + `arc:ToggleGroup` 切换「调参任务书 / 能力题集」，`MaxWidth=1040`）。任务书页为 310px 左选项卡 + 右侧 `任务书预览` Markdown（`##` 标题 / 列表 / 行内 code / 占位符高亮，可选中）两列，左下「复制任务书」为唯一主操作，引擎或模型未选时禁用并显示 Warning 缺项说明；复制与预览共用同一份填充后的 `_promptText`（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText`）。能力题集用 `arc:Accordion`（`ExpandMode=Multiple`、`ExpandedIndex=0`，可收起全部）+ `UniformGrid Columns="2"` 两列题卡，逐题「复制题面 / 复制题面+检查点」与展开分类头「复制本类」经 `CopyTextAsync` 写剪贴板并用 Arc `Toast.Show` 反馈；不自动执行/评分。
+- **测试页**（`LlmLauncher.App/Views/TestPanel.axaml` + `.cs`）：内容区一个 `Grid`（`IsVisible` 绑 `IsTestView`）承载它，无 VM，直接继承主窗 `DataContext`；顶部固定常驻上下文条（`CurrentEngineDisplay` / `SelectedModelFile` + `arc:ToggleGroup` 切换「调参任务书 / 能力题集」，`MaxWidth=1040`）；其下一张固定「冒烟测试」卡（`SmokeTestViewModel`）：一键按「进程已起 / 模型就绪 / API 可达 / 推理成功」四阶段检查当前服务（`/v1/models` 就绪后读模型列表，再用 `ClientConnectionCheck` 固定短提示 `Reply with OK only.` 做最多 8 token 流式生成，不发送用户数据），进行中可取消；测试结果只做展示，不写入日志/历史，也不改任务书与题集内容。任务书页为 310px 左选项卡 + 右侧 `任务书预览` Markdown（`##` 标题 / 列表 / 行内 code / 占位符高亮，可选中）两列，左下「复制任务书」为唯一主操作，引擎或模型未选时禁用并显示 Warning 缺项说明；复制与预览共用同一份填充后的 `_promptText`（模板 `LlmLauncher.App/Views/TestPanel.axaml.cs:PromptText`）。能力题集用 `arc:Accordion`（`ExpandMode=Multiple`、`ExpandedIndex=0`，可收起全部）+ `UniformGrid Columns="2"` 两列题卡，逐题「复制题面 / 复制题面+检查点」与展开分类头「复制本类」经 `CopyTextAsync` 写剪贴板并用 Arc `Toast.Show` 反馈；不自动执行/评分。
 - 关窗缩到托盘或最小化时暂停日志/指标 UI 刷新；从托盘或第二实例恢复时按 Hub 游标补齐日志并立即刷新指标。
 
 以下旧四区说明保留为后续排查历史：
@@ -247,13 +247,13 @@ VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速
 VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
 实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
 可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，
-**不切主窗页面、也不先把主窗从托盘/最小化恢复**。页内不再有摘要行/状态药丸 —— 页面身份由左侧导航承担，会话状态在命令头状态药丸与面板「模型状态」瓦片上。
+**不切主窗页面、也不先把主窗从托盘/最小化恢复**。面板顶部有一张白话摘要卡（`PlainModelStatusText`：未运行 / 启动中 / 停止中 / 运行中（空闲/生成中/加载中…）；`PlainVramSummaryText`：充足/偏紧/不足 + 余量 GB，任一显存读数缺失显示「—」）；专家读数与 20 个 MetricTile 保持原样，页面身份仍由左侧导航承担。
 页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill info` + Zap 图标）：`累计 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，`HasEnergy=false` 时整枚隐藏；电价 ≤ 0 时只显 Wh，不足一分显示 `＜¥0.01`）。电耗按 GPU+CPU 实际功耗积分，**进程内累计、退出清零，不持久化**（悬停 `EnergyNote` 写明口径）；没启动模型时只要监控页开着也按本机功率积分。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
 详见 [`../modules/monitor.md`](../modules/monitor.md)。
 
 ### 5.5 测试页（左侧导航栏「测试」档）
 
-只读页，两个分区：顶部固定一张上下文条（「当前引擎 / 当前模型」+「调参任务书 / 能力题集」`arc:ToggleGroup`），下方内容区各自滚动。
+页面顶部固定上下文条与「冒烟测试」卡（四阶段结果 + 开始/取消），下方两个只读分区各自滚动；任务书与题集内容未变。
 
 - **没有 VM**：视图直接继承主窗 `DataContext`，读 `CurrentEngineDisplay` / `SelectedModelFile` / `VramText`；`TestPanel` 是单实例、靠 `IsVisible` 切换，任务书在 `DataContext` 选择变化时重新填充（不只在构造时填一次）；未选引擎/模型时两项分别为「未选择」与「—」，预览里的 `【引擎名】` / `【模型文件名】` / `【模型名】` 原样保留，不再把「未选择」当引擎名填进去。目标/档名/次数/分钟/显存备选由左侧五个 `arc:ToggleGroup` 单选选项填入（`GoalGroup` / `TierGroup` / `LoadsGroup` / `MinutesGroup` / `VramGroup`）；显存备选始终可选，`VramText` 有读数时优先用读数首数，无读数才用备选值。选项变更即重填预览与剪贴板内容。
 - **分区切换**：顶部 `arc:ToggleGroup`（`Mode=Single`、`Size=Small`，`x:Name="SectionGroup"`）的 `ValueChanged` 只控制两个 `ScrollViewer` 的 `IsVisible`，初始显示任务书，题集不预加载引擎，也不启动任何测试，两个分区各自保留滚动位置。
@@ -261,7 +261,8 @@ VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 
 - **复制任务书**：唯一主按钮位于左侧 310px 选项卡底部（`CopyPromptButton`，带 Copy 图标）。引擎或模型未选（仍含占位符）时按钮禁用（`IsEnabled=false`，Foundation 禁用色无叠透明度）并在上方显示 `arc:Alert`（Warning）缺项说明：缺引擎与模型 / 只缺引擎 / 只缺模型三套文案；选中后点击走 `OnCopyPrompt` → 共用 `CopyTextAsync` 写 `TopLevel.GetTopLevel(this)?.Clipboard`。成功/失败走 Arc `Toast.Show`（成功文案「已复制任务书」；失败「复制失败：剪贴板不可用」或「复制失败：{msg}」），不抛异常；无「复制模板」按钮，无页面顶部复制入口。
 - **固定题集**：`LlmLauncher.App/Views/LocalModelTestBank.cs` 按指令遵循 / 结构化输出 / 数学推理 / 代码 / 长上下文 / 中文知识 / 工具调用 / 可靠性八类组织，共 16 题；`arc:Accordion` 用 `ExpandMode=Multiple`、`Size=Medium`、`ExpandedIndex=0`，默认展开第一类、可同时展开多类，右上「收起全部」调用 `CollapseAll()`；展开内容用 `UniformGrid Columns="2"` 两列题卡（标题 + 题面 `SelectableTextBlock` + 检查点 + 依据 + 右下操作）。整类复制「复制本类」只在**展开**的分类头右侧显示（绑定 `$parent[arc:AccordionItem].IsExpanded`），Click 设 `e.Handled=true` 防冒泡折叠；格式与「复制题面+检查点」同源（每题「标题 + 空行 + 题面 + 空行 + 检查点」，题间空行分隔、不含依据），成功 Toast 标题「已复制本类题面」+ 副文案分类名。
 - **逐题复制**：`复制题面`（Secondary compact）只写「标题 + 空行 + 纯题面」，不含检查点与依据；`复制题面+检查点`（Ghost compact）写「标题 + 空行 + 题面 + 空行 + 检查点」，不含依据；两者按钮可见名、Tooltip、`AutomationProperties.Name`、成功 Toast 标题保持一致（Toast 副文案为题名）。题面/整类复制与模型会话无关，未选模型时不禁用（只有「复制任务书」受引擎/模型选择门控）。
-- **布局**：根 `Grid RowDefinitions="Auto,*"`；顶部上下文条为 `MaxWidth=1040` 卡片（`Margin=24,14,24,0`）；任务书内容 `MaxWidth=1040` 两列（左 310px 选项卡 + 右 * 预览卡，`ColumnSpacing=16`），题集单列 `MaxWidth=1040` 纵向滚动；宽度 `<980 DIP` 时（`TestPanel.axaml.cs:OnTestSizeChanged`）任务书两列收为单列：选项卡在上、预览在下、`RowSpacing=12`，宽窗恢复两列；切换分区不互相重置滚动位置。切到「测试」档不启动、不停止引擎，也不建测速 VM。
+- **冒烟测试**：`SmokeTestViewModel`（`MainViewModel.SmokeTest`）复用 `ReadyProbe.WaitAsync` 与 `ClientConnectionCheck.ReadModelsAsync/CheckAsync`：启动中最多等 15 秒进程就绪，模型就绪探测 45 秒，模型列表 15 秒，固定短提示生成 45 秒；阶段失败时后续阶段标「跳过」，会话变化（RunId 改变）或取消即中止并保留已通过阶段。
+- **布局**：根 `Grid RowDefinitions="Auto,Auto,*"`；顶部上下文条为 `MaxWidth=1040` 卡片（`Margin=24,14,24,0`），其下冒烟测试卡 `MaxWidth=1040`（`Margin=24,10,24,0`）；任务书内容 `MaxWidth=1040` 两列（左 310px 选项卡 + 右 * 预览卡，`ColumnSpacing=16`），题集单列 `MaxWidth=1040` 纵向滚动；宽度 `<980 DIP` 时（`TestPanel.axaml.cs:OnTestSizeChanged`）任务书两列收为单列：选项卡在上、预览在下、`RowSpacing=12`，宽窗恢复两列；切换分区不互相重置滚动位置。切到「测试」档不启动、不停止引擎，也不建测速 VM。
 ### 5.6 网页对话（`OnWebClick`）
 用系统默认浏览器打开**引擎自带的 WebUI**（`Process.Start` + `UseShellExecute = true`，
 与「打开参数文件」同一套做法）。地址 = `LlmLauncher.Core/Launch/EngineEndpoint.cs:WebUiUrl`

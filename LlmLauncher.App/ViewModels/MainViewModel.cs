@@ -3509,6 +3509,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         _closing = true;
         _disposed = true;
         _clientConnection?.Dispose();
+        _smokeTest?.Dispose();
         CancelRefresh();
         StopProbe();
         try { _logTimer.Stop(); } catch (ObjectDisposedException) { }

@@ -578,6 +578,19 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
     public string CompletedCountValue { get => _completedCountValue; private set => SetProperty(ref _completedCountValue, value); }
     private string _completedSummaryText = "尚未产生结果";
     public string CompletedSummaryText { get => _completedSummaryText; private set => SetProperty(ref _completedSummaryText, value); }
+    // #33 白话摘要：首字等待、回答速度、是否正常；原始 P95/ITL/TPOT 收在可展开区。
+    private string _plainSummaryHeadline = "尚未产生结果";
+    public string PlainSummaryHeadline { get => _plainSummaryHeadline; private set => SetProperty(ref _plainSummaryHeadline, value); }
+    private string _plainSummaryDetail = string.Empty;
+    public string PlainSummaryDetail { get => _plainSummaryDetail; private set => SetProperty(ref _plainSummaryDetail, value); }
+    private string _plainSummaryTtft = "—";
+    public string PlainSummaryTtft { get => _plainSummaryTtft; private set => SetProperty(ref _plainSummaryTtft, value); }
+    private string _plainSummarySpeed = "—";
+    public string PlainSummarySpeed { get => _plainSummarySpeed; private set => SetProperty(ref _plainSummarySpeed, value); }
+    private string _rawSummaryText = string.Empty;
+    public string RawSummaryText { get => _rawSummaryText; private set => SetProperty(ref _rawSummaryText, value); }
+    private bool _isRawSummaryOpen;
+    public bool IsRawSummaryOpen { get => _isRawSummaryOpen; set => SetProperty(ref _isRawSummaryOpen, value); }
     private string _elapsedText = "00:00";
     public string ElapsedText { get => _elapsedText; private set => SetProperty(ref _elapsedText, value); }
 
@@ -1284,12 +1297,76 @@ public sealed class BenchViewModel : ObservableObject, IDisposable
         if (Rows.Count == 0)
         {
             CompletedSummaryText = "尚未产生结果";
+            PlainSummaryHeadline = IsRunning ? "测速进行中…" : "尚未产生结果";
+            PlainSummaryDetail = string.Empty;
+            PlainSummaryTtft = "—";
+            PlainSummarySpeed = "—";
+            RawSummaryText = string.Empty;
             return;
         }
         var rounds = 0;
         foreach (var row in Rows)
             if (int.TryParse(row.Rounds, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)) rounds += n;
         CompletedSummaryText = $"用时 {ElapsedText} · {rounds} 轮";
+
+        var healthy = Rows.Where(r => !r.Failed && !r.Cancelled).ToList();
+        var failed = Rows.Count(r => r.Failed);
+        var cancelled = Rows.Count(r => r.Cancelled);
+        var warned = healthy.Count(r => r.NoteText.Contains("⚠", StringComparison.Ordinal));
+        double? minTtft = null;
+        double? bestDecode = null;
+        foreach (var row in healthy)
+        {
+            if (TryNumber(row.TtftMed, out var t) && (minTtft is null || t < minTtft)) minTtft = t;
+            if (TryNumber(row.DecodeMed, out var d) && (bestDecode is null || d > bestDecode)) bestDecode = d;
+        }
+        PlainSummaryTtft = FormatPlainTtft(minTtft);
+        PlainSummarySpeed = FormatPlainDecode(bestDecode);
+        PlainSummaryHeadline = IsRunning ? "测速进行中…"
+            : failed == 0 && cancelled == 0 ? (warned == 0 ? "测速完成，结果正常" : "测速完成，有提示")
+            : healthy.Count == 0 ? "测速未正常完成" : "部分场景未完成";
+        var parts = new List<string>();
+        if (healthy.Count > 0) parts.Add($"{healthy.Count} 个场景正常");
+        if (failed > 0) parts.Add($"{failed} 个失败");
+        if (cancelled > 0) parts.Add($"{cancelled} 个已取消");
+        if (warned > 0) parts.Add($"{warned} 条提示");
+        PlainSummaryDetail = string.Join(" · ", parts);
+        RawSummaryText = string.Join("\n", Rows.Select(r =>
+            r.DisplayLabel + "：decode P95 " + r.DecodeP95 + " tok/s · ITL P50/P95 " + r.ItlP50 + "/" + r.ItlP95 +
+            " ms · TPOT " + r.Tpot + " ms · 首字 " + r.TtftMed + " ms"));
+    }
+
+    private static bool TryNumber(string text, out double value)
+        => double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out value);
+
+    internal static string FormatPlainTtft(double? milliseconds)
+    {
+        if (milliseconds is not { } ms) return "—";
+        var word = ms < 500 ? "很快" : ms < 1500 ? "正常" : "偏慢";
+        return $"首字等待 {ms / 1000.0:0.0} 秒（{word}）";
+    }
+
+    internal static string FormatPlainDecode(double? tokensPerSecond)
+    {
+        if (tokensPerSecond is not { } tps) return "—";
+        var word = tps >= 40 ? "流畅" : tps >= 15 ? "正常" : "偏慢";
+        return $"回答速度 {tps.ToString("N1", CultureInfo.InvariantCulture)} tok/s（{word}）";
+    }
+
+    public static void RunSelfTest()
+    {
+        Check(FormatPlainTtft(null) == "—", "ttft missing stays dash");
+        Check(FormatPlainTtft(400) == "首字等待 0.4 秒（很快）", "ttft fast");
+        Check(FormatPlainTtft(1200) == "首字等待 1.2 秒（正常）", "ttft normal");
+        Check(FormatPlainTtft(2400) == "首字等待 2.4 秒（偏慢）", "ttft slow");
+        Check(FormatPlainDecode(null) == "—", "decode missing stays dash");
+        Check(FormatPlainDecode(50).Contains("流畅") && FormatPlainDecode(20).Contains("正常")
+            && FormatPlainDecode(8).Contains("偏慢"), "decode buckets");
+    }
+
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException("BenchViewModel selftest " + message);
     }
 
     private void RefreshLogState()

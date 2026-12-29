@@ -187,14 +187,6 @@
             <Setter Property="Height" Value="32" />
             <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
-        <Style Selector="Border.strip-sep">
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
-            <Setter Property="BorderThickness" Value="1,0,0,0" />
-            <Setter Property="Padding" Value="12,0,0,0" />
-        </Style>
-        <Style Selector="Grid.panel-root.narrow Border.strip-sep">
-            <Setter Property="Padding" Value="7,0,0,0" />
-        </Style>
         <Style Selector="TextBlock.strip-label">
             <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
             <Setter Property="FontSize" Value="11" />
@@ -611,8 +603,6 @@
 
                             <Border Grid.Row="2"
                                     Height="28"
-                                    BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                                    BorderThickness="0,1,0,0"
                                     Padding="0,5,0,0">
                                 <Grid ColumnDefinitions="*,*,*,*">
                                     <controls:TileHost Grid.Column="0"
@@ -632,42 +622,36 @@
                                                     HorizontalContentAlignment="Left"
                                                     AutomationProperties.AutomationId="{Binding Tiles[18].AutomationId}"
                                                     AutomationProperties.Name="{Binding Tiles[18].AccessibleName}">
-                                        <Border Classes="strip-sep">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="GPU 频率" Classes="strip-label" />
-                                                <TextBlock Text="{Binding Tiles[18].Value}"
-                                                           Foreground="{Binding Tiles[18].ValueBrush}"
-                                                           Classes="strip-val" />
-                                            </StackPanel>
-                                        </Border>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="GPU 频率" Classes="strip-label" />
+                                            <TextBlock Text="{Binding Tiles[18].Value}"
+                                                       Foreground="{Binding Tiles[18].ValueBrush}"
+                                                       Classes="strip-val" />
+                                        </StackPanel>
                                     </controls:TileHost>
                                     <controls:TileHost Grid.Column="2"
                                                     VerticalAlignment="Center"
                                                     HorizontalContentAlignment="Left"
                                                     AutomationProperties.AutomationId="{Binding Tiles[17].AutomationId}"
                                                     AutomationProperties.Name="{Binding Tiles[17].AccessibleName}">
-                                        <Border Classes="strip-sep">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="风扇" Classes="strip-label" />
-                                                <TextBlock Text="{Binding Tiles[17].Value}"
-                                                           Foreground="{Binding Tiles[17].ValueBrush}"
-                                                           Classes="strip-val" />
-                                            </StackPanel>
-                                        </Border>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="风扇" Classes="strip-label" />
+                                            <TextBlock Text="{Binding Tiles[17].Value}"
+                                                       Foreground="{Binding Tiles[17].ValueBrush}"
+                                                       Classes="strip-val" />
+                                        </StackPanel>
                                     </controls:TileHost>
                                     <controls:TileHost Grid.Column="3"
                                                     VerticalAlignment="Center"
                                                     HorizontalContentAlignment="Left"
                                                     AutomationProperties.AutomationId="{Binding Tiles[14].AutomationId}"
                                                     AutomationProperties.Name="{Binding Tiles[14].AccessibleName}">
-                                        <Border Classes="strip-sep">
-                                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                                <TextBlock Text="PCIe" Classes="strip-label" />
-                                                <TextBlock Text="{Binding Tiles[14].Value}"
-                                                           Foreground="{Binding Tiles[14].ValueBrush}"
-                                                           Classes="strip-val" />
-                                            </StackPanel>
-                                        </Border>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="PCIe" Classes="strip-label" />
+                                            <TextBlock Text="{Binding Tiles[14].Value}"
+                                                       Foreground="{Binding Tiles[14].ValueBrush}"
+                                                       Classes="strip-val" />
+                                        </StackPanel>
                                     </controls:TileHost>
                                 </Grid>
                             </Border>

@@ -106,7 +106,6 @@ public sealed class MetricBar : Control
 
         var pen = GetBrushSet(Fill).Pen;
         var area = GetBrushSet(Fill).Area;
-        context.DrawLine(BaselinePen, new Point(0, h - 1.5), new Point(w, h - 1.5));
         Point? prev = null;
         var last = s.Length - 1;
         var span = Math.Max(1.0, w - 1.0);

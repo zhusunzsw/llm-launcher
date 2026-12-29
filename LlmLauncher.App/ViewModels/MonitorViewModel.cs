@@ -727,9 +727,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var gpLimit = e.GpuPowerLimitW;
         SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
         // 画板：功耗火花条固定 Warning（大字/峰值仍为 Foreground/TextMuted）。
-        SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
-            Warn, T_GPUP, gpuPower, gpLimit);
         var powerPeak = Peak(T_GPUP, gpuPower);
+        SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
+            Warn, T_GPUP, gpuPower, GpuPowerSeriesScale(gpLimit, powerPeak));
         // 均值按秒采样累计：Refresh 还会被切页/开关独立壳/状态变化/ClearPeaks 额外调用，
         // 直接用调用次数加权会把均值拉偏；900ms 门槛保证一次 1s tick 只记一笔。
         if (gpuPower is { } powerSample && now - _lastGpuPowerSampleAt >= TimeSpan.FromMilliseconds(900))
@@ -1078,6 +1078,14 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private static double? LiveSparkSample(LiveGenParser.Freshness freshness, bool stale, double? value)
         => freshness == LiveGenParser.Freshness.Live && !stale ? value : null;
 
+    /// <summary>GPU 功耗火花条刻度：优先引擎自报功耗上限；没有上限时用固定下限 250 W（峰值超过 200 W 才按峰值×1.25 放大），
+    /// 避免空闲 20 W 按窗口峰值自适应后看起来像满格。</summary>
+    private const double DefaultGpuPowerScaleW = 250;
+
+    private static double GpuPowerSeriesScale(double? limitW, double? peakW)
+        => limitW is { } l && l > 0 ? l
+         : Math.Max(DefaultGpuPowerScaleW, (peakW ?? 0) * 1.25);
+
     private static string FmtStat(double? avg, double? peak)
     {
         static string N(double? value) => value is { } v ? v.ToString("F1", CultureInfo.InvariantCulture) : "—";
@@ -1255,6 +1263,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             Check(LiveSparkSample(LiveGenParser.Freshness.LastRequest, false, 51.0) is null
                   && LiveSparkSample(LiveGenParser.Freshness.None, false, 210.5) is null,
                 "non-live spark samples become null breaks");
+            Check(GpuPowerSeriesScale(180, 20) == 180, "gpu power series uses engine limit");
+            Check(GpuPowerSeriesScale(null, 20) == 250, "gpu power series keeps idle power low");
+            Check(GpuPowerSeriesScale(null, 400) == 500, "gpu power series scales up for high peak");
             Check(FmtStat(41.23, 47.8) == "均值 41.2 · 峰值 47.8", "speed mean/peak format");
             Check(FmtStat(null, null) == "均值 — · 峰值 —", "speed stats missing stays dash");
             Check(FmtDraftCounts(1204, 1543) == "接受 1,204 / 生成 1,543", "draft counts format");

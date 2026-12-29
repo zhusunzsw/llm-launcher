@@ -1,7 +1,11 @@
 using System;
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using LlmLauncher.ViewModels;
 
 namespace LlmLauncher.Views;
 
@@ -13,6 +17,8 @@ public partial class MonitorPanel : UserControl
     private const double NarrowBreakpoint = 1140;
 
     private bool? _narrow;
+    private MonitorViewModel? _vm;
+    private bool _loaded;
 
     /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
     public static readonly StyledProperty<bool> ShowWindowActionsProperty =
@@ -39,6 +45,7 @@ public partial class MonitorPanel : UserControl
         InitializeComponent();
         SizeChanged += OnSizeChanged;
         Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
     }
 
     protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
@@ -48,9 +55,46 @@ public partial class MonitorPanel : UserControl
             WindowActions.IsVisible = change.GetNewValue<bool>();
         else if (change.Property == ShowRequestTableProperty)
             RequestTableBand.IsVisible = change.GetNewValue<bool>();
+        else if (change.Property == DataContextProperty)
+        {
+            if (_loaded) AttachViewModel();
+            else _vm = DataContext as MonitorViewModel;
+            ApplyModelRowLayout();
+        }
     }
 
-    private void OnLoaded(object? sender, RoutedEventArgs e) => ApplyLayout(Bounds.Width);
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MonitorViewModel.HasExpertCard)) ApplyModelRowLayout();
+    }
+
+    /// <summary>#78 评审：只在面板挂进可视树时订阅 VM；独立监控窗反复开关不得累积 PropertyChanged 引用。</summary>
+    private void AttachViewModel()
+    {
+        DetachViewModel();
+        _vm = DataContext as MonitorViewModel;
+        if (_vm != null) _vm.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    private void DetachViewModel()
+    {
+        if (_vm != null) _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        _vm = null;
+    }
+
+    private void OnLoaded(object? sender, RoutedEventArgs e)
+    {
+        _loaded = true;
+        AttachViewModel();
+        ApplyLayout(Bounds.Width);
+        ApplyModelRowLayout();
+    }
+
+    private void OnUnloaded(object? sender, RoutedEventArgs e)
+    {
+        _loaded = false;
+        DetachViewModel();
+    }
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyLayout(e.NewSize.Width);
 
@@ -95,6 +139,159 @@ public partial class MonitorPanel : UserControl
             HostCard.Padding = new Thickness(14, 12);
             HostGrid.RowSpacing = 6;
             GpuMainGrid.ColumnDefinitions[0].Width = new GridLength(108);
+        }
+        ApplyModelRowLayout();
+    }
+
+    /// <summary>#78：02 模型使用第一行。桌面引擎 1fr | 专家 312 | 上下文 160；窄窗纵向堆叠，
+    /// 专家卡隐藏时该列/行让位，引擎卡自动变宽不塌缩。</summary>
+    private void ApplyModelRowLayout()
+    {
+        if (_narrow is not { } narrow) return;
+        var hasExpert = _vm?.HasExpertCard ?? false;
+        if (narrow)
+        {
+            ModelUsageGrid.ColumnDefinitions = new ColumnDefinitions("*");
+            ModelUsageGrid.RowDefinitions = new RowDefinitions(hasExpert ? "Auto,Auto,Auto" : "Auto,Auto");
+            ModelUsageGrid.ColumnSpacing = 0;
+            ModelUsageGrid.RowSpacing = 8;
+            SetCell(EngineCard, 0, 0);
+            SetCell(ExpertCard, 0, 1);
+            SetCell(ContextCard, 0, hasExpert ? 2 : 1);
+            EngineCard.Height = 184;
+            ExpertCard.Height = 106;
+            ContextCard.Height = 106;
+
+            // 专家缓存横向条：环 68px 居左；右侧标题 + 三组键值横排（键在上、值在下）。
+            ExpertLayout.RowSpacing = 0;
+            ExpertHead.IsVisible = false;
+            ExpertCard.Padding = new Thickness(16, 0);
+            ExpertInlineTitle.IsVisible = true;
+            ExpertBody.ColumnSpacing = 14;
+            ExpertGauge.Width = 84;
+            ExpertGauge.Spacing = 4;
+            ExpertStats.Spacing = 4;
+            ExpertStats.VerticalAlignment = VerticalAlignment.Center;
+            ExpertRows.Orientation = Orientation.Horizontal;
+            ExpertRows.Spacing = 18;
+            SetExpertRow(ExpertRowSlots, ExpertKeySlots, ExpertValSlots, stacked: true);
+            SetExpertRow(ExpertRowCache, ExpertKeyCache, ExpertValCache, stacked: true);
+            SetExpertRow(ExpertRowSpill, ExpertKeySpill, ExpertValSpill, stacked: true);
+
+            // 上下文横向条：环 82px 居左；右侧标签 + 值（左对齐、两行垂直居中）。
+            ContextCard.Padding = new Thickness(16, 0);
+            ContextLayout.RowDefinitions = new RowDefinitions("*,*");
+            ContextLayout.ColumnDefinitions = new ColumnDefinitions("Auto,*");
+            ContextLayout.ColumnSpacing = 14;
+            ContextLayout.RowSpacing = 0;
+            ContextLayout.VerticalAlignment = VerticalAlignment.Stretch;
+            Grid.SetRow(ContextRing, 0);
+            Grid.SetColumn(ContextRing, 0);
+            Grid.SetRowSpan(ContextRing, 2);
+            Grid.SetColumnSpan(ContextRing, 1);
+            ContextRing.HorizontalAlignment = HorizontalAlignment.Left;
+            ContextRing.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(ContextLabel, 0);
+            Grid.SetColumn(ContextLabel, 1);
+            Grid.SetColumnSpan(ContextLabel, 1);
+            ContextLabel.HorizontalAlignment = HorizontalAlignment.Left;
+            ContextLabel.VerticalAlignment = VerticalAlignment.Bottom;
+            ContextLabel.TextAlignment = TextAlignment.Left;
+            ContextLabel.Margin = new Thickness(0, 0, 0, 1);
+            Grid.SetRow(ContextValue, 1);
+            Grid.SetColumn(ContextValue, 1);
+            ContextValue.HorizontalAlignment = HorizontalAlignment.Left;
+            ContextValue.VerticalAlignment = VerticalAlignment.Top;
+            ContextValue.TextAlignment = TextAlignment.Left;
+            ContextValue.Margin = new Thickness(0, 1, 0, 0);
+        }
+        else
+        {
+            ModelUsageGrid.ColumnDefinitions = new ColumnDefinitions(hasExpert ? "*,312,160" : "*,160");
+            ModelUsageGrid.RowDefinitions = new RowDefinitions("Auto");
+            ModelUsageGrid.ColumnSpacing = 12;
+            ModelUsageGrid.RowSpacing = 0;
+            SetCell(EngineCard, 0, 0);
+            SetCell(ExpertCard, hasExpert ? 1 : 0, 0);
+            SetCell(ContextCard, hasExpert ? 2 : 1, 0);
+            EngineCard.Height = 198;
+            ExpertCard.Height = 198;
+            ContextCard.Height = 198;
+
+            // 专家缓存纵列卡：头在卡顶，76px 环居左，右侧三行键值（键左值右）。
+            ExpertLayout.RowSpacing = 6;
+            ExpertHead.IsVisible = true;
+            ExpertCard.Padding = new Thickness(14, 12);
+            ExpertInlineTitle.IsVisible = false;
+            ExpertBody.ColumnSpacing = 14;
+            ExpertGauge.Width = 84;
+            ExpertGauge.Spacing = 5;
+            ExpertStats.Spacing = 0;
+            ExpertStats.VerticalAlignment = VerticalAlignment.Center;
+            ExpertRows.Orientation = Orientation.Vertical;
+            ExpertRows.Spacing = 9;
+            SetExpertRow(ExpertRowSlots, ExpertKeySlots, ExpertValSlots, stacked: false);
+            SetExpertRow(ExpertRowCache, ExpertKeyCache, ExpertValCache, stacked: false);
+            SetExpertRow(ExpertRowSpill, ExpertKeySpill, ExpertValSpill, stacked: false);
+
+            // 上下文纵列卡：标签 → 104px 环 → 已用/上限，全部居中。
+            ContextCard.Padding = new Thickness(10, 12);
+            ContextLayout.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
+            ContextLayout.ColumnDefinitions = new ColumnDefinitions("*");
+            ContextLayout.ColumnSpacing = 0;
+            ContextLayout.RowSpacing = 8;
+            ContextLayout.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(ContextLabel, 0);
+            Grid.SetColumn(ContextLabel, 0);
+            Grid.SetColumnSpan(ContextLabel, 1);
+            ContextLabel.HorizontalAlignment = HorizontalAlignment.Center;
+            ContextLabel.VerticalAlignment = VerticalAlignment.Center;
+            ContextLabel.TextAlignment = TextAlignment.Center;
+            ContextLabel.Margin = default;
+            Grid.SetRow(ContextRing, 1);
+            Grid.SetColumn(ContextRing, 0);
+            Grid.SetRowSpan(ContextRing, 1);
+            Grid.SetColumnSpan(ContextRing, 1);
+            ContextRing.HorizontalAlignment = HorizontalAlignment.Center;
+            ContextRing.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(ContextValue, 2);
+            Grid.SetColumn(ContextValue, 0);
+            ContextValue.HorizontalAlignment = HorizontalAlignment.Center;
+            ContextValue.VerticalAlignment = VerticalAlignment.Center;
+            ContextValue.TextAlignment = TextAlignment.Center;
+            ContextValue.Margin = default;
+        }
+    }
+
+    private static void SetCell(Control control, int column, int row)
+    {
+        Grid.SetColumn(control, column);
+        Grid.SetRow(control, row);
+    }
+
+    private static void SetExpertRow(Grid row, TextBlock key, TextBlock value, bool stacked)
+    {
+        if (stacked)
+        {
+            row.ColumnDefinitions = new ColumnDefinitions("*");
+            row.RowDefinitions = new RowDefinitions("Auto,Auto");
+            Grid.SetColumn(key, 0);
+            Grid.SetRow(key, 0);
+            Grid.SetColumn(value, 0);
+            Grid.SetRow(value, 1);
+            key.HorizontalAlignment = HorizontalAlignment.Left;
+            value.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+        else
+        {
+            row.ColumnDefinitions = new ColumnDefinitions("*,Auto");
+            row.RowDefinitions = new RowDefinitions("Auto");
+            Grid.SetColumn(key, 0);
+            Grid.SetRow(key, 0);
+            Grid.SetColumn(value, 1);
+            Grid.SetRow(value, 0);
+            key.HorizontalAlignment = HorizontalAlignment.Left;
+            value.HorizontalAlignment = HorizontalAlignment.Right;
         }
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
 
@@ -8,6 +10,11 @@ namespace LlmLauncher.Controls;
 /// <summary>#77 GPU 利用率环：整圆轨道 + 占比弧，无读数只画轨道（百分比文本由外层绑定 PercentText 显示「—」）。</summary>
 public sealed class RingMeter : Control
 {
+    /// <summary>#78 UIA（评审）：只有显式给了 AutomationProperties.Name 的仪表/火花条才进入无障碍树；
+    /// 硬件区没命名的旧环/条不产生 unnamed Custom 节点，新卡的 named 环/火花条仍可读。</summary>
+    protected override AutomationPeer OnCreateAutomationPeer()
+        => string.IsNullOrEmpty(AutomationProperties.GetName(this)) ? null! : new ControlAutomationPeer(this);
+
     public static readonly StyledProperty<double?> ValueProperty =
         AvaloniaProperty.Register<RingMeter, double?>(nameof(Value));
 

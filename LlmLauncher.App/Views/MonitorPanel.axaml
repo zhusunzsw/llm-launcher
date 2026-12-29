@@ -3,17 +3,13 @@
              xmlns:arc="https://github.com/AIDotNet/TKCode.Arc"
              xmlns:lucide="https://github.com/AIDotNet/TKCode.Arc/lucide"
              xmlns:controls="clr-namespace:LlmLauncher.Controls"
-             x:Class="LlmLauncher.Views.MonitorPanel">
+             x:Class="LlmLauncher.Views.MonitorPanel"
+             AutomationProperties.Name="性能监控">
     <UserControl.Styles>
         <!-- 模型栏 / 最近请求沿用的小字号档位；读数与分区标题用共享 token，不在页面里另写色值。 -->
         <Style Selector="TextBlock.metric-label">
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-        </Style>
-        <Style Selector="TextBlock.metric-note">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
         <Style Selector="TextBlock.tbl-cell">
             <Setter Property="FontSize" Value="12" />
@@ -22,22 +18,6 @@
         <Style Selector="TextBlock.tbl-head">
             <Setter Property="FontSize" Value="10" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-        </Style>
-
-        <!-- 无读数时的环形占位：与 arc:Gauge 同尺寸的轨道环 + 「—」，不画伪 0%。 -->
-        <Style Selector="Border.ring-fallback">
-            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
-            <Setter Property="BorderThickness" Value="6" />
-            <Setter Property="CornerRadius" Value="999" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-        </Style>
-        <Style Selector="TextBlock.ring-fallback-text">
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
 
         <!-- ===== #77 · 页头 / 分组骨架 / 01 硬件（画板 MonitorStrata REV 1.12） ===== -->
@@ -256,6 +236,142 @@
         </Style>
         <Style Selector="Grid.panel-root.narrow TextBlock.gpu-ring-text">
             <Setter Property="FontSize" Value="17" />
+        </Style>
+
+        <!-- ===== #78 · 02 模型使用（引擎运行 / 专家缓存 / 上下文环；画板 MonitorStrata REV 1.12） ===== -->
+        <Style Selector="Border.engine-state">
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.engine-phase">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Border.stat-card">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+            <Setter Property="BorderBrush" Value="{arc:ArcDesignTokenResource BorderSubtle}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="8,10" />
+        </Style>
+        <Style Selector="Border.stat-trend">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow Border.stat-trend">
+            <Setter Property="Height" Value="26" />
+        </Style>
+        <Style Selector="TextBlock.stat-big">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="23" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.stat-big">
+            <Setter Property="FontSize" Value="19" />
+        </Style>
+        <Style Selector="TextBlock.stat-note">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+        <Style Selector="Border.icon-badge.violet">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CalmVioletBrush}" />
+        </Style>
+        <Style Selector="Border.icon-badge.telemetry">
+            <Setter Property="Background" Value="{arc:ArcDesignTokenResource SurfaceMuted}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CalmTelemetryBrush}" />
+        </Style>
+        <Style Selector="Panel.ctx-ring">
+            <Setter Property="Width" Value="104" />
+            <Setter Property="Height" Value="104" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow Panel.ctx-ring">
+            <Setter Property="Width" Value="82" />
+            <Setter Property="Height" Value="82" />
+        </Style>
+        <Style Selector="TextBlock.ctx-ring-text">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="22" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.ctx-ring-text">
+            <Setter Property="FontSize" Value="18" />
+        </Style>
+        <Style Selector="TextBlock.ctx-label">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="LetterSpacing" Value="0.6" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+        <Style Selector="TextBlock.gauge-val">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.gauge-val">
+            <Setter Property="FontSize" Value="14" />
+        </Style>
+        <Style Selector="Panel.expert-ring">
+            <Setter Property="Width" Value="76" />
+            <Setter Property="Height" Value="76" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow Panel.expert-ring">
+            <Setter Property="Width" Value="68" />
+            <Setter Property="Height" Value="68" />
+        </Style>
+        <Style Selector="TextBlock.expert-ring-text">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.expert-ring-text">
+            <Setter Property="FontSize" Value="15" />
+        </Style>
+        <Style Selector="TextBlock.expert-label">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="LetterSpacing" Value="0.5" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="TextBlock.expert-k">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.expert-k">
+            <Setter Property="FontSize" Value="10.5" />
+        </Style>
+        <Style Selector="TextBlock.expert-v">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+        </Style>
+        <Style Selector="TextBlock.expert-inline-title">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="LetterSpacing" Value="0.7" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="Margin" Value="0,0,0,4" />
         </Style>
     </UserControl.Styles>
 
@@ -665,206 +781,210 @@
                     </Border>
                 </Grid>
 
-                <!-- 02 模型使用 · MODEL USAGE（本票只保留现有模型栏 / 最近请求，②③ 再替换成新卡）。 -->
+                <!-- 02 模型使用 · MODEL USAGE（#78 第一行：引擎运行 / 专家缓存 / 上下文环；最近请求卡留给 #79） -->
                 <Grid ColumnDefinitions="Auto,Auto,*" MinHeight="18" VerticalAlignment="Center">
                     <TextBlock Grid.Column="0" Text="02" Classes="zone-index" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <TextBlock Grid.Column="1" Text="模型使用 · MODEL USAGE" Classes="zone-title" VerticalAlignment="Center" />
                     <Border Grid.Column="2" Classes="zone-line" />
                 </Grid>
 
-                <!-- 模型栏：五张卡（模型状态 / 解码 / Prefill / Draft / 上下文），② 再重排 -->
-                <Grid ColumnDefinitions="1.4*,*,*,*,*">
-                    <Border Grid.Column="0"
-                            Background="{arc:ArcDesignTokenResource Surface}"
-                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,8"
-                            Margin="0,0,8,0"
-                            AutomationProperties.Name="{Binding Tiles[0].Title}">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{Binding Tiles[0].Title}" Classes="metric-label" />
-                                <TextBlock Grid.Column="1"
-                                           Text="{Binding Tiles[15].Value}"
-                                           Classes="meta"
-                                           VerticalAlignment="Center"
-                                           ToolTip.Tip="模型存活时间" />
-                            </Grid>
-                            <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,8,0,0">
-                                <Panel Grid.Column="0" Width="64" Height="64" Margin="0,0,10,0" VerticalAlignment="Center">
-                                    <arc:Gauge Width="64"
-                                               Height="64"
-                                               Minimum="0"
-                                               Maximum="1"
-                                               Value="{Binding Tiles[0].Fraction}"
-                                               IsVisible="{Binding Tiles[0].HasValue}"
-                                               AutomationProperties.Name="{Binding Tiles[0].Title}" />
-                                    <Border Classes="ring-fallback" Width="64" Height="64"
-                                            IsVisible="{Binding !Tiles[0].HasValue}"
-                                            ToolTip.Tip="{Binding Tiles[0].Title}">
-                                        <TextBlock Text="—" Classes="ring-fallback-text" />
+                <Grid x:Name="ModelUsageGrid"
+                      ColumnDefinitions="*,312,160"
+                      RowDefinitions="Auto"
+                      ColumnSpacing="12"
+                      RowSpacing="0">
+                    <!-- 引擎运行卡：卡头（引擎名 + 状态胶囊 + 模型/版本 + 已运行）+ 三张速度卡。 -->
+                    <Border x:Name="EngineCard" Grid.Column="0" Grid.Row="0" Classes="card" Padding="14,12" Height="198">
+                        <Grid RowDefinitions="Auto,*" RowSpacing="6">
+                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+                                    <Border Grid.Column="0" Classes="icon-badge violet" VerticalAlignment="Center">
+                                        <lucide:LucideIcon Kind="Layers" Size="13"
+                                                           Foreground="{DynamicResource CalmVioletBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Border>
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding EngineNameText}"
+                                               Classes="card-name"
+                                               VerticalAlignment="Center"
+                                               MaxWidth="240"
+                                               TextTrimming="CharacterEllipsis"
+                                               ToolTip.Tip="{Binding EngineNameText}" />
+                                    <controls:TileHost Grid.Column="2"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalContentAlignment="Left"
+                                                       AutomationProperties.AutomationId="{Binding Tiles[0].AutomationId}"
+                                                       AutomationProperties.Name="{Binding Tiles[0].AccessibleName}">
+                                        <Border Classes="engine-state" BorderBrush="{Binding Tiles[0].ValueBrush}">
+                                            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                <Ellipse Width="6" Height="6" Fill="{Binding Tiles[0].ValueBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Text="{Binding Tiles[0].Value}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{Binding Tiles[0].ValueBrush}"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                    </controls:TileHost>
+                                    <TextBlock Grid.Column="3"
+                                               Text="{Binding EnginePhaseText}"
+                                               Classes="engine-phase"
+                                               IsVisible="{Binding HasEnginePhase}"
+                                               VerticalAlignment="Center"
+                                               MaxWidth="180"
+                                               ToolTip.Tip="{Binding EnginePhaseText}" />
+                                    <TextBlock Grid.Column="4"
+                                               Text="{Binding EngineModelText}"
+                                               Classes="card-sub"
+                                               VerticalAlignment="Center"
+                                               ToolTip.Tip="{Binding EngineModelText}" />
+                                </Grid>
+                                <controls:TileHost Grid.Column="1"
+                                                   VerticalAlignment="Center"
+                                                   HorizontalContentAlignment="Right"
+                                                   AutomationProperties.AutomationId="{Binding Tiles[15].AutomationId}"
+                                                   AutomationProperties.Name="{Binding Tiles[15].AccessibleName}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                        <TextBlock Text="已运行" Classes="metric-label" VerticalAlignment="Center" />
+                                        <TextBlock Text="{Binding Tiles[15].Value}"
+                                                   FontFamily="{DynamicResource CalmMonoFontFamily}"
+                                                   FontSize="12"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{Binding Tiles[15].ValueBrush}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </controls:TileHost>
+                            </Grid>
+
+                            <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+                                <Border Grid.Column="0" Classes="stat-card">
+                                    <controls:TileHost HorizontalContentAlignment="Stretch"
+                                                       VerticalContentAlignment="Stretch"
+                                                       AutomationProperties.AutomationId="{Binding Tiles[10].AutomationId}"
+                                                       AutomationProperties.Name="{Binding Tiles[10].AccessibleName}">
+                                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" VerticalAlignment="Center">
+                                            <TextBlock Grid.Row="0" Text="解码 · DECODE" Classes="metric-kicker" />
+                                            <TextBlock Grid.Row="1" Text="{Binding Tiles[10].Value}"
+                                                       Foreground="{Binding Tiles[10].ValueBrush}" Classes="stat-big" />
+                                            <Border Grid.Row="2" Classes="stat-trend">
+                                                <controls:MetricBar Series="{Binding Tiles[10].Series}"
+                                                                    Fill="{Binding Tiles[10].Fill}"
+                                                                    ShowBaseline="False"
+                                                                    AutomationProperties.Name="{Binding DecodeTrendName}" />
+                                            </Border>
+                                            <TextBlock Grid.Row="3" Text="{Binding Tiles[10].Note}" Classes="stat-note" />
+                                        </Grid>
+                                    </controls:TileHost>
+                                </Border>
+                                <Border Grid.Column="1" Classes="stat-card">
+                                    <controls:TileHost HorizontalContentAlignment="Stretch"
+                                                       VerticalContentAlignment="Stretch"
+                                                       AutomationProperties.AutomationId="{Binding Tiles[11].AutomationId}"
+                                                       AutomationProperties.Name="{Binding Tiles[11].AccessibleName}">
+                                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" VerticalAlignment="Center">
+                                            <TextBlock Grid.Row="0" Text="预填充 · PREFILL" Classes="metric-kicker" />
+                                            <TextBlock Grid.Row="1" Text="{Binding Tiles[11].Value}"
+                                                       Foreground="{Binding Tiles[11].ValueBrush}" Classes="stat-big" />
+                                            <Border Grid.Row="2" Classes="stat-trend">
+                                                <controls:MetricBar Series="{Binding Tiles[11].Series}"
+                                                                    Fill="{Binding Tiles[11].Fill}"
+                                                                    ShowBaseline="False"
+                                                                    AutomationProperties.Name="{Binding PrefillTrendName}" />
+                                            </Border>
+                                            <TextBlock Grid.Row="3" Text="{Binding Tiles[11].Note}" Classes="stat-note" />
+                                        </Grid>
+                                    </controls:TileHost>
+                                </Border>
+                                <Border Grid.Column="2" Classes="stat-card">
+                                    <controls:TileHost HorizontalContentAlignment="Stretch"
+                                                       VerticalContentAlignment="Stretch"
+                                                       AutomationProperties.AutomationId="{Binding Tiles[12].AutomationId}"
+                                                       AutomationProperties.Name="{Binding Tiles[12].AccessibleName}">
+                                        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="4" VerticalAlignment="Center">
+                                            <TextBlock Grid.Row="0" Text="DRAFT 命中" Classes="metric-kicker" />
+                                            <TextBlock Grid.Row="1" Text="{Binding Tiles[12].Value}"
+                                                       Foreground="{Binding Tiles[12].ValueBrush}" Classes="stat-big" />
+                                            <Border Grid.Row="2" Classes="stat-trend">
+                                                <controls:MetricBar Series="{Binding Tiles[12].Series}"
+                                                                    Fill="{Binding Tiles[12].Fill}"
+                                                                    ShowBaseline="False"
+                                                                    AutomationProperties.Name="{Binding DraftTrendName}" />
+                                            </Border>
+                                            <TextBlock Grid.Row="3" Text="{Binding Tiles[12].Note}" Classes="stat-note" />
+                                        </Grid>
+                                    </controls:TileHost>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- 专家缓存卡：仅 Basalt / strata 且 /metrics 给出任一专家字段时显示；llama.cpp 整卡隐藏。 -->
+                    <Border x:Name="ExpertCard" Grid.Column="1" Grid.Row="0" Classes="card" Height="198" Padding="14,12"
+                            IsVisible="{Binding HasExpertCard}">
+                        <Grid x:Name="ExpertLayout" RowDefinitions="Auto,*" RowSpacing="6">
+                            <Grid x:Name="ExpertHead" Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
+                                <Border Grid.Column="0" Classes="icon-badge telemetry" VerticalAlignment="Center">
+                                    <lucide:LucideIcon Kind="Package" Size="13"
+                                                       Foreground="{DynamicResource CalmTelemetryBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="专家缓存 · EXPERT CACHE" Classes="card-name"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                            </Grid>
+                            <Grid x:Name="ExpertBody" Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="14" VerticalAlignment="Center">
+                                <StackPanel x:Name="ExpertGauge" Grid.Column="0" Orientation="Vertical" Spacing="5"
+                                            Width="84" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Panel Classes="expert-ring">
+                                        <controls:RingMeter Value="{Binding ExpertHitFraction}"
+                                                            Stroke="{DynamicResource CalmTelemetryBrush}"
+                                                            Track="{arc:ArcDesignTokenResource ControlTrack}"
+                                                            AutomationProperties.Name="{Binding ExpertRingName}" />
+                                        <TextBlock Text="{Binding ExpertHitText}" Classes="expert-ring-text" />
+                                    </Panel>
+                                    <TextBlock Text="专家命中 · HIT" Classes="expert-label" />
+                                </StackPanel>
+                                <StackPanel x:Name="ExpertStats" Grid.Column="1" Orientation="Vertical" VerticalAlignment="Center">
+                                    <TextBlock x:Name="ExpertInlineTitle" Text="专家缓存 · EXPERT CACHE"
+                                               Classes="expert-inline-title" IsVisible="False" />
+                                    <StackPanel x:Name="ExpertRows" Orientation="Vertical" Spacing="9">
+                                        <Grid x:Name="ExpertRowSlots" ColumnDefinitions="*,Auto">
+                                            <TextBlock x:Name="ExpertKeySlots" Grid.Column="0" Text="显存专家" Classes="expert-k" />
+                                            <TextBlock x:Name="ExpertValSlots" Grid.Column="1" Text="{Binding ExpertSlotsText}" Classes="expert-v" />
+                                        </Grid>
+                                        <Grid x:Name="ExpertRowCache" ColumnDefinitions="*,Auto">
+                                            <TextBlock x:Name="ExpertKeyCache" Grid.Column="0" Text="缓存" Classes="expert-k" />
+                                            <TextBlock x:Name="ExpertValCache" Grid.Column="1" Text="{Binding ExpertCacheText}" Classes="expert-v" />
+                                        </Grid>
+                                        <Grid x:Name="ExpertRowSpill" ColumnDefinitions="*,Auto">
+                                            <TextBlock x:Name="ExpertKeySpill" Grid.Column="0" Text="落盘" Classes="expert-k" />
+                                            <TextBlock x:Name="ExpertValSpill" Grid.Column="1" Text="{Binding ExpertSpillText}" Classes="expert-v" />
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <!-- 上下文环卡：104px 环；无读数只画轨道环 + 「—」，不伪造 0%。 -->
+                    <Border x:Name="ContextCard" Grid.Column="2" Grid.Row="0" Classes="card" Height="198" Padding="10,12">
+                        <controls:TileHost HorizontalContentAlignment="Stretch"
+                                           VerticalContentAlignment="Stretch"
+                                           AutomationProperties.AutomationId="{Binding Tiles[13].AutomationId}"
+                                           AutomationProperties.Name="{Binding Tiles[13].AccessibleName}">
+                            <Grid x:Name="ContextLayout" RowDefinitions="Auto,Auto,Auto" RowSpacing="8" VerticalAlignment="Center">
+                                <TextBlock x:Name="ContextLabel" Grid.Row="0" Text="上下文 · CONTEXT"
+                                           Classes="ctx-label" HorizontalAlignment="Center" />
+                                <Panel x:Name="ContextRing" Grid.Row="1" Classes="ctx-ring" HorizontalAlignment="Center">
+                                    <controls:RingMeter Value="{Binding Tiles[13].Fraction}"
+                                                        Stroke="{arc:ArcDesignTokenResource Accent}"
+                                                        Track="{arc:ArcDesignTokenResource ControlTrack}"
+                                                        AutomationProperties.Name="{Binding ContextRingName}" />
+                                    <TextBlock Text="{Binding Tiles[13].PercentText}" Classes="ctx-ring-text" />
                                 </Panel>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ValueM0"
-                                               Text="{Binding Tiles[0].Value}"
-                                               Foreground="{Binding Tiles[0].ValueBrush}"
-                                               FontSize="17"
-                                               FontWeight="SemiBold"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="NoteM0"
-                                               Text="{Binding Tiles[0].Note}"
-                                               Classes="metric-note"
-                                               MinHeight="13"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
+                                <TextBlock x:Name="ContextValue" Grid.Row="2" Text="{Binding Tiles[13].Value}"
+                                           Classes="gauge-val" HorizontalAlignment="Center" />
                             </Grid>
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="1"
-                            Background="{arc:ArcDesignTokenResource Surface}"
-                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,8"
-                            Margin="0,0,8,0"
-                            AutomationProperties.Name="{Binding Tiles[10].Title}">
-                        <Grid RowDefinitions="Auto,*,Auto">
-                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{Binding Tiles[10].Title}" Classes="metric-label" />
-                            </Grid>
-                            <Grid Grid.Row="1" ColumnDefinitions="*" Margin="0,8,0,0">
-                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ValueM10"
-                                               Text="{Binding Tiles[10].Value}"
-                                               Foreground="{Binding Tiles[10].ValueBrush}"
-                                               Classes="metric-value"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="NoteM10"
-                                               Text="{Binding Tiles[10].Note}"
-                                               Classes="metric-note"
-                                               MinHeight="13"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Grid>
-                            <controls:MetricBar Grid.Row="2"
-                                                Height="8"
-                                                Margin="0,6,0,0"
-                                                ShowBaseline="True"
-                                                Fill="{Binding Tiles[10].Fill}"
-                                                Series="{Binding Tiles[10].Series}" />
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="2"
-                            Background="{arc:ArcDesignTokenResource Surface}"
-                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,8"
-                            Margin="0,0,8,0"
-                            AutomationProperties.Name="{Binding Tiles[11].Title}">
-                        <Grid RowDefinitions="Auto,*,Auto">
-                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{Binding Tiles[11].Title}" Classes="metric-label" />
-                            </Grid>
-                            <Grid Grid.Row="1" ColumnDefinitions="*" Margin="0,8,0,0">
-                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ValueM11"
-                                               Text="{Binding Tiles[11].Value}"
-                                               Foreground="{Binding Tiles[11].ValueBrush}"
-                                               Classes="metric-value"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="NoteM11"
-                                               Text="{Binding Tiles[11].Note}"
-                                               Classes="metric-note"
-                                               MinHeight="13"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Grid>
-                            <controls:MetricBar Grid.Row="2"
-                                                Height="8"
-                                                Margin="0,6,0,0"
-                                                ShowBaseline="True"
-                                                Fill="{Binding Tiles[11].Fill}"
-                                                Series="{Binding Tiles[11].Series}" />
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="3"
-                            Background="{arc:ArcDesignTokenResource Surface}"
-                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,8"
-                            Margin="0,0,8,0"
-                            AutomationProperties.Name="{Binding Tiles[12].Title}">
-                        <Grid RowDefinitions="Auto,*,Auto">
-                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{Binding Tiles[12].Title}" Classes="metric-label" />
-                            </Grid>
-                            <Grid Grid.Row="1" ColumnDefinitions="*" Margin="0,8,0,0">
-                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ValueM12"
-                                               Text="{Binding Tiles[12].Value}"
-                                               Foreground="{Binding Tiles[12].ValueBrush}"
-                                               Classes="metric-value"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="NoteM12"
-                                               Text="{Binding Tiles[12].Note}"
-                                               Classes="metric-note"
-                                               MinHeight="13"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Grid>
-                            <controls:MetricBar Grid.Row="2"
-                                                Height="8"
-                                                Margin="0,6,0,0"
-                                                ShowBaseline="True"
-                                                Fill="{Binding Tiles[12].Fill}"
-                                                Series="{Binding Tiles[12].Series}" />
-                        </Grid>
-                    </Border>
-                    <Border Grid.Column="4"
-                            Background="{arc:ArcDesignTokenResource Surface}"
-                            BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Padding="12,8"
-                            Margin="0,0,8,0"
-                            AutomationProperties.Name="{Binding Tiles[13].Title}">
-                        <Grid RowDefinitions="Auto,*">
-                            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Grid.Column="0" Text="{Binding Tiles[13].Title}" Classes="metric-label" />
-                            </Grid>
-                            <Grid Grid.Row="1" ColumnDefinitions="Auto,*" Margin="0,8,0,0">
-                                <Panel Grid.Column="0" Width="76" Height="76" Margin="0,0,10,0" VerticalAlignment="Center">
-                                    <arc:Gauge Width="76"
-                                               Height="76"
-                                               Minimum="0"
-                                               Maximum="1"
-                                               Value="{Binding Tiles[13].Fraction}"
-                                               IsVisible="{Binding Tiles[13].HasValue}"
-                                               AutomationProperties.Name="{Binding Tiles[13].Title}" />
-                                    <Border Classes="ring-fallback" Width="76" Height="76"
-                                            IsVisible="{Binding !Tiles[13].HasValue}"
-                                            ToolTip.Tip="{Binding Tiles[13].Title}">
-                                        <TextBlock Text="—" Classes="ring-fallback-text" />
-                                    </Border>
-                                </Panel>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock x:Name="ValueM13"
-                                               Text="{Binding Tiles[13].Value}"
-                                               Foreground="{Binding Tiles[13].ValueBrush}"
-                                               Classes="metric-value"
-                                               TextWrapping="Wrap" />
-                                    <TextBlock x:Name="NoteM13"
-                                               Text="{Binding Tiles[13].Note}"
-                                               Classes="metric-note"
-                                               MinHeight="13"
-                                               TextWrapping="Wrap" />
-                                </StackPanel>
-                            </Grid>
-                        </Grid>
+                        </controls:TileHost>
                     </Border>
                 </Grid>
 

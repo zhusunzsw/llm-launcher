@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
 
@@ -14,6 +16,11 @@ namespace LlmLauncher.Controls;
 /// </summary>
 public sealed class MetricBar : Control
 {
+    /// <summary>#78 UIA（评审）：只有显式给了 AutomationProperties.Name 的仪表/火花条才进入无障碍树；
+    /// 硬件区没命名的旧环/条不产生 unnamed Custom 节点，新卡的 named 环/火花条仍可读。</summary>
+    protected override AutomationPeer OnCreateAutomationPeer()
+        => string.IsNullOrEmpty(AutomationProperties.GetName(this)) ? null! : new ControlAutomationPeer(this);
+
     private static readonly IBrush TrackBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x2a, 0x35));
     private static readonly Dictionary<Color, BrushSet> BrushCache = new();
 

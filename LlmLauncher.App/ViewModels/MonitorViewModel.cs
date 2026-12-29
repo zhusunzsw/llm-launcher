@@ -124,6 +124,11 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private static readonly IBrush DimBrush = new SolidColorBrush(DimColor);
     private static readonly IBrush InfoBrush = new SolidColorBrush(InfoColor);
 
+    // 画板 REV 1.12：三张速度卡的火花条颜色（解码 accent / 预填充 violet / Draft success）。
+    private static readonly Color AccentFill = Color.FromRgb(0x74, 0xac, 0xff);
+    private static readonly Color VioletFill = Color.FromRgb(0xb8, 0xa9, 0xff);
+    private static readonly Color SuccessFill = Color.FromRgb(0x63, 0xdb, 0xa7);
+
     private readonly LauncherService _launch;
     private readonly SystemSampler _sampler;
     private readonly UiState _ui;
@@ -135,6 +140,12 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private double _gpuPowerSum;
     private int _gpuPowerSamples;
     private DateTime _lastGpuPowerSampleAt;
+    private double _tpsSum;
+    private int _tpsSamples;
+    private DateTime _tpsSampleAt;
+    private double _prefillSum;
+    private int _prefillSamples;
+    private DateTime _prefillSampleAt;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分；进程内累计，退出清零。</summary>
@@ -278,6 +289,63 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     /// <summary>显存列后缀（/ 总量 GiB · 百分比），缺读数留空。</summary>
     public string VramUnitText { get => _vramUnitText; private set => SetProperty(ref _vramUnitText, value); }
 
+    // ---------- #78 · 02 模型使用（引擎运行 / 专家缓存 / 上下文环）展示属性 ----------
+
+    private string _engineNameText = "—";
+    /// <summary>引擎运行卡卡头：引擎显示名（Plan.EngineDisplay）。</summary>
+    public string EngineNameText { get => _engineNameText; private set => SetProperty(ref _engineNameText, value); }
+
+    private string _engineModelText = string.Empty;
+    /// <summary>引擎运行卡卡头：模型与版本（Plan.ModelDisplay + 能力版本）；与引擎名重复的部分按画板省去。</summary>
+    public string EngineModelText { get => _engineModelText; private set => SetProperty(ref _engineModelText, value); }
+
+    private string _enginePhaseText = string.Empty;
+    /// <summary>启动/加载/读取/生成阶段与错误文案（沿用 T_STATE.Note 语义），非空时在卡头显示。</summary>
+    public string EnginePhaseText
+    {
+        get => _enginePhaseText;
+        private set
+        {
+            if (SetProperty(ref _enginePhaseText, value)) Raise(nameof(HasEnginePhase));
+        }
+    }
+
+    public bool HasEnginePhase => _enginePhaseText.Length > 0;
+
+    private bool _hasExpertCard;
+    /// <summary>专家缓存卡：仅 Basalt / strata 家族且 /metrics 给出任一专家字段时显示；llama.cpp 或空字段整卡隐藏。</summary>
+    public bool HasExpertCard { get => _hasExpertCard; private set => SetProperty(ref _hasExpertCard, value); }
+
+    private double? _expertHitFraction;
+    public double? ExpertHitFraction { get => _expertHitFraction; private set => SetProperty(ref _expertHitFraction, value); }
+
+    private string _expertHitText = "—";
+    public string ExpertHitText { get => _expertHitText; private set => SetProperty(ref _expertHitText, value); }
+
+    private string _expertSlotsText = "—";
+    public string ExpertSlotsText { get => _expertSlotsText; private set => SetProperty(ref _expertSlotsText, value); }
+
+    private string _expertCacheText = "—";
+    public string ExpertCacheText { get => _expertCacheText; private set => SetProperty(ref _expertCacheText, value); }
+
+    private string _expertSpillText = "—";
+    public string ExpertSpillText { get => _expertSpillText; private set => SetProperty(ref _expertSpillText, value); }
+
+    private string _expertRingName = "专家命中率 —";
+    public string ExpertRingName { get => _expertRingName; private set => SetProperty(ref _expertRingName, value); }
+
+    private string _contextRingName = "上下文占用 —";
+    public string ContextRingName { get => _contextRingName; private set => SetProperty(ref _contextRingName, value); }
+
+    private string _decodeTrendName = "解码速度趋势：无读数";
+    public string DecodeTrendName { get => _decodeTrendName; private set => SetProperty(ref _decodeTrendName, value); }
+
+    private string _prefillTrendName = "预填充速度趋势：无读数";
+    public string PrefillTrendName { get => _prefillTrendName; private set => SetProperty(ref _prefillTrendName, value); }
+
+    private string _draftTrendName = "Draft 命中趋势：无读数";
+    public string DraftTrendName { get => _draftTrendName; private set => SetProperty(ref _draftTrendName, value); }
+
     private bool _engineNoticeInfoOpen;
     public bool EngineNoticeInfoOpen { get => _engineNoticeInfoOpen; set => SetProperty(ref _engineNoticeInfoOpen, value); }
 
@@ -353,6 +421,12 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             _gpuPowerSum = 0;
             _gpuPowerSamples = 0;
             _lastGpuPowerSampleAt = default;
+            _tpsSum = 0;
+            _tpsSamples = 0;
+            _tpsSampleAt = default;
+            _prefillSum = 0;
+            _prefillSamples = 0;
+            _prefillSampleAt = default;
             foreach (var history in _hist) history.Clear();
         }
         WindowTitle = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
@@ -535,69 +609,28 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var now = DateTime.Now;
         UpdateRequests(e, isLive);
 
-        // ── 0 模型状态：状态 + 阶段 + 进度 ──
-        double? liveLoadPct = logLive.LoadPercent, liveLoadGib = logLive.LoadGib;
-        long? liveRead = logLive.PromptRead, liveReadTotal = logLive.PromptTotal;
-        var liveGen = logLive.Generated;
+        var header = DescribeEngineHeader(run?.Plan?.EngineDisplay, run?.Plan?.ModelDisplay,
+            run?.Plan?.Capabilities.VersionTag);
+        EngineNameText = header.EngineName;
+        EngineModelText = header.ModelVersion;
+
+        // ── 0 模型状态：新卡头胶囊 + 阶段/进度文案，状态与进度口径沿用旧 T_STATE ──
         var liveHit = logLive.ExpertCacheHitPct;
+        var status = DescribeRunStatus(e, logLive, run);
+        SetValue(T_STATE, status.State, status.Brush);
+        SetNote(T_STATE, status.Note);
+        SetBar(T_STATE, status.Progress, Green);
+        EnginePhaseText = status.Note;
 
-        var loadPct = e.LoadPercent ?? (e.State == "loading" ? liveLoadPct : null);
-        var loadGib = e.LoadGib ?? (e.State == "loading" ? liveLoadGib : null);
-        var read = e.PromptRead ?? liveRead;
-        var readTotal = e.PromptTotal ?? liveReadTotal;
-        var gen = e.Generated ?? liveGen;
-
-        double? progress = null;
-        var phase = string.Empty;
-        if (e.State == "loading" && (loadPct is not null || loadGib is not null))
-        {
-            if (loadPct is { } lp) progress = lp / 100.0;
-            phase = loadGib is { } lg ? $"{lg:F1} GiB" : string.Empty;
-        }
-        else if (e.State == "reading" && read is { } pr && readTotal is { } pt && pt > 0)
-        {
-            progress = pr / (double)pt;
-            phase = $"{pr:N0} / {pt:N0} tokens";
-        }
-        else if (gen is { } g)
-        {
-            if (e.MaxTokens is { } mx && mx > 0)
-            {
-                progress = g / (double)mx;
-                phase = $"{g:N0} / {mx:N0} tokens";
-            }
-            else if (e.State is "generating" or "reading")
-                phase = $"已生成 {g:N0} tokens";
-        }
-
-        var stateText = e.State switch
-        {
-            "loading" => "加载中",
-            "reading" => "读取提示词",
-            "generating" => "生成中",
-            "idle" => "空闲",
-            "unloaded" => "未载入",
-            "asleep" => "休眠",
-            _ => null,
-        };
-        var runStateText = run?.State switch
-        {
-            RunState.Starting => "正在启动",
-            RunState.Stopping => "正在停止",
-            RunState.Stopped => "已停止",
-            RunState.Failed => "运行失败",
-            _ => null,
-        };
-        var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
-        var shownState = stopFailed ? "运行中 · 停止失败"
-                       : stateText ?? runStateText ?? "—";
-        SetValue(T_STATE, shownState,
-            stateText is "generating" or "reading" or "loading" ? GreenBrush
-            : run?.State == RunState.Failed || stopFailed ? RedBrush
-            : stateText != null || runStateText != null ? TextBrush : DimBrush);
-        // 环心显示百分比（progress），括号里只给 token 进度；无进度时环心与状态都走「—」，不写 0%。
-        SetNote(T_STATE, progress is not null ? phase : (run?.Error ?? phase));
-        SetBar(T_STATE, progress, Green);
+        var expert = DescribeExpert(run?.Plan?.Capabilities, liveHit,
+            e.ExpertSlots, e.ExpertTotal, e.ExpertCacheMib, e.ExpertCacheFullMib, e.SpillMib);
+        HasExpertCard = expert.Visible;
+        ExpertHitFraction = expert.HitFraction;
+        ExpertHitText = expert.HitText;
+        ExpertSlotsText = expert.Slots;
+        ExpertCacheText = expert.Cache;
+        ExpertSpillText = expert.Spill;
+        ExpertRingName = expert.RingName;
 
         // ── 1/2 CPU 占用、内存 ──
         SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
@@ -653,20 +686,25 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             VramUnitText = string.Empty;
         }
         SetBar(T_VRAM, vramFrac, LoadFill(vramFrac is { } vf ? vf * 100 : 0), T_VRAM, vramFrac * 100, 100);
-        string vramNote;
-        if (e.ExpertCacheMib is { } ecm)
-            vramNote = e.ExpertSlots is { } es ? $"{es:N0} slots · {ecm / 1024.0:F1} GB" : $"专家缓存 {ecm / 1024.0:F1} GB";
-        else if (e.ExpertSlots is { } es2)
-            vramNote = e.ExpertTotal is { } et ? $"{es2:N0}/{et:N0} slots" : $"{es2:N0} slots";
-        else
-            vramNote = vramFrac is { } ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB" : string.Empty;
+        // #78：专家信息移入独立专家缓存卡，T_VRAM 副注只保留显存余量/峰值（主值不变）。
+        var vramNote = vramFrac is { }
+            ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB"
+            : string.Empty;
         if (vramUsed is { } v3 && vramTotal is { } v4)
             vramNote = Append($"{v3 / 1024.0:F1}/{v4 / 1024.0:F1} GB", vramNote);
-        if (e.SpillMib is { } spill) vramNote = Append(vramNote, $"落盘 {spill / 1024.0:F1} GB");
-        if (liveHit is { } hit) vramNote = Append(vramNote, $"命中 {hit:F0} %");
         SetNote(T_VRAM, Peak(T_VRAM, s.GpuMemUsedMib) is { } vpk
             ? Append(vramNote, $"峰 {vpk / 1024.0:F1} GB") : vramNote);
-        PlainModelStatusText = BuildPlainModelSummary(run, stateText, stopFailed);
+        var plainStateText = e.State switch
+        {
+            "loading" => "加载中",
+            "reading" => "读取提示词",
+            "generating" => "生成中",
+            "idle" => "空闲",
+            "unloaded" => "未载入",
+            "asleep" => "休眠",
+            _ => null,
+        };
+        PlainModelStatusText = BuildPlainModelSummary(run, plainStateText, status.State == "运行中 · 停止失败");
         PlainVramSummaryText = BuildPlainVramSummary(vramUsed, vramTotal);
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
@@ -753,15 +791,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         }
         SetBar(T_UP, null, Green);
 
-        // ── 10/11/12 三路实时读数 ──
+        // ── 10/11/12 三路实时读数（#78 三速卡：值保留原语义，副行改均值·峰值 / 接受·生成）──
         var tps = logLive.TokSPerSec;
         var tpsFresh = logLive.TokSFreshness;
         var tpsAt = logLive.TokSAt;
         var prefill = logLive.PrefillTokSPerSec;
         var pfFresh = logLive.PrefillFreshness;
         var pfAt = logLive.PrefillAt;
-        var pfTok = logLive.PrefillTokens;
-        var ttft = logLive.PrefillMs;
         var draft = logLive.DraftPct;
         var draftFresh = logLive.DraftFreshness;
         var dAcc = logLive.DraftAccepted;
@@ -769,76 +805,77 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 
         var stale = !_liveSinceOpen || !isLive || tpsFresh != LiveGenParser.Freshness.Live
                     || now - tpsAt > StaleAfter;
-        var engineTps = isLive && e.State == "generating" ? e.TokSPerSec : null;
+        // 引擎自报只采正数：llama.cpp Prometheus 空载时 gauge 为 0，0 是「没在测」不是 0 tok/s。
+        var engineTps = isLive && e.State == "generating" && e.TokSPerSec is > 0 ? e.TokSPerSec : null;
         if (tps is { } t && !stale)
-        {
             SetValue(T_TPS, $"{t:F1} tok/s", GreenBrush);
-            SetNote(T_TPS, Peak(T_TPS, t) is { } pk ? $"峰 {pk:F1} tok/s" : string.Empty);
-        }
         else if (engineTps is { } et)
-        {
             SetValue(T_TPS, $"{et:F1} tok/s", GreenBrush);
-            SetNote(T_TPS, "引擎自报");
-        }
         else if (tps is { } last)
-        {
             SetValue(T_TPS, $"{last:F1} tok/s", DimBrush);
-            SetNote(T_TPS, "上次");
-        }
         else
-        {
             SetValue(T_TPS, "—", DimBrush);
-            SetNote(T_TPS, string.Empty);
-        }
-        // stale 喂 0（时间轴继续走、线落基线），只有「从没读到过」才 null（断线）
-        SetBar(T_TPS, null, Green, T_TPS, tps is { } tv ? (stale ? 0 : tv) : engineTps, null);
+        var tpsLive = LiveSparkSample(tpsFresh, stale, tps);
+        var tpsSample = tpsLive ?? engineTps;   // 日志实时值优先；缺日志实时行时用引擎 /metrics 自报值
+        if (tpsSample is { } tv0) Accumulate(ref _tpsSum, ref _tpsSamples, ref _tpsSampleAt, tv0, now);
+        var tpsAvg = _tpsSamples > 0 ? _tpsSum / _tpsSamples : (double?)null;
+        SetNote(T_TPS, FmtStat(tpsAvg, Peak(T_TPS, tpsSample)));
+        // 火花条只喂真实实时样本（freshness==Live 且未 stale）；非实时传 null 断线，不补 0、不重复旧值。
+        SetBar(T_TPS, null, AccentFill, T_TPS, tpsLive, null);
 
-        var enginePf = isLive ? e.PrefillTokSPerSec : null;
+        var enginePf = isLive && e.PrefillTokSPerSec is > 0 ? e.PrefillTokSPerSec : null;
         var pfStale = !_liveSinceOpen || !isLive || now - pfAt > StaleAfter;
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
                 SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : GreenBrush);
-                SetNote(T_PREFILL, pfStale
-                    ? prefill is null ? string.Empty : "上次"
-                    : TtftNote(ttft, pfTok, ReuseText(e.ReusedTokens)));
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", InfoBrush);
-                SetNote(T_PREFILL, TtftNote(ttft, pfTok, ReuseText(e.ReusedTokens) is { Length: > 0 } rs ? "上一请求 · " + rs : "上一请求"));
                 break;
             default:
                 SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : GreenBrush);
-                SetNote(T_PREFILL, enginePf != null ? "引擎自报" : string.Empty);
                 break;
         }
-        SetBar(T_PREFILL, null, Green, T_PREFILL,
-            prefill is { } pv ? (pfFresh == LiveGenParser.Freshness.Live && !pfStale ? pv : 0) : enginePf, null);
+        var pfLive = LiveSparkSample(pfFresh, pfStale, prefill);
+        var pfSample = pfLive ?? (pfFresh == LiveGenParser.Freshness.None && isLive ? enginePf : null);
+        if (pfSample is { } pv0) Accumulate(ref _prefillSum, ref _prefillSamples, ref _prefillSampleAt, pv0, now);
+        var pfAvg = _prefillSamples > 0 ? _prefillSum / _prefillSamples : (double?)null;
+        SetNote(T_PREFILL, FmtStat(pfAvg, Peak(T_PREFILL, pfSample)));
+        SetBar(T_PREFILL, null, VioletFill, T_PREFILL, pfLive, null);
 
         var dLive = _liveSinceOpen && isLive && draft is > 0;
         switch (draftFresh)
         {
             case LiveGenParser.Freshness.Live:
                 SetValue(T_DRAFT, draft is { } d ? $"{d:F1} %" : "—", dLive ? GreenBrush : DimBrush);
-                SetNote(T_DRAFT, !dLive && draft is not null ? "上次" : string.Empty);
                 break;
             case LiveGenParser.Freshness.LastRequest:
                 SetValue(T_DRAFT, draft is { } d3 ? $"{d3:F1} %" : "—", InfoBrush);
-                SetNote(T_DRAFT, dAcc is { } a && dGen is { } gg ? $"上一请求 · {a}/{gg}" : "上一请求");
                 break;
             default:
                 SetValue(T_DRAFT, "—", DimBrush);
-                SetNote(T_DRAFT, string.Empty);
                 break;
         }
+        SetNote(T_DRAFT, FmtDraftCounts(dAcc, dGen));
+        var draftFeed = _liveSinceOpen && isLive
+            ? LiveSparkSample(draftFresh, stale, draft) : (double?)null;
         SetBar(T_DRAFT, isLive && draft is { } dd && draftFresh != LiveGenParser.Freshness.None ? dd / 100.0 : null,
-            draft is { } dd2 ? LoadFill(100 - dd2) : Green, T_DRAFT, draft is { } dd3 ? (dLive ? dd3 : 0) : null, 100);
+            SuccessFill, T_DRAFT, draftFeed, 100);
 
         // ── 13 上下文填充：完整上下文优先；缺上限时显示 KV 计数器 ──
         var context = FormatContext(e);
         SetValue(T_CTX, context.Value, context.Fraction is { } cf ? CtxColor(cf * 100) : DimBrush);
         SetNote(T_CTX, context.Note);
         SetBar(T_CTX, context.Fraction, CtxFill((context.Fraction ?? 0) * 100), T_CTX, context.Fraction * 100, 100);
+        ContextRingName = Tiles[T_CTX].Fraction is null
+            ? (context.Value == "—" || context.Value.StartsWith("— ", StringComparison.Ordinal)
+                ? "上下文占用 —"
+                : $"上下文占用 —，{context.Value}")
+            : $"上下文占用 {Tiles[T_CTX].PercentText}，{context.Value}";
+        DecodeTrendName = TrendAccessibleName("解码速度趋势", Tiles[T_TPS].Value, Tiles[T_TPS].Note);
+        PrefillTrendName = TrendAccessibleName("预填充速度趋势", Tiles[T_PREFILL].Value, Tiles[T_PREFILL].Note);
+        DraftTrendName = TrendAccessibleName("Draft 命中趋势", Tiles[T_DRAFT].Value, Tiles[T_DRAFT].Note);
 
         // ── 14 PCIe（宽格）──
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
@@ -895,7 +932,175 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         return default;
     }
 
+    private readonly record struct EngineHeaderDisplay(string EngineName, string ModelVersion);
+
+    /// <summary>#78 引擎卡头：按画板把 EngineDisplay 里的能力版本拆到模型行（短引擎名 + 模型 · v版本），
+    /// 模型名与引擎名重复时去掉重复引擎名。</summary>
+    private static EngineHeaderDisplay DescribeEngineHeader(string? engineDisplay, string? modelDisplay, string? versionTag)
+    {
+        var display = string.IsNullOrWhiteSpace(engineDisplay) ? "—" : engineDisplay.Trim();
+        var model = string.IsNullOrWhiteSpace(modelDisplay) ? string.Empty : modelDisplay.Trim();
+        var version = (versionTag ?? string.Empty).Trim();
+        if (version.Length > 0 && !version.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            version = "v" + version;
+        var engineName = display;
+        if (version.Length > 0)
+        {
+            var suffix = " " + version;
+            if (engineName.Length > suffix.Length && engineName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                engineName = engineName[..^suffix.Length].TrimEnd();
+        }
+        if (string.Equals(model, display, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(model, engineName, StringComparison.OrdinalIgnoreCase))
+            model = string.Empty;
+        var modelVersion = model.Length == 0 ? version
+            : version.Length == 0 ? model
+            : model + " · " + version;
+        return new EngineHeaderDisplay(engineName, modelVersion);
+    }
+
+    private readonly record struct RunStatus(string State, string Note, double? Progress, IBrush Brush);
+
+    /// <summary>#78 状态胶囊 + 进度文案：状态码与旧 T_STATE / Tiles[0].Note 完全同源（加载/读取/生成/启动/停止/失败）。</summary>
+    private static RunStatus DescribeRunStatus(EngineMetrics.Snapshot e, EngineLiveSnapshot logLive, ActiveRun? run)
+    {
+        double? liveLoadPct = logLive.LoadPercent, liveLoadGib = logLive.LoadGib;
+        long? liveRead = logLive.PromptRead, liveReadTotal = logLive.PromptTotal;
+        var liveGen = logLive.Generated;
+
+        var loadPct = e.LoadPercent ?? (e.State == "loading" ? liveLoadPct : null);
+        var loadGib = e.LoadGib ?? (e.State == "loading" ? liveLoadGib : null);
+        var read = e.PromptRead ?? liveRead;
+        var readTotal = e.PromptTotal ?? liveReadTotal;
+        var gen = e.Generated ?? liveGen;
+
+        double? progress = null;
+        var phase = string.Empty;
+        if (e.State == "loading" && (loadPct is not null || loadGib is not null))
+        {
+            if (loadPct is { } lp) progress = lp / 100.0;
+            phase = loadGib is { } lg ? $"{lg:F1} GiB" : string.Empty;
+        }
+        else if (e.State == "reading" && read is { } pr && readTotal is { } pt && pt > 0)
+        {
+            progress = pr / (double)pt;
+            phase = $"{pr:N0} / {pt:N0} tokens";
+        }
+        else if (gen is { } g)
+        {
+            if (e.MaxTokens is { } mx && mx > 0)
+            {
+                progress = g / (double)mx;
+                phase = $"{g:N0} / {mx:N0} tokens";
+            }
+            else if (e.State is "generating" or "reading")
+                phase = $"已生成 {g:N0} tokens";
+        }
+
+        var stateText = e.State switch
+        {
+            "loading" => "加载中",
+            "reading" => "读取提示词",
+            "generating" => "生成中",
+            "idle" => "空闲",
+            "unloaded" => "未载入",
+            "asleep" => "休眠",
+            _ => null,
+        };
+        var runStateText = run?.State switch
+        {
+            RunState.Starting => "正在启动",
+            RunState.Stopping => "正在停止",
+            RunState.Stopped => "已停止",
+            RunState.Failed => "运行失败",
+            _ => null,
+        };
+        var stopFailed = run?.State == RunState.Running && !string.IsNullOrEmpty(run.Error);
+        var shownState = stopFailed ? "运行中 · 停止失败"
+                       : stateText ?? runStateText
+                       ?? (run?.State == RunState.Running ? "运行中" : "—");
+        var brush = stateText is "generating" or "reading" or "loading" ? GreenBrush
+            : run?.State == RunState.Failed || stopFailed ? RedBrush
+            : run?.State == RunState.Running ? GreenBrush
+            : stateText != null || runStateText != null ? TextBrush : DimBrush;
+        var note = progress is not null ? phase : (run?.Error ?? phase);
+        return new RunStatus(shownState, note, progress, brush);
+    }
+
+    private readonly record struct ExpertDisplay(bool Visible, double? HitFraction, string HitText,
+        string Slots, string Cache, string Spill, string RingName);
+
+    /// <summary>#78 专家缓存卡：仅 Basalt / strata 家族且给出任一专家字段时显示；缺项写「—」，不写 0。</summary>
+    private static ExpertDisplay DescribeExpert(EngineCapabilities? capabilities, double? hitPct,
+        long? slots, long? total, double? cacheMib, double? cacheFullMib, double? spillMib)
+    {
+        var family = capabilities?.Metrics is MetricsSchema.Basalt or MetricsSchema.Strata;
+        var hasAny = hitPct is not null || slots is not null || total is not null
+                     || cacheMib is not null || cacheFullMib is not null || spillMib is not null;
+        var visible = family && hasAny;
+        var hitFraction = hitPct is { } h ? Math.Clamp(h / 100.0, 0.0, 1.0) : (double?)null;
+        var hitText = hitPct is { } h2 ? h2.ToString("F0", CultureInfo.InvariantCulture) + "%" : "—";
+        var ringName = hitPct is { } h3 ? $"专家命中率 {h3.ToString("F0", CultureInfo.InvariantCulture)}%" : "专家命中率 —";
+        var slotsText = slots is { } s
+            ? total is { } t
+                ? s.ToString("N0", CultureInfo.InvariantCulture) + " / " + t.ToString("N0", CultureInfo.InvariantCulture)
+                : s.ToString("N0", CultureInfo.InvariantCulture)
+            : "—";
+        var cacheText = cacheMib is { } c
+            ? cacheFullMib is { } cf
+                ? $"{FmtGiB(c)} / {FmtGiB(cf)} GiB"
+                : $"{FmtGiB(c)} GiB"
+            : "—";
+        var spillText = spillMib is { } sp ? $"{FmtGiB(sp)} GiB" : "—";
+        return new ExpertDisplay(visible, hitFraction, hitText, slotsText, cacheText, spillText, ringName);
+    }
+
+    /// <summary>专家缓存/落盘按 GiB 展示；非零极小值（&lt;0.01 GiB，如 6 MiB）保留三位小数，避免显示 0.00。</summary>
+    private static string FmtGiB(double mib)
+    {
+        var gib = mib / 1024.0;
+        if (gib > 0 && gib < 0.01)
+        {
+            var text = gib.ToString("F3", CultureInfo.InvariantCulture);
+            return text == "0.000" ? gib.ToString("F4", CultureInfo.InvariantCulture) : text;
+        }
+        return gib.ToString(gib >= 0.1 ? "F1" : "F2", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>#78 火花条采样门槛：仅 freshness==Live 且未 stale 的真实实时样本进入历史；
+    /// LastRequest / None / stale 一律 null（断线不续线），不补 0、不反复喂旧值。</summary>
+    private static double? LiveSparkSample(LiveGenParser.Freshness freshness, bool stale, double? value)
+        => freshness == LiveGenParser.Freshness.Live && !stale ? value : null;
+
+    private static string FmtStat(double? avg, double? peak)
+    {
+        static string N(double? value) => value is { } v ? v.ToString("F1", CultureInfo.InvariantCulture) : "—";
+        return $"均值 {N(avg)} · 峰值 {N(peak)}";
+    }
+
+    private static string FmtDraftCounts(long? accepted, long? generated)
+        => accepted is { } a && generated is { } g
+            ? $"接受 {a.ToString("N0", CultureInfo.InvariantCulture)} / 生成 {g.ToString("N0", CultureInfo.InvariantCulture)}"
+            : "—";
+
+    private static string TrendAccessibleName(string prefix, string value, string detail)
+    {
+        if (value != "—" && value.Length > 0)
+            return $"{prefix}：当前 {value}" + (detail.Length > 0 && detail != "—" ? "，" + detail : string.Empty);
+        return detail.Length > 0 && detail != "—" && detail != "均值 — · 峰值 —"
+            ? $"{prefix}：{detail}"
+            : prefix + "：无读数";
+    }
+
+
     private readonly record struct ContextDisplay(string Value, string Note, double? Fraction);
+
+    /// <summary>上下文已用值：10K 以下给精确 token（如 `134 / 8K`），避免 134 被舍入成 0K 与环百分比矛盾；
+    /// 10K 起按 K 给一位小数（如 24.6K）。上限仍沿用整数 K。</summary>
+    private static string FmtContextUsed(long tokens)
+        => tokens < 10_000
+            ? tokens.ToString("N0", CultureInfo.InvariantCulture)
+            : (tokens / 1024.0).ToString("F1", CultureInfo.InvariantCulture) + "K";
 
     /// <summary>同一帧决定上下文数值、说明和比例，避免 KV 回退被第二次赋值覆盖。</summary>
     private static ContextDisplay FormatContext(EngineMetrics.Snapshot e)
@@ -903,10 +1108,10 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var ctxTokens = e.PromptTokens is { } prompt ? prompt + (e.Generated ?? 0) : (long?)null;
         var fraction = ctxTokens is { } used && e.MaxContext is > 0
             ? used / (double)e.MaxContext.Value : (double?)null;
-        if (e.MaxContext is { } mc)
+        if (e.MaxContext is { } mc && mc > 0)
         {
             return new ContextDisplay(ctxTokens is { } displayTokens
-                ? $"{displayTokens / 1024.0:F0}K / {mc / 1024.0:F0}K"
+                ? $"{FmtContextUsed(displayTokens)} / {mc / 1024.0:F0}K"
                 : $"— / {mc / 1024.0:F0}K",
                 ctxTokens is { } noteTokens
                 ? $"{ShortTokens(noteTokens)} / {ShortTokens(mc)}"
@@ -936,18 +1141,124 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                 "KV tokens survive missing max context");
             var complete = FormatContext(EngineMetrics.Snapshot.None with
                 { PromptTokens = 2048, Generated = 1024, MaxContext = 8192 });
-            Check(complete.Value == "3K / 8K" && complete.Note == "3.1K / 8.2K"
+            Check(complete.Value == "3,072 / 8K" && complete.Note == "3.1K / 8.2K"
                   && complete.Fraction == 0.375, "complete context includes generated tokens");
             var noGenerated = FormatContext(EngineMetrics.Snapshot.None with
                 { PromptTokens = 2048, MaxContext = 8192 });
-            Check(noGenerated.Value == "2K / 8K" && noGenerated.Fraction == 0.25,
+            Check(noGenerated.Value == "2,048 / 8K" && noGenerated.Fraction == 0.25,
                 "missing generated counter preserves prompt usage");
+            var smallContext = FormatContext(EngineMetrics.Snapshot.None with
+                { PromptTokens = 134, MaxContext = 8192 });
+            Check(smallContext.Value == "134 / 8K" && smallContext.Fraction is { } sfc
+                  && Math.Abs(sfc - 134.0 / 8192) < 0.000001, "sub-10K context keeps exact token count");
+            var largeContext = FormatContext(EngineMetrics.Snapshot.None with
+                { PromptTokens = 25_190, MaxContext = 524_288 });
+            Check(largeContext.Value == "24.6K / 512K" && largeContext.Fraction is { } lfc
+                  && Math.Abs(lfc - 25_190.0 / 524_288) < 0.000001, "10K+ context uses one decimal K");
             var limitOnly = FormatContext(EngineMetrics.Snapshot.None with { MaxContext = 8192 });
             Check(limitOnly.Value == "— / 8K" && limitOnly.Note == string.Empty
                   && limitOnly.Fraction is null, "limit alone does not fabricate usage");
             var missing = FormatContext(EngineMetrics.Snapshot.None);
             Check(missing.Value == "—" && missing.Note == string.Empty && missing.Fraction is null,
                 "missing context has no value or fraction");
+            var zeroLimit = FormatContext(EngineMetrics.Snapshot.None with { MaxContext = 0 });
+            Check(zeroLimit.Value == "—" && zeroLimit.Fraction is null, "zero max context is treated as missing");
+
+            // #78 引擎运行卡 / 专家缓存卡：纯格式化与可见性口径。
+            var header = DescribeEngineHeader("Basalt v0.11.0", "basalt/Qwen4-35B-A3B-NVFP4", "0.11.0");
+            Check(header.EngineName == "Basalt"
+                  && header.ModelVersion == "basalt/Qwen4-35B-A3B-NVFP4 · v0.11.0",
+                "engine header splits short name and keeps version on model line");
+            Check(DescribeEngineHeader("E", "E", "").ModelVersion == string.Empty, "duplicate engine name dropped");
+            Check(DescribeEngineHeader(null, null, null).EngineName == "—", "engine header no run");
+            Check(DescribeEngineHeader("E", "M", "v1").ModelVersion == "M · v1", "version prefix kept");
+            Check(DescribeEngineHeader("llama.cpp b12977 CUDA", "MiniCPM/MiniCPM5-15B", "").EngineName
+                  == "llama.cpp b12977 CUDA", "engine display without version stays verbatim");
+
+            var loading = DescribeRunStatus(
+                EngineMetrics.Snapshot.None with { State = "loading", LoadPercent = 50, LoadGib = 12.5 },
+                EngineLiveSnapshot.Empty, new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(loading.State == "加载中" && loading.Note == "12.5 GiB" && loading.Progress == 0.5,
+                "loading keeps weight progress");
+            var reading = DescribeRunStatus(
+                EngineMetrics.Snapshot.None with { State = "reading", PromptRead = 1024, PromptTotal = 2048 },
+                EngineLiveSnapshot.Empty, new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(reading.State == "读取提示词" && reading.Note == "1,024 / 2,048 tokens" && reading.Progress == 0.5,
+                "reading keeps prompt progress");
+            var generating = DescribeRunStatus(
+                EngineMetrics.Snapshot.None with { State = "generating", Generated = 128, MaxTokens = 256 },
+                EngineLiveSnapshot.Empty, new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(generating.State == "生成中" && generating.Note == "128 / 256 tokens" && generating.Progress == 0.5,
+                "generating keeps token progress");
+            var generatingOpen = DescribeRunStatus(
+                EngineMetrics.Snapshot.None with { State = "generating", Generated = 128 },
+                EngineLiveSnapshot.Empty, new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(generatingOpen.State == "生成中" && generatingOpen.Note == "已生成 128 tokens"
+                  && generatingOpen.Progress is null, "generating without max tokens");
+            var starting = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Starting, null, null, null, false, null));
+            Check(starting.State == "正在启动" && starting.Note == string.Empty, "starting state text");
+            var stopping = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Stopping, null, null, null, false, null));
+            Check(stopping.State == "正在停止", "stopping state text");
+            var failed = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Failed, null, null, 1, false, "boom"));
+            Check(failed.State == "运行失败" && failed.Note == "boom" && ReferenceEquals(failed.Brush, RedBrush),
+                "failed state keeps error and tone");
+            var stopped = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Stopped, null, null, 0, true, null));
+            Check(stopped.State == "已停止", "stopped state text");
+            var stopFailed = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Running, null, null, null, false, "stop error"));
+            Check(stopFailed.State == "运行中 · 停止失败" && stopFailed.Note == "stop error"
+                  && ReferenceEquals(stopFailed.Brush, RedBrush), "stop failed state text");
+            var idle = DescribeRunStatus(EngineMetrics.Snapshot.None with { State = "idle" },
+                EngineLiveSnapshot.Empty, new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(idle.State == "空闲" && ReferenceEquals(idle.Brush, GreenBrush), "idle running pill tone");
+            var running = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty,
+                new ActiveRun(1, RunState.Running, null, null, null, false, null));
+            Check(running.State == "运行中" && ReferenceEquals(running.Brush, GreenBrush), "running fallback pill");
+            var noRun = DescribeRunStatus(EngineMetrics.Snapshot.None, EngineLiveSnapshot.Empty, null);
+            Check(noRun.State == "—" && ReferenceEquals(noRun.Brush, DimBrush), "no run state dash");
+
+            var basalt = EngineCapabilities.Create("basalt", "--model", "", null, "basalt", true, "/chat", null, null);
+            var llamaProm = EngineCapabilities.Create("gguf", "-m", "llama", null, "prometheus", true, "/", null, null);
+            var exp = DescribeExpert(basalt, 78, 42, 128, 5120, 15462.4, 1638.4);
+            Check(exp.Visible && exp.HitText == "78%" && exp.HitFraction is { } hf && Math.Abs(hf - 0.78) < 0.001
+                  && exp.Slots == "42 / 128" && exp.Cache == "5.0 / 15.1 GiB" && exp.Spill == "1.6 GiB"
+                  && exp.RingName == "专家命中率 78%", "expert card formats real fields");
+            Check(!DescribeExpert(basalt, null, null, null, null, null, null).Visible,
+                "expert card hidden when no fields");
+            Check(!DescribeExpert(llamaProm, 78, 42, 128, 5120, 15462.4, 1638.4).Visible,
+                "expert card hidden for llama prometheus");
+            var expMissing = DescribeExpert(basalt, null, 42, null, 5120, null, null);
+            Check(expMissing.Visible && expMissing.HitText == "—" && expMissing.HitFraction is null
+                  && expMissing.Slots == "42" && expMissing.Cache == "5.0 GiB" && expMissing.Spill == "—",
+                "expert partial fields keep dashes");
+            var expTiny = DescribeExpert(basalt, 1, 4, 10240, 6, null, 6);
+            Check(expTiny.Cache == "0.006 GiB" && expTiny.Spill == "0.006 GiB"
+                  && expTiny.Slots == "4 / 10,240" && expTiny.RingName == "专家命中率 1%",
+                "tiny expert cache/spill keeps non-zero precision");
+            Check(DescribeExpert(basalt, 78, 42, 128, 6, 12, null).Cache == "0.006 / 0.01 GiB",
+                "tiny cache pair keeps non-zero precision");
+
+            Check(LiveSparkSample(LiveGenParser.Freshness.Live, false, 42.6) == 42.6,
+                "live spark sample accepted");
+            Check(LiveSparkSample(LiveGenParser.Freshness.Live, true, 42.6) is null,
+                "stale spark sample rejected");
+            Check(LiveSparkSample(LiveGenParser.Freshness.LastRequest, false, 51.0) is null
+                  && LiveSparkSample(LiveGenParser.Freshness.None, false, 210.5) is null,
+                "non-live spark samples become null breaks");
+            Check(FmtStat(41.23, 47.8) == "均值 41.2 · 峰值 47.8", "speed mean/peak format");
+            Check(FmtStat(null, null) == "均值 — · 峰值 —", "speed stats missing stays dash");
+            Check(FmtDraftCounts(1204, 1543) == "接受 1,204 / 生成 1,543", "draft counts format");
+            Check(FmtDraftCounts(null, null) == "—" && FmtDraftCounts(5, null) == "—", "draft counts missing dash");
+            Check(TrendAccessibleName("解码速度趋势", "42.6 tok/s", "均值 41.2 · 峰值 47.8")
+                  == "解码速度趋势：当前 42.6 tok/s，均值 41.2 · 峰值 47.8", "sparkline accessible name");
+            Check(TrendAccessibleName("解码速度趋势", "—", string.Empty) == "解码速度趋势：无读数",
+                "sparkline accessible name missing");
+            Check(TrendAccessibleName("预填充速度趋势", "—", "均值 131.2 · 峰值 146.2")
+                  == "预填充速度趋势：均值 131.2 · 峰值 146.2", "sparkline accessible name uses history without current");
 
             var energy = new EnergyMeter();
             var start = new DateTime(2026, 12, 15, 0, 0, 0, DateTimeKind.Utc);
@@ -1167,6 +1478,15 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         return h.Series(max);
     }
 
+    /// <summary>#78 速度卡均值：与 GPU 功耗同样按 1s 节流，切页/清峰值等额外 Refresh 不会拉偏均值。</summary>
+    private static void Accumulate(ref double sum, ref int count, ref DateTime lastAt, double value, DateTime now)
+    {
+        if (now - lastAt < TimeSpan.FromMilliseconds(900)) return;
+        sum += value;
+        count++;
+        lastAt = now;
+    }
+
     private static IBrush LoadColor(double pct) => pct >= 90 ? RedBrush : pct >= 70 ? WarnBrush : GreenBrush;
     private static IBrush TempColor(double c) => c >= 85 ? RedBrush : c >= 70 ? WarnBrush : GreenBrush;
     private static IBrush CtxColor(double pct) => pct >= 95 ? RedBrush : pct >= 85 ? WarnBrush : GreenBrush;
@@ -1185,11 +1505,6 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         ? $"{(int)t.TotalDays}天 {t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}"
         : $"{t.Hours:D2}:{t.Minutes:D2}:{t.Seconds:D2}";
     private static string FmtTtft(double ms) => ms >= 1000 ? $"{ms / 1000:F1} s" : $"{ms:F0} ms";
-    private static string TtftNote(double? ms, long? tokens, string? prefix) =>
-        Append(Append(prefix ?? string.Empty, ms is { } m ? $"首 token {FmtTtft(m)}" : string.Empty),
-               tokens is { } tk ? $"{tk:N0} tok" : string.Empty);
-    /// <summary>本请求被 prefix 缓存复用的词元数（strata 的 live.reused）；拿不到就空串，不写 0。</summary>
-    private static string ReuseText(long? reused) => reused is > 0 ? $"复用 {reused:N0} tok" : string.Empty;
 
     private static string Append(string head, string tail) =>
         head.Length == 0 ? tail : tail.Length == 0 ? head : head + " · " + tail;

@@ -1,3 +1,6 @@
+using System;
+using System.Globalization;
+using Avalonia.Media;
 using TKCode.Arc.DesignTokens;
 
 namespace LlmLauncher.Theme;
@@ -42,4 +45,26 @@ internal static class Palette
         (nameof(ArcDesignTokenKind.ControlThumbOn), "#06111F"),
         (nameof(ArcDesignTokenKind.FocusRing), "#74ACFF"),
     };
+
+    /// <summary>按 Arc 语义 token 名从唯一 Tokens 表解析 Color（避免在视图层再抄一份 RGB）。</summary>
+    public static Color ColorOf(ArcDesignTokenKind kind) => ColorOf(kind.ToString());
+
+    /// <summary>按 token 名取色；未知 token 直接抛错，避免静默落到错误颜色。</summary>
+    public static Color ColorOf(string name)
+    {
+        foreach (var (token, hex) in Tokens)
+        {
+            if (!string.Equals(token, name, StringComparison.Ordinal)) continue;
+            var s = hex.TrimStart('#');
+            if (s.Length == 6 || s.Length == 8)
+            {
+                var value = uint.Parse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                return s.Length == 8
+                    ? Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value)
+                    : Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value);
+            }
+            throw new FormatException($"Palette token {name} has invalid hex '{hex}'.");
+        }
+        throw new ArgumentOutOfRangeException(nameof(name), name, "unknown design token");
+    }
 }

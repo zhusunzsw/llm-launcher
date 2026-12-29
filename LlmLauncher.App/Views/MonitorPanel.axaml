@@ -55,6 +55,7 @@
             <Setter Property="Background" Value="{arc:ArcDesignTokenResource Background}" />
         </Style>
         <Style Selector="TextBlock.page-title">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmDisplayFontFamily}" />
             <Setter Property="FontSize" Value="18" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
@@ -342,7 +343,6 @@
             <Setter Property="FontSize" Value="18" />
         </Style>
         <Style Selector="TextBlock.ctx-label">
-            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
             <Setter Property="FontSize" Value="10.5" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="LetterSpacing" Value="0.6" />
@@ -376,7 +376,6 @@
             <Setter Property="FontSize" Value="15" />
         </Style>
         <Style Selector="TextBlock.expert-label">
-            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
             <Setter Property="FontSize" Value="10.5" />
             <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="LetterSpacing" Value="0.5" />
@@ -486,23 +485,6 @@
             <StackPanel x:Name="ContentStack"
                         Classes="content-stack"
                         HorizontalAlignment="Stretch">
-
-                <!-- 页面级一次归因（#49）：每个不可用原因只说明一次，格内只留 — 或极短原因。 -->
-                <arc:Alert IsOpen="{Binding EngineNoticeWarnOpen}"
-                           IsVisible="{Binding EngineNoticeWarnOpen}"
-                           Tone="Warning"
-                           Title="{Binding EngineNoticeTitle}"
-                           Content="{Binding EngineNoticeBody}" />
-                <arc:Alert IsOpen="{Binding EngineNoticeInfoOpen}"
-                           IsVisible="{Binding EngineNoticeInfoOpen}"
-                           Tone="Info"
-                           Title="{Binding EngineNoticeTitle}"
-                           Content="{Binding EngineNoticeBody}" />
-                <arc:Alert IsOpen="{Binding AdminNoticeVisible}"
-                           IsVisible="{Binding AdminNoticeVisible}"
-                           Tone="Warning"
-                           Title="部分硬件读数不可用"
-                           Content="CPU 温度/功耗、SSD 温度与磁盘读写需管理员权限：请以管理员身份重启启动器（依赖 PawnIO 驱动）。" />
 
                 <!-- 01 硬件 · HARDWARE：GPU 主卡 + 主机卡 -->
                 <Grid ColumnDefinitions="Auto,Auto,*" MinHeight="18" VerticalAlignment="Center">
@@ -692,7 +674,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- 主机卡：2 列 × 3 行；缺权限读数保持「—」，原因由页面级 Alert 一次说明。 -->
+                    <!-- 主机卡：2 列 × 3 行；缺权限读数保持「—」；归因属性仍由 VM 保留，页面不显示 Alert。 -->
                     <Border x:Name="HostCard" Grid.Column="1" Classes="card">
                         <Grid RowDefinitions="Auto,*" RowSpacing="6">
                             <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8" VerticalAlignment="Center">
@@ -1104,7 +1086,7 @@
                     </Grid>
                 </Border>
 
-                <!-- 页脚：硬件采样状态；GPU 型号放 Tooltip，管理员权限与引擎归因在页面级 Alert。 -->
+                <!-- 页脚：硬件采样状态；GPU 型号放 Tooltip；管理员权限与引擎归因属性由 VM 保留，页面不显示 Alert。 -->
                 <Border Background="{arc:ArcDesignTokenResource SurfaceMuted}"
                         BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                         BorderThickness="1"

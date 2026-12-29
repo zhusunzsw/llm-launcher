@@ -9,13 +9,15 @@ using Avalonia.Threading;
 using LlmLauncher.Core;
 using LlmLauncher.Data;
 using LlmLauncher.Services;
+using LlmLauncher.Theme;
+using TKCode.Arc.DesignTokens;
 
 namespace LlmLauncher.ViewModels;
 
 /// <summary>一块监控瓦片的绑定面。标题固定，数值/小字/条/曲线由 MonitorViewModel 每秒刷新。</summary>
 public sealed class MetricTile : ObservableObject
 {
-    private static readonly IBrush DimBrush = new SolidColorBrush(Color.FromRgb(0x8b, 0x94, 0xa3));
+    private static readonly IBrush DimBrush = new SolidColorBrush(Palette.ColorOf(ArcDesignTokenKind.TextMuted));
 
     public MetricTile(int index, string title)
     {
@@ -88,7 +90,7 @@ public sealed class MetricTile : ObservableObject
     private double?[]? _series;
     public double?[]? Series { get => _series; set => SetProperty(ref _series, value); }
 
-    private Color _fill = Color.FromRgb(0x3f, 0xb9, 0x50);
+    private Color _fill = Palette.ColorOf(ArcDesignTokenKind.Success);
     public Color Fill { get => _fill; set => SetProperty(ref _fill, value); }
 }
 
@@ -110,12 +112,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 
     private static readonly TimeSpan StaleAfter = TimeSpan.FromSeconds(6);
 
-    private static readonly Color Green = Color.FromRgb(0x3f, 0xb9, 0x50);
-    private static readonly Color Red = Color.FromRgb(0xf8, 0x51, 0x49);
-    private static readonly Color Warn = Color.FromRgb(0xd2, 0x99, 0x22);
-    private static readonly Color TextColor = Color.FromRgb(0xd6, 0xdb, 0xe3);
-    private static readonly Color DimColor = Color.FromRgb(0x8b, 0x94, 0xa3);
-    private static readonly Color InfoColor = Color.FromRgb(0x9a, 0xa4, 0xb2);
+    // Calm Console 色板（唯一色源 Theme/Palette.cs）；历史字段名保留，避免牵动既有自检与调用点。
+    private static readonly Color Green = Palette.ColorOf(ArcDesignTokenKind.Success);
+    private static readonly Color Red = Palette.ColorOf(ArcDesignTokenKind.Danger);
+    private static readonly Color Warn = Palette.ColorOf(ArcDesignTokenKind.Warning);
+    private static readonly Color TextColor = Palette.ColorOf(ArcDesignTokenKind.Foreground);
+    private static readonly Color DimColor = Palette.ColorOf(ArcDesignTokenKind.TextMuted);
+    private static readonly Color InfoColor = Palette.ColorOf(ArcDesignTokenKind.TextSecondary);
 
     private static readonly IBrush GreenBrush = new SolidColorBrush(Green);
     private static readonly IBrush RedBrush = new SolidColorBrush(Red);
@@ -125,9 +128,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private static readonly IBrush InfoBrush = new SolidColorBrush(InfoColor);
 
     // 画板 REV 1.12：三张速度卡的火花条颜色（解码 accent / 预填充 violet / Draft success）。
-    private static readonly Color AccentFill = Color.FromRgb(0x74, 0xac, 0xff);
-    private static readonly Color VioletFill = Color.FromRgb(0xb8, 0xa9, 0xff);
-    private static readonly Color SuccessFill = Color.FromRgb(0x63, 0xdb, 0xa7);
+    private static readonly Color AccentFill = Palette.ColorOf(ArcDesignTokenKind.Accent);
+    private static readonly Color VioletFill = Palette.ColorOf(ArcDesignTokenKind.Series2);
+    private static readonly Color SuccessFill = Palette.ColorOf(ArcDesignTokenKind.Success);
     private static readonly IBrush SuccessBrush = new SolidColorBrush(SuccessFill);
 
     private readonly LauncherService _launch;
@@ -634,7 +637,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         ExpertRingName = expert.RingName;
 
         // ── 1/2 CPU 占用、内存 ──
-        SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : TextBrush);
+        SetValue(T_CPU, Pct(s.CpuLoadPct), s.CpuLoadPct is { } cl ? LoadColor(cl) : DimBrush);
         SetBar(T_CPU, s.CpuLoadPct is { } cl2 ? cl2 / 100.0 : null, LoadFill(s.CpuLoadPct ?? 0),
             T_CPU, s.CpuLoadPct, 100);
         SetNote(T_CPU, Peak(T_CPU, s.CpuLoadPct) is { } cpk ? $"峰 {cpk:F0} %" : string.Empty);
@@ -653,7 +656,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             : string.Empty);
 
         // ── 4 CPU 温度 / 5 CPU 功耗（传感器 null 不写 0，读不到显示「—」+ 归因）──
-        SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? TempColor(ct2) : DimBrush);
+        SetValue(T_CPUT, s.CpuTempC is { } ct ? $"{ct:F0} °C" : "—", s.CpuTempC is { } ct2 ? HostTempColor(ct2) : DimBrush);
         SetBar(T_CPUT, s.CpuTempC is { } ct3 ? ct3 / 100.0 : null, TempFill(s.CpuTempC ?? 0), T_CPUT, s.CpuTempC, 100);
         SetNote(T_CPUT, Peak(T_CPUT, s.CpuTempC) is { } ctp ? $"峰值 {ctp:F0} °C" : "需管理员");
 
@@ -662,7 +665,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         SetNote(T_CPUP, s.CpuPowerW is null ? "需管理员" : string.Empty);
 
         // ── 3 GPU 利用率 / 6 GPU 温度 / 7 显存 / 8 GPU 功耗 ──
-        SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : TextBrush);
+        SetValue(T_GPUL, Pct(s.GpuLoadPct), s.GpuLoadPct is { } gl ? LoadColor(gl) : DimBrush);
         SetBar(T_GPUL, s.GpuLoadPct is { } gl2 ? gl2 / 100.0 : null, LoadFill(s.GpuLoadPct ?? 0),
             T_GPUL, s.GpuLoadPct, 100);
         SetNote(T_GPUL, Peak(T_GPUL, s.GpuLoadPct) is { } gpk ? $"峰 {gpk:F0} %" : string.Empty);
@@ -676,7 +679,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             var totalGib = v2 / 1024.0;
             var vramPct = vramFrac is { } vf0 ? $" · {vf0 * 100:F0}%" : string.Empty;
             SetValue(T_VRAM, $"{usedGib:F1} / {totalGib:F1} GiB{vramPct}",
-                vramFrac is { } vfc ? LoadColor(vfc * 100) : DimBrush);
+                vramFrac is { } vfc ? VramColor(vfc * 100) : DimBrush);
             VramMainText = $"{usedGib:F1}";
             VramUnitText = $"/ {totalGib:F1} GiB{vramPct}";
         }
@@ -686,7 +689,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             VramMainText = "—";
             VramUnitText = string.Empty;
         }
-        SetBar(T_VRAM, vramFrac, LoadFill(vramFrac is { } vf ? vf * 100 : 0), T_VRAM, vramFrac * 100, 100);
+        SetBar(T_VRAM, vramFrac, AccentFill, T_VRAM, vramFrac * 100, 100);
         // #78：专家信息移入独立专家缓存卡，T_VRAM 副注只保留显存余量/峰值（主值不变）。
         var vramNote = vramFrac is { }
             ? $"余 {(vramTotal!.Value - vramUsed!.Value) / 1024.0:F1} GB"
@@ -709,12 +712,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         PlainVramSummaryText = BuildPlainVramSummary(vramUsed, vramTotal);
 
         SetValue(T_GPUT, s.GpuTempC is { } gt ? $"{gt:F0} °C" : "—", s.GpuTempC is { } gt2 ? TempColor(gt2) : DimBrush);
-        SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, TempFill(s.GpuTempC ?? 0), T_GPUT, s.GpuTempC, 100);
+        // 画板：温度火花条固定 Danger（告警仍由大字 TempColor 表达）。
+        SetBar(T_GPUT, s.GpuTempC is { } gt3 ? gt3 / 100.0 : null, Red, T_GPUT, s.GpuTempC, 100);
         SetNote(T_GPUT, Peak(T_GPUT, s.GpuTempC) is { } gtp ? $"峰值 {gtp:F0} °C" : string.Empty);
 
         // 一格里只放一个事实：结温、风扇、频率拆成独立格（等宽列里塞多个值必然挤成一团）。
         SetValue(T_VMTEMP, s.GpuMemTempC is { } jt ? $"{jt:F0} °C" : "—",
-            s.GpuMemTempC is { } jt2 ? TempColor(jt2) : DimBrush);
+            s.GpuMemTempC is null ? DimBrush : InfoBrush);
         SetNote(T_VMTEMP, s.GpuMemTempC is null ? "NVIDIA 才给" : string.Empty);
         SetBar(T_VMTEMP, s.GpuMemTempC is { } vmt ? vmt / 100.0 : null, TempFill(s.GpuMemTempC ?? 0),
             T_VMTEMP, s.GpuMemTempC, 100);
@@ -722,8 +726,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var gpuPower = s.GpuPowerW ?? e.GpuPowerW;
         var gpLimit = e.GpuPowerLimitW;
         SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
+        // 画板：功耗火花条固定 Warning（大字/峰值仍为 Foreground/TextMuted）。
         SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
-            gpLimit is { } lim3 ? LoadFill((gpuPower ?? 0) / lim3 * 100) : Green, T_GPUP, gpuPower, gpLimit);
+            Warn, T_GPUP, gpuPower, gpLimit);
         var powerPeak = Peak(T_GPUP, gpuPower);
         // 均值按秒采样累计：Refresh 还会被切页/开关独立壳/状态变化/ClearPeaks 额外调用，
         // 直接用调用次数加权会把均值拉偏；900ms 门槛保证一次 1s tick 只记一笔。
@@ -739,18 +744,18 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             powerPeak is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
             s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
 
-        SetValue(T_FAN, s.GpuFanPct is { } fan ? $"{fan:F0} %" : "—", s.GpuFanPct is null ? DimBrush : TextBrush);
+        SetValue(T_FAN, s.GpuFanPct is { } fan ? $"{fan:F0} %" : "—", s.GpuFanPct is null ? DimBrush : InfoBrush);
         // 风扇 0 % 是真读数（停转），不是「读不到」—— 单独标出来，免得被当成坏了。
         SetNote(T_FAN, s.GpuFanPct switch { null => string.Empty, 0 => "停转", _ => string.Empty });
         SetBar(T_FAN, s.GpuFanPct is { } fanPct ? Math.Clamp(fanPct, 0, 100) / 100.0 : null,
             LoadFill(s.GpuFanPct ?? 0), T_FAN, s.GpuFanPct, 100);
 
-        SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : TextBrush);
+        SetValue(T_CLK, s.GpuClockMhz is { } mhz ? $"{mhz:N0} MHz" : "—", s.GpuClockMhz is null ? DimBrush : InfoBrush);
         SetNote(T_CLK, string.Empty);
         SetBar(T_CLK, null, Green, T_CLK, s.GpuClockMhz, null);
 
         // SSD 温度：SMART 走物理盘句柄，非管理员枚举不到盘 → null
-        SetValue(T_SSD, s.SsdTempC is { } ssdT ? $"{ssdT:F0} °C" : "—", s.SsdTempC is { } ssdT2 ? TempColor(ssdT2) : DimBrush);
+        SetValue(T_SSD, s.SsdTempC is { } ssdT ? $"{ssdT:F0} °C" : "—", s.SsdTempC is { } ssdT2 ? HostTempColor(ssdT2) : DimBrush);
         SetNote(T_SSD, s.SsdTempC is null ? "需管理员" : string.Empty);
         SetBar(T_SSD, s.SsdTempC is { } sst ? sst / 100.0 : null, TempFill(s.SsdTempC ?? 0),
             T_SSD, s.SsdTempC, 100);
@@ -776,7 +781,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             : (TimeSpan?)null;
         if (uptime is { } up)
         {
-            SetValue(T_UP, Fmt(up), GreenBrush);
+            SetValue(T_UP, Fmt(up), InfoBrush);
             SetNote(T_UP, run?.StartedAt is { } st ? $"启动于 {st:HH:mm:ss}" : string.Empty);
         }
         else
@@ -809,9 +814,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         // 引擎自报只采正数：llama.cpp Prometheus 空载时 gauge 为 0，0 是「没在测」不是 0 tok/s。
         var engineTps = isLive && e.State == "generating" && e.TokSPerSec is > 0 ? e.TokSPerSec : null;
         if (tps is { } t && !stale)
-            SetValue(T_TPS, $"{t:F1} tok/s", GreenBrush);
+            SetValue(T_TPS, $"{t:F1} tok/s", TextBrush);
         else if (engineTps is { } et)
-            SetValue(T_TPS, $"{et:F1} tok/s", GreenBrush);
+            SetValue(T_TPS, $"{et:F1} tok/s", TextBrush);
         else if (tps is { } last)
             SetValue(T_TPS, $"{last:F1} tok/s", DimBrush);
         else
@@ -829,13 +834,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         switch (pfFresh)
         {
             case LiveGenParser.Freshness.Live:
-                SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : GreenBrush);
+                SetValue(T_PREFILL, prefill is { } p1 ? $"{p1:F1} tok/s" : "—", pfStale ? DimBrush : TextBrush);
                 break;
             case LiveGenParser.Freshness.LastRequest:
-                SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", InfoBrush);
+                SetValue(T_PREFILL, prefill is { } p2 ? $"{p2:F1} tok/s" : "—", DimBrush);
                 break;
             default:
-                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : GreenBrush);
+                SetValue(T_PREFILL, enginePf is { } ep ? $"{ep:F1} tok/s" : "—", enginePf is null ? DimBrush : TextBrush);
                 break;
         }
         var pfLive = LiveSparkSample(pfFresh, pfStale, prefill);
@@ -882,7 +887,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var link = e.PcieGen is { } gen2 && e.PcieWidth is { } wdth ? $"Gen{gen2} x{wdth}" : null;
         double? prx = s.PcieRxMbs ?? e.PcieRxMbs, ptx = s.PcieTxMbs ?? e.PcieTxMbs;
         var rate = prx is { } rx ? $"{rx:F1} MB/s" : ptx is { } tx ? $"{tx:F1} MB/s" : null;
-        SetValue(T_PCIE, rate ?? link ?? "—", rate is null && link is null ? DimBrush : TextBrush);
+        SetValue(T_PCIE, rate ?? link ?? "—", rate is null && link is null ? DimBrush : InfoBrush);
         SetBar(T_PCIE, null, Green, T_PCIE, prx, null);
         // 窄格里不再重复单位：值那行已经有 MB/s
         var dir = prx is { } rx2 && ptx is { } tx2 ? $"↑{tx2:F0} · ↓{rx2:F0}"
@@ -1643,11 +1648,13 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         lastAt = now;
     }
 
-    private static IBrush LoadColor(double pct) => pct >= 90 ? RedBrush : pct >= 70 ? WarnBrush : GreenBrush;
+    private static IBrush LoadColor(double pct) => pct >= 90 ? RedBrush : pct >= 70 ? WarnBrush : TextBrush;
+    private static IBrush VramColor(double pct) => pct >= 90 ? RedBrush : pct >= 70 ? WarnBrush : TextBrush;
     private static IBrush TempColor(double c) => c >= 85 ? RedBrush : c >= 70 ? WarnBrush : GreenBrush;
+    private static IBrush HostTempColor(double c) => c >= 85 ? RedBrush : c >= 70 ? WarnBrush : TextBrush;
     private static IBrush CtxColor(double pct) => pct >= 95 ? RedBrush : pct >= 85 ? WarnBrush : GreenBrush;
 
-    private static Color LoadFill(double pct) => pct >= 90 ? Red : pct >= 70 ? Warn : Green;
+    private static Color LoadFill(double pct) => pct >= 90 ? Red : pct >= 70 ? Warn : AccentFill;
     private static Color TempFill(double c) => c >= 85 ? Red : c >= 70 ? Warn : Green;
     private static Color CtxFill(double pct) => pct >= 95 ? Red : pct >= 85 ? Warn : Green;
 

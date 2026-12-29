@@ -5,6 +5,8 @@ using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Media;
+using LlmLauncher.Theme;
+using TKCode.Arc.DesignTokens;
 
 namespace LlmLauncher.Controls;
 
@@ -21,7 +23,8 @@ public sealed class MetricBar : Control
     protected override AutomationPeer OnCreateAutomationPeer()
         => string.IsNullOrEmpty(AutomationProperties.GetName(this)) ? null! : new ControlAutomationPeer(this);
 
-    private static readonly IBrush TrackBrush = new SolidColorBrush(Color.FromRgb(0x23, 0x2a, 0x35));
+    private static readonly IBrush TrackBrush = new SolidColorBrush(Palette.ColorOf(ArcDesignTokenKind.ControlTrack));
+    private static readonly Color DefaultFill = Palette.ColorOf(ArcDesignTokenKind.Success);
     private static readonly Dictionary<Color, BrushSet> BrushCache = new();
 
     public static readonly StyledProperty<double?> FractionProperty =
@@ -35,7 +38,7 @@ public sealed class MetricBar : Control
         AvaloniaProperty.Register<MetricBar, bool>(nameof(ShowBaseline));
 
     public static readonly StyledProperty<Color> FillProperty =
-        AvaloniaProperty.Register<MetricBar, Color>(nameof(Fill), Color.FromRgb(0x3f, 0xb9, 0x50));
+        AvaloniaProperty.Register<MetricBar, Color>(nameof(Fill), DefaultFill);
 
     public MetricBar() => IsVisible = false;   // 首帧还没绑定时也隐藏，绝不显示空轨道
 
@@ -155,7 +158,13 @@ public sealed class MetricBar : Control
         return set;
     }
 
-    private static readonly Pen BaselinePen = new(new SolidColorBrush(Color.FromArgb(46, 0x8b, 0x94, 0xa3)), 1);
+    private static readonly Pen BaselinePen = CreateBaselinePen();
+
+    private static Pen CreateBaselinePen()
+    {
+        var c = Palette.ColorOf(ArcDesignTokenKind.TextMuted);
+        return new Pen(new SolidColorBrush(Color.FromArgb(46, c.R, c.G, c.B)), 1);
+    }
 
     private sealed record BrushSet(IBrush Solid, IBrush Dimmed, Pen Pen, IBrush Area);
 }

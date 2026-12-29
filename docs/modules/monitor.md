@@ -15,11 +15,9 @@
 | 引擎自报 | `EngineMetrics`（`GET /metrics`） | 后台线程 1s | Strata/Basalt 默认 JSON；llama.cpp 需显式启用 Prometheus。可读字段见 §3 |
 
 **监控面板不依赖服务运行** —— 未启动时照常看 CPU / 内存 / GPU，那正是它的一半用途。
-第三路不可用时对应瓷砖显「—」；**原因只在页面级 Alert 说明一次**（「服务未运行 · 仅显示本机采样」／「该引擎无 /metrics」／
-「引擎 /metrics 读取失败」（保留真实 `e.Error`）／「该引擎的 /metrics 不提供请求记录」／「部分硬件读数不可用」），
-20 个 tile 格内只写 `—`、不重复原因（无管理员锁图标）；唯一例外是最近请求卡无行时右上仍按四态显示原因（见 §4）。不报错、不影响另外两路。
+第三路不可用时对应瓷砖显「—」；**监控页顶部不再显示页面级 `arc:Alert`**（无会话 / 无 `/metrics` / 读取失败（原 `e.Error` 文案）/ 不提供请求记录 / 缺管理员均不提示；`MonitorViewModel.cs:EngineNoticeTitle` / `EngineNoticeBody` / `EngineNoticeWarnOpen` / `EngineNoticeInfoOpen` / `AdminNoticeVisible` 与 `DescribeEngineNotice` 自检保留但面板不渲染）。
+20 个 tile 缺读数只写 `—`、不重复原因；唯一例外是最近请求卡：无行时右上仍按四态显示 `RequestsNote` 原因（见 §4）。不报错、不影响另外两路。
 **磁盘与 PCIe 速率两条路都有**（本机 LHM 采 + 引擎自报），本机优先 —— 引擎没启动时这两格照样有数（§1.1）。
-
 
 ## 1. `SystemSampler` —— 硬件采样
 
@@ -223,24 +221,31 @@ public readonly record struct Snapshot(
 
 | 项 | 口径 |
 |---|---|
-| 模型状态 / 进度 | `MonitorViewModel.cs:DescribeRunStatus`：状态文本优先引擎 `e.State`（loading 加载中 / reading 读取提示词 / generating 生成中 / idle 空闲 / unloaded 未载入 / asleep 休眠），否则会话状态（正在启动 / 正在停止 / 已停止 / 运行失败），运行中无状态写「运行中」，无会话「—」；`RunState.Running` 且带 Error →「运行中 · 停止失败」红。进度：loading 用 `load_percent/100`（阶段小字 `{load_gib:F1} GiB`）；reading 用 `prompt_read/prompt_total`（`{read:N0} / {total:N0} tokens`）；generating 有 `max_tokens>0` 用 `generated/max_tokens`，否则阶段写「已生成 N tokens」、无进度条；小字 = 有进度时的阶段文案，否则 `run.Error`。颜色：生成/读取/加载绿、Failed 或停止失败红、Running 绿、其余 Text/Dim |
+| 模型状态 / 进度 | `MonitorViewModel.cs:DescribeRunStatus`：状态文本优先引擎 `e.State`（loading 加载中 / reading 读取提示词 / generating 生成中 / idle 空闲 / unloaded 未载入 / asleep 休眠），否则会话状态（正在启动 / 正在停止 / 已停止 / 运行失败），运行中无状态写「运行中」，无会话「—」；`RunState.Running` 且带 Error →「运行中 · 停止失败」。进度：loading 用 `load_percent/100`（阶段小字 `{load_gib:F1} GiB`）；reading 用 `prompt_read/prompt_total`（`{read:N0} / {total:N0} tokens`）；generating 有 `max_tokens>0` 用 `generated/max_tokens`，否则阶段写「已生成 N tokens」、无进度条；小字 = 有进度时的阶段文案，否则 `run.Error`。颜色：生成 / 读取 / 加载与 Running → `Success`；Failed 或停止失败 → `Danger`；其余有状态文字 → `Foreground`；无状态 → `TextMuted`（状态胶囊背景固定 `SurfaceMuted`，边框 / 圆点 / 文字取同一状态色） |
 | 上下文填充 | `MonitorViewModel.cs:FormatContext`：已用 = `prompt_tokens + generated`（缺 `generated` 按 0）；有 `max_context` 时值为 `{已用} / {上限 K}` —— 已用 `<10,000` 给精确 token（如 `134 / 8K`），`≥10,000` 按 `/1024` 给一位小数 K（如 `24.6K / 512K`）；仅上限时 `— / 8K`，两者都缺「—」。小字为 `ShortTokens(已用) / ShortTokens(上限)`（`≥1,000` 给 K、`≥1,000,000` 给 M 一位小数），fraction = 已用/上限；无上限但有 `prompt_tokens` 时降级 `KV 2.0K tok` +「KV 占用 · 上限未知」（无 fraction）；都没有「—」+ 空小字。环可读名 `ContextRingName`：有 fraction 为「上下文占用 {pct}，{value}」，无 fraction 为「上下文占用 —」或「上下文占用 —，{value}」 |
 | 显存 | 大字 `VramMainText` = `GpuMemUsedMib/1024` 一位小数 GiB；单位 `VramUnitText` = `/ 总量 GiB · 占比%`（总量 `GpuMemTotalMib/1024` 一位小数，占比 `F0`）；`Tiles[7].Value` 同步为 `已用 / 总量 GiB · 占比%`；缺显存读数时大字「—」、单位空。**旧 VRAM 专家副注（`expert_cache_mib`/`expert_slots`）已移除**，专家信息只进专家缓存卡；显存卡不显示余量/峰值小字 |
 | 专家缓存 | 字段来自 `/metrics` 的专家数字段（槽位 / 槽位总数 / 缓存 / 缓存总量 / 落盘）与引擎输出 done 行 `hit=` 命中率（`LiveGenParser.ExpertCacheHitPct`，来自日志、不是 /metrics 字段）。命中率 `F0%`（缺写「—」，环可读名「专家命中率 78%」/「专家命中率 —」）；显存专家 = `slots / total`（千分位；缺 total 只写 slots，缺 slots「—」）；缓存 = `FmtGiB(cache) / FmtGiB(full) GiB`（缺 full 只写 `{cache} GiB`）；落盘 = `{FmtGiB} GiB`。`MonitorViewModel.cs:FmtGiB`：`MiB/1024` 后 `0<GiB<0.01` 保三位小数（仍为 0.000 则四位），否则 `≥0.1` 一位、其余两位 —— 6 MiB 显示 `0.006 GiB`，不写成 0.00。显示条件见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3 |
-| GPU 功耗 | 值取本机 `GpuPowerW`，缺则回退引擎自报 `e.GpuPowerW`；大字 + `GpuPowerStatsText` = `均值 X W · 峰值 Y W`（缺读数「—」）+ 火花条；**不画占比条、不显示上限/「引擎自报」小字**。均值按 900 ms 门槛累计，不被额外 `Refresh` 拉偏；峰值经 `Peak()` |
-| 三速卡 | 解码 `Tiles[10]`：日志实时（`Freshness==Live` 且未 stale）→ 绿色 `{v:F1} tok/s`；否则引擎自报正数（`state==generating` 且 `>0`）→ 绿色；否则最后一次日志读数灰色；否则「—」。小字 `FmtStat` = `均值 X · 峰值 Y`（缺值 `—`），均值按 900 ms 门槛累计、峰值经 `Peak()`。预填充 `Tiles[11]`：`Live` 绿（过期灰）/ `LastRequest` Info 色 / `None` 用引擎自报正数（绿）否则「—」；小字 `FmtStat`（均值/峰值口径同解码）。Draft `Tiles[12]`：`Live` 时仅当 `_liveSinceOpen && isLive && draft>0` 才亮绿、否则 Dim；`LastRequest` Info 色；`None`「—」；**无 6 秒 stale 降级、无均值/峰值**；小字 `FmtDraftCounts` = `接受 {accepted:N0} / 生成 {generated:N0}`，缺任一项「—」 |
+| GPU 功耗 | 值取本机 `GpuPowerW`，缺则回退引擎自报 `e.GpuPowerW`（值用 `Foreground`）；大字 + `GpuPowerStatsText` = `均值 X W · 峰值 Y W`（缺读数「—」）+ 火花条；**不画占比条、不显示上限/「引擎自报」小字**。均值按 900 ms 门槛累计，不被额外 `Refresh` 拉偏；峰值经 `Peak()` |
+| 三速卡 | 解码 `Tiles[10]`：日志实时（`Freshness==Live` 且未 stale）→ `Foreground` `{v:F1} tok/s`；否则引擎自报正数（`state==generating` 且 `>0`）→ `Foreground`；否则最后一次日志读数 `TextMuted`；否则「—」。小字 `FmtStat` = `均值 X · 峰值 Y`（缺值 `—`），均值按 900 ms 门槛累计、峰值经 `Peak()`。预填充 `Tiles[11]`：`Live` → `Foreground`（过期 `TextMuted`）/ `LastRequest`（上次）→ `TextMuted` / `None` 用引擎自报正数（`Foreground`）否则「—」；小字 `FmtStat`（均值/峰值口径同解码）。Draft `Tiles[12]`：`Live` 时仅当 `_liveSinceOpen && isLive && draft>0` → `Success`、否则 `TextMuted`；`LastRequest` → `TextSecondary`；`None`「—」；**无 6 秒 stale 降级、无均值/峰值**；小字 `FmtDraftCounts` = `接受 {accepted:N0} / 生成 {generated:N0}`，缺任一项「—」 |
 | 火花条 | 只用真实实时样本：`MonitorViewModel.cs:LiveSparkSample` 仅在 `Freshness==Live` 且未 stale 时返回数值，其余一律 `null`（断点，不补 0、不重复旧值）；解码 / 预填充 / Draft 三条火花条均按此喂 `History`。解码与预填充的均值/峰值允许「日志实时优先、引擎自报兜底」的样本，同样按 900 ms 门槛累计 |
 | 清峰值 | `MonitorViewModel.cs:ClearPeaks` 清空 `_peak` 后立即 `Refresh()`，以当前帧读数立刻重建峰值并继续累积（不是等下一次采样），并 Toast「性能监控 / 本轮峰值已清零」；均值累计与 60 点曲线历史不清。可见的峰值在 GPU 功耗（`GpuPowerStatsText` 的峰值）与解码 / 预填充小字（`FmtStat` 的峰值） |
 | 内存 | 值 = `MemUsedGb / MemTotalGb`（`F1 / F1 GB`）；缺任一读数「—」。内存格不显示余量/峰值小字 |
-| 其它硬件值 | CPU 占用 / GPU 利用率 / CPU 温度 / GPU 温度 / CPU 功耗 / GPU 风扇 / GPU 频率 / 显存温度 / SSD 温度 / 显存均由 `SystemSampler` 或引擎快照读数格式化进 `MetricTile.Value`；读不到为「—」。**硬件格当前不显示 Note 小字，也没有管理员锁图标**（缺权限由页面级 Alert + 值「—」表达） |
+| 其它硬件值 | CPU 占用 / GPU 利用率 / CPU 温度 / GPU 温度 / CPU 功耗 / GPU 风扇 / GPU 频率 / 显存温度 / SSD 温度 / 显存均由 `SystemSampler` 或引擎快照读数格式化进 `MetricTile.Value`；读不到为「—」。**硬件格当前不显示 Note 小字，也没有管理员锁图标**（缺读数 / 缺权限只显示「—」，页面顶部不弹 Alert） |
 | 磁盘 | 值 = **本机 LHM 的 `DiskReadMbs`/`DiskWriteMbs` 优先，取不到才回退** `disk_read_mb`/`disk_write_mb`；两者都有时并排 `读 / 写 MB/s`（`F1 / F1 MB/s`），只有一边时单值 + 单位；都缺「—」 |
 | PCIe | 值 = 速率 **本机 `PcieRxMbs`/`PcieTxMbs` 优先，回退** `gpu_pcie_rx_mb`/`gpu_pcie_tx_mb`（先 rx 后 tx，`F1 MB/s`）；无速率时退到引擎自报 `Gen{gen} x{width}`；都无「—」。UI 只显示该 `Value`（无 note） |
-| 存活时间 | 读 `ActiveRun.StartedAt`（`LauncherService` 记住启动时刻，面板不自己数秒）：运行中 / 停止中 → 绿色 `Fmt(up)`（≥1 天 `{d}天 hh:mm:ss`，否则 `hh:mm:ss`），其余「—」灰色 |
-| 请求表 | 行字段与格式（`MonitorViewModel.cs:RequestRow`）：时间 `HH:mm:ss`（缺「—」）；状态 `stop`/`eos` →「完成」（Success）、`length` →「最大词元」（Warn）、`cancel` →「取消」（Warn）、空「—」、其它原样（Dim）；提示词 / 复用 / 输出 `N0`；解码 `F1`；首字 `FmtTtft`（≥1000 ms → `F1 s`，否则 `F0 ms`）；时长 `DurationS>0` → `F1 s`，否则「—」。最多 12 条、最新在前（`BuildRequestRows`，`MaxRequestRows=12`） |
+| 存活时间 | 读 `ActiveRun.StartedAt`（`LauncherService` 记住启动时刻，面板不自己数秒）：运行中 / 停止中 → `TextSecondary` `Fmt(up)`（≥1 天 `{d}天 hh:mm:ss`，否则 `hh:mm:ss`），其余「—」（`TextMuted`） |
+| 请求表 | 行字段与格式（`MonitorViewModel.cs:RequestRow`）：时间 `HH:mm:ss`（缺「—」）；状态 `stop`/`eos` →「完成」（`Success`）、`length` →「最大词元」（`Warning`）、`cancel` →「取消」（`Warning`）、空「—」、其它原样（`TextMuted`）；提示词 / 复用 / 输出 `N0`；解码 `F1`；首字 `FmtTtft`（≥1000 ms → `F1 s`，否则 `F0 ms`）；时长 `DurationS>0` → `F1 s`，否则「—」。最多 12 条、最新在前（`BuildRequestRows`，`MaxRequestRows=12`） |
 | 缓存复用率 | `MonitorViewModel.cs:DescribeCacheReuse`：有 requests 行时取首行 `reused ÷ prompt_tokens`；表尚无行且当前 `generating` 时改用同帧 live `reused_tokens ÷ prompt_tokens`；两者皆无、分母 ≤0、`reused` 缺失/为负/大于 prompt → 轨道环 +「—」（不画伪 0%）。百分比 `F0%`，可读名「缓存复用率 84%，9,412 ÷ 11,204」/「缓存复用率 —」；无 requests 表 / 无会话 / 无 `/metrics` 整环隐藏（`ShowCacheReuseRing`） |
-| 状态与归因 | 页面级 `arc:Alert` 说明一次（无会话 / 无 `/metrics` / 读取失败保留 `e.Error` / 不提供请求记录 / 缺管理员）；**20 个 tile 格内只写 `—`、不重复原因**；**唯一例外**是最近请求卡：无行时右上仍按四态显示 `RequestsNote` 原因（四态见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3）。`MonitorViewModel.cs:DescribeEngineNotice` 与 `AdminNoticeVisible` 负责归因 |
+| 状态与归因 | **监控页顶部不再显示页面级 `arc:Alert`**（无会话 / 无 `/metrics` / 读取失败保留原 `e.Error` 文案 / 不提供请求记录 / 缺管理员均不提示）；`MonitorViewModel.cs:DescribeEngineNotice` 与 `EngineNotice*` / `AdminNoticeVisible` 属性及自检保留但面板不渲染。**20 个 tile 缺读数只写 `—`、不重复原因**；**唯一例外**是最近请求卡：无行时右上仍按四态显示 `RequestsNote` 原因（四态见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3） |
 
-**配色 / 格式辅助**：`LoadColor(pct)` = ≥90 红 / ≥70 黄 / 其余绿；`TempColor(c)` 同档；`CtxColor(pct)` = **≥95 红 / ≥85 黄**（上下文满了不是「慢」而是直接截断，阈值必须更早）；`Pct` 给 `F1 %`；`FmtTtft` 首字 ≥1 s 写 `F1 s`、否则 `F0 ms`。曲线填充与状态色取 `MonitorViewModel` 顶部常量。
+**配色 / 字体 / 格式辅助（Calm Console，画板 MonitorStrata REV 1.12）**：VM 不再写硬编码 RGB —— 读数 / 状态 / 填充颜色统一取 Calm Console 语义 token（单一来源 `LlmLauncher.App/Theme/Palette.cs:Tokens`，由 `Program.cs` 注册到 Arc 设计令牌）：`Success #63DBA7`、`Warning #F1B966`、`Danger #FF8A96`、`Foreground #EDF4FA`、`TextSecondary #B9C8D8`、`TextMuted #8296AB`、`Accent #74ACFF`、`Violet #B8A9FF`。逐控件口径：
+
+- **01 硬件 · GPU 主卡**：GPU 温度正常 `Success`（≥70 `Warning`、≥85 `Danger`）；显存正常 `Foreground`（≥70 `Warning`、≥90 `Danger`）；GPU 功耗值 `Foreground`（不随负载变色）。三条火花条用固定指标色：功耗 `Warning`、温度 `Danger`、显存 `Accent`。底部参数带 4 个值统一 `TextSecondary`。
+- **01 硬件 · 主机卡**：6 格数值正常 `Foreground` —— CPU 占用 / 内存 ≥70 `Warning`、≥90 `Danger`；CPU 温度 / SSD 温度 ≥70 `Warning`、≥85 `Danger`；CPU 占用 / 内存 4 px 占比条正常 `Accent`（≥70 `Warning`、≥90 `Danger`）；CPU 功耗与磁盘 I/O 固定 `Foreground`。
+- **02 模型使用**：解码 / 预填充 live 或引擎自报值 `Foreground`，stale / 上次读数 `TextMuted`；Draft live `Success`、上次（`LastRequest`）`TextSecondary`；「已运行」值 `TextSecondary`；状态胶囊沿用现有语义（`Success` / `Danger` / `Foreground` / `TextMuted`）。
+- **阈值辅助**：`LoadColor(pct)` = ≥90 `Danger` / ≥70 `Warning` / 其余 `Foreground`（CPU 占用、内存、GPU 利用率）；`VramColor(pct)` 同阈值用于显存（正常 `Foreground`）；`HostTempColor(c)`（CPU / SSD 温度）与 `TempColor(c)`（GPU 温度）= ≥85 `Danger` / ≥70 `Warning` / 正常时主机温度 `Foreground`、GPU 温度 `Success`；`CtxColor(pct)` = **≥95 `Danger` / ≥85 `Warning`** / 其余 `Success`（上下文满了不是「慢」而是直接截断，阈值必须更早）；主机 CPU 占用 / 内存 4 px 条的 `LoadFill` 同阈：正常 `Accent`、≥70 `Warning`、≥90 `Danger`。
+- **环与字体**：环描边沿用现有 token —— GPU 利用率环 / 上下文环 `Accent`、缓存复用环 `Success`、专家命中环 `CalmTelemetryBrush`，无读数只画轨道（`ControlTrack`）；页头 `page-title` 用 `CalmDisplayFontFamily`（Display 字体），上下文 / 专家标签用 UI 字体（`CalmUiFontFamily`，非 mono），其余等宽读数用 `CalmMonoFontFamily`，按画板。
+- **格式**：`Pct` 给 `F1 %`；`FmtTtft` 首字 ≥1 s 写 `F1 s`、否则 `F0 ms`。
 
 **60 点历史在 UI 侧自攒**（`History` 环形缓冲，每块瓷砖一条，= 最近 60 秒），**不读引擎自报的 `history`** —— 那样只对 strata 家族有效，而 LHM 本来就在出数，两条路混着画会得出不同时间基准。`SetBar(index, fraction, fill, seriesIndex, value, max)` 的 `max` 是曲线刻度：百分比给 100、显存给总量、功耗给上限，没有绝对上限的给 null → 按窗口峰值自适应。`value` 为 null 时该秒记一个断点（曲线断开而不是拉到 0）。控件绘制与 UIA 契约见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3。
 
@@ -261,22 +266,22 @@ public readonly record struct Snapshot(
 
 ### 4.2 陈旧读数守卫
 
-生成停下后 tok/s 会一直停在最后一次读数上。解码按 `StaleAfter = 6s`（超时、服务不再运行、新鲜度不是 `Live`、或 `!_liveSinceOpen` 视为 stale）；预填充的 `Live` 分支用同一 6 秒判据；Draft 不做 6 秒 stale 降级（`dLive` 只判 `_liveSinceOpen && isLive && draft>0`）。`LastRequest` 是请求末读数，不套 6 秒新鲜度，用 Info 色并在服务停止后继续保留。
+生成停下后 tok/s 会一直停在最后一次读数上。解码按 `StaleAfter = 6s`（超时、服务不再运行、新鲜度不是 `Live`、或 `!_liveSinceOpen` 视为 stale）；预填充的 `Live` 分支用同一 6 秒判据；Draft 不做 6 秒 stale 降级（`dLive` 只判 `_liveSinceOpen && isLive && draft>0`）。`LastRequest` 是请求末读数，不套 6 秒新鲜度：预填充用 `TextMuted`、Draft 用 `TextSecondary`，并在服务停止后继续保留。
 
 | 数值行 | 显示口径 |
 |---|---|
-| 解码 `Tiles[10]` | 日志 `Live` 且未 stale → 绿；否则引擎自报正数（`state==generating && >0`）→ 绿；否则最后一次日志读数 → 灰；否则「—」 |
-| 预填充 `Tiles[11]` | `Live` → 绿（过期则灰）；`LastRequest` → Info 色；`None` 有引擎自报正数 → 绿、否则「—」 |
-| Draft 命中 `Tiles[12]` | `Live` 且 `_liveSinceOpen && isLive && draft>0` → 绿，否则 Dim；`LastRequest` → Info 色；`None` →「—」 |
+| 解码 `Tiles[10]` | 日志 `Live` 且未 stale → `Foreground`；否则引擎自报正数（`state==generating && >0`）→ `Foreground`；否则最后一次日志读数 → `TextMuted`；否则「—」 |
+| 预填充 `Tiles[11]` | `Live` → `Foreground`（过期则 `TextMuted`）；`LastRequest`（上次）→ `TextMuted`；`None` 有引擎自报正数 → `Foreground`、否则「—」 |
+| Draft 命中 `Tiles[12]` | `Live` 且 `_liveSinceOpen && isLive && draft>0` → `Success`，否则 `TextMuted`；`LastRequest` → `TextSecondary`；`None` →「—」 |
 
-- 陈旧读数保留末值并转灰，只有「从没读到过」才是 `—`；不再写「上次 / 上一请求」文字标注，小字统一为均值·峰值（解码 / 预填充）或接受·生成（Draft）。
+- 陈旧读数保留末值并转 `TextMuted`，只有「从没读到过」才是 `—`；不再写「上次 / 上一请求」文字标注，小字统一为均值·峰值（解码 / 预填充）或接受·生成（Draft）。
 - 火花条（`SetBar`）：`LiveSparkSample` 只接受 `Freshness==Live` 且未 stale 的真实样本，其余一律 `null`（曲线断点）；不喂 0、不把旧值重复喂满时间轴（A4/A5 口径）。解码 / 预填充 / Draft 均按此喂 `History`（Draft 的 stale 沿用解码判据）。
 - Draft 不显示均值 / 峰值，只显示 `接受 a / 生成 g` 计数（缺任一项「—」）；均值与峰值只用于 GPU 功耗、解码、预填充（`Accumulate` 900 ms 门槛 + `Peak()`）。
-- 不报「空闲 X %」补数：没有读数的格只显示 `—`（原因在页面级 Alert 一次说明）；只有模型状态胶囊保留引擎状态名「空闲」。
+- 不报「空闲 X %」补数：没有读数的格只显示 `—`（监控页顶部不再显示页面级 Alert，缺读数原因不在页面显示）；只有模型状态胶囊保留引擎状态名「空闲」。
 
-**存活时间**读 `ActiveRun.StartedAt`（`LauncherService` 记住启动时刻，面板不自己数秒）：运行中 / 停止中 → 绿色 `Fmt(up)`（≥1 天 `{d}天 hh:mm:ss`，否则 `hh:mm:ss`），其余「—」灰色。
+**存活时间**读 `ActiveRun.StartedAt`（`LauncherService` 记住启动时刻，面板不自己数秒）：运行中 / 停止中 → `TextSecondary` `Fmt(up)`（≥1 天 `{d}天 hh:mm:ss`，否则 `hh:mm:ss`），其余「—」（`TextMuted`）。
 
-**一次归因（#49）**：`MonitorViewModel.cs:DescribeEngineNotice` 把「无会话 / 该引擎无 `/metrics` / 读取失败（保留 `e.Error` 原文）/ `/metrics` 不提供请求记录」归到页面级 `arc:Alert`；`AdminNoticeVisible` 把缺管理员（`s.CpuTempC == null || s.CpuPowerW == null`）归到单独 Warning Alert「部分硬件读数不可用」。20 个 tile 格内只写 `—`、不重复原因，没有管理员锁图标；**唯一例外**是最近请求卡无行时右上仍按四态显示原因（四态见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3）。
+**一次归因（已下线）**：`MonitorViewModel.cs:DescribeEngineNotice` 仍计算 `EngineNotice*`（无会话 / 无 `/metrics` / 读取失败保留 `e.Error` 原文 / 无请求记录）与 `AdminNoticeVisible`（缺管理员），自检也保留，但**面板不再渲染任何页面级 `arc:Alert`**，这些原因不在页面顶部提示。20 个 tile 缺读数只写 `—`、不重复原因；**唯一例外**是最近请求卡无行时右上仍按四态显示 `RequestsNote` 原因（四态见 [`../ui/aux-forms.md`](../ui/aux-forms.md) §3）。
 
 
 ### 4.3 窗口状态（置顶 / 位置记忆，只属于独立壳）
@@ -337,7 +342,7 @@ Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓�
 | 所有读数恒空 | `ModelFormat` 是否传对（族选错）；引擎行是否根本没进 `Feed` |
 | 速度类读数是灰的 | 正常：停下后刻意保留最后一次读数并转灰，不是实时（想确认是不是还在测就开一次生成）；解码 / 预填充小字为均值·峰值，Draft 为接受·生成，不再写「上次」 |
 | 速度类读数从没出现、一直是 `—` | Hub 快照是否从未收到该引擎行；或该族根本没有解析规则；或引擎自报为空（`state` 非 generating 时不采 0） |
-| 刚开监控时速度数值是灰的 | 正常：Hub 中已有的历史快照不算本窗实时，收到新记录后才转绿；火花条只喂本窗实时样本 |
+| 刚开监控时速度数值是灰的 | 正常：Hub 中已有的历史快照不算本窗实时，收到新记录后才转为 `Foreground`（Draft 为 `Success`）；火花条只喂本窗实时样本 |
 | 监控与主窗指标条数值不一致 | 两者是否都读 `EngineOutputHub.Snapshot()`；不应再有窗体私有 `LiveGenParser` |
 | 进度条拍出来是空白 | 抓图方式不对：要用 `PrintWindow(hwnd,hdc,2)` 而非只截控件内容 |
 | 状态/专家缓存恒 `—`（strata 引擎） | 请求是否带 `Accept: application/json`（否则拿到 Prometheus 文本解析失败）；`ActiveRun.Plan.Endpoint` 是否存在 |
@@ -351,7 +356,9 @@ Avalonia 自绘的 `MetricBar` 不能用控件截图 API 代替真实窗口抓�
 | 信号/状态停在旧值 | 失败帧是否被沿用（应当整帧 `Snapshot.None`） |
 | 首 token 延迟恒不显示 | llama.cpp 只在**请求结束行**打 `prompt eval time`；Strata 的 `request` 末行要 `STRATA_REQUEST_LINES=1` 才打（否则整族都拿不到）；NInfer 要同一行里既有 `prefill X tok/s` 又有 `(N tok)` |
 | 速度卡 / 功耗峰值一直为 `—` | `_peak` 本窗口还没读到值（只在拿到读数时增长），或该路读数没读通；峰值只在 GPU 功耗 `GpuPowerStatsText` 与解码 / 预填充 `FmtStat` 中显示 |
-| 硬件格没有余量/峰值小字、没有管理员锁图标、功耗没有占比条/上限小字 | 正常：01 硬件格只绑 `Value`（CPU 占用 / 内存另带 4 px 占比条），Note 只在三速卡绑定，缺权限原因只在页面级 `arc:Alert` |
+| 硬件格没有余量/峰值小字、没有管理员锁图标、功耗没有占比条/上限小字 | 正常：01 硬件格只绑 `Value`（CPU 占用 / 内存另带 4 px 占比条），Note 只在三速卡绑定；监控页顶部不显示页面级 `arc:Alert`，缺权限 / 缺读数只显示 `—`；最近请求卡无行时右上仍按四态显示原因 |
+| 监控页顶部没有无会话 / 无 `/metrics` / 缺管理员提示 | 正常：页面级 `arc:Alert` 已移除（VM 的 `EngineNotice*` / `AdminNoticeVisible` 与 `DescribeEngineNotice` 自检仍保留但不渲染）；缺读数显示 `—`，仅最近请求卡无行时右上显示四态原因 |
+| 读数颜色与画板 / token 不一致 | 核对 VM 颜色是否取 Calm Console 语义 token（`LlmLauncher.App/Theme/Palette.cs:Tokens` 单一来源，不再硬编码 RGB）；逐控件颜色与阈值见 §4 配色段 |
 | 曲线不出现 | `History` 有效点是否 <2；火花条只接收 `Freshness==Live` 且未 stale 的样本，其余为 null 断点；刚开窗/刚切换会话历史已清空 |
 | （历史坑，WinForms 时代）缩放窗口时瓷砖里出现竖条「梳齿」、静置也不消 | 旧实现靠 `Resize += Invalidate(true)` 修；Avalonia 布局系统自动重绘，MetricBar 自绘无需此法 —— 若仍见残影，先查是不是自绘逻辑漏了重画，而不是套旧方案 |
 

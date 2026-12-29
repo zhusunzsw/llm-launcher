@@ -30,7 +30,14 @@ public sealed class MetricTile : ObservableObject
     public string AutomationId { get; }
 
     private string _value = "—";
-    public string Value { get => _value; set => SetProperty(ref _value, value); }
+    public string Value
+    {
+        get => _value;
+        set
+        {
+            if (SetProperty(ref _value, value)) Raise(nameof(AccessibleName));
+        }
+    }
 
     private IBrush _valueBrush = DimBrush;
     public IBrush ValueBrush { get => _valueBrush; set => SetProperty(ref _valueBrush, value); }
@@ -41,7 +48,11 @@ public sealed class MetricTile : ObservableObject
         get => _note;
         set
         {
-            if (SetProperty(ref _note, value)) Raise(nameof(NeedsAdmin));
+            if (SetProperty(ref _note, value))
+            {
+                Raise(nameof(NeedsAdmin));
+                Raise(nameof(AccessibleName));
+            }
         }
     }
 
@@ -54,12 +65,25 @@ public sealed class MetricTile : ObservableObject
         get => _fraction;
         set
         {
-            if (SetProperty(ref _fraction, value)) Raise(nameof(HasValue));
+            if (SetProperty(ref _fraction, value))
+            {
+                Raise(nameof(HasValue));
+                Raise(nameof(PercentText));
+                Raise(nameof(AccessibleName));
+            }
         }
     }
 
     /// <summary>环只在有读数时画：没读到时空环会被读成「0 %」。</summary>
     public bool HasValue => _fraction is not null;
+
+    /// <summary>百分比读数（0..100，四舍五入）；没读数保持「—」，不伪造 0%。</summary>
+    public string PercentText => _fraction is { } f
+        ? (f * 100).ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "%"
+        : "—";
+
+    /// <summary>UIA 根节点可读名：标题 + 当前读数；小字不进入可读名，避免把 02 区派生信息带进 01 硬件。</summary>
+    public string AccessibleName => $"{Title} {Value}";
 
     private double?[]? _series;
     public double?[]? Series { get => _series; set => SetProperty(ref _series, value); }
@@ -108,6 +132,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private readonly DispatcherTimer _timer;
     private readonly History[] _hist;
     private readonly double?[] _peak = new double?[TileCount];
+    private double _gpuPowerSum;
+    private int _gpuPowerSamples;
+    private DateTime _lastGpuPowerSampleAt;
     private readonly object _disposeGate = new();
     private Task? _disposeTask;
     /// <summary>会话级电量表：显卡 + CPU 的功耗读数积分；进程内累计，退出清零。</summary>
@@ -231,6 +258,26 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     /// <summary>页脚悬停：宿主机 GPU 型号（型号不直接铺在页脚文字里）。</summary>
     public string HardwareTip { get => _hardwareTip; set => SetProperty(ref _hardwareTip, value); }
 
+    private string _gpuNameText = "GPU";
+    /// <summary>GPU 主卡卡头：显卡名（采样未给出时回退 GPU）。</summary>
+    public string GpuNameText { get => _gpuNameText; private set => SetProperty(ref _gpuNameText, value); }
+
+    private string _gpuTotalText = string.Empty;
+    /// <summary>GPU 主卡卡头：显存总量（由 GpuMemTotalMib 换算 GB，缺读数留空）。</summary>
+    public string GpuTotalText { get => _gpuTotalText; private set => SetProperty(ref _gpuTotalText, value); }
+
+    private string _gpuPowerStatsText = "均值 — · 峰值 —";
+    /// <summary>GPU 功耗副行：开窗以来均值与峰值（缺读数写 —，峰值由 ClearPeaks 清空）。</summary>
+    public string GpuPowerStatsText { get => _gpuPowerStatsText; private set => SetProperty(ref _gpuPowerStatsText, value); }
+
+    private string _vramMainText = "—";
+    /// <summary>显存列大数字（已用 GiB），与 VramUnitText 分开给不同字号。</summary>
+    public string VramMainText { get => _vramMainText; private set => SetProperty(ref _vramMainText, value); }
+
+    private string _vramUnitText = string.Empty;
+    /// <summary>显存列后缀（/ 总量 GiB · 百分比），缺读数留空。</summary>
+    public string VramUnitText { get => _vramUnitText; private set => SetProperty(ref _vramUnitText, value); }
+
     private bool _engineNoticeInfoOpen;
     public bool EngineNoticeInfoOpen { get => _engineNoticeInfoOpen; set => SetProperty(ref _engineNoticeInfoOpen, value); }
 
@@ -303,6 +350,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             _engine = null;
             _engineTarget = null;
             Array.Clear(_peak, 0, _peak.Length);
+            _gpuPowerSum = 0;
+            _gpuPowerSamples = 0;
+            _lastGpuPowerSampleAt = default;
             foreach (var history in _hist) history.Clear();
         }
         WindowTitle = run?.Plan is { } plan ? $"性能监控 — {plan.EngineDisplay}" : "性能监控";
@@ -586,9 +636,22 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         var vramUsed = s.GpuMemUsedMib;
         var vramTotal = s.GpuMemTotalMib;
         var vramFrac = vramUsed is { } vu && vramTotal is { } vt && vt > 0 ? vu / vt : (double?)null;
-        SetValue(T_VRAM, vramUsed is { } v1 && vramTotal is { } v2
-            ? $"{v1 / 1024.0:F1} / {v2 / 1024.0:F1} GB" : "—",
-            vramFrac is { } vfc ? LoadColor(vfc * 100) : DimBrush);
+        if (vramUsed is { } v1 && vramTotal is { } v2 && v2 > 0)
+        {
+            var usedGib = v1 / 1024.0;
+            var totalGib = v2 / 1024.0;
+            var vramPct = vramFrac is { } vf0 ? $" · {vf0 * 100:F0}%" : string.Empty;
+            SetValue(T_VRAM, $"{usedGib:F1} / {totalGib:F1} GiB{vramPct}",
+                vramFrac is { } vfc ? LoadColor(vfc * 100) : DimBrush);
+            VramMainText = $"{usedGib:F1}";
+            VramUnitText = $"/ {totalGib:F1} GiB{vramPct}";
+        }
+        else
+        {
+            SetValue(T_VRAM, "—", DimBrush);
+            VramMainText = "—";
+            VramUnitText = string.Empty;
+        }
         SetBar(T_VRAM, vramFrac, LoadFill(vramFrac is { } vf ? vf * 100 : 0), T_VRAM, vramFrac * 100, 100);
         string vramNote;
         if (e.ExpertCacheMib is { } ecm)
@@ -622,8 +685,19 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         SetValue(T_GPUP, gpuPower is { } gp ? $"{gp:F1} W" : "—", gpuPower is null ? DimBrush : TextBrush);
         SetBar(T_GPUP, gpuPower is { } gp2 && gpLimit is { } lim2 && lim2 > 0 ? gp2 / lim2 : null,
             gpLimit is { } lim3 ? LoadFill((gpuPower ?? 0) / lim3 * 100) : Green, T_GPUP, gpuPower, gpLimit);
+        var powerPeak = Peak(T_GPUP, gpuPower);
+        // 均值按秒采样累计：Refresh 还会被切页/开关独立壳/状态变化/ClearPeaks 额外调用，
+        // 直接用调用次数加权会把均值拉偏；900ms 门槛保证一次 1s tick 只记一笔。
+        if (gpuPower is { } powerSample && now - _lastGpuPowerSampleAt >= TimeSpan.FromMilliseconds(900))
+        {
+            _gpuPowerSum += powerSample;
+            _gpuPowerSamples++;
+            _lastGpuPowerSampleAt = now;
+        }
+        var powerAvg = _gpuPowerSamples > 0 ? _gpuPowerSum / _gpuPowerSamples : (double?)null;
+        GpuPowerStatsText = $"均值 {(powerAvg is { } pa ? $"{pa:F1} W" : "—")} · 峰值 {(powerPeak is { } pp ? $"{pp:F1} W" : "—")}";
         SetNote(T_GPUP, Append(Append(gpLimit is { } l ? $"上限 {l:F0} W" : string.Empty,
-            Peak(T_GPUP, gpuPower) is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
+            powerPeak is { } gpp ? $"峰 {gpp:F0} W" : string.Empty),
             s.GpuPowerW is null && e.GpuPowerW is not null ? "引擎自报" : string.Empty));
 
         SetValue(T_FAN, s.GpuFanPct is { } fan ? $"{fan:F0} %" : "—", s.GpuFanPct is null ? DimBrush : TextBrush);
@@ -786,6 +860,9 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         EngineNoticeInfoOpen = notice.Visible && !notice.Warning;
         AdminNoticeVisible = s.Error is null && (s.CpuTempC is null || s.CpuPowerW is null);
         HardwareTip = s.GpuName ?? "未检测到 GPU";
+        GpuNameText = string.IsNullOrWhiteSpace(s.GpuName) ? "GPU" : s.GpuName;
+        GpuTotalText = s.GpuMemTotalMib is { } totalMib && totalMib > 0
+            ? $"· {totalMib / 1024.0:F0} GB" : string.Empty;
 
         // ── 底栏 ──
         StatusText = s.Error is { } err ? "硬件采样异常：" + err

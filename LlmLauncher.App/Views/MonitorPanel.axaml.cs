@@ -2,18 +2,17 @@ using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using TKCode.Arc;
 
 namespace LlmLauncher.Views;
 
-/// <summary>EM-01 监控面板（主窗页面与独立监控壳共用同一 VM）。只负责按内容宽度排硬件卡片。</summary>
+/// <summary>EM-01 监控面板（主窗页面与独立监控壳共用同一 VM）。#77 起只切桌面 / 窄窗两档布局。</summary>
 public partial class MonitorPanel : UserControl
 {
-    private const double HardwareMinCellWidth = 220;
-    private const double HardwareCellHeight = 162;
-    private const double HardwareSpacing = 8;
-    private const int HardwareCards = 5;   // CPU / GPU / 内存 / 显存 / 风扇
-    private const double ContentHorizontalMargin = 24;
+    /// <summary>面板宽度小于此值进入窄窗：GPU 主卡在上、主机卡在下；不按像素逐列推算。
+    /// 1140 保证桌面 GPU 卡三列每列留出约 159 DIP 内容宽，功耗均值/峰值行不截断。</summary>
+    private const double NarrowBreakpoint = 1140;
+
+    private bool? _narrow;
 
     /// <summary>独立壳专用动作（置顶 / 清峰值 / 复位）；主窗内嵌时保持关闭。</summary>
     public static readonly StyledProperty<bool> ShowWindowActionsProperty =
@@ -55,41 +54,47 @@ public partial class MonitorPanel : UserControl
 
     private void OnSizeChanged(object? sender, SizeChangedEventArgs e) => ApplyLayout(e.NewSize.Width);
 
-    /// <summary>TilePanel 的格子默认按正方形测量；显式给行数与卡片高度，避免硬件区留下大块空高。</summary>
+    /// <summary>#77：SizeChanged 只切桌面 / 窄窗两档；列宽、行高与卡片尺寸来自 XAML 与两档常量。</summary>
     private void ApplyLayout(double width)
     {
-        // 与页面/独立壳的实际内容宽度一致（StackPanel 左右各 12 DIP）；不再压到 1000，否则宽窗里整块内容居中缩成一条。
-        var contentWidth = width - ContentHorizontalMargin;
-        if (contentWidth <= 0) return;
+        if (width <= 0) return;
+        var narrow = width < NarrowBreakpoint;
+        if (_narrow == narrow) return;
+        _narrow = narrow;
+        PanelRoot.Classes.Set("narrow", narrow);
 
-        HardwareTilePanel.Width = contentWidth;
-        // 列数由「每列至少 HardwareMinCellWidth + 列间留白」推导，阈值不再写死：1→2→3→4→5 逐档试。
-        var columns = 1;
-        while (columns < HardwareCards && contentWidth >= HardwareMinCellWidth * (columns + 1) + HardwareSpacing * columns)
-            columns++;
-        var rows = (int)Math.Ceiling(HardwareCards / (double)columns);
-        HardwareTilePanel.Columns = columns;
-        HardwareTilePanel.Rows = rows;
-        HardwareTilePanel.Height = rows * HardwareCellHeight + (rows - 1) * HardwareSpacing;
-
-        // 紧凑带分两栏，每栏各自等分：上栏显卡 5 格、下栏系统 4 格。
-        // 每栏独立算列数 —— 9 格挤一行时单格只剩 168 DIP，读数会贴边。
-        LayoutStrip(CompactGpuPanel, 5, contentWidth);
-        LayoutStrip(CompactSysPanel, 4, contentWidth);
-    }
-
-    private static void LayoutStrip(TilePanel panel, int cells, double contentWidth)
-    {
-        const double spacing = 6;
-        const double minCell = 150;
-        const double height = 78;   // 两行文字 + 14 px 火花条
-        var columns = cells;
-        while (columns > 2 && contentWidth < minCell * columns + spacing * (columns - 1))
-            columns--;
-        var rows = (int)Math.Ceiling(cells / (double)columns);
-        panel.Width = contentWidth;
-        panel.Columns = columns;
-        panel.Rows = rows;
-        panel.Height = rows * height + (rows - 1) * spacing;
+        GpuCard.Padding = new Thickness(14, 12);
+        if (narrow)
+        {
+            HardwareGrid.ColumnDefinitions = new ColumnDefinitions("*");
+            HardwareGrid.RowDefinitions = new RowDefinitions("Auto,Auto");
+            Grid.SetColumn(GpuCard, 0);
+            Grid.SetRow(GpuCard, 0);
+            Grid.SetColumn(HostCard, 0);
+            Grid.SetRow(HostCard, 1);
+            HardwareGrid.ColumnSpacing = 0;
+            HardwareGrid.RowSpacing = 2;
+            GpuCard.Height = 188;
+            HostCard.Height = 184;
+            HostCard.Padding = new Thickness(12, 10);
+            HostGrid.RowSpacing = 5;
+            GpuMainGrid.ColumnDefinitions[0].Width = new GridLength(92);
+        }
+        else
+        {
+            HardwareGrid.ColumnDefinitions = new ColumnDefinitions("*,392");
+            HardwareGrid.RowDefinitions = new RowDefinitions("Auto");
+            Grid.SetColumn(GpuCard, 0);
+            Grid.SetRow(GpuCard, 0);
+            Grid.SetColumn(HostCard, 1);
+            Grid.SetRow(HostCard, 0);
+            HardwareGrid.ColumnSpacing = 12;
+            HardwareGrid.RowSpacing = 0;
+            GpuCard.Height = 228;
+            HostCard.Height = 228;
+            HostCard.Padding = new Thickness(14, 12);
+            HostGrid.RowSpacing = 6;
+            GpuMainGrid.ColumnDefinitions[0].Width = new GridLength(108);
+        }
     }
 }

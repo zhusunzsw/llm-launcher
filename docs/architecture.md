@@ -59,7 +59,7 @@
 llm-launcher/                    # 仓库根（只放启动器本身）
 ├── LlmLauncher.slnx             # solution（只含 Core + App 两工程）
 ├── LlmLauncher.Core/            # 纯逻辑，零 UI 框架引用
-│   ├── Config/                  # ConfigService · RuntimeOverrideStore · UiState
+│   ├── Config/                  # ConfigService · DirectoryOverrides · UiState
 │   ├── Catalog/                 # CatalogService · CatalogSnapshot · EngineService · ModelService · ParamService
 │   ├── Launch/                  # LaunchPlan · LauncherService · EngineOutputHub · LogFile · LogClassify · LaunchProbe
 │   ├── Logging/                 # LoggingConfig · LogStorage · SoftwareLog
@@ -82,7 +82,7 @@ llm-launcher/                    # 仓库根（只放启动器本身）
 | 文件 | 职责 | 详见 |
 |---|---|---|
 | `LlmLauncher.Core/Config/ConfigService.cs` | 配置读取 + AppRoot 定位 + 模型/目录/日志运行覆盖兼容读取 | [`reference/config.md`](reference/config.md) |
-| `LlmLauncher.Core/Config/RuntimeOverrideStore.cs` | 模型环境变量、目录与日志运行覆盖；原子写 + 跨进程锁 | [`reference/config.md`](reference/config.md) |
+| `LlmLauncher.Core/Config/DirectoryOverrides.cs` | 目录设置写入 `config.json` 的引擎 / 模型目录改动载体 | [`reference/config.md`](reference/config.md) |
 | `LlmLauncher.Core/Config/UiState.cs` | 界面状态（上次引擎/模型选择）读写 `ui-state.json` | [`reference/config.md`](reference/config.md) |
 | `LlmLauncher.Core/Catalog/EngineService.cs` | 引擎枚举（按已知 exe 名递归找） | [`modules/discovery.md`](modules/discovery.md) |
 | `LlmLauncher.Core/Catalog/ModelService.cs` | 模型枚举（递归）+ 格式判定 + 引擎对应 | [`modules/discovery.md`](modules/discovery.md) |

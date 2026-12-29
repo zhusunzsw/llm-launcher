@@ -2476,10 +2476,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         var envKeys = string.Join(",", edited.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase));
         Audit("environment.saved", $"model={_selModel.Display}; count={edited.Count}; keys=[{envKeys}]");
         SetStatus($"已保存「{_selModel.Display}」的环境变量（{edited.Count} 条）");
-        if (saved.MigrationNotice is { } notice)
-            await _dialogs.ShowAsync("环境变量已迁移", notice.Message,
-                "旧运行覆盖中的环境变量已合拢进唯一 config.json，历史文件保留只读兼容。",
-                new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
     }
 
     private async Task ImportParamTxtAsync()
@@ -2754,27 +2750,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             return;
         }
 
-        var applied = _cfg.GetDirectoryOverrides();
         var result = await _dialogs.EditDirectoriesAsync(new DirectoryEditRequest(
-            CatalogEngineDir, CatalogModelDir, CatalogTemplateDir,
-            applied.EngineDir is not null, applied.ModelDir is not null));
+            CatalogEngineDir, CatalogModelDir, CatalogTemplateDir));
         if (result is null) return;
-
-        if (result.ResetOverrides)
-        {
-            if (!_cfg.ClearLegacyDirectoryOverride(out var resetError))
-            {
-                SetStatus("恢复配置值失败：" + resetError, true);
-                _ = _dialogs.ShowAsync("恢复失败", resetError ?? "未知原因", "旧运行覆盖写入失败。",
-                    new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
-                return;
-            }
-
-            Audit("directory.settings_reset", "legacy directory override cleared");
-            SetStatus("已恢复 config.json 的目录，正在重新扫描");
-            RefreshAll();
-            return;
-        }
 
         var next = new DirectoryOverrides
         {
@@ -2790,7 +2768,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             return;
         }
 
-        Audit("directory.settings_saved", result.ResetOverrides ? "directory overrides reset" : "directory overrides updated");
+        Audit("directory.settings_saved", "directories updated in config.json");
         SetStatus("目录已更新，正在重新扫描");
         RefreshAll();
     }

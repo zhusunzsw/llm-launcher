@@ -142,7 +142,7 @@ UR-06 已实施：
 | 输入格式 | 每行 `变量名=值`；**空行与 `#` 开头行忽略**；容忍行首 `set ` 前缀（可直接粘贴终端命令） |
 | 解析 | `LlmLauncher.App/Dialogs/EnvDialog.axaml.cs:Parse`：后行覆盖同名；**出现没有 `=` 或变量名为空的行 → 整体返回 `null`**（宁可拒绝也不猜，逐字移植旧版规则） |
 | 打开 | `EnvDialog.Edit(owner, modelDisplay, current)`：保存 → 字典，取消 → `null`；`Closing` 时若解析为 null 则拒绝关闭并提示 |
-| 写回 | 主窗 `LlmLauncher.App/ViewModels/MainViewModel.cs:OpenEnvironmentAsync` 拿到字典后调 `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`，写回唯一 `config.json` 的「模型」节点（原子替换）；历史 `runtime-overrides.json` 只读兼容 |
+| 写回 | 主窗 `LlmLauncher.App/ViewModels/MainViewModel.cs:OpenEnvironmentAsync` 拿到字典后调 `LlmLauncher.Core/Config/ConfigService.cs:SaveModelEnv`，写回唯一 `config.json` 的「模型」节点（原子替换）；v0.2 起不再读取旧运行覆盖文件 |
 
 ## 5. `EngineDialog` —— 添加 / 编辑引擎
 
@@ -161,7 +161,7 @@ UR-06 已实施：
 
 - 常驻 `arc:Dialog`，由准备页「目录…」或设置菜单「目录设置…」打开；三行路径：**引擎目录 / 模型目录 / 模板目录**，每行各带浏览与打开按钮。
 - 保存前只校验改动过的项：引擎目录、模型目录改动后不能为空且目录必须存在；模板目录可留空，非空时须存在。失败内联 `ValidationAlert` 提示，不另弹窗。
-- 若旧 `runtime-overrides.json` 存在目录覆盖，对话框显示覆盖提示与「恢复配置值」按钮（`ResetOverrides=true`）；取消 / Esc / 遮罩返回 `null`，不保存。
+- 目录直接写入唯一 `config.json`（无覆盖提示、无「恢复配置值」按钮）；保存失败内联 `ValidationAlert` 并保持对话框打开；取消 / Esc / 遮罩返回 `null`，不保存。
 
 ## 7. `LoggingSettingsDialog` —— 日志设置
 

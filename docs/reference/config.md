@@ -1,7 +1,7 @@
 # `config.json` 规格
 
 > 读者：要增删引擎、改参数档、调测速口径或理解日志配置来源的人。
-> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/ConfigExport.cs`、`LlmLauncher.Core/Config/StateDirectory.cs`、`LlmLauncher.Core/Config/AtomicJson.cs`、`LlmLauncher.Core/Config/RuntimeOverrideStore.cs`、`LlmLauncher.Core/Config/UiState.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
+> 覆盖源码：`LlmLauncher.Core/Config/ConfigService.cs`、`LlmLauncher.Core/Config/ConfigExport.cs`、`LlmLauncher.Core/Config/StateDirectory.cs`、`LlmLauncher.Core/Config/AtomicJson.cs`、`LlmLauncher.Core/Config/DirectoryOverrides.cs`、`LlmLauncher.Core/Config/UiState.cs`、`LlmLauncher.Core/Logging/LoggingConfig.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/config.json.example`
 > 校对：4ba6cea
 
 ## 0. 一句话
@@ -10,12 +10,12 @@
 （`ConfigService.ConfigPath` / `StateRoot`），与程序所在目录解耦。**不进 git，也不放进发布包**。
 首次启动由 `ConfigService.EnsureConfig` 从内置脱敏默认模板（嵌入资源 `LlmLauncher.Core.DefaultConfig.json`，
 唯一来源为 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example)）自动生成，
-并把旧 AppRoot `config.json` 与历史 `runtime-overrides.json` 的「模型 / 目录 / 日志」非破坏合拢进来，原文件字节不动。
+并把旧 AppRoot `config.json` 非破坏合拢进来，原文件字节不动；v0.2 起旧 `runtime-overrides.json` 不再读取或合拢。
 缺失、解析失败或生成失败都返回结构化诊断并按默认继续，不抛异常、不阻断其余引擎。
 
 `AppRoot` 仍是相对路径基准（`ConfigService.FindRoot` / `Resolve`，开发态 `LlmLauncher.App/`，发布态 exe 目录）；
 UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑」与模型环境变量全部写回这一份 `config.json`，
-经 `AtomicJson` 原子替换 + `.lock` 跨进程串行化。旧 `runtime-overrides.json` 降为只读兼容兜底，不再由程序更新。
+经 `AtomicJson` 原子替换 + `.lock` 跨进程串行化。v0.2 起配置读写只走这一份 `config.json`；旧 `runtime-overrides.json` 不再读取或更新，仅在存在时给迁移诊断（见 §3）。
 
 引擎表与参数档示例由 `ConfigExport` 从唯一 `config.json` 导出为只读快照：
 `%LOCALAPPDATA%\LlmLauncher\export\engines.md` 与 `param-profiles.md`。
@@ -84,7 +84,7 @@ UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑�
 
 具体示例看只读导出快照 `%LOCALAPPDATA%\LlmLauncher\export\param-profiles.md`；规范化规则与旧 `.txt` 导入见 [`params.md`](params.md)。
 
-## 3. 模型环境变量与历史运行覆盖
+## 3. 模型环境变量与旧运行覆盖迁移
 
 键 = 相对 `模型目录` 的路径，与磁盘文件一一对应（换模型根目录也不串键，`ConfigService.ModelKey`）。
 值是一个对象 `"变量名": "值"`，启动时等效 `set VAR=VAL` 注入引擎进程；由 `EnvDialog` 编辑并写回
@@ -93,9 +93,9 @@ UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑�
 **按模型而非按引擎**：与磁盘模型对应的 `ninfer_start.bat` 本身不 `set CUDA_VISIBLE_DEVICES`
 （只有跑本机不存在模型的 `start_4090.bat` 才设），所以环境变量挂在模型维度。
 
-历史 `runtime-overrides.json` 保留只读兼容：读取时若其中存在同键环境变量则整组优先，保存新值后旧键被空环境变量屏蔽；
-「目录」节点仅在 `config.json` 对应键为空时兜底，用户点「恢复配置值」才由 `ConfigService.ClearLegacyDirectoryOverride`
-清掉旧「目录」节点。`runtime-overrides.json` 及其 `.bak` / `.lock` 都是运行时旁生文件，不进仓库；
+**v0.2 起不再读取 `runtime-overrides.json`**：`RuntimeOverrideStore` 与所有只读兼容分支已移除，`config.json` 缺键时也不从旧文件回填。
+若在状态根或 AppRoot 发现 `runtime-overrides.json`（或 `.bak`），`ConfigService.LoadSnapshot` 返回一条配置诊断，列明文件路径并提示
+把旧文件中的模型环境变量、日志与目录配置手工迁移到 `config.json`，确认后自行备份或删除；程序不改动、不解析该文件。
 旧版本留下的 `config.json.bak*` 不再由当前保存流程创建。
 
 ## 4. `测速` 节点（可选）
@@ -138,6 +138,6 @@ UI 的「添加引擎」「目录设置」「日志设置」「参数档编辑�
 - `%LOCALAPPDATA%\LlmLauncher\config.json`：唯一可写事实源；程序初始化、UI 设置与探针条目都写它。
 - `%LOCALAPPDATA%\LlmLauncher\export\`：由 `ConfigExport` 生成的只读快照，供人查看引擎表与参数档示例。
 - `ui-state.json`：界面状态，读失败等于无记忆，写失败静默。
-- 旧 `runtime-overrides.json`：只读兼容兜底，不再由保存流程写入。
+- 旧 `runtime-overrides.json`：v0.2 起不再读取或写入；存在时仅由配置诊断提示手工迁移，程序不改动原文件。
 
 > AI生成

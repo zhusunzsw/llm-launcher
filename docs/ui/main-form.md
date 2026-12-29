@@ -282,7 +282,7 @@ IPv6 字面量加方括号（`http://[::1]:8080/`）。
 
 ### 5.7 其他
 - **日志设置**：`EditLoggingSettingsCommand` 打开 `LoggingSettingsDialog`；对话框顶部可改三类共用的日志根目录（输入框 / 浏览… / 打开）。
-  取消不改内存或文件，保存先经 `ConfigService.SaveLoggingSettings` 原子写运行覆盖，再由 `ApplyLoggingSettings` 立即应用。
+  取消不改内存或文件，保存先经 `ConfigService.SaveLoggingSettings` 原子写唯一 `config.json`，再由 `ApplyLoggingSettings` 立即应用。
   保存失败保留旧设置并提示。改根目录会让软件/崩溃 sink 立即指向新目录，运行中引擎结束当前分段、下次启动写入新目录；
   运行中引擎关→开 / 开→关分别新建同 RunId 分段或结束当前分段，详见 [`../modules/logging.md`](../modules/logging.md) §3–§4。
   三类开关关闭时保留字段禁用、不参与校验并保留原值；「打开」留空解析默认根目录，不存在时内联提示并聚焦输入框（#47）。

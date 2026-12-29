@@ -15,12 +15,11 @@
 |---|---|
 | `config.json` 缺失 | `ConfigLoadSnapshot.Diagnostics` 返回结构化诊断，按空配置继续（引擎列表空 + UI 提示），**不抛异常** |
 | `config.json` 解析失败 | 同上（catch + 提示） |
-| `runtime-overrides.json` 读取/解析失败 | 返回候选快照诊断并忽略运行覆盖，旧 `config.json` 的「模型」节点继续生效；保留原文件，不用空快照覆盖 |
-| `runtime-overrides.json` 写入失败 | `ModelEnvSaveResult.Success = false` + 结构化诊断；原文件不变，不放宽为仅内存保存 |
-| `runtime-overrides.json` 并发保存 | 进程内锁 + `runtime-overrides.json.lock` 跨进程锁；在锁内重新读-改-写，避免后写覆盖前写 |
-| 运行覆盖里的目录不存在 / 为空 | 回落 `config.json` 的同名键并写一条诊断；「目录设置」只允许保存存在且非空的引擎 / 模型目录，且只校验改动过的项 |
+| 旧 `runtime-overrides.json` 存在（含 `.bak`） | v0.2 起不再读取/解析或改动；`ConfigService.LoadSnapshot` 返回一条配置诊断，列明路径并提示手工迁移模型环境变量、日志与目录到 `config.json` 后自行备份或删除 |
+| `config.json` 写入失败（环境变量 / 日志 / 目录 / 引擎） | `MutateConfig` 原子写失败时保留原文件并返回明确诊断，不放宽为仅内存保存 |
+| `config.json` 并发保存 | 进程内锁 + `config.json.lock` 跨进程锁；在锁内重新读-改-写，保留其他根节点，避免后写覆盖前写 |
+| 目录设置写入无效路径 | 只允许保存存在且非空的引擎 / 模型目录，且只校验改动过的项；模块值失败保持对话框打开并内联 `ValidationAlert` |
 | 改目录后引擎名没变、模型列表还是旧的 | `MainViewModel.cs:ApplyCatalog` 在恢复选择之前显式重建当前引擎的模型集合（`OnEngineChanged`）——`SelectedEngineName` 值不变时 setter 不触发级联 |
-| 已存在的运行覆盖文件损坏后再次保存 | 拒绝覆盖并报错；先由用户修复或用 `.bak` 恢复，避免丢掉其他模型 |
 | 引擎 exe 不存在 | 该引擎不列入列表，`CatalogSnapshot.Diagnostics` 说明原因 |
 | 同名 exe 命中多个 | 取全路径**字典序第一个**（确定性）+ 警告提示用 `exe路径` 明确指定 |
 | `exe路径` 写了但不存在/格式非法 | **失败关闭**并诊断；不回退搜索另一份同名 exe |
@@ -64,11 +63,11 @@
 | 两个 `ninfer-serve.exe` 无法靠搜索决定 | `config.json` 的 `exe路径` 显式钉死 + 命中多个时警告 |
 | 路径基准用错 API（`AppContext.ExecutablePath` 并不存在） | 统一 `AppContext.BaseDirectory` + `config.json` 唯一一份、运行时向上定位 |
 | 双份 `config.json`（源文件 + 输出目录副本）导致改了不生效 | 去复制，`ConfigService.FindRoot` 只认第一份命中的 `config.json` |
-| 程序保存环境变量时改写手写配置、丢注释 | 配置只读；环境变量写独立 `runtime-overrides.json`，原子替换并保留单份 `.bak` |
-| 运行覆盖文件写一半或两个实例互相覆盖 | 同目录临时文件 + 刷盘 + 原子替换；进程内锁 + 文件锁内重读再写 |
-| 清空环境变量后旧 `config.json` 的值又“复活” | 保存空环境变量时保留空覆盖节点，按“键存在即整组优先”屏蔽旧值 |
+| 程序保存环境变量/日志/目录时改写手写配置、丢注释 | 写回前经 `MutateConfig` 重新读取根 JSON 并只改目标节点；保留未识别根节点与手写内容，原子替换并保留单份 `.bak` |
+| 配置文件写一半或两个实例互相覆盖 | 同目录临时文件 + 刷盘 + 原子替换；进程内锁 + 文件锁内重读再写 |
+| 清空环境变量后旧值“复活” | 保存空环境变量时保留空节点，读取为空字典；不再读取旧运行覆盖 |
 | 换模型目录后 `ui-state.json` / 环境变量键失配 | 模型键一律「相对模型目录」，换目录即视为全新清单；旧键不迁移、不串用，界面回到默认选择 |
-| 目录设置弹窗把不可用的路径写进运行覆盖 | 改动过的引擎 / 模型目录必须非空且存在才允许应用；清空某项 = 删掉该项覆盖、回到配置值 |
+| 目录设置弹窗把不可用的路径写进配置 | 改动过的引擎 / 模型目录必须非空且存在才允许应用；清空某项 = 删除 `config.json` 的对应键 |
 | 大模型首启动慢 / 看不到进度 | 异步 + 流式日志（`BeginOutputReadLine`） |
 | 进程树未清（llama-server 会有子进程） | `taskkill /F /T` + `Kill(entireProcessTree: true)` 兜底 |
 | 跨线程改控件 | 事件统一经 `Dispatcher.UIThread.Post`/`Invoke`/`InvokeAsync` 回 UI 线程，配 Closing guard 并吞 `ObjectDisposedException`（见 [`architecture.md`](architecture.md) §2 共用 UI 件） |

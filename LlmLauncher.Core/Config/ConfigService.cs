@@ -98,10 +98,7 @@ public sealed class EngineConfig
 
 public sealed record ConfigLoadSnapshot(
     Config Config,
-    IReadOnlyList<CatalogDiagnostic> Diagnostics)
-{
-    internal RuntimeOverrideSnapshot? RuntimeOverrides { get; init; }
-}
+    IReadOnlyList<CatalogDiagnostic> Diagnostics);
 
 public sealed record ModelEnvReadResult(
     IReadOnlyDictionary<string, string> Environment,
@@ -109,24 +106,19 @@ public sealed record ModelEnvReadResult(
 
 public sealed record ModelEnvSaveResult(
     bool Success,
-    IReadOnlyList<CatalogDiagnostic> Diagnostics,
-    CatalogDiagnostic? MigrationNotice = null);
+    IReadOnlyList<CatalogDiagnostic> Diagnostics);
 
 public sealed record ConfigApplyResult(
     bool Applied,
     CatalogDiagnostic? Diagnostic = null);
 
-/// <summary>唯一可写事实源 %LOCALAPPDATA%\LlmLauncher\config.json 的加载、首启生成与写回；
-/// 历史 runtime-overrides.json 降为只读兼容兜底。
-/// <para><b>线程约定</b>：<see cref="Current"/> 以引用整体替换；配置重载、环境变量读写与运行覆盖
-/// 的读-改-写共用一把进程内锁，运行覆盖文件另用锁文件串行化跨进程写入。诊断随操作结果返回，
-/// 不再保存在服务字段里。</para></summary>
+/// <summary>唯一可写事实源 %LOCALAPPDATA%\LlmLauncher\config.json 的加载、首启生成与写回。
+/// v0.2 起不再读取历史 runtime-overrides.json，只在该文件存在时返回一次迁移诊断。
+/// <para><b>线程约定</b>：<see cref="Current"/> 以引用整体替换；配置重载与环境变量读写的
+/// 读-改-写共用一把进程内锁。诊断随操作结果返回，不再保存在服务字段里。</para></summary>
 public sealed class ConfigService
 {
     private readonly object _gate = new();
-    private readonly RuntimeOverrideStore _runtimeOverrides;
-    private DirectoryOverrides _directoryOverrides = new();
-    private bool _legacyMigrationNoticeAdded;
     private readonly string? _migrationWarning;
     private readonly string? _configGenerationError;
 
@@ -160,9 +152,6 @@ public sealed class ConfigService
     /// <summary>唯一可写配置载体，与状态目录同根。</summary>
     public string ConfigPath => Path.Combine(StateRoot, "config.json");
 
-    /// <summary>历史运行覆盖；只读兼容，不再由程序写入（用户点「恢复配置值」时仅清「目录」节点）。</summary>
-    public string RuntimeOverridesPath => _runtimeOverrides.FilePath;
-
     /// <summary>日志设置保存成功且 Current.Logging 已更新后触发。</summary>
     public event Action? LoggingSettingsChanged;
 
@@ -178,7 +167,6 @@ public sealed class ConfigService
         var target = string.IsNullOrWhiteSpace(stateRoot) ? StateDirectory.Root : stateRoot;
         _migrationWarning = StateDirectory.Migrate(AppRoot, target);
         StateRoot = _migrationWarning is null ? target : AppRoot;
-        _runtimeOverrides = new RuntimeOverrideStore(StateRoot);
         _configGenerationError = EnsureConfig();
         Reload();
     }
@@ -226,36 +214,18 @@ public sealed class ConfigService
                 diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, _migrationWarning));
             if (_configGenerationError is not null)
                 diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, _configGenerationError));
-            var runtimeOverrides = _runtimeOverrides.LoadSnapshot();
-            if (!string.IsNullOrWhiteSpace(runtimeOverrides.Warning))
-                diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, runtimeOverrides.Warning));
-            var config = Load(diagnostics, runtimeOverrides);
-            return new ConfigLoadSnapshot(config, diagnostics.ToArray())
-            {
-                RuntimeOverrides = runtimeOverrides,
-            };
+            if (DetectLegacyRuntimeOverrides() is { } legacyOverrideNotice)
+                diagnostics.Add(new CatalogDiagnostic(CatalogDiagnosticKind.Config, legacyOverrideNotice));
+            var config = Load(diagnostics);
+            return new ConfigLoadSnapshot(config, diagnostics.ToArray());
         }
     }
 
-    /// <summary>Publishes config and its candidate runtime overrides atomically for readers.</summary>
+    /// <summary>Publishes the loaded config to readers.</summary>
     public ConfigApplyResult ApplySnapshot(ConfigLoadSnapshot snapshot)
     {
         lock (_gate)
         {
-            CatalogDiagnostic? diagnostic = null;
-            if (snapshot.RuntimeOverrides != null)
-            {
-                if (!_runtimeOverrides.TryApplySnapshot(snapshot.RuntimeOverrides, out var warning))
-                {
-                    diagnostic = new CatalogDiagnostic(
-                        CatalogDiagnosticKind.Config,
-                        warning ?? "运行覆盖候选已失效，本次刷新未提交");
-                    return new ConfigApplyResult(false, diagnostic);
-                }
-                if (!string.IsNullOrWhiteSpace(warning))
-                    diagnostic = new CatalogDiagnostic(CatalogDiagnosticKind.Config, warning);
-            }
-
             var config = snapshot.Config;
             Current = new Config
             {
@@ -268,15 +238,8 @@ public sealed class ConfigService
                 Benchmark = config.Benchmark,
                 Logging = config.Logging?.Clone() ?? new LoggingConfig(),
             };
-            _directoryOverrides = snapshot.RuntimeOverrides?.Directories?.Clone() ?? new DirectoryOverrides();
-            return new ConfigApplyResult(true, diagnostic);
+            return new ConfigApplyResult(true);
         }
-    }
-
-    /// <summary>历史运行覆盖中的「目录」节点（仅用于提示「恢复配置值」按钮，全空 = 无旧覆盖）。</summary>
-    public DirectoryOverrides GetDirectoryOverrides()
-    {
-        lock (_gate) return _directoryOverrides.Clone();
     }
 
     /// <summary>写唯一载体 config.json 的两个目录键（空值 = 删除该键）；随后刷新生效。</summary>
@@ -318,17 +281,6 @@ public sealed class ConfigService
                 error = ex.Message;
                 return false;
             }
-        }
-    }
-
-    /// <summary>用户点「恢复配置值」时清除历史运行覆盖的「目录」节点，config.json 不变。</summary>
-    public bool ClearLegacyDirectoryOverride(out string? error)
-    {
-        lock (_gate)
-        {
-            if (!_runtimeOverrides.ClearLegacyDirectories(out error)) return false;
-            Reload();
-            return true;
         }
     }
 
@@ -498,19 +450,16 @@ public sealed class ConfigService
         }
     }
 
-    private Config Load(List<CatalogDiagnostic> diagnostics, RuntimeOverrideSnapshot? runtimeOverrides)
+    private Config Load(List<CatalogDiagnostic> diagnostics)
     {
         if (!File.Exists(ConfigPath))
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"未找到配置文件：{ConfigPath}", ConfigPath));
-            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
-            ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
-            return empty;
+            return new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
         }
 
         Config cfg;
-        var hasLoggingNode = false;
         try
         {
             var root = JsonNode.Parse(File.ReadAllText(ConfigPath), documentOptions: new JsonDocumentOptions
@@ -523,7 +472,6 @@ public sealed class ConfigService
             var loggingNode = root["日志"];
             root.Remove("日志");
             cfg = root.Deserialize<Config>(Options) ?? new Config();
-            hasLoggingNode = loggingNode != null;
             if (loggingNode is JsonObject loggingObject)
             {
                 try
@@ -550,25 +498,18 @@ public sealed class ConfigService
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 解析失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
-            ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
-            return empty;
+            return new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
         }
 
         try
         {
             NormalizeConfig(cfg, diagnostics);
-            ApplyLegacyDirectoryFallback(cfg, runtimeOverrides?.Directories, diagnostics);
-            if (!hasLoggingNode)
-                ApplyLegacyLoggingFallback(cfg, runtimeOverrides, diagnostics);
         }
         catch (Exception ex)
         {
             diagnostics.Add(new CatalogDiagnostic(
                 CatalogDiagnosticKind.Config, $"config.json 归一化失败（已按空配置继续）：{ex.Message}", ConfigPath));
-            var empty = new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
-            ApplyLegacyLoggingFallback(empty, runtimeOverrides, diagnostics);
-            return empty;
+            return new Config { ParamProfiles = new() }; // 缺配置或损坏时不触发首启导入
         }
         return cfg;
     }
@@ -672,15 +613,6 @@ public sealed class ConfigService
         NormalizeLogging(cfg.Logging, diagnostics, "config.json 的「日志」");
     }
 
-    /// <summary>旧 runtime-overrides.json 的「日志」仅在 config.json 缺该节点时兜底；否则配置为准。</summary>
-    private static void ApplyLegacyLoggingFallback(
-        Config cfg, RuntimeOverrideSnapshot? overrides, List<CatalogDiagnostic> diagnostics)
-    {
-        if (overrides?.Logging == null) return;
-        cfg.Logging = NormalizeLogging(
-            overrides.Logging.Clone(), diagnostics, "runtime-overrides.json 的「日志」");
-    }
-
     private static LoggingConfig NormalizeLogging(
         LoggingConfig logging, List<CatalogDiagnostic> diagnostics, string source = "日志设置")
     {
@@ -737,47 +669,6 @@ public sealed class ConfigService
             $"{source}的「{category}」{field}值 {before} 非法或相互冲突，已归一为{fallback} {after}"));
     }
 
-    /// <summary>旧 runtime-overrides.json 的「目录」仅在 config.json 对应键为空时兜底；
-    /// 覆盖路径不存在/无效时出一条诊断并留空。</summary>
-    private void ApplyLegacyDirectoryFallback(
-        Config cfg, DirectoryOverrides? overrides, List<CatalogDiagnostic> diagnostics)
-    {
-        if (overrides == null || overrides.IsEmpty) return;
-        if (cfg.EngineDir.Length == 0)
-            ApplyDirectoryOverride("引擎目录", overrides.EngineDir, v => cfg.EngineDir = v, diagnostics);
-        if (cfg.ModelDir.Length == 0)
-            ApplyDirectoryOverride("模型目录", overrides.ModelDir, v => cfg.ModelDir = v, diagnostics);
-    }
-
-    private void ApplyDirectoryOverride(
-        string label, string? value, Action<string> apply, List<CatalogDiagnostic> diagnostics)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return;
-
-        string resolved;
-        try
-        {
-            resolved = Resolve(value.Trim());
-        }
-        catch (Exception ex)
-        {
-            diagnostics.Add(new CatalogDiagnostic(
-                CatalogDiagnosticKind.Config,
-                $"运行覆盖里的「{label}」路径无效（已回落 config.json）：{ex.Message}"));
-            return;
-        }
-
-        if (!Directory.Exists(resolved))
-        {
-            diagnostics.Add(new CatalogDiagnostic(
-                CatalogDiagnosticKind.Config,
-                $"旧运行覆盖里的「{label}」不存在（已留空）：{resolved}"));
-            return;
-        }
-
-        apply(resolved);
-    }
-
     private static List<string> NormalizeFlags(List<string>? values)
     {
         if (values == null) return new List<string>();
@@ -831,8 +722,7 @@ public sealed class ConfigService
         string.IsNullOrWhiteSpace(modelDir) ? modelPath.Replace('\\', '/')
         : Path.GetRelativePath(modelDir, modelPath).Replace('\\', '/');
 
-    /// <summary>读某模型配置的环境变量：唯一载体 config.json 优先（空对象也优先），
-    /// 未配置时才只读兼容历史 runtime-overrides.json；都没有 → 空字典。</summary>
+    /// <summary>读某模型配置的环境变量：唯一来源是 config.json 的「模型」节点，未配置 → 空字典。</summary>
     public ModelEnvReadResult ReadModelEnv(string modelPath)
     {
         lock (_gate)
@@ -844,10 +734,6 @@ public sealed class ConfigService
                 if (cfg.Models.TryGetValue(key, out var mc) &&
                     mc?.EnvVars is { Count: > 0 })
                     return new ModelEnvReadResult(mc.EnvVars, Array.Empty<CatalogDiagnostic>());
-                if (cfg.Models.ContainsKey(key))
-                    return new ModelEnvReadResult(EmptyEnv, Array.Empty<CatalogDiagnostic>());
-                if (_runtimeOverrides.TryGetModelEnv(key, out var legacyEnv))
-                    return new ModelEnvReadResult(legacyEnv, Array.Empty<CatalogDiagnostic>());
                 return new ModelEnvReadResult(EmptyEnv, Array.Empty<CatalogDiagnostic>());
             }
             catch (Exception ex)
@@ -865,7 +751,7 @@ public sealed class ConfigService
     }
 
     /// <summary>把模型环境变量原子写入唯一载体 config.json 的「模型」节点；
-    /// env 为空 → 保留空环境变量节点，用来屏蔽历史运行覆盖中的同名键。</summary>
+    /// env 为空 → 保留空环境变量节点。</summary>
     public ModelEnvSaveResult SaveModelEnv(string modelPath, IReadOnlyDictionary<string, string> env)
     {
         lock (_gate)
@@ -874,8 +760,6 @@ public sealed class ConfigService
             {
                 var cfg = Current;
                 var key = ModelKey(cfg.ModelDir, modelPath);
-                var hasLegacyOverride = _runtimeOverrides.TryGetModelEnv(key, out var legacyEnv) &&
-                                        legacyEnv.Count > 0;
 
                 if (!MutateConfig(root =>
                 {
@@ -897,17 +781,7 @@ public sealed class ConfigService
                         false,
                         new[] { new CatalogDiagnostic(CatalogDiagnosticKind.Config, $"配置刷新失败：{applyError}") });
 
-                CatalogDiagnostic? migration = null;
-                if (!_legacyMigrationNoticeAdded && hasLegacyOverride)
-                {
-                    migration = new CatalogDiagnostic(
-                        CatalogDiagnosticKind.Config,
-                        "旧运行覆盖中的环境变量已合拢进 config.json；runtime-overrides.json 保留只读兼容，"
-                        + "今后不再更新。");
-                    _legacyMigrationNoticeAdded = true;
-                }
-                return new ModelEnvSaveResult(
-                    true, Array.Empty<CatalogDiagnostic>(), migration);
+                return new ModelEnvSaveResult(true, Array.Empty<CatalogDiagnostic>());
             }
             catch (Exception ex)
             {
@@ -931,7 +805,25 @@ public sealed class ConfigService
         return reader.ReadToEnd();
     }
 
-    /// <summary>首启非破坏生成唯一载体：内置脱敏模板 + 旧 AppRoot config.json + 历史运行覆盖节点。</summary>
+    /// <summary>发现旧版 runtime-overrides.json（含 .bak）时给出一条迁移诊断；不再读取或改写该文件。</summary>
+    private string? DetectLegacyRuntimeOverrides()
+    {
+        var found = new List<string>();
+        foreach (var root in new[] { StateRoot, AppRoot })
+        {
+            foreach (var name in new[] { "runtime-overrides.json", "runtime-overrides.json.bak" })
+            {
+                var path = Path.Combine(root, name);
+                if (File.Exists(path) && !found.Any(x => SamePath(x, path))) found.Add(path);
+            }
+        }
+        if (found.Count == 0) return null;
+        return $"发现旧版运行覆盖文件（{string.Join("、", found)}）：v0.2 起只使用 {ConfigPath}，"
+               + "不再读取或更新该文件。请手工迁移其中的模型环境变量、日志与目录配置到 config.json；"
+               + "确认迁移后请自行备份或删除旧文件（程序不会改动它）。";
+    }
+
+    /// <summary>首启非破坏生成唯一载体：内置脱敏模板 + 旧 AppRoot config.json。</summary>
     private string? EnsureConfig()
     {
         try
@@ -939,14 +831,11 @@ public sealed class ConfigService
             if (File.Exists(ConfigPath)) return null;
             var root = ParseConfigJson(DefaultTemplate);
             var legacyConfigPath = Path.Combine(AppRoot, "config.json");
-            var legacyHadLogging = false;
             if (!SamePath(legacyConfigPath, ConfigPath) && File.Exists(legacyConfigPath))
             {
                 var legacyRoot = ParseConfigJson(File.ReadAllText(legacyConfigPath));
-                legacyHadLogging = legacyRoot.ContainsKey("日志");
                 OverlayReplace(root, legacyRoot);
             }
-            MergeLegacyOverrides(root, legacyHadLogging);
             Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
             using var processLock = AtomicJson.AcquireLock(ConfigPath + ".lock");
             if (!File.Exists(ConfigPath))
@@ -956,34 +845,6 @@ public sealed class ConfigService
         catch (Exception ex)
         {
             return $"首次配置生成失败（已按内置默认继续运行，旧文件保留在 {AppRoot}）：{ex.Message}";
-        }
-    }
-
-    /// <summary>合拢历史「模型 / 目录 / 日志」节点：已合拢的配置为准，旧节点仅补缺失。</summary>
-    private void MergeLegacyOverrides(JsonObject root, bool legacyHadLogging)
-    {
-        var snapshot = _runtimeOverrides.LoadSnapshot();
-        var compat = new JsonObject();
-        if (snapshot.Models.Count > 0)
-        {
-            var models = new JsonObject();
-            foreach (var (key, env) in snapshot.Models)
-                models[key] = new JsonObject { ["环境变量"] = JsonSerializer.SerializeToNode(env, WriteOptions) };
-            compat["模型"] = models;
-        }
-        if (snapshot.Logging != null)
-            compat["日志"] = JsonSerializer.SerializeToNode(snapshot.Logging, WriteOptions);
-        OverlayMissing(root, compat);
-        // 用户历史日志覆盖优先于内置默认；旧 config.json 自带「日志」时仍以旧配置为准。
-        if (!legacyHadLogging && compat["日志"] is { } logging)
-            root["日志"] = logging.DeepClone();
-
-        if (snapshot.Directories is { IsEmpty: false } dirs)
-        {
-            if (string.IsNullOrWhiteSpace(FirstString(root, "引擎目录")) && !string.IsNullOrWhiteSpace(dirs.EngineDir))
-                root["引擎目录"] = dirs.EngineDir.Trim();
-            if (string.IsNullOrWhiteSpace(FirstString(root, "模型目录")) && !string.IsNullOrWhiteSpace(dirs.ModelDir))
-                root["模型目录"] = dirs.ModelDir.Trim();
         }
     }
 
@@ -1000,17 +861,6 @@ public sealed class ConfigService
     {
         foreach (var (key, value) in source)
             target[key] = value?.DeepClone();
-    }
-
-    private static void OverlayMissing(JsonObject target, JsonObject source)
-    {
-        foreach (var (key, value) in source)
-        {
-            if (!target.ContainsKey(key) || target[key] is null)
-                target[key] = value?.DeepClone();
-            else if (target[key] is JsonObject nested && value is JsonObject nestedSource)
-                OverlayMissing(nested, nestedSource);
-        }
     }
 
     private static JsonObject ParseConfigJson(string json) =>
@@ -1241,7 +1091,7 @@ public sealed class ConfigService
             Check(fresh.LoadSnapshot().Diagnostics.Count == 0, "first launch has no warning");
             Check(!Directory.Exists(Path.Combine(freshState, "logs")), "no eager logs directory");
 
-            // 首启非破坏合拢旧 AppRoot config.json 与 runtime-overrides 的「模型 / 目录 / 日志」节点。
+            // v0.2：首启仅合拢旧 AppRoot config.json；旧 runtime-overrides.json 不再读取，只给迁移诊断且不改动原文件。
             var legacyApp = Path.Combine(root, "legacy-app");
             var mergedState = Path.Combine(root, "merged-state");
             Directory.CreateDirectory(legacyApp);
@@ -1256,7 +1106,6 @@ public sealed class ConfigService
                     {
                         显示名 = "selftest",
                         模型格式 = "gguf",
-                        exe名 = "selftest.exe",
                         模型参数 = "--load",
                         模型参数模式 = "config",
                         日志族 = "none",
@@ -1292,10 +1141,7 @@ public sealed class ConfigService
                     },
                 },
                 目录 = new DirectoryOverrides { EngineDir = modelDir },
-                日志 = new LoggingConfig
-                {
-                    Engine = new EngineLoggingConfig { Enabled = true },
-                },
+                日志 = new LoggingConfig { Folder = "runtime-folder" },
             }));
             var runtimeBefore = File.ReadAllBytes(legacyRuntimePath);
             var merged = new ConfigService(legacyApp, mergedState);
@@ -1303,32 +1149,32 @@ public sealed class ConfigService
             Check(File.Exists(mergedConfigPath) &&
                   File.ReadAllBytes(legacyConfigPath).SequenceEqual(legacyBefore) &&
                   File.ReadAllBytes(legacyRuntimePath).SequenceEqual(runtimeBefore),
-                "first launch merges without touching legacy files");
+                "first launch merges legacy config without touching legacy files");
             Check(merged.ConfigPath == mergedConfigPath &&
-                  merged.Current.ModelDir == modelDir && merged.Current.EngineDir == modelDir &&
+                  merged.Current.ModelDir == modelDir && merged.Current.EngineDir == "" &&
                   merged.Current.Engines.ContainsKey("selftest") && merged.Current.Engines.Count == 1,
-                "merged config keeps legacy values and template defaults");
-            Check(merged.Current.Logging.Engine.Enabled, "merged config keeps legacy logging");
+                "legacy config kept; old runtime directory override ignored");
+            Check(merged.Current.Logging.Folder == "", "old runtime logging override ignored");
             Check(merged.ReadModelEnv(modelPath).Environment.TryGetValue("LEGACY", out var old) && old == "old",
-                "merged config keeps legacy model env");
-            Check(merged.ReadModelEnv(Path.Combine(modelDir, "runtime-only.gguf")).Environment
-                    .TryGetValue("FROM_RUNTIME", out var fromRuntime) && fromRuntime == "yes",
-                "merged config fills missing model env from runtime overrides");
-            Check(!merged.LoadSnapshot().Diagnostics.Any(d => d.Message.Contains("首次配置生成失败")),
-                "merge has no failure diagnostic");
+                "legacy config model env kept");
+            Check(merged.ReadModelEnv(Path.Combine(modelDir, "runtime-only.gguf")).Environment.Count == 0,
+                "old runtime model env ignored");
+            Check(merged.LoadSnapshot().Diagnostics.Count(d =>
+                      d.Message.Contains("runtime-overrides.json") && d.Message.Contains("不再读取")) == 1,
+                "legacy runtime override gets one migration diagnostic");
 
-            // 唯一可写载体：环境变量 / 目录 / 日志均写回 config.json，旧运行覆盖只读不改。
+            // 唯一可写载体：环境变量 / 目录 / 日志均写回 config.json，旧运行覆盖文件保持原样。
             Check(merged.SaveModelEnv(modelPath,
                 new Dictionary<string, string> { ["NEW"] = "1" }).Success, "config model env save");
             var runtime = merged.ReadModelEnv(modelPath).Environment;
             Check(runtime.TryGetValue("NEW", out var value) && value == "1" && !runtime.ContainsKey("LEGACY"),
                 "config model env replaces legacy group");
             Check(File.ReadAllBytes(legacyRuntimePath).SequenceEqual(runtimeBefore),
-                "runtime overrides stay byte-identical after config writes");
+                "old runtime overrides stay byte-identical after config writes");
             Check(File.Exists(mergedConfigPath + ".bak"), "config backup created");
             Check(merged.SaveModelEnv(modelPath, new Dictionary<string, string>()).Success &&
                   merged.ReadModelEnv(modelPath).Environment.Count == 0,
-                "empty config env masks legacy group");
+                "empty config env clears group");
             Check(merged.SaveModelEnv(modelPath,
                 new Dictionary<string, string> { ["LATEST"] = "yes" }).Success, "latest config env saved");
 
@@ -1338,12 +1184,12 @@ public sealed class ConfigService
             File.WriteAllBytes(altModelPath, Array.Empty<byte>());
             Check(merged.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _),
                 "config directory save");
-            Check(merged.Current.ModelDir == altModelDir && merged.Current.EngineDir == modelDir,
+            Check(merged.Current.ModelDir == altModelDir && merged.Current.EngineDir == "",
                 "config directory applied");
             var configAfterDir = ParseConfigJson(File.ReadAllText(mergedConfigPath));
             Check(FirstString(configAfterDir, "模型目录") == altModelDir &&
-                  FirstString(configAfterDir, "引擎目录") == modelDir,
-                "config.json holds both directories");
+                  FirstString(configAfterDir, "引擎目录") == "",
+                "config.json holds saved directory keys only");
             Check(merged.SaveDirectoryOverrides(new DirectoryOverrides { EngineDir = "", ModelDir = "" }, out _) &&
                   merged.Current.ModelDir == "",
                 "clearing config directory key");
@@ -1367,28 +1213,19 @@ public sealed class ConfigService
             Check(File.ReadAllBytes(legacyRuntimePath).SequenceEqual(runtimeBefore),
                 "legacy runtime overrides still untouched after logging save");
 
-            // 「恢复配置值」只清旧「目录」覆盖，其余旧节点保留只读兼容。
-            Check(merged.GetDirectoryOverrides().EngineDir == modelDir, "legacy directory override visible");
-            Check(merged.ClearLegacyDirectoryOverride(out _), "legacy directory override cleared");
-            var legacyAfterReset = JsonNode.Parse(File.ReadAllText(merged.RuntimeOverridesPath))!.AsObject();
-            Check(!legacyAfterReset.ContainsKey("目录") && legacyAfterReset["模型"] is JsonObject &&
-                  legacyAfterReset["日志"] is JsonObject &&
-                  File.ReadAllBytes(legacyRuntimePath).SequenceEqual(runtimeBefore),
-                "reset keeps legacy model and logging nodes");
-            Check(merged.Current.ModelDir == modelDir && merged.Current.Logging.Engine.Enabled,
-                "reset keeps config values");
-
-            // 损坏的旧运行覆盖不崩、不阻断 config.json 写入。
+            // 损坏的旧运行覆盖（状态根）不再解析、不崩溃、不改动，写入 config.json 正常。
             const string broken = "{ broken json";
-            File.WriteAllText(merged.RuntimeOverridesPath, broken);
+            var stateLegacyRuntime = Path.Combine(mergedState, "runtime-overrides.json");
+            File.WriteAllText(stateLegacyRuntime, broken);
             var corrupt = new ConfigService(legacyApp, mergedState);
-            Check(corrupt.LoadSnapshot().Diagnostics.Any(d => d.Message.Contains("runtime-overrides.json 读取/解析失败")),
-                "corrupt runtime override reported");
+            Check(corrupt.LoadSnapshot().Diagnostics.Any(d =>
+                      d.Message.Contains("runtime-overrides.json") && d.Message.Contains("不再读取")),
+                "legacy runtime override in state root gets migration diagnostic");
             Check(corrupt.SaveModelEnv(modelPath, new Dictionary<string, string> { ["STILL_WORKS"] = "1" }).Success,
-                "config writes still work with corrupt runtime override");
-            Check(File.ReadAllText(corrupt.RuntimeOverridesPath) == broken, "corrupt runtime override preserved");
+                "config writes still work with legacy runtime file present");
+            Check(File.ReadAllText(stateLegacyRuntime) == broken, "legacy runtime override preserved untouched");
 
-            // 旧运行覆盖仅在 config.json 缺键时兜底；同键以 config 为准。
+            // config.json 缺键时也不再从旧运行覆盖回填。
             var fallbackRoot = Path.Combine(root, "fallback");
             Directory.CreateDirectory(fallbackRoot);
             File.WriteAllText(Path.Combine(fallbackRoot, "config.json"), "{}");
@@ -1399,16 +1236,17 @@ public sealed class ConfigService
                 {
                     ["selftest.gguf"] = new { 环境变量 = new Dictionary<string, string> { ["FALLBACK"] = "ok" } },
                 },
-                日志 = new LoggingConfig { Engine = new EngineLoggingConfig { Enabled = true } },
+                日志 = new LoggingConfig { Folder = "fallback-folder" },
             }));
             var fallbackSvc = new ConfigService(fallbackRoot, fallbackRoot);
-            Check(fallbackSvc.Current.ModelDir == modelDir &&
-                  fallbackSvc.Current.Logging.Engine.Enabled &&
-                  fallbackSvc.ReadModelEnv(modelPath).Environment.TryGetValue("FALLBACK", out var fb) && fb == "ok",
-                "legacy runtime overrides fill missing config keys");
+            Check(fallbackSvc.Current.ModelDir == "" && fallbackSvc.Current.Logging.Folder == "" &&
+                  fallbackSvc.ReadModelEnv(modelPath).Environment.Count == 0,
+                "legacy runtime overrides never fill missing config keys");
+            Check(fallbackSvc.LoadSnapshot().Diagnostics.Any(d => d.Message.Contains("不再读取")),
+                "legacy runtime overrides file reported in missing-key config");
             Check(fallbackSvc.SaveDirectoryOverrides(new DirectoryOverrides { ModelDir = altModelDir }, out _) &&
                   fallbackSvc.Current.ModelDir == altModelDir,
-                "config directory wins over legacy override");
+                "config directory write works with legacy runtime file present");
 
             // 日志非法值与损坏 config 的诊断仍不崩。
             var defaultLoggingRoot = Path.Combine(root, "logging-default");
@@ -1453,7 +1291,7 @@ public sealed class ConfigService
                       d.Message.Contains("config.json 的「日志」节点解析失败")),
                 "bad config logging falls back without breaking models or directories");
 
-            // 状态目录迁移仍保留旧文件，生成的新 config.json 落在状态根。
+            // 状态目录迁移仍保留旧文件，生成的新 config.json 落在状态根；runtime-overrides 不再搬迁。
             var stateLegacy = Path.Combine(root, "state-legacy");
             var stateNew = Path.Combine(root, "state-new");
             Directory.CreateDirectory(Path.Combine(stateLegacy, "logs", "engine"));
@@ -1468,9 +1306,16 @@ public sealed class ConfigService
             Check(migrated.StateRoot == stateNew && File.Exists(Path.Combine(stateNew, "config.json")),
                 "state migration generates config in state root");
             Check(File.Exists(Path.Combine(stateLegacy, "ui-state.json")) &&
-                  File.Exists(Path.Combine(stateLegacy, "logs", "engine", "old.log")),
-                "state migration keeps legacy files");
-            Check(migrated.LoadSnapshot().Diagnostics.Count == 0, "successful state migration has no warning");
+                  File.Exists(Path.Combine(stateLegacy, "logs", "engine", "old.log")) &&
+                  File.Exists(Path.Combine(stateNew, "ui-state.json")) &&
+                  File.Exists(Path.Combine(stateNew, "bench-history.csv")),
+                "state migration copies ui-state and history, keeps legacy files");
+            Check(!File.Exists(Path.Combine(stateNew, "runtime-overrides.json")) &&
+                  File.Exists(Path.Combine(stateLegacy, "runtime-overrides.json")),
+                "state migration no longer copies runtime-overrides");
+            Check(migrated.LoadSnapshot().Diagnostics.Any(d =>
+                      d.Message.Contains("runtime-overrides.json") && d.Message.Contains("不再读取")),
+                "state migration reports legacy runtime-overrides in old app root");
 
             var badTarget = Path.Combine(root, "bad|target");
             var failed = new ConfigService(stateLegacy, badTarget);

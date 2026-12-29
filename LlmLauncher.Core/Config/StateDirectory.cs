@@ -6,7 +6,7 @@ namespace LlmLauncher.Core;
 
 /// <summary>程序自生状态的唯一根目录（%LOCALAPPDATA%\LlmLauncher），与 exe 所在目录解耦。
 /// 唯一可写 config.json 与 ui-state.json、export/、logs/、bench-history.csv 都在此；
-/// 旧 AppRoot config.json 与 runtime-overrides.json 仅只读兼容，按需创建，不提前建 logs/。</summary>
+/// 旧 AppRoot config.json 首启非破坏合拢；runtime-overrides.json 不再读取或搬迁，仅由 ConfigService 给迁移诊断。</summary>
 internal static class StateDirectory
 {
     public static string Root { get; } = BuildRoot();
@@ -14,9 +14,6 @@ internal static class StateDirectory
     private static readonly string[] StateFiles =
     {
         "ui-state.json",
-        "runtime-overrides.json",
-        "runtime-overrides.json.bak",
-        "runtime-overrides.json.lock",
         "bench-history.csv",
     };
 

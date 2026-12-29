@@ -12,8 +12,8 @@
   磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、PCIe 代数宽度 —— Strata 家族与 Basalt 默认提供 JSON；llama.cpp 可在启动参数带 `--metrics` 并显式配置 `metrics格式=prometheus`，只补瞬时速度与 KV 填充；未配置该端点的引擎对应格显「—」。仅监控页可另开可选独立监控壳
 - 引擎表与参数档示例：**不手抄在文档里**，看唯一 `config.json` 导出的只读快照 `%LOCALAPPDATA%\LlmLauncher\export\engines.md` / `param-profiles.md`；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份可写 `%LOCALAPPDATA%\LlmLauncher\config.json`**（`ConfigService.ConfigPath` / `StateRoot`，不进 git、不进发布包）；`AppRoot` 仅作相对路径基准（开发态 `LlmLauncher.App/`，发布态 exe 目录）
-  - **首启自动生成**：`ConfigService.EnsureConfig` 用内置脱敏模板（来自进 git 的 `LlmLauncher.App/config.json.example`）生成，并非破坏合拢旧 AppRoot `config.json` 与历史 `runtime-overrides.json`；无需手工复制模板
-  - 引擎条目、参数档、目录、日志与模型环境变量全部原子写回这一份 `config.json`；旧 `runtime-overrides.json` 只读兼容
+  - **首启自动生成**：`ConfigService.EnsureConfig` 用内置脱敏模板（来自进 git 的 `LlmLauncher.App/config.json.example`）生成，并首启非破坏合拢旧 AppRoot `config.json`；无需手工复制模板
+  - 引擎条目、参数档、目录、日志与模型环境变量全部原子写回这一份 `config.json`；v0.2 起旧 `runtime-overrides.json` 不再读取或更新（文件存在时配置诊断提示手工迁移，原文件保留不动）
 - 界面状态：`ui-state.json`（StateRoot 下，与 config.json 同目录）记住上次的引擎/模型选择，仅界面状态、丢了无害
 - 参数档：结构化存在 `config.json` 的「参数档」节点；旧模型同名 `.txt` 只读，仅首启导入或手动「重新导入 .txt」，运行时不读
 - Git：仓库已初始化（`main` 分支，origin `zhusunzsw/llm-launcher`）；`.gitignore` 仍保留 `models/` `engines/` 规则，防止大文件被误放回仓库；`.temp/` 下的 UI 原型仅本地参考，不进仓库
@@ -38,7 +38,7 @@
 
 ## 当前状态
 - 现行界面契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准；已完结方案与设计基线见 `docs/README.md` 的「冻结 / 历史」清单。
-- 运行时常驻旁生文件（均在 `%LOCALAPPDATA%\LlmLauncher\`，不进仓库）：`config.json`（含 `.bak` / `.lock`）/ `ui-state.json` / 只读兼容的 `runtime-overrides.json` / `logs/` / `bench-history.csv` / `export\`（只读引擎表与参数档快照）；旧版本可能遗留 `config.json.bak*` 或 AppRoot 下的旧状态文件。
+- 运行时常驻旁生文件（均在 `%LOCALAPPDATA%\LlmLauncher\`，不进仓库）：`config.json`（含 `.bak` / `.lock`）/ `ui-state.json` / `logs/` / `bench-history.csv` / `export\`（只读引擎表与参数档快照）/ `diagnostics\`（脱敏诊断包）；旧版本可能遗留 `runtime-overrides.json*`、`config.json.bak*` 或 AppRoot 下的旧状态文件（不再读取/更新，存在时给迁移诊断）。
 
 ## 已知坑（一句话版，详情见对应文档）
 1. **LHM 必须 ≥0.9.6**：0.9.5 打不开 PawnIO 2.x，CPU 温度/功耗恒 0（管理员也一样）；且它不 P/Invoke `PawnIOLib.dll`，直接 `CreateFile` 设备 —— 「预加载 DLL 就能修」是错方向。

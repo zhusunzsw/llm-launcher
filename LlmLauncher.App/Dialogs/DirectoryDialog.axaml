@@ -5,7 +5,7 @@
     <!-- 不是独立 Window：arc:Dialog 常驻主窗视觉树，未打开时不占空间。 -->
     <arc:Dialog x:Name="Dlg" Size="Large"
                 Closing="OnDialogClosing" Closed="OnDialogClosed">
-        <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="10">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="10">
             <arc:Alert x:Name="ValidationAlert" Grid.Row="0"
                        Tone="Danger" Title="无法应用"
                        IsOpen="False" />
@@ -39,14 +39,10 @@
                 <arc:Button Grid.Column="2" Content="浏览…" Variant="Secondary" Click="OnBrowseTemplate" />
                 <arc:Button Grid.Column="3" Content="打开" Variant="Ghost" Click="OnOpenTemplate" />
             </Grid>
-            <TextBlock x:Name="OverrideHint" Grid.Row="4" FontSize="11" TextWrapping="Wrap"
-                       IsVisible="False"
-                       Foreground="{arc:ArcDesignTokenResource TextMuted}" />
         </Grid>
         <arc:Dialog.Actions>
             <StackPanel Classes="dialog-actions">
                 <arc:Button Content="取消" Variant="Ghost" arc:Dialog.Result="cancel" />
-                <arc:Button x:Name="ResetButton" Content="恢复配置值" Variant="Secondary" IsVisible="False" arc:Dialog.Result="reset" />
                 <arc:Button Content="应用并重新扫描" Variant="Primary" arc:Dialog.Result="save" />
             </StackPanel>
         </arc:Dialog.Actions>

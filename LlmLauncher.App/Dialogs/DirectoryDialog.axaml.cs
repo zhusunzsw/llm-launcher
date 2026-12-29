@@ -10,20 +10,17 @@ using TKCode.Arc;
 
 namespace LlmLauncher.Dialogs;
 
-/// <summary>打开「目录设置」时主窗给出的现状：三个生效路径 + 哪些来自运行覆盖。</summary>
+/// <summary>打开「目录设置」时主窗给出的现状：三个生效路径。</summary>
 public sealed record DirectoryEditRequest(
     string EngineDir,
     string ModelDir,
-    string TemplateDir,
-    bool EngineOverridden,
-    bool ModelOverridden);
+    string TemplateDir);
 
-/// <summary>应用的三个目录；<paramref name="ResetOverrides"/> 为 true 表示删掉「目录」覆盖、回到 config.json。</summary>
+/// <summary>应用的三个目录（直接写入唯一 config.json）。</summary>
 public sealed record DirectoryEditResult(
     string EngineDir,
     string ModelDir,
-    string TemplateDir,
-    bool ResetOverrides);
+    string TemplateDir);
 
 /// <summary>目录设置：三行路径各带浏览/打开，保存前逐个校验存在性（内联提示，不另弹窗）。</summary>
 public sealed partial class DirectoryDialog : UserControl
@@ -36,7 +33,7 @@ public sealed partial class DirectoryDialog : UserControl
 
     public DirectoryDialog() => InitializeComponent();
 
-    /// <summary>打开对话框；应用 → 三个路径，恢复配置值 → ResetOverrides，取消 / Esc / 遮罩 → null。</summary>
+    /// <summary>打开对话框；应用 → 三个路径，取消 / Esc / 遮罩 → null。</summary>
     public async Task<DirectoryEditResult?> EditAsync(Visual owner, DirectoryEditRequest request)
     {
         _ = owner;   // Dialog 常驻 owner 的视觉树；owner 只用于保留模态入口语义
@@ -47,9 +44,6 @@ public sealed partial class DirectoryDialog : UserControl
         EngineBox.Text = request.EngineDir;
         ModelBox.Text = request.ModelDir;
         TemplateBox.Text = request.TemplateDir;
-        OverrideHint.Text = BuildHint(request) ?? string.Empty;
-        OverrideHint.IsVisible = OverrideHint.Text.Length > 0;
-        ResetButton.IsVisible = OverrideHint.IsVisible;
         ClearValidation();
         _result = null;
         _pending = new TaskCompletionSource<DirectoryEditResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -57,14 +51,6 @@ public sealed partial class DirectoryDialog : UserControl
         return await _pending.Task.ConfigureAwait(true);
     }
 
-    /// <summary>只在已有运行覆盖时给一行状态，别把「怎么存」讲成说明文字。</summary>
-    private static string? BuildHint(DirectoryEditRequest request)
-    {
-        var overridden = new System.Collections.Generic.List<string>();
-        if (request.EngineOverridden) overridden.Add("引擎目录");
-        if (request.ModelOverridden) overridden.Add("模型目录");
-        return overridden.Count == 0 ? null : "覆盖中的项：" + string.Join("、", overridden);
-    }
 
     private void OnPathTextChanged(object? sender, TextChangedEventArgs e)
     {
@@ -132,12 +118,6 @@ public sealed partial class DirectoryDialog : UserControl
     {
         if (e.Result is not string result) return;
 
-        if (result == "reset")
-        {
-            _result = new DirectoryEditResult(string.Empty, string.Empty, string.Empty, ResetOverrides: true);
-            return;
-        }
-
         if (result != "save") return;
 
         var engine = EngineBox.Text?.Trim() ?? string.Empty;
@@ -158,7 +138,7 @@ public sealed partial class DirectoryDialog : UserControl
             return;
         }
 
-        _result = new DirectoryEditResult(engine, model, template, ResetOverrides: false);
+        _result = new DirectoryEditResult(engine, model, template);
     }
 
     private void OnDialogClosed(object? sender, OverlayClosedEventArgs e)

@@ -30,6 +30,27 @@ public static partial class ClientConnectionCheck
         Check(bound.BuildPowerShellExample().Contains("$env:LLM_API_KEY", StringComparison.Ordinal)
             && !Info(new EngineEndpoint("localhost", 8080)).BuildPowerShellExample().Contains("Authorization", StringComparison.Ordinal),
             "sample uses environment key only when needed");
+        var presetKeys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var preset in ClientConnectionPreset.All)
+        {
+            Check(presetKeys.Add(preset.Key) && preset.DisplayName.Length > 0 && preset.SettingsPath.Length > 0
+                && preset.BaseUrlFieldLabel.Length > 0 && preset.ModelIdFieldLabel.Length > 0 && preset.ApiKeyFieldLabel.Length > 0,
+                "client preset is complete and unique");
+            var presetText = preset.BuildConfigText(bound);
+            Check(presetText.Contains(preset.DisplayName, StringComparison.Ordinal)
+                && presetText.Contains(preset.SettingsPath, StringComparison.Ordinal)
+                && presetText.Contains(bound.ModelId, StringComparison.Ordinal)
+                && presetText.Contains(preset.ResolveBaseUrl(bound), StringComparison.Ordinal)
+                && !presetText.Contains(secret, StringComparison.Ordinal),
+                "client preset text maps fields without exposing secret");
+            Check(!presetText.Contains("https://", StringComparison.Ordinal),
+                "client preset never embeds an external link");
+            Check(preset.ResolveBaseUrl(bound) == (preset.UseHostRootUrl ? "http://127.0.0.1:8080" : bound.BaseUrl),
+                "client preset resolves host-root or /v1 base URL as needed");
+            Check(!preset.BuildConfigText(Info(new EngineEndpoint("localhost", 8080))).Contains("Bearer", StringComparison.Ordinal),
+                "client preset shows no key when none is configured");
+        }
+        Check(ClientConnectionPreset.All.Count >= 4, "common local client presets are present");
 
         var progress = new TestProgress();
         using (var listOnly = new CheckServer(request =>

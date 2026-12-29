@@ -52,7 +52,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 运行期命令头常驻“网页对话”按钮；`CanOpenWeb` 为真时可用，窄窗自动收成带 Tooltip/UIA 名称的图标按钮。
 - 小于 980 DIP 时摘要下移到左列下方（仍为一张卡片）；小于 1180 DIP 时命令头剩余按钮收成带 Tooltip 的图标按钮（监控/测速入口只在左侧导航栏，不再有独立按钮）。
 - 运行页去掉页内标题条（页面身份由左侧导航承担）；顶部是一张五格指标带（解码 / Prefill / Draft 命中 / KV 占用 / 负载，全部复用现有运行会话遥测，无实时读数一律 `—`，运行时长只在命令头显示）；下方日志卡占满左侧，右侧两张卡：**当前会话**（模型、引擎/参数档、上下文、端点、显存读取，只读）与**连接到客户端**。窄窗（`<980 DIP`）收起右侧两张卡，改用日志上方单行会话条。
-- **客户端连接卡**：运行页右侧下方常显卡「连接到客户端」，展示当前运行会话的 Base URL、实际模型 ID、鉴权状态（`Bearer · ***` / `未配置密钥`）、复制调用示例、验证生成、取消自检与隐私说明；刷新连接信息收在卡头图标按钮。复制反馈使用独立 `ClientConnectionViewModel.cs:CopyFeedbackText`（约 1.6 s 自动消失），不覆盖自检/刷新状态行 `StatusText`。详细行为、凭据边界、取消与会话隔离见 [客户端连接模块](../modules/client-connection.md)，不在测试页执行。
+- **客户端连接卡**：运行页右侧下方常显卡「连接到客户端」，顶部选择客户端预设（通用 OpenAI 兼容 / Open WebUI / Jan / Chatbox / Cherry Studio）并显示进入该客户端设置的纯文本位置与「复制预设配置」（不含真实密钥）；下方按预设映射显示地址字段（`Base URL` 或 Cherry Studio 的主机根地址 `API Host（不含 /v1）`）、实际模型 ID、鉴权状态（`Bearer · ***` / `未配置密钥`）、复制调用示例、验证生成、取消自检与隐私说明；刷新连接信息收在卡头图标按钮。预设只做字段映射与剪贴板文本，不联网、不打开外部链接。复制反馈使用独立 `ClientConnectionViewModel.cs:CopyFeedbackText`（约 1.6 s 自动消失），不覆盖自检/刷新状态行 `StatusText`。详细行为、凭据边界、取消与会话隔离见 [客户端连接模块](../modules/client-connection.md)，不在测试页执行。
 - “下一条错误”由 `MainViewModel.cs:NextErrorCommand` 发出视图请求，`MainView.axaml.cs:FindNextError` 从当前选区后回绕查找；不改变过滤、日志游标或 Hub 缓冲。
 - 日志仍按 80ms 批量写入 `ObservableCollection`，封顶 2000 行；清空只推进本窗游标。
 - 日志正文使用 12 DIP 等宽字体、19 DIP 行高；列表项去掉默认内边距/最小高度以保持紧凑；工具条与状态栏保持较小字号。日志卡底部常驻状态行：左为「自动跟随最新 / 已暂停自动跟随 · 80 ms 批量刷新」，右为「缓冲 N / 2,000 行」。
@@ -100,7 +100,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | ③ 最近 | `Recents` + `RecentChoice` | 32 DIP Button chips | 位于参数档下方第一行，标签 = 模型短名（去扩展名）· 参数档；`MainViewModel.cs:ResolveRecent` 预检引擎/模型/参数档；失效项禁用并在 `RecentUnavailableText` 一行写原因；`PinFavoriteCommand` 在「最近」标题行；见 §9 |
 | ③ 常用组合 | `Favorites` `HasFavorites` | ItemsControl | 仅在已有固定项时显示；条目含名称、引擎/模型/档位、备注、失效原因与编辑/取消固定；无固定项时不显示标题与教学句 |
 | ③ 启动摘要 | `SummaryIssues` `SummaryStatusTitle` `EndpointValue` `SummaryPresetText` `VramText` | Border 卡片 + ItemsControl | 顶部总体状态（可启动 / 有 N 项提示 / 还不能启动）；服务端点 / 参数档 / 显存预算三行；告警每条 = 短标题 + 一句原因 + 一个行动链接（「调整参数档」走 `FocusParamCommand` 聚焦参数档选择器；路径类「查看完整路径」展开详情）；详情展示模型文件、参数来源、完整诊断、启动命令与「复制启动命令」；底部低强调「环境变量」「重新导入 .txt」 |
-| 运行页连接 | `ClientConnectionPanel` | Border 卡片 + 独立 `ClientConnectionViewModel` | 运行页右侧下方常显「连接到客户端」卡；Base URL / 模型 ID / 鉴权三行 + 复制调用示例 / 验证生成 / 取消自检 + 隐私说明；复制反馈 `CopyFeedbackText` 独立于自检状态 `StatusText`；详细契约见 [客户端连接模块](../modules/client-connection.md) |
+| 运行页连接 | `ClientConnectionPanel` | Border 卡片 + 独立 `ClientConnectionViewModel` | 运行页右侧下方常显「连接到客户端」卡；客户端预设选择 + 设置位置 + 「复制预设配置」；Base URL（或 Cherry Studio 根地址）/ 模型 ID / 鉴权三行按预设改名取值 + 复制调用示例 / 验证生成 / 取消自检 + 隐私说明；复制反馈 `CopyFeedbackText` 独立于自检状态 `StatusText`；详细契约见 [客户端连接模块](../modules/client-connection.md) |
 | ④ 操作 | 日志标题 + `log-badge` + 过滤 + `ErrNavBtn` + 跟随 + 导出 + 日志操作 | Label / `Border` / `SegmentedControl` / Button / Dropdown | 工具条从左到右：标题 → **告警徽章** → 等级过滤 → 下一条错误 → 暂停/跟随 → 导出 → **日志操作**（图标下拉：打开日志目录 / 清空界面日志）。徽章 0 警告 0 错误时隐藏（`HasLogIssues`），有错误切 Danger（`HasLogErrors`）；清空仍只推进本窗游标 |
 | ④ | 指标条 | `Border` 卡片 + `UniformGrid` + `TextBlock` ×5 | **运行页顶部指标带**：解码 / Prefill / Draft 命中 / KV 占用 / 负载 5 项「小字标签 + 24 DIP 读数」。读数**每秒**从 `EngineOutputHub.Snapshot()` 取，未运行或没有新鲜读数一律 `—`。**5 格全是 `string`**（Arc `MetricCard.Value` 是 `double`，表达不了陈旧的 `—`）。运行时长不在此重复，只在命令头显示一次。见 §3.2 |
 | ④ | 过滤 `SegmentedControl` `ErrNavBtn` | SegmentedControl + Button | 日志**等级过滤**（全部等级 / 警告+错误 / 仅错误）+ **跳到下一条错误**（图标 + 2 字标签，紧贴过滤右侧，到底回绕）。过滤只改变当前投影，**不移动清空边界、不清会话缓冲**；切过滤从 Hub 按本窗起点重建。见 §6.2 |

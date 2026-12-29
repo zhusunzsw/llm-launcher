@@ -31,11 +31,35 @@
                 </StackPanel>
             </Grid>
 
+            <StackPanel Spacing="4" Margin="0,0,0,8">
+                <TextBlock Text="客户端预设" FontSize="11" FontWeight="SemiBold"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}" />
+                <arc:Select ItemsSource="{Binding ClientPresets}"
+                            SelectedIndex="{Binding SelectedPresetIndex, Mode=TwoWay}"
+                            DisplayMemberBinding="{Binding DisplayName}"
+                            Placeholder="选择客户端"
+                            AutomationProperties.Name="客户端预设" />
+                <TextBlock Text="{Binding PresetSettingsPath}"
+                           FontSize="{DynamicResource CalmTypeMetaSize}"
+                           Foreground="{arc:ArcDesignTokenResource TextMuted}"
+                           TextWrapping="Wrap" Margin="0,2,0,0" />
+                <arc:Button Variant="Secondary" Size="Small"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                            Command="{Binding CopyPresetCommand}"
+                            ToolTip.Tip="复制该客户端的地址、模型 ID 与密钥填写位置（不含真实密钥）"
+                            AutomationProperties.Name="复制客户端预设配置">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <lucide:LucideIcon Kind="Copy" Size="13" />
+                        <TextBlock Text="复制预设配置" FontSize="{DynamicResource CalmTypeMetaSize}" />
+                    </StackPanel>
+                </arc:Button>
+            </StackPanel>
+
             <StackPanel Spacing="3" Margin="0,0,0,8">
-                <TextBlock Text="BASE URL" FontSize="11" FontWeight="SemiBold"
+                <TextBlock Text="{Binding BaseUrlFieldLabel}" FontSize="11" FontWeight="SemiBold"
                            Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
-                    <SelectableTextBlock Text="{Binding BaseUrl}"
+                    <SelectableTextBlock Text="{Binding PresetBaseUrl}"
                                          AutomationProperties.Name="客户端 Base URL"
                                          FontFamily="{DynamicResource CalmMonoFontFamily}"
                                          FontSize="{DynamicResource CalmTypeMonoSize}"
@@ -43,7 +67,7 @@
                                          TextWrapping="NoWrap"
                                          TextTrimming="CharacterEllipsis"
                                          VerticalAlignment="Center"
-                                         ToolTip.Tip="{Binding BaseUrl}" />
+                                         ToolTip.Tip="{Binding PresetBaseUrl}" />
                     <arc:Button Grid.Column="1" Variant="Ghost" Size="Small" Width="32" Padding="0"
                                 Command="{Binding CopyBaseUrlCommand}"
                                 ToolTip.Tip="复制 Base URL"
@@ -55,7 +79,7 @@
 
             <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="0,8">
                 <StackPanel Spacing="3">
-                    <TextBlock Text="模型 ID" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding ModelIdFieldLabel}" FontSize="11" FontWeight="SemiBold"
                                Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                         <SelectableTextBlock Text="{Binding ModelId}"
@@ -79,7 +103,7 @@
 
             <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="0,1,0,0" Padding="0,8,0,0">
                 <StackPanel Spacing="3">
-                    <TextBlock Text="鉴权" FontSize="11" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding ApiKeyFieldLabel}" FontSize="11" FontWeight="SemiBold"
                                Foreground="{arc:ArcDesignTokenResource TextMuted}" />
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="4">
                         <TextBlock Text="{Binding AuthenticationText}"
@@ -140,7 +164,7 @@
                        FontSize="{DynamicResource CalmTypeMetaSize}"
                        Foreground="{arc:ArcDesignTokenResource Accent}"
                        TextWrapping="Wrap" Margin="0,4,0,0" />
-            <TextBlock Text="自检只发送固定短提示；调用示例使用密钥占位符。本程序不内置聊天客户端。"
+            <TextBlock Text="预设只做字段映射与复制，不联网、不打开外部链接；自检只发送固定短提示；调用示例使用密钥占位符。本程序不内置聊天客户端。"
                        FontSize="11"
                        Foreground="{arc:ArcDesignTokenResource TextMuted}"
                        TextWrapping="Wrap" Margin="0,9,0,0" />

@@ -17,7 +17,8 @@ public sealed class ClientConnectionInfo
     public EngineEndpoint Endpoint { get; }
     internal string? ApiKey { get; }
     public string ModelId { get; }
-    public string BaseUrl => Endpoint.ModelsUri.GetLeftPart(UriPartial.Authority) + "/v1";
+    public string HostRootUrl => Endpoint.ModelsUri.GetLeftPart(UriPartial.Authority);
+    public string BaseUrl => HostRootUrl + "/v1";
     public bool HasApiKey => !string.IsNullOrEmpty(ApiKey);
     public string AuthenticationText => HasApiKey ? "Bearer · 已配置密钥" : "未配置密钥";
     public string MaskedApiKey => HasApiKey ? "***" : "—";

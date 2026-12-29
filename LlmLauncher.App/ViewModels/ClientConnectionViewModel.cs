@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Input;
@@ -22,6 +23,7 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
     private string _copyFeedbackText = string.Empty;
     private string _sessionText = "未运行服务";
     private string _statusText = "启动服务后可读取客户端连接信息。";
+    private int _selectedPresetIndex;
 
     public ClientConnectionViewModel(LauncherService launch)
     {
@@ -29,11 +31,13 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
         RefreshCommand = new RelayCommand(_ => _ = RunAsync(false), _ => CanOperate && !IsBusy);
         VerifyCommand = new RelayCommand(_ => _ = RunAsync(true), _ => CanOperate && !IsBusy);
         CancelCommand = new RelayCommand(_ => Cancel(), _ => IsBusy);
-        CopyBaseUrlCommand = new RelayCommand(_ => _ = CopyAsync(BaseUrl, "Base URL"), _ => CanOperate);
+        CopyBaseUrlCommand = new RelayCommand(_ => _ = CopyAsync(PresetBaseUrl, BaseUrlFieldLabel), _ => CanOperate);
         CopyModelIdCommand = new RelayCommand(_ => _ = CopyAsync(ModelId, "模型 ID"), _ => CanOperate && HasModelId);
         CopyApiKeyCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.GetApiKeyForExplicitCopy() ?? string.Empty, "会话密钥"),
             _ => CanOperate && _connection?.HasApiKey == true);
         CopyExampleCommand = new RelayCommand(_ => _ = CopyAsync(_connection?.BuildPowerShellExample() ?? string.Empty, "调用示例"),
+            _ => CanOperate && HasModelId);
+        CopyPresetCommand = new RelayCommand(_ => _ = CopyAsync(_connection is null ? string.Empty : SelectedPreset.BuildConfigText(_connection), "客户端配置"),
             _ => CanOperate && HasModelId);
         _launch.RunChanged += OnRunChanged;
         ApplyCurrentRun();
@@ -47,6 +51,25 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
     public ICommand CopyModelIdCommand { get; }
     public ICommand CopyApiKeyCommand { get; }
     public ICommand CopyExampleCommand { get; }
+    public ICommand CopyPresetCommand { get; }
+    public IReadOnlyList<ClientConnectionPreset> ClientPresets => ClientConnectionPreset.All;
+    public int SelectedPresetIndex
+    {
+        get => _selectedPresetIndex;
+        set
+        {
+            if (value < 0 || value >= ClientConnectionPreset.All.Count || !SetProperty(ref _selectedPresetIndex, value)) return;
+            RefreshInformation();
+        }
+    }
+    private ClientConnectionPreset SelectedPreset =>
+        ClientConnectionPreset.All[Math.Clamp(_selectedPresetIndex, 0, ClientConnectionPreset.All.Count - 1)];
+    public string PresetName => SelectedPreset.DisplayName;
+    public string PresetSettingsPath => SelectedPreset.SettingsPath;
+    public string BaseUrlFieldLabel => SelectedPreset.BaseUrlFieldLabel;
+    public string ModelIdFieldLabel => SelectedPreset.ModelIdFieldLabel;
+    public string ApiKeyFieldLabel => SelectedPreset.ApiKeyFieldLabel;
+    public string PresetBaseUrl => _connection is null ? "—" : SelectedPreset.ResolveBaseUrl(_connection);
     public string BaseUrl => _connection?.BaseUrl ?? "—";
     public string ModelId => HasModelId ? _connection!.ModelId : "—";
     public bool HasModelId => !string.IsNullOrWhiteSpace(_connection?.ModelId);
@@ -197,13 +220,15 @@ public sealed class ClientConnectionViewModel : ObservableObject, IDisposable
     private void RefreshInformation()
     {
         Raise(nameof(BaseUrl)); Raise(nameof(ModelId)); Raise(nameof(HasModelId)); Raise(nameof(AuthenticationText));
+        Raise(nameof(PresetName)); Raise(nameof(PresetSettingsPath)); Raise(nameof(BaseUrlFieldLabel));
+        Raise(nameof(ModelIdFieldLabel)); Raise(nameof(ApiKeyFieldLabel)); Raise(nameof(PresetBaseUrl));
         RefreshCommands();
     }
 
     private void RefreshCommands()
     {
         foreach (var command in new[] { RefreshCommand, VerifyCommand, CancelCommand, CopyBaseUrlCommand,
-                     CopyModelIdCommand, CopyApiKeyCommand, CopyExampleCommand })
+                     CopyModelIdCommand, CopyApiKeyCommand, CopyExampleCommand, CopyPresetCommand })
             (command as RelayCommand)?.RaiseCanExecuteChanged();
     }
 

@@ -1125,6 +1125,7 @@
                             VerticalAlignment="Top"
                             IsVisible="{Binding !IsMonitorStandaloneOpen}"
                             Command="{Binding OpenMonitorWindowCommand}"
+                            AutomationProperties.AutomationId="Monitor.OpenStandalone"
                             ToolTip.Tip="在独立窗口中常驻监控"
                             AutomationProperties.Name="独立窗口">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -1203,6 +1204,7 @@
                                 Classes.active="{Binding IsMonitorView}"
                                 Command="{Binding SwitchModeCommand}"
                                 CommandParameter="monitor"
+                                AutomationProperties.AutomationId="Nav.Monitor"
                                 AutomationProperties.Name="监控"
                                 KeyboardNavigation.TabIndex="3">
                         <StackPanel Spacing="4" HorizontalAlignment="Center">

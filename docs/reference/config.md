@@ -8,6 +8,7 @@
 
 **全工程只有一份可写 `config.json`**：`%LOCALAPPDATA%\LlmLauncher\config.json`
 （`ConfigService.ConfigPath` / `StateRoot`），与程序所在目录解耦。**不进 git，也不放进发布包**。
+正常启动固定使用该状态根；测试/隔离启动可显式传入 `LlmLauncher.exe --state-root <目录>`，把 `config.json`、`ui-state.json`、日志与导出快照全部转到该目录（`Program.cs` 在首次创建 `ConfigService` 前调用 `StateDirectory.UseRoot`）。
 首次启动由 `ConfigService.EnsureConfig` 从内置脱敏默认模板（嵌入资源 `LlmLauncher.Core.DefaultConfig.json`，
 唯一来源为 [`LlmLauncher.App/config.json.example`](../../LlmLauncher.App/config.json.example)）自动生成，
 并把旧 AppRoot `config.json` 非破坏合拢进来，原文件字节不动；v0.2 起旧 `runtime-overrides.json` 不再读取或合拢。

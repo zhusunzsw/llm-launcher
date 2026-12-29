@@ -7,13 +7,16 @@ Copies the release directory containing -Exe into a unique directory under
 the current user's temporary directory, starts only that copy, and records
 working set, private memory, handle count, thread count, and process CPU.
 
-The script finds the button whose AutomationId is MonitorAction through
-UI Automation, alternates opening and closing the monitor window for -Cycles
-rounds, and always tries to stop only the process it started.
+The script switches to the monitor page via AutomationId Nav.Monitor, then
+opens and closes the standalone monitor window (AutomationId
+Monitor.OpenStandalone; window marker Monitor.Window) through UI Automation
+for -Cycles rounds, and always tries to stop only the process it started.
 
-The source release directory is never launched. Copied ui-state.json,
-runtime-overrides.json*, and bench-history.csv are removed before launch so
-the formal runtime state is neither read by the test copy nor modified.
+The source release directory is never launched. The copied executable is
+started with --state-root pointing at a temporary state directory inside the
+temporary copy. Copied config.json and legacy runtime state files are removed
+before launch so neither the source release nor the current user's
+%LOCALAPPDATA%\LlmLauncher state is read or modified.
 
 .PARAMETER Exe
 Path to LlmLauncher.exe in a Windows Release directory.
@@ -134,8 +137,10 @@ function Copy-ReleaseToTemp {
     $token = [Guid]::NewGuid().ToString('N').Substring(0, 12)
     $tempRoot = Join-Path $fullTempBase ("llm-launcher-perf-smoke-{0}-{1}" -f $stamp, $token)
     $appDir = Join-Path $tempRoot 'app'
+    $stateDir = Join-Path $tempRoot 'state'
 
     $null = New-Item -ItemType Directory -Path $appDir -Force
+    $null = New-Item -ItemType Directory -Path $stateDir -Force
 
     try {
         foreach ($item in @(Get-ChildItem -LiteralPath $fullSourceDir -Force)) {
@@ -149,6 +154,7 @@ function Copy-ReleaseToTemp {
 
         $removedState = New-Object 'System.Collections.Generic.List[string]'
         $stateFiles = @(
+            'config.json',
             'ui-state.json',
             'runtime-overrides.json',
             'runtime-overrides.json.bak',
@@ -167,6 +173,7 @@ function Copy-ReleaseToTemp {
             sourceDirectory = $fullSourceDir
             temporaryRoot = $tempRoot
             applicationDirectory = $appDir
+            stateDirectory = $stateDir
             executable = $copiedExe
             configPresent = [IO.File]::Exists((Join-Path $appDir 'config.json'))
             removedRuntimeState = @($removedState)
@@ -273,11 +280,6 @@ function Find-MonitorWindowElement {
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty,
         $ProcessId
     )
-    $markerCondition = New-Object System.Windows.Automation.PropertyCondition -ArgumentList @(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty,
-        'tile-00'
-    )
-
     $windows = @(
         [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
             [System.Windows.Automation.TreeScope]::Descendants,
@@ -295,10 +297,7 @@ function Find-MonitorWindowElement {
                 continue
             }
 
-            $marker = $window.FindFirst(
-                [System.Windows.Automation.TreeScope]::Descendants,
-                $markerCondition)
-            if ($null -ne $marker) {
+            if ($window.Current.AutomationId -eq 'Monitor.Window') {
                 return $window
             }
         }
@@ -390,7 +389,7 @@ function Invoke-AutomationButton {
     if (-not $Element.TryGetCurrentPattern(
             [System.Windows.Automation.InvokePattern]::Pattern,
             [ref]$pattern)) {
-        throw 'The MonitorAction element does not expose InvokePattern.'
+        throw 'The target automation element does not expose InvokePattern.'
     }
     ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
 }
@@ -651,7 +650,7 @@ function Write-MetricTable {
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $rounds = New-Object 'System.Collections.Generic.List[object]'
 $result = [pscustomobject][ordered]@{
-    schemaVersion = 1
+    schemaVersion = 2
     status = 'running'
     startedAtUtc = [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
     finishedAtUtc = $null
@@ -661,7 +660,9 @@ $result = [pscustomobject][ordered]@{
     copy = $null
     processId = $null
     mainWindow = $null
-    monitorButton = $null
+    monitorPageButton = $null
+    openWindowButton = $null
+    stateRoot = $null
     baseline = $null
     rounds = $rounds
     cleanup = $null
@@ -695,6 +696,7 @@ try {
     $launchedProcess = Start-Process `
         -FilePath $copy.executable `
         -WorkingDirectory $copy.applicationDirectory `
+        -ArgumentList @('--state-root', ('"' + $copy.stateDirectory + '"')) `
         -PassThru
     $launchedProcess.Refresh()
     if ($launchedProcess.HasExited) {
@@ -711,16 +713,31 @@ try {
     $null = Add-Type -AssemblyName UIAutomationClient
     $null = Add-Type -AssemblyName UIAutomationTypes
 
-    $stage = 'find-monitor-button'
-    $button = Wait-AutomationButton `
+    $stage = 'find-monitor-page-button'
+    $monitorPageButton = Wait-AutomationButton `
         -WindowHandle $mainWindow.handle `
         -Process $launchedProcess `
-        -AutomationId 'MonitorAction' `
+        -AutomationId 'Nav.Monitor' `
         -TimeoutMs $AutomationTimeoutMs
-    $result.monitorButton = [pscustomobject][ordered]@{
-        automationId = 'MonitorAction'
-        name = $button.name
-        waitMs = $button.waitMs
+    $result.monitorPageButton = [pscustomobject][ordered]@{
+        automationId = 'Nav.Monitor'
+        name = $monitorPageButton.name
+        waitMs = $monitorPageButton.waitMs
+    }
+
+    $stage = 'switch-to-monitor-page'
+    Invoke-AutomationButton -Element $monitorPageButton.element
+
+    $stage = 'find-open-window-button'
+    $openWindowButton = Wait-AutomationButton `
+        -WindowHandle $mainWindow.handle `
+        -Process $launchedProcess `
+        -AutomationId 'Monitor.OpenStandalone' `
+        -TimeoutMs $AutomationTimeoutMs
+    $result.openWindowButton = [pscustomobject][ordered]@{
+        automationId = 'Monitor.OpenStandalone'
+        name = $openWindowButton.name
+        waitMs = $openWindowButton.waitMs
     }
 
     $stage = 'settle-main-window'
@@ -735,8 +752,15 @@ try {
         -Idle $true
 
     for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
+        $stage = "find-open-window-button-$cycle"
+        $openWindowButton = Wait-AutomationButton `
+            -WindowHandle $mainWindow.handle `
+            -Process $launchedProcess `
+            -AutomationId 'Monitor.OpenStandalone' `
+            -TimeoutMs $AutomationTimeoutMs
+
         $stage = "invoke-monitor-open-$cycle"
-        Invoke-AutomationButton -Element $button.element
+        Invoke-AutomationButton -Element $openWindowButton.element
 
         $stage = "wait-monitor-open-$cycle"
         $monitor = Wait-MonitorWindow `
@@ -775,8 +799,9 @@ try {
 
         $rounds.Add([pscustomobject][ordered]@{
             cycle = $cycle
-            buttonAutomationId = 'MonitorAction'
+            buttonAutomationId = 'Monitor.OpenStandalone'
             monitorWindowName = $monitor.name
+            monitorWindowAutomationId = 'Monitor.Window'
             monitorWindowHandle = $monitor.handle.ToInt64()
             monitorOpenWaitMs = $monitor.waitMs
             monitorCloseWaitMs = $closeWaitMs
@@ -794,6 +819,14 @@ finally {
         -Process $launchedProcess `
         -ExpectedExe $(if ($null -ne $copy) { $copy.executable } else { $null }) `
         -ExpectedStartTime $launchedStartTime
+
+    if ($null -ne $copy) {
+        $result.stateRoot = [pscustomobject][ordered]@{
+            path = $copy.stateDirectory
+            configGenerated = [IO.File]::Exists((Join-Path $copy.stateDirectory 'config.json'))
+            appConfigAbsent = -not [IO.File]::Exists((Join-Path $copy.applicationDirectory 'config.json'))
+        }
+    }
 
     $tempCleanup = $null
     if ($processCleanup.launchedProcessStillRunning) {

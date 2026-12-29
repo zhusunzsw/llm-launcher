@@ -103,6 +103,7 @@ UR-04 已实施为 Arc 操作台：
 - **最近请求四态**：无会话 →「服务未运行」+ 引导启动；无 `/metrics`、或可达但没有 `requests` 字段 → 隐藏空表、只留右上原因（不教用户启动对话）；有数组 0 行 →「还没有完成的请求」+ 引导发起对话；有行 → 8 列表格（时间 / 状态 / 提示词 / 复用 / 输出 / 词元/秒 / 首字 / 时长）。
 - **电费胶囊**：面板顶部左侧单枚「累计 … Wh」胶囊（`HasEnergy=false` 整枚隐藏；按 GPU+CPU 实际功耗积分，进程内累计、退出清零，不持久化；电价 ≤ 0 只显 Wh，不足一分显 `＜¥0.01`）。
 - 窄窗自然减少列数并允许纵向滚动；20 个稳定 `tile-00`..`tile-19` AutomationId 保留（下标与位置无关）。根 Grid 顶行固定 44 DIP，为右上「独立窗口」按钮留位，无会话态顶部 Alert 不被悬浮钮叠压。
+- 自动化契约：主窗导航监控页入口 `Nav.Monitor`、监控页「独立窗口」入口 `Monitor.OpenStandalone`、独立壳窗口 `Monitor.Window`（UIA AutomationId）。
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`（无运行会话时面板只显示硬件指标，身份看准备页/运行页）
 —— 窗口不绑定某个旧引擎选择，而是订阅 `LauncherService.RunChanged`，持续读取最新 `ActiveRun`：

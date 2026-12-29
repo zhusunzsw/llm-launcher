@@ -103,8 +103,8 @@
 **优先级**：P0；**风险**：低；**依赖**：无。
 
 - 在本页维护运行、包体和文档基线。
-- 零依赖性能脚本位于 `tools/perf-smoke.ps1`，记录工作集、私有内存、句柄、线程、空闲 CPU 和关键窗口开关结果。
-- 脚本只操作临时发布副本，不改正式 `config.json`、`ui-state.json` 和 `bench-history.csv`。
+- 零依赖性能脚本位于 `tools/perf-smoke.ps1`，记录工作集、私有内存、句柄、线程、空闲 CPU 和关键窗口开关结果；通过稳定 AutomationId（`Nav.Monitor` → `Monitor.OpenStandalone` / `Monitor.Window`）驱动当前监控页与独立窗口。
+- 脚本只操作临时发布副本，并通过 `--state-root` 把状态根隔离到临时目录，不改正式 `%LOCALAPPDATA%\LlmLauncher` 下的 `config.json`、`ui-state.json`、日志和 `bench-history.csv`。
 - 建立 fake child 场景，用于退出、日志洪水和停止流程测试，不依赖真实模型。
 - 验收：已完成一次主窗/监控窗开关实测；默认 3 次、长跑 20 次仍作为后续回归口径。
 

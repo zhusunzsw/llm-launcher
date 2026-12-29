@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -20,6 +21,27 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+        // 测试/隔离启动：`--state-root <目录>` 把 config.json、ui-state.json、日志等全部转到该目录。
+        var stateRootError = ParseStateRoot(args, out var stateRoot, out var launchArgs);
+        if (stateRootError is not null)
+        {
+            FailStartupArgument(stateRootError);
+            return;
+        }
+        if (stateRoot is not null)
+        {
+            try
+            {
+                Core.StateDirectory.UseRoot(stateRoot);
+            }
+            catch (Exception ex)
+            {
+                FailStartupArgument("--state-root 无效：" + ex.Message);
+                return;
+            }
+        }
+        args = launchArgs;
+
         // 版本入口：`LlmLauncher.exe --version` 在 Avalonia 初始化前输出产品版本（含 git 短哈希）并退出 0。
         if (args.Length > 0 && (args[0] == "--version" || args[0] == "-v"))
         {
@@ -65,6 +87,38 @@ static class Program
         }
 
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    }
+
+    /// <summary>取出 --state-root 及其目录参数；其余参数原样交给后续入口/Avalonia。</summary>
+    private static string? ParseStateRoot(string[] args, out string? stateRoot, out string[] remaining)
+    {
+        stateRoot = null;
+        remaining = args;
+        var kept = new List<string>(args.Length);
+        for (var i = 0; i < args.Length; i++)
+        {
+            if (args[i] != "--state-root")
+            {
+                kept.Add(args[i]);
+                continue;
+            }
+
+            if (stateRoot is not null) return "--state-root 只能指定一次。";
+            if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                return "--state-root 需要一个目录路径。";
+            stateRoot = args[++i];
+        }
+
+        remaining = kept.ToArray();
+        return null;
+    }
+
+    private static void FailStartupArgument(string message)
+    {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+        try { Console.OutputEncoding = Encoding.UTF8; } catch (Exception) { }
+        Console.Error.WriteLine(message);
+        Environment.Exit(2);
     }
 
     /// <summary>Arc token 注册：Arc 语义色在 Theme/Palette.cs，补充的控件/字号/间距/圆角资源在 Styles/CalmTokens.axaml。</summary>

@@ -9,7 +9,8 @@
                MinWidth="760" MinHeight="560"
                WindowDecorations="Full"
                Background="{arc:ArcDesignTokenResource Background}"
-               Topmost="{Binding IsTopMost}">
+               Topmost="{Binding IsTopMost}"
+               AutomationProperties.AutomationId="Monitor.Window">
     <arc:ArcWindow.TitleBar>
         <arc:TitleBar Title="性能监控" CaptionButtons="Drawn">
             <arc:TitleBar.Icon>

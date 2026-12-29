@@ -9,7 +9,17 @@ namespace LlmLauncher.Core;
 /// 旧 AppRoot config.json 首启非破坏合拢；runtime-overrides.json 不再读取或搬迁，仅由 ConfigService 给迁移诊断。</summary>
 internal static class StateDirectory
 {
-    public static string Root { get; } = BuildRoot();
+    private static readonly string DefaultRoot = BuildRoot();
+    private static string? _isolatedRoot;
+
+    public static string Root => _isolatedRoot ?? DefaultRoot;
+
+    /// <summary>测试/隔离启动：把状态根固定到指定目录；须在首次创建 ConfigService/UiState 前调用。</summary>
+    internal static void UseRoot(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) throw new ArgumentException("State root cannot be empty.", nameof(path));
+        _isolatedRoot = Path.GetFullPath(path);
+    }
 
     private static readonly string[] StateFiles =
     {

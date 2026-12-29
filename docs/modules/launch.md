@@ -165,7 +165,14 @@
 运行中关→开会以同一 `RunId` 新建分段；开→关会结束当前分段。设置优先级、分段与保留策略、
 旧根文件清理、健康降级和当前 RunId 导出均以 [`logging.md`](logging.md) 为单一事实源，本页不重复细则。
 
-## 8. 排查清单
+## 8. 启动失败恢复动作与脱敏诊断包
+
+- 启动失败（`MainViewModel.cs:StartAsync` 异常或 `Start` 返回失败）与引擎非 0 异常退出（`OnEngineExited`）弹出失败对话框：复制错误 / 打开日志目录 / 导出脱敏诊断包 / 关闭。
+- 诊断包由 `DiagnosticsPackage.BuildSummary` 与 `DiagnosticsPackage.ExportZip`（`LlmLauncher.Core/Diagnostics/DiagnosticsPackage.cs`）生成，写到 `StateRoot\diagnostics\LlmLauncher-diagnostics-<yyyyMMdd-HHmmss>.zip`，内含 `summary.txt` 与 `recent-errors.log`。
+- 脱敏规则：`LaunchPlan.RedactArguments` 遮罩 `--api-key` 等开关值；环境变量名含 key/token/secret/password 时值写 `***`；错误文本与日志行再经 `DiagnosticsPackage.Redact` 擦除已知密钥、`Bearer <token>`、`api_key=...` 等模式。
+- 「打开日志目录」先解析并创建日志根目录，失败则回退 `StateRoot`（`ResolveLogDirectorySafe`）；日志目录为空或不可建时不再出现空路径死路。
+
+## 9. 排查清单
 
 | 现象 | 查什么 |
 |---|---|

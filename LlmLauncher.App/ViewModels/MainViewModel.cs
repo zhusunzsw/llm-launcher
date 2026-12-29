@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading;
@@ -297,7 +298,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         RestoreDefaultParamDraftCommand = new RelayCommand(_ => RestoreDefaultParamDraft());
         OpenConfigFileCommand = new RelayCommand(_ => OpenConfigFile());
         OpenWebCommand = new RelayCommand(_ => OpenWeb());
-    OpenLogsCommand = new RelayCommand(_ => OpenFolder(Core.LogStorage.ResolveLogsRoot(_cfg.StateRoot, _cfg.GetLoggingSettings().Folder)));
+        OpenLogsCommand = new RelayCommand(_ => OpenLogFolderSafe());
         OpenModelDirCommand = new RelayCommand(_ => _ = OpenConfiguredDirectoryAsync(CatalogModelDir));
         OpenEngineDirCommand = new RelayCommand(_ => _ = OpenConfiguredDirectoryAsync(CatalogEngineDir));
         EditDirectoriesCommand = new RelayCommand(_ => _ = EditDirectoriesAsync());
@@ -1733,8 +1734,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             EndEngineLog(_launch.CurrentRunId, "start-exception", null);
             SetStatus("启动异常: " + ex.Message, true);
             RequestTray(TrayState.Error);
-            await _dialogs.ShowAsync("启动失败", ex.Message, "启动引擎时发生异常。",
-                new[] { new DialogAction("确定", "ok", ButtonVariant.Primary) });
+            await ShowFailureDialogAsync("启动失败", ex.Message, "启动引擎时发生异常。", plan, null);
             return;
         }
 
@@ -1761,8 +1761,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             Audit("engine.launch_failed", error, "Error", _launch.CurrentRunId);
             SetStatus("启动失败: " + error, true);
             RequestTray(TrayState.Error);
-            await _dialogs.ShowAsync("启动失败", error, "请检查引擎路径与参数。",
-                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            await ShowFailureDialogAsync("启动失败", error, "请检查引擎路径与参数。", plan, null);
         }
     }
 
@@ -2131,6 +2130,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     private void OnEngineExited(long runId, int code, bool userRequested)
     {
         var failed = !userRequested && code != 0;  // 主动 taskkill 也会得到 code 1
+        var failedPlan = _launch.CurrentRun?.Plan;
         EndEngineLog(runId, failed ? "failed" : "stopped", code);
         Audit("engine.exited", $"exitCode={code}; userRequested={userRequested}; failed={failed}",
             failed ? "Error" : "Info", runId);
@@ -2144,6 +2144,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             {
                 RequestTray(TrayState.Error);
                 Announce("引擎异常退出", $"退出代码 {code}，详见日志目录", NotificationType.Error);
+                _ = ShowFailureDialogAsync("引擎异常退出", $"引擎意外退出，退出代码 {code}。",
+                    "可复制错误、打开日志目录或导出脱敏诊断包。", failedPlan, code);
             }
             else
             {
@@ -2997,6 +2999,177 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
             SetStatus("打开失败：" + ex.Message, true);
             _ = _dialogs.ShowAsync("打开失败", $"无法打开文件夹：{dir}\n{ex.Message}",
                 string.Empty, new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+        }
+    }
+
+    private string ResolveLogDirectorySafe()
+    {
+        var root = _cfg.StateRoot;
+        string preferred;
+        try { preferred = LogStorage.ResolveLogsRoot(root, _cfg.GetLoggingSettings().Folder); }
+        catch { preferred = root; }
+        if (string.IsNullOrWhiteSpace(preferred)) preferred = root;
+        foreach (var candidate in new[] { preferred, root })
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) continue;
+            try
+            {
+                Directory.CreateDirectory(candidate);
+                if (Directory.Exists(candidate)) return candidate;
+            }
+            catch { }
+        }
+        return string.IsNullOrWhiteSpace(root) ? Environment.CurrentDirectory : root;
+    }
+
+    private void OpenLogFolderSafe()
+    {
+        var dir = ResolveLogDirectorySafe();
+        if (string.IsNullOrWhiteSpace(dir))
+        {
+            SetStatus("无法打开日志目录", true);
+            return;
+        }
+        OpenFolder(dir);
+    }
+
+    private static string LauncherProductVersion()
+    {
+        var assembly = typeof(MainViewModel).Assembly;
+        var info = assembly.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        return string.IsNullOrWhiteSpace(info)
+            ? assembly.GetName().Version?.ToString(3) ?? "0.0.0"
+            : info;
+    }
+
+    private List<string> CollectRecentErrors()
+    {
+        var lines = new List<string>();
+        try
+        {
+            var snapshot = _launch.Output.Snapshot();
+            if (snapshot.RunId > 0)
+            {
+                var entries = _launch.Output.EntriesAfter(snapshot.RunId, snapshot.FirstSeq - 1);
+                lines.AddRange(entries.Where(e => e.Level == EngineLogLevel.Error).Select(e => e.Text));
+            }
+        }
+        catch { }
+        if (lines.Count == 0)
+            lines.AddRange(LogLines.Where(l => l.Level == EngineLogLevel.Error).Select(l => l.Text));
+        if (lines.Count == 0)
+        {
+            var path = _logFile.Path;
+            if (!string.IsNullOrEmpty(path) && File.Exists(path))
+            {
+                try
+                {
+                    lines.AddRange(File.ReadLines(path).TakeLast(400)
+                        .Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)
+                            || l.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                            || l.Contains("fatal", StringComparison.OrdinalIgnoreCase)
+                            || l.Contains("panic", StringComparison.OrdinalIgnoreCase)
+                            || l.Contains("失败", StringComparison.Ordinal)
+                            || l.Contains("错误", StringComparison.Ordinal)
+                            || l.Contains("异常", StringComparison.Ordinal)));
+                }
+                catch { }
+            }
+        }
+        return DiagnosticsPackage.TakeRecentErrors(lines).ToList();
+    }
+
+    private DiagnosticsContext BuildDiagnosticsContext(string title, string message, string hint,
+        LaunchPlan? plan, int? exitCode)
+    {
+        var gpu = SystemSampler.ProbeGpu();
+        return new DiagnosticsContext
+        {
+            LauncherVersion = LauncherProductVersion(),
+            Timestamp = DateTimeOffset.Now,
+            FailureTitle = title,
+            FailureMessage = message,
+            FailureHint = hint,
+            ExitCode = exitCode,
+            EngineDisplay = plan?.EngineDisplay ?? _selEngine?.Display ?? string.Empty,
+            ModelDisplay = plan?.ModelDisplay ?? _selModel?.Display ?? string.Empty,
+            Preset = plan?.ParameterTier ?? string.Empty,
+            BinaryPath = plan?.BinaryPath ?? string.Empty,
+            ModelPath = plan?.ModelPath ?? string.Empty,
+            Endpoint = plan?.Endpoint?.Display ?? string.Empty,
+            Arguments = plan?.Arguments ?? Array.Empty<string>(),
+            Environment = plan?.Environment ?? new Dictionary<string, string>(),
+            GpuName = gpu?.Name ?? string.Empty,
+            VramFreeMib = gpu?.FreeMib,
+            VramTotalMib = gpu?.TotalMib,
+            LogsDirectory = ResolveLogDirectorySafe(),
+            EngineLogPath = _logFile.Path,
+            RecentErrors = CollectRecentErrors(),
+            ApiKey = plan?.ApiKey,
+        };
+    }
+
+    private async Task ShowFailureDialogAsync(string title, string message, string hint,
+        LaunchPlan? plan, int? exitCode)
+    {
+        var secrets = plan?.ApiKey is null ? null : new[] { plan.ApiKey };
+        var redactedMessage = DiagnosticsPackage.Redact(message, secrets);
+        var redactedHint = DiagnosticsPackage.Redact(hint, secrets);
+        var result = await _dialogs.ShowAsync(title, redactedMessage, redactedHint,
+            new DialogAction("复制错误", "copy", ButtonVariant.Secondary),
+            new DialogAction("打开日志目录", "logs", ButtonVariant.Secondary),
+            new DialogAction("导出脱敏诊断包", "export", ButtonVariant.Primary),
+            new DialogAction("关闭", "close", ButtonVariant.Ghost));
+        switch (result as string)
+        {
+            case "copy":
+                await CopyFailureErrorAsync(title, redactedMessage, redactedHint);
+                break;
+            case "logs":
+                OpenLogFolderSafe();
+                break;
+            case "export":
+                ExportDiagnosticsSafe(title, message, hint, plan, exitCode);
+                break;
+        }
+    }
+
+    private async Task CopyFailureErrorAsync(string title, string message, string hint)
+    {
+        var text = string.IsNullOrWhiteSpace(hint)
+            ? title + Environment.NewLine + message
+            : title + Environment.NewLine + message + Environment.NewLine + hint;
+        try
+        {
+            var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
+            var clipboard = top?.Clipboard;
+            if (clipboard is null) throw new InvalidOperationException("剪贴板不可用");
+            await clipboard.SetTextAsync(text);
+            SetStatus("已复制错误信息");
+            Announce("已复制", "错误信息已复制到剪贴板。");
+        }
+        catch (Exception)
+        {
+            SetStatus("复制失败：剪贴板不可用", true);
+            Announce("复制失败", "剪贴板暂不可用，请重试。", NotificationType.Error);
+        }
+    }
+
+    private void ExportDiagnosticsSafe(string title, string message, string hint, LaunchPlan? plan, int? exitCode)
+    {
+        try
+        {
+            var context = BuildDiagnosticsContext(title, message, hint, plan, exitCode);
+            var outputDir = Path.Combine(_cfg.StateRoot, "diagnostics");
+            var path = DiagnosticsPackage.ExportZip(context, outputDir);
+            Audit("diagnostics.exported", $"file={Path.GetFileName(path)}");
+            SetStatus("已导出脱敏诊断包：" + path);
+            Announce("已导出诊断包", path);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("导出诊断包失败：" + ex.Message, true);
+            Announce("导出失败", ex.Message, NotificationType.Error);
         }
     }
 

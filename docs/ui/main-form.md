@@ -227,6 +227,8 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
 判据是 `failed = !userRequested && code != 0`：主动停止 → 灰点 +「已停止（用户请求）」；
 引擎自己非 0 退出 → 红点 +「引擎异常退出（代码 N），详见日志」；自己以 0 退出 → 灰点。
 
+**启动失败 / 异常退出恢复动作**：`StartAsync` 抛异常、`Start` 返回失败或引擎非 0 意外退出时，弹同一个失败对话框，提供「复制错误」「打开日志目录」「导出脱敏诊断包」「关闭」四个动作。错误文本与诊断材料统一走 `DiagnosticsPackage.Redact`（API key/token 打码，环境变量凭据类值遮罩）；导出包写到 `StateRoot\diagnostics\LlmLauncher-diagnostics-<时间戳>.zip`，含 `summary.txt`（启动器版本、引擎/模型名、脱敏启动参数、GPU/显存、端口、最近 20 条错误）与 `recent-errors.log`。日志目录不存在时先创建；创建失败回退 `StateRoot`，不出现空路径死路。
+
 ### 5.3 测速页（左侧导航栏「测速」档）
 1. 切档不设前置条件：`MainViewMode = "bench"` 直接可进，setter 里调 `EnsureBenchVm()`。
 2. `EnsureBenchVm()`：有运行会话就用会话的 `LaunchPlan`；没有会话时退回 `BuildCurrentPlan()`（准备页「启动命令」预览的同一份计划，带 Endpoint 与指纹），

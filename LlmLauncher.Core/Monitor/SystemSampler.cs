@@ -349,6 +349,13 @@ public sealed class SystemSampler : IAsyncDisposable
     /// ponytail: 同步调用、约 0.3 s，只放在「确认启动」这种已经停下来的路口；要放到高频路径上就得改成后台。</summary>
     public static (double FreeMib, double TotalMib)? ProbeVram()
     {
+        var gpu = ProbeGpu();
+        return gpu is null ? null : (gpu.Value.FreeMib, gpu.Value.TotalMib);
+    }
+
+    /// <summary>一次性读显卡名称与显存（MiB）；与 <see cref="ProbeVram"/> 共用同一只 GPU 专用实例，同样不开第二次、不 Close。</summary>
+    public static (string Name, double FreeMib, double TotalMib)? ProbeGpu()
+    {
         try
         {
             var pc = _probe ??= OpenProbe();
@@ -360,7 +367,8 @@ public sealed class SystemSampler : IAsyncDisposable
                 foreach (var sub in hw.SubHardware) sub.Update();
                 var total = Sensor(hw, SensorType.SmallData, "GPU Memory Total");
                 var used = Sensor(hw, SensorType.SmallData, "GPU Memory Used");
-                if (total is { } t && t > 0 && used is { } u) return (Math.Max(0, t - u), t);
+                if (total is { } t && t > 0 && used is { } u)
+                    return (hw.Name ?? string.Empty, Math.Max(0, t - u), t);
             }
             return null;
         }

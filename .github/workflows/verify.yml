@@ -1,0 +1,29 @@
+name: verify
+
+# 职责边界：PR / push 上只跑自动门禁与 Debug/Release 构建；发版与手工清单仍在 release.yml。
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: 自动门禁（构建 + 文档 + 工具静态 + selftest + 版本/LICENSE）
+        shell: pwsh
+        run: ./scripts/verify.ps1
+      - name: Release 构建（0 错误）
+        shell: pwsh
+        run: dotnet build LlmLauncher.slnx -c Release --nologo

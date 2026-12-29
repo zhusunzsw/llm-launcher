@@ -10,7 +10,8 @@ working set, private memory, handle count, thread count, and process CPU.
 The script switches to the monitor page via AutomationId Nav.Monitor, then
 opens and closes the standalone monitor window (AutomationId
 Monitor.OpenStandalone; window marker Monitor.Window) through UI Automation
-for -Cycles rounds, and always tries to stop only the process it started.
+for -Cycles rounds, asserts window-switch/idle-CPU/handle/thread thresholds,
+and always tries to stop only the process it started.
 
 The source release directory is never launched. The copied executable is
 started with --state-root pointing at a temporary state directory inside the
@@ -27,15 +28,24 @@ Number of monitor-window open/close rounds. The default is 3.
 .PARAMETER AsTable
 Write one console table instead of JSON.
 
+.PARAMETER MaxIdleCpuPercent
+Maximum main-window idle CPU (percent of total system capacity). Default: 5.
+
+.PARAMETER MaxHandleGrowth
+Maximum handle growth from the idle baseline to the last closed-monitor sample. Default: 32.
+
+.PARAMETER MaxThreadGrowth
+Maximum thread growth from the idle baseline to the last closed-monitor sample. Default: 8.
+
 .EXAMPLE
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\perf-smoke.ps1 `
+pwsh -NoProfile -File .\tools\perf-smoke.ps1 `
   -Exe .\artifacts\release-win-x64\LlmLauncher.exe -Cycles 3
 
 .EXAMPLE
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\perf-smoke.ps1 `
+pwsh -NoProfile -File .\tools\perf-smoke.ps1 `
   -Exe .\artifacts\release-win-x64\LlmLauncher.exe -Cycles 20 -AsTable
 #>
-#requires -Version 5.1
+#requires -Version 7.0
 
 [CmdletBinding()]
 param(
@@ -46,7 +56,16 @@ param(
     [ValidateRange(1, 100)]
     [int]$Cycles = 3,
 
-    [switch]$AsTable
+    [switch]$AsTable,
+
+    [ValidateRange(0.0, 100.0)]
+    [double]$MaxIdleCpuPercent = 5.0,
+
+    [ValidateRange(0, 10000)]
+    [int]$MaxHandleGrowth = 32,
+
+    [ValidateRange(0, 1000)]
+    [int]$MaxThreadGrowth = 8
 )
 
 Set-StrictMode -Version 2.0
@@ -607,6 +626,20 @@ function Get-CleanupDiagnostic {
     }
 }
 
+function Get-AssertionDiagnostic {
+    param([Parameter(Mandatory = $true)][string]$Message)
+
+    return [pscustomobject][ordered]@{
+        type = 'PerformanceSmokeAssertionFailure'
+        message = $Message
+        innerType = $null
+        innerMessage = $null
+        fullyQualifiedErrorId = 'PerformanceSmokeAssertionFailure'
+        position = $null
+        scriptStackTrace = $null
+    }
+}
+
 function Write-MetricTable {
     param([Parameter(Mandatory = $true)]$Result)
 
@@ -650,7 +683,7 @@ function Write-MetricTable {
 $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $rounds = New-Object 'System.Collections.Generic.List[object]'
 $result = [pscustomobject][ordered]@{
-    schemaVersion = 2
+    schemaVersion = 3
     status = 'running'
     startedAtUtc = [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
     finishedAtUtc = $null
@@ -663,8 +696,14 @@ $result = [pscustomobject][ordered]@{
     monitorPageButton = $null
     openWindowButton = $null
     stateRoot = $null
+    thresholds = [pscustomobject][ordered]@{
+        maxIdleCpuPercent = $MaxIdleCpuPercent
+        maxHandleGrowth = $MaxHandleGrowth
+        maxThreadGrowth = $MaxThreadGrowth
+    }
     baseline = $null
     rounds = $rounds
+    assertions = $null
     cleanup = $null
     failureStage = $null
     error = $null
@@ -870,6 +909,67 @@ elseif ($null -ne $result.cleanup.process.error -or
     $result.status = 'failed'
     $result.failureStage = 'cleanup'
     $result.error = Get-CleanupDiagnostic -Message (@($cleanupMessages) -join ' ')
+}
+
+if ($result.status -ne 'failed') {
+    $roundsArray = $rounds.ToArray()
+    $switchFailed = $roundsArray.Count -ne $Cycles
+    foreach ($round in $roundsArray) {
+        if ($round.monitorWindowAutomationId -ne 'Monitor.Window' -or
+            [long]$round.monitorWindowHandle -le 0 -or
+            $round.monitorOpenWaitMs -lt 0 -or
+            $round.monitorCloseWaitMs -lt 0) {
+            $switchFailed = $true
+        }
+    }
+
+    $idleCpu = [double]$result.baseline.cpuPercentOfSystem
+    $lastRound = $roundsArray[$roundsArray.Count - 1]
+    $handleGrowth = [int]$lastRound.monitorClosed.handleCount - [int]$result.baseline.handleCount
+    $threadGrowth = [int]$lastRound.monitorClosed.threadCount - [int]$result.baseline.threadCount
+    $checks = @(
+        [pscustomobject][ordered]@{
+            name = 'window-switches'
+            actual = $roundsArray.Count
+            limit = $Cycles
+            unit = 'rounds'
+            passed = -not $switchFailed
+        },
+        [pscustomobject][ordered]@{
+            name = 'idle-cpu'
+            actual = $idleCpu
+            limit = $MaxIdleCpuPercent
+            unit = 'percent'
+            passed = $idleCpu -le $MaxIdleCpuPercent
+        },
+        [pscustomobject][ordered]@{
+            name = 'handle-growth'
+            actual = $handleGrowth
+            limit = $MaxHandleGrowth
+            unit = 'handles'
+            passed = $handleGrowth -le $MaxHandleGrowth
+        },
+        [pscustomobject][ordered]@{
+            name = 'thread-growth'
+            actual = $threadGrowth
+            limit = $MaxThreadGrowth
+            unit = 'threads'
+            passed = $threadGrowth -le $MaxThreadGrowth
+        }
+    )
+    $assertionsPassed = (@($checks | Where-Object { -not $_.passed }).Count -eq 0)
+    $result.assertions = [pscustomobject][ordered]@{
+        passed = $assertionsPassed
+        checks = $checks
+    }
+    if (-not $assertionsPassed) {
+        $failedDetail = (@($checks | Where-Object { -not $_.passed } | ForEach-Object {
+            "$($_.name): actual=$($_.actual), limit=$($_.limit) $($_.unit)"
+        }) -join '; ')
+        $result.status = 'failed'
+        $result.failureStage = 'assertions'
+        $result.error = Get-AssertionDiagnostic -Message $failedDetail
+    }
 }
 
 if ($result.status -eq 'failed') {

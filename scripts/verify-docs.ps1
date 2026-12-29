@@ -5,6 +5,9 @@ param([string]$Root = (Split-Path -Parent $PSScriptRoot))
 $ErrorActionPreference = 'Stop'
 $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:sourceCache = @{}
+$script:sourceSearchCache = @{}
+$script:anchorCache = @{}
+$script:commitCheckAvailable = $false
 $script:rootFull = ''
 $pushed = $false
 
@@ -65,14 +68,64 @@ function Get-MarkdownLinkTargets {
                 $target = ($raw -split '\s+', 2)[0]
             }
             if ([string]::IsNullOrWhiteSpace($target)) { continue }
-            if ($target -match '^(?i:https?://|mailto:|#)') { continue }
+            if ($target -match '^(?i:https?://|mailto:)') { continue }
             $hash = $target.IndexOf('#')
-            if ($hash -ge 0) { $target = $target.Substring(0, $hash) }
-            if ([string]::IsNullOrWhiteSpace($target)) { continue }
-            $result.Add([pscustomobject]@{ Target = $target; Line = $i + 1 })
+            $anchor = ''
+            if ($hash -ge 0) {
+                $anchor = $target.Substring($hash + 1)
+                $target = $target.Substring(0, $hash)
+            }
+            if ([string]::IsNullOrWhiteSpace($target) -and [string]::IsNullOrWhiteSpace($anchor)) { continue }
+            $result.Add([pscustomobject]@{ Target = $target; Anchor = $anchor; Line = $i + 1 })
         }
     }
     return $result
+}
+
+function Get-MarkdownAnchors {
+    param([string]$FullName)
+    if ($script:anchorCache.ContainsKey($FullName)) { return $script:anchorCache[$FullName] }
+    $lines = @([System.IO.File]::ReadAllLines($FullName, [System.Text.Encoding]::UTF8))
+    $fence = Get-FenceInfo $lines
+    $anchors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $counts = @{}
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($fence.Inside[$i]) { continue }
+        $m = [regex]::Match($lines[$i], '^#{1,6}\s+(.+?)\s*#*\s*$')
+        if (-not $m.Success) { continue }
+        $text = $m.Groups[1].Value
+        $text = [regex]::Replace($text, '\[([^\]]+)\]\([^)]*\)', '$1')
+        $text = [regex]::Replace($text, '\x60', '')
+        $text = [regex]::Replace($text, '<[^>]+>', '')
+        $text = [regex]::Replace($text, '[*_~]', '')
+        $slug = $text.ToLowerInvariant()
+        $slug = [regex]::Replace($slug, '[^\p{L}\p{N}\s-]', '')
+        $slug = [regex]::Replace($slug.Trim(), '\s+', '-')
+        if ([string]::IsNullOrWhiteSpace($slug)) { continue }
+        $suffix = 0
+        if ($counts.ContainsKey($slug)) { $suffix = $counts[$slug] }
+        $counts[$slug] = $suffix + 1
+        $unique = if ($suffix -eq 0) { $slug } else { "$slug-$suffix" }
+        [void]$anchors.Add($unique)
+    }
+    $script:anchorCache[$FullName] = $anchors
+    return $anchors
+}
+
+function Get-SourceSearchText {
+    param([string]$FullName, [string]$Text)
+    if ($FullName -match '\.cs$') {
+        $search = [regex]::Replace($Text, '/\*.*?\*/', ' ', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+        $search = [regex]::Replace($search, '(?m)//.*$', ' ')
+        $search = [regex]::Replace($search, '@"(?:""|[^"])*"', '""')
+        $search = [regex]::Replace($search, '"(?:\\.|[^"\\])*"', '""')
+        $search = [regex]::Replace($search, "'(?:\\.|[^'\\])'", "''")
+        return $search
+    }
+    if ($FullName -match '\.axaml$') {
+        return [regex]::Replace($Text, '<!--.*?-->', ' ', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+    }
+    return $Text
 }
 
 function Test-LocalLinks {
@@ -80,7 +133,10 @@ function Test-LocalLinks {
     $baseDir = Split-Path -Parent $FullName
     foreach ($lnk in @($Links)) {
         try {
-            if ([System.IO.Path]::IsPathRooted($lnk.Target)) {
+            if ([string]::IsNullOrWhiteSpace($lnk.Target)) {
+                $candidate = $FullName
+            }
+            elseif ([System.IO.Path]::IsPathRooted($lnk.Target)) {
                 $candidate = [System.IO.Path]::GetFullPath($lnk.Target)
             }
             else {
@@ -93,6 +149,21 @@ function Test-LocalLinks {
         }
         if (-not (Test-Path -LiteralPath $candidate)) {
             Add-Failure $RelPath ('local link target not found at line {0}: {1}' -f $lnk.Line, $lnk.Target)
+            continue
+        }
+        $relativeToRoot = [System.IO.Path]::GetRelativePath($script:rootFull, $candidate)
+        if ($relativeToRoot -eq '..' -or $relativeToRoot.StartsWith('../') -or
+            $relativeToRoot.StartsWith('..\') -or [System.IO.Path]::IsPathRooted($relativeToRoot)) {
+            Add-Failure $RelPath ('local link escapes repository root at line {0}: {1}' -f $lnk.Line, $lnk.Target)
+            continue
+        }
+        if (-not [string]::IsNullOrWhiteSpace($lnk.Anchor) -and
+            [System.IO.Path]::GetExtension($candidate) -ieq '.md') {
+            $decodedAnchor = [Uri]::UnescapeDataString($lnk.Anchor).ToLowerInvariant()
+            $anchors = Get-MarkdownAnchors -FullName $candidate
+            if (-not $anchors.Contains($decodedAnchor)) {
+                Add-Failure $RelPath ('markdown anchor not found at line {0}: {1}#{2}' -f $lnk.Line, $lnk.Target, $lnk.Anchor)
+            }
         }
     }
 }
@@ -105,6 +176,26 @@ try {
         $script:rootFull = (Resolve-Path -LiteralPath $Root).ProviderPath
         Push-Location -LiteralPath $script:rootFull
         $pushed = $true
+
+        # 提交存在性校验：浅克隆时跳过并明确提示；完整仓库则要求校对提交真实存在。
+        if ($null -ne (Get-Command git -ErrorAction SilentlyContinue)) {
+            try {
+                $shallowRaw = & git -C $script:rootFull rev-parse --is-shallow-repository 2>$null
+                if ($LASTEXITCODE -eq 0) {
+                    $shallow = (@($shallowRaw) | Select-Object -First 1)
+                    if ($shallow -eq 'true') {
+                        Write-Output 'verify-docs NOTE: shallow clone; commit existence checks skipped'
+                    }
+                    else {
+                        $null = & git -C $script:rootFull cat-file -e 'HEAD^{commit}' 2>$null
+                        if ($LASTEXITCODE -eq 0) { $script:commitCheckAvailable = $true }
+                    }
+                }
+            }
+            catch {
+                Write-Output ('verify-docs NOTE: git check unavailable: ' + $_.Exception.Message)
+            }
+        }
 
         # R7：AGENTS.md 行数 <= 100。
         $agentsPath = Join-Path $script:rootFull 'AGENTS.md'
@@ -171,6 +262,13 @@ try {
                 elseif ($isSourcePage -and $proof -cnotmatch '^[0-9a-f]{7}(?![0-9A-Fa-f])') {
                     Add-Failure $rel ("R5 校对 must start with a 7-char lowercase hex commit (got '{0}')" -f $proof)
                 }
+                elseif ($isSourcePage -and $script:commitCheckAvailable) {
+                    $commit = $proof.Substring(0, 7)
+                    $null = & git -C $script:rootFull cat-file -e ($commit + '^{commit}') 2>$null
+                    if ($LASTEXITCODE -ne 0) {
+                        Add-Failure $rel ("R5 校对 commit not found in git history: {0}" -f $commit)
+                    }
+                }
             }
 
             # R1 与引用有效性：仅源码页；docs/README.md 的规则示例始终豁免。
@@ -200,8 +298,11 @@ try {
                             Add-Failure $rel ('source reference file unreadable at line {0}: {1}' -f ($i + 1), $refPath)
                             continue
                         }
+                        if (-not $script:sourceSearchCache.ContainsKey($sourceFull)) {
+                            $script:sourceSearchCache[$sourceFull] = Get-SourceSearchText -FullName $sourceFull -Text $sourceText
+                        }
                         $symbolRe = '(?<![A-Za-z0-9_])' + [regex]::Escape($symbol) + '(?![A-Za-z0-9_])'
-                        if (-not [regex]::IsMatch($sourceText, $symbolRe)) {
+                        if (-not [regex]::IsMatch($script:sourceSearchCache[$sourceFull], $symbolRe)) {
                             Add-Failure $rel ('source symbol not found at line {0}: {1}:{2}' -f ($i + 1), $refPath, $symbol)
                         }
                     }

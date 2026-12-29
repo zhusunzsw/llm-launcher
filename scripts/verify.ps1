@@ -1,4 +1,4 @@
-# 交付门禁：dotnet build（0 错误 0 警告）+ verify-docs + LlmLauncher --selftest + 版本/许可证检查，退出码即结果（0 = 通过）。
+# 交付门禁：dotnet build（0 错误 0 警告）+ verify-docs + verify-tools + LlmLauncher --selftest + 版本/许可证检查，退出码即结果（0 = 通过）。
 # 用法：pwsh -NoProfile -File scripts/verify.ps1
 # 自动化跑不到的 App 层冒烟路径见 docs/plan/manual-check.md；CI 只执行自动门禁，手工发版清单由发版人负责。
 $ErrorActionPreference = 'Stop'
@@ -21,6 +21,12 @@ try {
     & $verifyDocs
     if ($LASTEXITCODE -ne 0) { throw "文档校验失败，退出码 $LASTEXITCODE" }
 
+    # 工具静态门禁：PowerShell 语法、关键 AutomationId 与脚本引用、canvas-shot 语法。
+    $verifyTools = Join-Path $PSScriptRoot 'verify-tools.ps1'
+    if (-not (Test-Path -LiteralPath $verifyTools)) { throw "找不到 $verifyTools" }
+    & $verifyTools
+    if ($LASTEXITCODE -ne 0) { throw "工具静态校验失败，退出码 $LASTEXITCODE" }
+
     # 应用清单为 asInvoker；自检与版本统一走 dll，避免 WinExe 控制台附着差异。
     $dll = Join-Path $root 'LlmLauncher.App/bin/Debug/net10.0-windows/LlmLauncher.dll'
     if (-not (Test-Path -LiteralPath $dll)) { throw "找不到 $dll" }
@@ -39,6 +45,6 @@ try {
     if (-not (Test-Path -LiteralPath $license)) { throw '缺少 LICENSE' }
     if ((Get-Content -LiteralPath $license -Raw) -notmatch 'MITNC-1\.1') { throw 'LICENSE 不是 MITNC-1.1 文本' }
 
-    Write-Host "verify OK: 构建 0 错误 0 警告；自检通过（含内置模板=仓库 config.json.example、模板字段⊆强类型 schema、模板无本机路径/密钥、隔离临时目录导出快照往返与篡改检出）；--version（$version）、LICENSE 与文档校验全绿"
+    Write-Host "verify OK: 构建 0 错误 0 警告；自检通过（含内置模板=仓库 config.json.example、模板字段⊆强类型 schema、模板无本机路径/密钥、隔离临时目录导出快照往返与篡改检出）；--version（$version）、LICENSE、文档校验与工具静态校验全绿"
 }
 finally { Pop-Location }

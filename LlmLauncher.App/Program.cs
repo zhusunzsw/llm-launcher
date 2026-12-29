@@ -138,53 +138,59 @@ static class Program
 
     /// <summary>
     /// 显式触发 <see cref="Core.LiveGenParser"/> 的静态构造（自检断言就在那里面），
-    /// 并依次跑 Core 各模块的自检。断言不过时包成 TypeInitializationException，剥内层消息打印。
+    /// 并依次跑 Core 各模块的自检。失败时输出当前模块名和完整异常到 stderr。
     /// </summary>
     private static int RunSelfTest()
     {
         // WinExe 默认不挂控制台；挂回调用方的控制台，输出才能被脚本/终端看到。
         AttachConsole(ATTACH_PARENT_PROCESS);
+        var stage = "startup";
         try
         {
-            RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle);
-            Core.LaunchPlanBuilder.RunSelfTest();
-            Core.ReadyProbe.RunSelfTest();
-            Core.ClientConnectionCheck.RunSelfTest();
-            Core.ConfigService.RunSelfTest();
-            Core.UiState.RunSelfTest();
-            Core.CatalogService.RunSelfTest();
-            Core.CatalogDirectoryWalker.RunSelfTest();
-            Core.ParamService.RunSelfTest();
-            Core.ParamImportService.RunSelfTest();
-            Core.ParamSelectionReader.RunSelfTest();
-            Core.LogFile.RunSelfTest();
-            Core.SoftwareLog.RunSelfTest();
-            Data.EngineCapabilities.RunSelfTest();
-            Core.BenchmarkService.RunSelfTest();
-            Core.BenchmarkRunner.RunSelfTest();
-            Core.EngineOutputHub.RunSelfTest();
-            Core.LogFeed.RunSelfTest();
-            Core.LauncherService.RunSelfTest();
-            Core.BenchCli.RunSelfTest();
-            Core.DiagnosticsPackage.RunSelfTest();
-        Core.ModelImportService.RunSelfTest();
-            Core.SystemSampler.RunSelfTest();
-            ViewModels.MonitorViewModel.RunSelfTest();
-            ViewModels.BenchViewModel.RunSelfTest();
-            Services.CrashLog.RunSelfTest();
+            RunSelfTestStage(ref stage, "LiveGenParser", () => RuntimeHelpers.RunClassConstructor(typeof(Core.LiveGenParser).TypeHandle));
+            RunSelfTestStage(ref stage, "LaunchPlanBuilder", Core.LaunchPlanBuilder.RunSelfTest);
+            RunSelfTestStage(ref stage, "ReadyProbe", Core.ReadyProbe.RunSelfTest);
+            RunSelfTestStage(ref stage, "ClientConnectionCheck", Core.ClientConnectionCheck.RunSelfTest);
+            RunSelfTestStage(ref stage, "ConfigService", Core.ConfigService.RunSelfTest);
+            RunSelfTestStage(ref stage, "UiState", Core.UiState.RunSelfTest);
+            RunSelfTestStage(ref stage, "CatalogService", Core.CatalogService.RunSelfTest);
+            RunSelfTestStage(ref stage, "CatalogDirectoryWalker", Core.CatalogDirectoryWalker.RunSelfTest);
+            RunSelfTestStage(ref stage, "ParamService", Core.ParamService.RunSelfTest);
+            RunSelfTestStage(ref stage, "ParamImportService", Core.ParamImportService.RunSelfTest);
+            RunSelfTestStage(ref stage, "ParamSelectionReader", Core.ParamSelectionReader.RunSelfTest);
+            RunSelfTestStage(ref stage, "LogFile", Core.LogFile.RunSelfTest);
+            RunSelfTestStage(ref stage, "SoftwareLog", Core.SoftwareLog.RunSelfTest);
+            RunSelfTestStage(ref stage, "EngineCapabilities", Data.EngineCapabilities.RunSelfTest);
+            RunSelfTestStage(ref stage, "BenchmarkService", Core.BenchmarkService.RunSelfTest);
+            RunSelfTestStage(ref stage, "BenchmarkRunner", Core.BenchmarkRunner.RunSelfTest);
+            RunSelfTestStage(ref stage, "EngineOutputHub", Core.EngineOutputHub.RunSelfTest);
+            RunSelfTestStage(ref stage, "LogFeed", Core.LogFeed.RunSelfTest);
+            RunSelfTestStage(ref stage, "LauncherService", Core.LauncherService.RunSelfTest);
+            RunSelfTestStage(ref stage, "BenchCli", Core.BenchCli.RunSelfTest);
+            RunSelfTestStage(ref stage, "DiagnosticsPackage", Core.DiagnosticsPackage.RunSelfTest);
+            RunSelfTestStage(ref stage, "ModelImportService", Core.ModelImportService.RunSelfTest);
+            RunSelfTestStage(ref stage, "SystemSampler", Core.SystemSampler.RunSelfTest);
+            RunSelfTestStage(ref stage, "MonitorViewModel", ViewModels.MonitorViewModel.RunSelfTest);
+            RunSelfTestStage(ref stage, "BenchViewModel", ViewModels.BenchViewModel.RunSelfTest);
+            RunSelfTestStage(ref stage, "CrashLog", Services.CrashLog.RunSelfTest);
             Console.WriteLine("selftest OK: LiveGenParser、能力声明、配置状态、目录快照、参数诊断、LaunchPlan、就绪探测、测速统计与历史 CSV、界面状态、引擎/软件/崩溃日志、输出 Hub、运行会话与无界面测速参数断言全部通过");
             return 0;
         }
-        catch (TypeInitializationException e)
-        {
-            Console.WriteLine(e.InnerException?.Message ?? e.Message);
-            return 1;
-        }
         catch (Exception e)
         {
-            Console.WriteLine(e.Message);
+            var failure = e;
+            while (failure is TypeInitializationException tie && tie.InnerException is not null)
+                failure = tie.InnerException;
+            Console.Error.WriteLine($"SELFTEST FAIL [{stage}]: {failure.GetType().Name}: {failure.Message}");
+            Console.Error.WriteLine(failure.ToString());
             return 1;
         }
+    }
+
+    private static void RunSelfTestStage(ref string stage, string name, Action action)
+    {
+        stage = name;
+        action();
     }
 
     /// <summary>产品版本：优先 InformationalVersion（含 +git 短哈希），回退程序集版本。</summary>

@@ -15,8 +15,8 @@ Calm Console 是 2026-12-27 基于全 UI 复核形成的**目标视觉与组件�
 | 标题 | `本地大模型启动器 · Calm Console UI 系统` |
 | 类型 / Artifact id | `design` / `art_0my5rbb0dacafac5a5c50d6ea` |
 | 可编辑源目录 | `artifacts/本地大模型启动器-calm-console-ui-系统/project/`（相对仓库根，即 `C:\llm-launcher\artifacts\本地大模型启动器-calm-console-ui-系统\project\`） |
-| 画布清单 | `project/canvas.json`：页面、14 个 board 的顺序/坐标/标题；launch 指向 `canvas` 第一页 |
-| 画板 | `project/*.dc.html`（共 14 个）；一个文件一个独立 HTML artboard |
+| 画布清单 | `project/canvas.json`：页面、15 个 board 的顺序/坐标/标题；launch 指向 `canvas` 第一页 |
+| 画板 | `project/*.dc.html`（共 15 个）；一个文件一个独立 HTML artboard |
 | 产物元数据 | `../.artifact.json`（位于 artifact 根目录，记录类型与 id） |
 | 打开方式 | Open Artifacts 库按标题或 id 找；agent 用 Artifact list/open |
 
@@ -27,7 +27,7 @@ Calm Console 是 2026-12-27 基于全 UI 复核形成的**目标视觉与组件�
 ```text
 artifacts/本地大模型启动器-calm-console-ui-系统/
 ├─ .artifact.json        # artifact 类型与 id
-├─ project/              # 可编辑源：canvas.json + 14 个 *.dc.html
+├─ project/              # 可编辑源：canvas.json + 15 个 *.dc.html
 ├─ _agent/snapshots/     # 工具生成的渲染快照，勿手改
 └─ history/              # Open Artifacts 生成的历史，勿手改
 ```
@@ -41,7 +41,7 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 | 画布页 | 范围 | 实施追踪 |
 |---|---|---|
 | 01 基础与组件 | 系统总览、设计语言（色彩/字体/间距/圆角）、组件库 | [#55](https://github.com/zhusunzsw/llm-launcher/issues/55) |
-| 02 主界面 | 准备 / 运行 → #56；测速 / 监控 / 测试 → #57 | [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57) |
+| 02 主界面 | 准备 / 运行 → #56；测速 / 监控 / 测试 → #57；**监控页按画板 REV 1.12 重构**（`MonitorStrata.dc.html`，子票 #77–#80）→ #75；Token 使用记录（FRAME 03/04 Phase 2 · Magpie 式用量面板）→ #76 | [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57)、[#75](https://github.com/zhusunzsw/llm-launcher/issues/75)、[#76](https://github.com/zhusunzsw/llm-launcher/issues/76) |
 | 03 对话框与验证 | 日志设置/引擎编辑对话框、最小窗口 860×700（首屏）、860 DIP 共享组件验证板（共享控件基线归 #55，整页窄窗归 #58） | [#58](https://github.com/zhusunzsw/llm-launcher/issues/58)、[#55](https://github.com/zhusunzsw/llm-launcher/issues/55) |
 
 画布里的运行日志、tok/s、温度、时间等是**标注过的示例数据**；实现必须来自真实模型/引擎/遥测状态，禁止把示例值、示例模型名写进生产。图上的当前态表示设计目标，不代表本页撰写时已经上线。
@@ -54,6 +54,8 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 - [#55](https://github.com/zhusunzsw/llm-launcher/issues/55) 已关闭：共享 token / 共享组件基线（Compact 32 / Standard 40 等）已落库。
 - [#56](https://github.com/zhusunzsw/llm-launcher/issues/56)、[#57](https://github.com/zhusunzsw/llm-launcher/issues/57)、[#58](https://github.com/zhusunzsw/llm-launcher/issues/58) 已关闭：外壳+准备/运行、测速/监控/测试、日志/引擎对话框+窄窗均已实现并实机验证；实现子票 #60–#68、#74 全部关闭。
 - [#39](https://github.com/zhusunzsw/llm-launcher/issues/39)–[#53](https://github.com/zhusunzsw/llm-launcher/issues/53) 复核缺陷/规范输入已全部关闭；其中 #53 的按钮/排布研究由 #55 共享基线吸收。
+- [#75](https://github.com/zhusunzsw/llm-launcher/issues/75) **当前实施追踪母单**：监控页按画板 `MonitorStrata.dc.html`（REV 1.12）重构。原子票 #77（① 页头与 01 硬件区）→ #78（② 02 模型使用：引擎运行 / 上下文环 / 专家缓存）→ #79（③ 最近请求卡与缓存复用环）→ #80（④ 整页/独立壳/文档/实机验收）；父子与 blocked-by 以 GitHub 原生关系为准。
+- [#76](https://github.com/zhusunzsw/llm-launcher/issues/76) 独立后续票（Phase 2，不阻塞 #75）：Token 使用记录与 Magpie 式用量面板（画板 FRAME 03/04 目标态）。
 - issue 写作规范见 [`../agents/issue-tracker.md`](../agents/issue-tracker.md) 与 [`../agents/triage-labels.md`](../agents/triage-labels.md)：`gh` 是规范写路径；本页只给追踪索引，不抄 issue 正文。
 
 ## 4. 工作流
@@ -64,7 +66,7 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 2. **改现有画布，不新建副本**：用 Open Artifacts 打开本 artifact（按标题/id 或 `Artifact {action:"list"}` 查），或直接编辑 `project/*.dc.html`。`_agent/`、`history/` 由工具管理，不手改。
 3. **同步影响面**：改 token → 同时改 `Foundations`、`Components` 和所有引用它的屏幕；改页面 → 同时看 `Narrow.dc.html` 与相关对话框；新增 screen/state → 加 HTML board 并登记到 `canvas.json` 的 pages/boards/order，不孤立写一个文件。
 4. **校验与目检**：对 artifact 调 `check`，必须 0 problems；渲染受影响 board 的截图并目检文字截断/溢出/重叠/数据层级。示例数据要标为示例。
-5. **改范围就改 issue**：在对应子 issue 下评论变更摘要+画布文件名；新主题先查重，必要才新建子 issue 并挂到 #54。不要一次性重开所有旧 issue。
+5. **改范围就改 issue**：在对应子 issue 下评论变更摘要+画布文件名；新主题先查重，必要才新建子 issue 并挂到对应实施母单（当前监控页重构 → #75；历史 UI 基线 → #54）。不要一次性重开所有旧 issue。
 
 ### 4.2 落实现（画布 → 令牌 → 页面 → 验收）
 
@@ -85,7 +87,7 @@ artifacts/本地大模型启动器-calm-console-ui-系统/
 
 ## 5. 最短接手路径
 
-接手 UI 改动时按顺序读：`AGENTS.md` → `docs/README.md` → 本页 → `docs/ui/main-form.md` / `aux-forms.md` → 画布 `Main`/`Foundations`/`Components` 与目标 board → GitHub #54 及对应子 issue。仅改实际行为时按现行契约做；改视觉/布局时先在画布改并回写 issue。
+接手 UI 改动时按顺序读：`AGENTS.md` → `docs/README.md` → 本页 → `docs/ui/main-form.md` / `aux-forms.md` → 画布 `Main`/`Foundations`/`Components` 与目标 board → 对应实施母单及子 issue（历史 UI 基线 #54；当前监控页重构 #75）。仅改实际行为时按现行契约做；改视觉/布局时先在画布改并回写 issue。
 
 ## 6. 相关一手依据
 

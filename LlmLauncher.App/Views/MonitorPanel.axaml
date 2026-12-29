@@ -415,7 +415,7 @@
                         Orientation="Horizontal"
                         Spacing="10"
                         VerticalAlignment="Center">
-                <TextBlock Text="性能监控" Classes="page-title" VerticalAlignment="Center" />
+                <TextBlock x:Name="PageTitle" Text="性能监控" Classes="page-title" VerticalAlignment="Center" />
                 <TextBlock Text="实时 · 1s 刷新" Classes="page-crumb" VerticalAlignment="Center" />
             </StackPanel>
             <Grid Grid.Column="1"

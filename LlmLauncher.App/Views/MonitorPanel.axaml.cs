@@ -52,7 +52,11 @@ public partial class MonitorPanel : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == ShowWindowActionsProperty)
+        {
             WindowActions.IsVisible = change.GetNewValue<bool>();
+            // 独立壳 TitleBar 已显示页面标题：壳内页头不重复标题，只保留「实时 · 1s 刷新」。
+            PageTitle.IsVisible = !change.GetNewValue<bool>();
+        }
         else if (change.Property == ShowRequestTableProperty)
             RequestCard.IsVisible = change.GetNewValue<bool>();
         else if (change.Property == DataContextProperty)

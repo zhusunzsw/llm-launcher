@@ -8,8 +8,8 @@
 - 功能：图形化选择推理引擎 → 选择该引擎对应的模型（**模型卡片条**：格式 / 大小 / 参数档数在点选之前就看得见）→ 读取结构化参数档（同模型可有多套「参数档」，准备页可就地编辑 token 行，并可一键切回最近 5 组「引擎 + 模型 + 档」）→ 确认（含端口占用与显存预检）
   → 启动 → 流式日志（可按等级过滤、一键跳下一条错误；日志区顶上常驻**运行指标条**：解码 / prefill / draft 命中，每秒刷新，无实时读数写「—」）→ 停止；
   测速与监控是主窗的两页：测速页提供三级基准矩阵（快测/标准测/全面测 + 逐段速度曲线 + 历史趋势折线 + bench-history.csv 历史回归）；
-  监控页显示 CPU/内存/GPU/显存 占用与余量 + 温度/功耗 + 实时 tok/s + prefill 速度 + draft 命中 + 模型存活时间；
-  磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、PCIe 代数宽度 —— Strata 家族与 Basalt 默认提供 JSON；llama.cpp 可在启动参数带 `--metrics` 并显式配置 `metrics格式=prometheus`，只补瞬时速度与 KV 填充；未配置该端点的引擎对应格显「—」。仅监控页可另开可选独立监控壳
+  监控页按画板 `MonitorStrata.dc.html`（REV 1.12）分为 01 硬件（GPU 主卡：利用率环 / 功耗 / 温度 / 显存 + 参数带；主机卡：CPU / 内存 / 磁盘 / SSD 温度）与 02 模型使用（引擎运行 + 三速卡、仅 Basalt/strata 有字段时的专家缓存卡、上下文环卡），下接最近请求卡（仅主窗页：8 列、最新 12 条、缓存复用环 + 生成中）；页头为「性能监控 + 实时 · 1s 刷新」、电费胶囊与主窗右上「独立窗口」入口；
+  磁盘读写与 PCIe 吞吐由本机采样（磁盘需管理员），引擎没启动也有；另读 `GET /metrics` 补模型状态与进度、上下文填充、专家缓存、请求记录、PCIe 代数宽度 —— Strata 家族与 Basalt 默认提供 JSON；llama.cpp 可在启动参数带 `--metrics` 并显式配置 `metrics格式=prometheus`，只补瞬时速度与 KV 填充、无请求表且专家缓存整卡隐藏；未配置该端点的引擎对应格显「—」。仅监控页可另开可选独立监控壳（不带最近请求卡）
 - 引擎表与参数档示例：**不手抄在文档里**，看唯一 `config.json` 导出的只读快照 `%LOCALAPPDATA%\LlmLauncher\export\engines.md` / `param-profiles.md`；引擎↔模型按 `模型格式` 过滤对应。详见 [`docs/reference/config.md`](docs/reference/config.md)
 - 配置：**全工程只有一份可写 `%LOCALAPPDATA%\LlmLauncher\config.json`**（`ConfigService.ConfigPath` / `StateRoot`，不进 git、不进发布包）；`AppRoot` 仅作相对路径基准（开发态 `LlmLauncher.App/`，发布态 exe 目录）
   - **首启自动生成**：`ConfigService.EnsureConfig` 用内置脱敏模板（来自进 git 的 `LlmLauncher.App/config.json.example`）生成，并首启非破坏合拢旧 AppRoot `config.json`；无需手工复制模板
@@ -38,6 +38,7 @@
 
 ## 当前状态
 - 现行界面契约以 `docs/ui/main-form.md`、`docs/ui/aux-forms.md` 为准；已完结方案与设计基线见 `docs/README.md` 的「冻结 / 历史」清单。
+- 监控页按画板 `MonitorStrata.dc.html` REV 1.12 重构（实施追踪 #75，子票 #77–#80）；现行结构见 `docs/ui/main-form.md` §5.4、`docs/ui/aux-forms.md` §3，读数口径见 `docs/modules/monitor.md` §4；Token 使用记录 / Magpie 式用量面板属独立后续票 #76（Phase 2）。
 - 运行时常驻旁生文件（均在 `%LOCALAPPDATA%\LlmLauncher\`，不进仓库）：`config.json`（含 `.bak` / `.lock`）/ `ui-state.json` / `logs/` / `bench-history.csv` / `export\`（只读引擎表与参数档快照）/ `diagnostics\`（脱敏诊断包）；旧版本可能遗留 `runtime-overrides.json*`、`config.json.bak*` 或 AppRoot 下的旧状态文件（不再读取/更新，存在时给迁移诊断）。
 
 ## 已知坑（一句话版，详情见对应文档）

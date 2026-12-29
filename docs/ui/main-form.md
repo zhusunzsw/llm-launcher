@@ -1,8 +1,8 @@
 # UI：主窗布局与事件
 
 > 读者：要改主窗布局、加按钮、调交互行为或日志界面的人。
-> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/Controls/ParameterTokenPanel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ParamEditor.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
-> 校对：4ba6cea（2026-12-27 首启向导/参数编辑复校）
+> 覆盖源码：`LlmLauncher.App/Views/MainView.axaml`、`LlmLauncher.App/Views/MainView.axaml.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Controls/RingMeter.cs`、`LlmLauncher.App/Controls/TileHost.cs`、`LlmLauncher.App/Views/TestPanel.axaml`、`LlmLauncher.App/Views/TestPanel.axaml.cs`、`LlmLauncher.App/Views/LocalModelTestBank.cs`、`LlmLauncher.App/Controls/ParameterTokenPanel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ParamEditor.cs`、`LlmLauncher.App/App.axaml`、`LlmLauncher.App/App.axaml.cs`、`LlmLauncher.App/Services/DialogService.cs`、`LlmLauncher.App/Services/NotificationService.cs`、`LlmLauncher.App/Services/TrayIconService.cs`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml`、`LlmLauncher.App/Dialogs/LoggingSettingsDialog.axaml.cs`、`LlmLauncher.App/Program.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchPlan.cs`、`LlmLauncher.Core/Logging/LogFeed.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`、`LlmLauncher.App/ViewModels/ClientConnectionViewModel.cs`、`LlmLauncher.App/ViewModels/MainViewModel.ClientConnection.cs`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml`、`LlmLauncher.App/Views/ClientConnectionPanel.axaml.cs`、`LlmLauncher.Core/Launch/ClientConnectionInfo.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.cs`、`LlmLauncher.Core/Launch/ClientConnectionCheck.SelfTest.cs`、`LlmLauncher.App/ViewModels/MainViewModel.Favorites.cs`、`LlmLauncher.Core/Selection/FavoriteSelection.cs`、`LlmLauncher.Core/Config/UiState.cs`
+> 校对：176623e（2026-12-29 监控页 #77–#79 实现后文档同步）
 
 > 目标视觉/布局与设计工作流见 [`calm-console-design-system.md`](calm-console-design-system.md)（Calm Console 画布）；**本页仍是已实现行为与控件契约的唯一入口**，画布尚未落地的内容不视为现状。
 
@@ -242,14 +242,11 @@ Avalonia 的禁用按钮由 Arc 主题画成可读的弱化态，但这里仍保
    旧会话的日志与迟到结果不会污染新页。
 
 ### 5.4 监控页（左侧导航栏「监控」档 / `OpenMonitorWindowCommand`）
-VM 单实例、由主窗持有；**不加 `IsRunning` 前置判据**（与测速页同：页可随时进）。切到监控档时 `AttachView()`，
-离开时 `DetachView()`——第一个附着者立即刷新面板，最后一个离开后停止瓦片与请求表刷新；会话运行时的隐藏态计量规则见[监控模块](../modules/monitor.md) §5。
-VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 时重建 metrics 目标、标题和曲线历史；
-实时解析单元始终读 Hub 的会话快照。监控页右上「独立窗口」按钮（壳打开后自动隐藏）开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`，
-可置顶；几何/置顶只存这份壳状态），壳已开则只 `Activate()`。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，
-**不切主窗页面、也不先把主窗从托盘/最小化恢复**。面板顶部有一张白话摘要卡（`PlainModelStatusText`：未运行 / 启动中 / 停止中 / 运行中（空闲/生成中/加载中…）；`PlainVramSummaryText`：充足/偏紧/不足 + 余量 GB，任一显存读数缺失显示「—」）；专家读数与 20 个 MetricTile 保持原样，页面身份仍由左侧导航承担。
-页面身份由左侧导航承担，面板顶部一枚高亮胶囊（`Border.status-pill info` + Zap 图标）：`累计 0.3 Wh · ¥0.0002`（`MonitorVm.EnergyText`，`HasEnergy=false` 时整枚隐藏；电价 ≤ 0 时只显 Wh，不足一分显示 `＜¥0.01`）。电耗按 GPU+CPU 实际功耗积分，**进程内累计、退出清零，不持久化**（悬停 `EnergyNote` 写明口径）；没启动模型时只要监控页开着也按本机功率积分。它属于 `MonitorPanel` 而不是页头 —— 主窗页与独立壳共用同一块面板，放顶部摘要行就只有主窗看得到。
-详见 [`../modules/monitor.md`](../modules/monitor.md)。
+主窗的监控页只是 `MonitorPanel` 的宿主：左侧导航「监控」档切页（`MainViewMode = "monitor"`），VM 单实例、由主窗持有，**不加 `IsRunning` 前置判据**（与测速页同：页可随时进）。切到监控档时 `AttachView()`、离开时 `DetachView()`（引用计数）——第一个附着者立即 `Refresh()` 并起 1 秒表，最后一个离开后停表（会话仍运行时只保留后台能耗积分）；隐藏态计量规则见[监控模块](../modules/monitor.md) §5。VM 常驻并跟随 `LauncherService.RunChanged`：新 `RunId` 到达时重建 metrics 目标、标题、曲线与峰值历史；实时解析单元始终读 Hub 的会话快照。
+
+监控页右上「独立窗口」按钮（`Monitor.OpenStandalone`，`IsVisible` 绑定 `!IsMonitorStandaloneOpen`）由 `MainView.axaml` 叠在面板页头最右 102 DIP 槽位上，与电费胶囊同排不重叠；点击开 `MonitorWindow`（同一 VM + 同一 `MonitorPanel`），壳已打开则只 `Activate()`；壳打开期间按钮自动隐藏、关闭壳后恢复。托盘「打开性能监控」复用同一条 `OpenMonitorWindowCommand`，**不切主窗页面、也不先把主窗从托盘/最小化恢复**。
+
+页面身份由左侧导航承担；监控面板的分区布局、页头、最近请求卡、独立壳契约见 [`aux-forms.md`](aux-forms.md) §3，读数口径见 [`../modules/monitor.md`](../modules/monitor.md) §4。
 
 ### 5.5 测试页（左侧导航栏「测试」档）
 

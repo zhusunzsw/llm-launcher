@@ -1,8 +1,8 @@
 # UI：附属界面（测速 / 监控 / 环境变量 / 引擎与目录设置）
 
 > 读者：要改测速页、监控页/独立监控壳、环境变量对话框的人。
-> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Dialogs/EngineDialog.axaml`、`LlmLauncher.App/Dialogs/EngineDialog.axaml.cs`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
-> 校对：4ba6cea（2026-12-27 首启向导/引擎与目录对话框复校）
+> 覆盖源码：`LlmLauncher.App/Views/BenchPanel.axaml`、`LlmLauncher.App/Views/BenchPanel.axaml.cs`、`LlmLauncher.App/ViewModels/BenchViewModel.cs`、`LlmLauncher.App/Views/MonitorPanel.axaml`、`LlmLauncher.App/Views/MonitorPanel.axaml.cs`、`LlmLauncher.App/Views/MonitorWindow.axaml`、`LlmLauncher.App/Views/MonitorWindow.axaml.cs`、`LlmLauncher.App/ViewModels/MonitorViewModel.cs`、`LlmLauncher.App/Controls/MetricBar.cs`、`LlmLauncher.App/Controls/RingMeter.cs`、`LlmLauncher.App/Controls/TileHost.cs`、`LlmLauncher.App/Dialogs/EnvDialog.axaml`、`LlmLauncher.App/Dialogs/EnvDialog.axaml.cs`、`LlmLauncher.App/Dialogs/EngineDialog.axaml`、`LlmLauncher.App/Dialogs/EngineDialog.axaml.cs`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml`、`LlmLauncher.App/Dialogs/DirectoryDialog.axaml.cs`、`LlmLauncher.App/Services/WindowGeometry.cs`、`LlmLauncher.Core/Launch/EngineOutputHub.cs`、`LlmLauncher.Core/Launch/LaunchProbe.cs`、`LlmLauncher.Core/Bench/BenchmarkRunner.cs`、`LlmLauncher.Core/Data/EngineCapabilities.cs`
+> 校对：176623e（2026-12-29 监控页 #77–#79 实现后文档同步）
 
 > 目标视觉/布局与设计工作流见 [`calm-console-design-system.md`](calm-console-design-system.md)（Calm Console 画布）；**本页仍是已实现行为与控件契约的唯一入口**，画布尚未落地的内容不视为现状。
 
@@ -92,17 +92,20 @@ CSV 由 `BenchHistoryStore.ReadTrend` 解析（引号感知，App 不再维护 `
 
 ## 3. `MonitorPanel` / `MonitorWindow` —— 性能监控页与可选独立壳
 
-UR-04 已实施为 Arc 操作台：
+UR-04 已实施为 Arc 操作台；#77–#80 按画板 `MonitorStrata.dc.html`（REV 1.12）重排为「页头 → 01 硬件 → 02 模型使用 → 最近请求 → 页脚」。本页是监控面板布局 / 控件 / 独立壳视觉契约的唯一来源；读数采样与格式化口径见 [`../modules/monitor.md`](../modules/monitor.md) §4，主窗接线见 [`main-form.md`](main-form.md) §5.4。
 
-- 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）；面板头部的「置顶 / 清峰值 / 复位」只对独立壳有意义，由 `MonitorPanel.ShowWindowActions` 控制——`MonitorWindow.axaml` 置 `True`，主窗内嵌保持默认 `False`（`IsVisible=False`）。独立壳 `MonitorWindow.axaml:ArcWindow` 只负责 `TitleBar`、置顶、清峰值、重置位置，里面放的还是同一个面板与同一个 VM。
-- 面板内容自上而下：页面级归因 `arc:Alert`（无会话 / 无 `/metrics` / 读取失败 / 不提供请求记录 / 缺管理员）→ 模型栏 5 卡（模型状态：64 px `arc:Gauge` 环心百分比 + 右侧状态与进度两行、无火花条；解码 / Prefill / Draft：数值 + 8 px `MetricBar` 火花条；上下文：76 px 环）→ 硬件占用 5 张环卡（CPU 占用 / GPU 利用率 / 内存 / 显存 / GPU 风扇：92 px 环心百分比 + 环下单行小字 + 18 px 火花条，`TilePanel` 自适应列）→ GPU 紧凑带 5 项（GPU 温度 / 显存温度 / GPU 功耗 / GPU 频率 / PCIe）与系统紧凑带 4 项（CPU 温度 / CPU 功耗 / SSD 温度 / 磁盘 I/O，14 px 火花条）→ 最近请求表 → 页脚硬件状态。
-- 模型身份与上下文摘要**不在面板里**，由准备页/运行页承担；独立壳只用 `TitleBar` 显示「性能监控 — 引擎」与会话上下文。
-- 温度、功耗、磁盘、PCIe 留在紧凑次级区；模型存活时间在模型状态卡右上角（¤Tiles[15]¤）；传感器读不到仍显示 ¤—¤，不写 0%。
-- 主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
-- **一次归因（#49）**：无运行会话 / 该引擎无 `/metrics` / 读取失败（保留真实 `e.Error`）/ 不提供请求记录 / 缺管理员（「部分硬件读数不可用」）只在页面级 `arc:Alert` 说明一次；格内只写 `—` 或极短原因（管理员锁图标）；无读数环用同尺寸轨道环 + `—` 占位，不写伪 `0%`。
-- **最近请求四态**：无会话 →「服务未运行」+ 引导启动；无 `/metrics`、或可达但没有 `requests` 字段 → 隐藏空表、只留右上原因（不教用户启动对话）；有数组 0 行 →「还没有完成的请求」+ 引导发起对话；有行 → 8 列表格（时间 / 状态 / 提示词 / 复用 / 输出 / 词元/秒 / 首字 / 时长）。
-- **电费胶囊**：面板顶部左侧单枚「累计 … Wh」胶囊（`HasEnergy=false` 整枚隐藏；按 GPU+CPU 实际功耗积分，进程内累计、退出清零，不持久化；电价 ≤ 0 只显 Wh，不足一分显 `＜¥0.01`）。
-- 窄窗自然减少列数并允许纵向滚动；20 个稳定 `tile-00`..`tile-19` AutomationId 保留（下标与位置无关）。根 Grid 顶行固定 44 DIP，为右上「独立窗口」按钮留位，无会话态顶部 Alert 不被悬浮钮叠压。
+- 主窗内是 `MonitorPanel.axaml:UserControl`（无窗口壳）。`MonitorPanel.axaml.cs:ShowWindowActions`（默认 `False`）控制页头右侧「置顶 / 清峰值 / 复位」是否显示：`MonitorWindow.axaml` 置 `True`，主窗内嵌保持 `False`；`MonitorPanel.axaml.cs:ShowRequestTable`（默认 `True`）控制整张最近请求卡（`MonitorPanel.axaml:RequestCard`，含「生成中」、缓存复用环与四态空态）：独立壳 `False`，主窗内嵌 `True`。
+- 独立壳 `MonitorWindow.axaml:ArcWindow`（`Width=940` `Height=660`、`MinWidth=760` `MinHeight=560`，`AutomationId=Monitor.Window`）只负责 `TitleBar`（固定标题「性能监控」+ `SessionContextText`）与承载同一个 `MonitorPanel`（`ShowWindowActions="True" ShowRequestTable="False"`）；面板、VM、采样计数与主窗共享。壳内 `TitleBar` 已有页面标题，面板页头在独立壳里不重复显示标题、只保留「实时 · 1s 刷新」指示（主窗内嵌时标题与刷新指示都在）。
+- **面板自上而下**：根 `Grid` 第 0 行是固定 32 高页头（左「性能监控」+「实时 · 1s 刷新」；右电费胶囊 + 最右 102 DIP 窗口槽位：主窗叠「独立窗口」按钮，独立壳放 `WindowActions`）→ 第 1 行唯一 `ScrollViewer`（禁用横向滚动）内 `ContentStack`：① 页面级 `arc:Alert`（引擎归因 / 缺管理员，见下）→ ②「01 硬件 · HARDWARE」标题 + `HardwareGrid`：GPU 主卡（卡头徽标 + `GPU0` + `GpuNameText` + `GpuTotalText`；主区 4 列 = GPU 利用率 88 px `RingMeter` / 当前功耗大字 + `GpuPowerStatsText` + 火花条 / 温度大字 + 火花条 / 显存大字 + 单位 + 火花条；底部 28 px 参数带 4 格 = 显存温度 / GPU 频率 / 风扇 / PCIe，均只显示 `Value`）与主机卡（2 列 × 3 行 = CPU 占用 / CPU 温度 / CPU 功耗 / SSD 温度 / 内存 / 磁盘 I/O；每格 = 标题 + `Value`，CPU 占用与内存另带 4 px 占比条，无 Note 绑定、无管理员锁图标）→ ③「02 模型使用 · MODEL USAGE」标题 + `ModelUsageGrid`：引擎运行卡（卡头 = 徽标 + 引擎名 + 状态胶囊 + 阶段文案 + 模型/版本；右上「已运行」+ `Tiles[15]`；状态胶囊背景取 `Border.engine-state` 的 `SurfaceMuted`，边框 / 圆点 / 文字取 `Tiles[0].ValueBrush`；下方三张速度卡 = 解码 / 预填充 / DRAFT 命中，各为大字 + 30 px 火花条 + 小字，**`Note` 仅在这三张速度卡绑定**）、专家缓存卡（76 px 命中环 + 显存专家 / 缓存 / 落盘三行）、上下文环卡（104 px 环 + 标签 + 已用/上限）→ ④ 全宽最近请求卡 → ⑤ 页脚（`StatusText` + `StatusSubText`，`ToolTip` 绑定 `HardwareTip` 显示 GPU 型号）。
+- **专家缓存卡显示条件**：仅当引擎家族 `MetricsSchema` 为 Basalt 或 Strata，且 `/metrics` 给出任一专家数字段（槽位 / 槽位总数 / 缓存 / 缓存总量 / 落盘）**或**引擎输出 done 行 `hit=` 命中率（`LiveGenParser.ExpertCacheHitPct`，来自日志、不是 /metrics 字段）任一存在时显示（`HasExpertCard`）；缺项写「—」不写 0，llama.cpp 整卡隐藏（桌面 `ModelUsageGrid` 回退为 `*,160`，引擎卡自动变宽）。专家卡不占 20 项 tile。
+- **最近请求卡与四态**：无会话 → 右上「服务未运行」+ 空态引导；无 `/metrics` → 右上「该引擎无 /metrics」、隐藏空表与引导；可达但无 `requests` 字段 → 右上「该引擎的 /metrics 不提供请求记录」、隐藏空表与引导；有数组 0 行 → 右上「还没有完成的请求」+ 空态引导。有行 → 显示表头与 8 列全宽表格（时间 72 / 状态 60 / 提示词 1.3* / 复用 1* / 输出 0.9* / 解码 tok/s 0.9* / 首字 0.8* / 时长 0.8*），卡头固定「最近 12 条」、原因隐藏；最多 12 条、最新在前。「生成中」（绿点 +「生成中」，`IsGenerating`）仅引擎状态为 `generating` 时在卡头显示。缓存复用环在卡头最右，仅在引擎提供 `requests` 表时显示（`ShowCacheReuseRing`；无会话 / 无 `/metrics` / 无 `requests` 字段随环隐藏），成功绿描边，缺项显示轨道环 +「—」。
+- **一次归因（#49）与唯一例外**：无运行会话 / 该引擎无 `/metrics` / 读取失败（保留真实 `e.Error`）/ 不提供请求记录 / 缺管理员（「部分硬件读数不可用」）只在页面级 `arc:Alert` 说明一次；20 个 `MetricTile` 格内只写 `—`、不重复原因，也没有管理员锁图标；**唯一例外**是最近请求卡：无行时右上仍按四态显示 `RequestsNote` 原因（见上条）。无读数环用同尺寸轨道环 + `—` 占位，不写伪 `0%`。
+- **窄窗规则**：`MonitorPanel.axaml.cs:ApplyLayout` 以面板实测宽 `<1140 DIP` 切窄窗（`Grid.panel-root.narrow`），只切桌面 / 窄窗两档，不按像素逐列推算：`HardwareGrid` 单列（GPU 主卡高 188 → 主机卡高 184，行距 2）；`ModelUsageGrid` 纵向单列（引擎运行卡高 184 → 专家缓存卡 106 → 上下文环卡 106，行距 8；专家隐藏时上下文上移、只剩两行）；`ContentStack` 间距 2、上边距 0。窄窗 02 两张派生卡改横向条（专家：环 68 px 居左 + 标题内嵌 + 三组键值横排；上下文：环 82 px 居左 + 标签/值两行），请求表沿用同一 8 列并收紧列宽（复用环 46 px）。860×700 最小窗口的纵向顺序固定为 硬件（GPU 主卡 → 主机卡）→ 模型使用（引擎运行 → 专家缓存 → 上下文环）→ 最近请求，只纵向滚动。
+- **20 个 tile AutomationId 契约**：`T_STATE=0 … T_SSD=19` 共 20 个 `MetricTile` 全部保留并各由一处 `TileHost` 挂载，`AutomationId` 为 `tile-00`…`tile-19`（`Index` 与屏幕位置无关），`AccessibleName` 为「标题 + 当前读数」；`TileHost` 无模板，只为让 `tile-NN` 与可读名进入 UIA 树。GPU 利用率 / 专家命中 / 上下文 / 缓存复用环用自绘 `LlmLauncher.App/Controls/RingMeter.cs:RingMeter`（整圆轨道 + 占比弧，无值只画轨道），速度 / 功耗 / 显存 / 主机占用条用 `LlmLauncher.App/Controls/MetricBar.cs:MetricBar`；两者仅按是否显式设置 `AutomationProperties.Name` 决定是否创建 `AutomationPeer`（不判断读数；已命名的无读数环/条仍在 UIA 树中，名称带「—」；未命名装饰环/条不出现），环形与火花条的可读名是同义读数文本（如「上下文占用 37%，3,072 / 8K」「解码速度趋势：当前 42.6 tok/s，均值 41.2 · 峰值 47.8」）。`MetricBar.ShowBaseline` 只影响无有效 series 分支（`Series` 为 null 或长度 <2 时决定是否画基线）；有效 series（≥2 点）始终画基线、折线、面积与末端点。`MetricBar.Fraction/Series/Fill` 与 `RingMeter.Value/Stroke/Track` 均为 `StyledProperty`（AVLN3000：XAML 绑定不认普通 CLR 属性）；无天然上限的项不画空槽，`null` 时整条隐藏。
+- **电费胶囊**：面板页头右侧 `Border.status-pill info` + Zap 图标 + `EnergyText`（`HasEnergy=false` 整枚隐藏；电价 ≤ 0 只显 Wh，不足一分显 `＜¥0.01`）；按 GPU+CPU 实际功耗积分，进程内累计、退出清零、不持久化（悬停 `EnergyNote` 写明口径）。
+- **样式**：局部字号 / 表格 / 专家 / 页头样式定义在 `MonitorPanel.axaml` 的 `UserControl.Styles`；共享样式（`.section-title`、`.metric-value`、`.meta`、`Border.status-pill`、`.eyebrow`）与 Arc 设计令牌来自 `Styles/Foundation.axaml`，面板通过 `ArcDesignTokenResource` 引用；VM 的曲线填充与状态色取 `MonitorViewModel` 顶部常量。
+- **旧视觉已移除**：旧模型栏 5 卡、旧硬件 `TilePanel` / 紧凑带与「白话摘要卡」不再渲染；`MonitorViewModel.cs:PlainModelStatusText` / `PlainVramSummaryText` 与 selftest 保留。
+- 模型身份与上下文摘要**不在面板里**，由准备页/运行页承担；传感器读不到仍显示 `—`，不写 0%。主读数继续用字符串块，`MetricBar` 继续接收 `double?[]`，缺值保留断线语义。
 - 自动化契约：主窗导航监控页入口 `Nav.Monitor`、监控页「独立窗口」入口 `Monitor.OpenStandalone`、独立壳窗口 `Monitor.Window`（UIA AutomationId）。
 
 **构造签名**：`MonitorViewModel(LauncherService launch, UiState ui, string appRoot, INotificationService notify)`（无运行会话时面板只显示硬件指标，身份看准备页/运行页）
@@ -110,19 +113,12 @@ UR-04 已实施为 Arc 操作台：
 新 `RunId` 到达时按 `MetricsSchema` 切换 `EngineMetrics` 目标（None 不建线程）、标题、曲线与峰值历史；**全进程只有一个 VM 与一个 `SystemSampler`**（主窗持有，页面与独立壳共用），不因换运行关闭重建；实时读数始终读
 `EngineOutputHub.Snapshot()`，不再接收主窗日志数组。`ui` 是**全进程唯一一份共享 `UiState`**，`appRoot` 用来读写窗口几何与置顶。
 
-**右键菜单**三项：`窗口置顶`、`重置窗口位置`、`峰值清零`（清空各瓷砖的峰值记录并立刻刷新——峰值小字从下一次采样重新累积），
-用 `NativeMenu` 实现。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并开始面板刷新；最后一个离开后不再刷新瓦片和请求表。会话仍运行时保留隐藏态能耗计量，具体节奏见 [`../modules/monitor.md`](../modules/monitor.md) §5。
-位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closed` 存盘、ctor 里还原，**还原前先判矩形是否还落在某块屏幕内**（换了分辨率、拔了副屏就回居中，否则窗口会跑到看不见又没法自愈）。详见
-[`../modules/monitor.md`](../modules/monitor.md) §4.3。
+**壳页头三动作**（`WindowActions`，仅独立壳可见）：窗口置顶（`ToggleButton`，写 `IsTopMost`，随几何存 `MonitorTopMost`）、清峰值（`ClearPeaksCommand`：清空 `_peak` 后立即 `Refresh()`，以当前帧读数立刻重建峰值并继续累积——不是等下一次采样；均值累计与 60 点曲线历史不清；Toast「性能监控 / 本轮峰值已清零」）、复位（`ResetBoundsCommand` → `ResetBoundsRequested`，壳设回 940×660 并在当前屏幕居中）。**界面刷新由可见性驱动**：主窗「监控」页与独立壳各自 `AttachView`/`DetachView` 计数，第一个附着者才 `Refresh()` 并开始面板刷新；最后一个离开后不再刷新瓦片和请求表。会话仍运行时保留隐藏态能耗计量，具体节奏见 [`../modules/monitor.md`](../modules/monitor.md) §5。
+位置/大小/置顶只属于独立壳：`WindowGeometry` 在壳的 `Closing` 存盘、ctor 里还原；`LlmLauncher.App/Services/WindowGeometry.cs:Restore` 只有旧矩形与某块屏幕 `WorkingArea` 在 X/Y 两轴都至少保留 64 px 相交（`MinVisible`）才沿用，否则忽略旧几何并回退居中（换了分辨率、拔了副屏不会跑到看不见的地方）。详见 [`../modules/monitor.md`](../modules/monitor.md) §4.3。
 
 **独立壳不设 `Owner`**：`MainViewModel.cs:OpenMonitorWindow` 用无 owner 的 `Show()` 打开，不能调用 `Show(owner)`；Windows 的从属窗口会随主窗一起最小化或隐藏，正是「主窗缩托盘后监控也不见」的原因。没有有效旧几何时，按主窗所在屏幕居中；主程序退出仍由 `MainViewModel.cs:BeginDispose` 显式关闭独立壳，不依赖 owner 自动销毁；采样线程退出由异步关闭路径等待，等待受主程序退出预算限制。托盘「打开性能监控」复用同一条命令，**不先恢复主窗，也不切主窗页面**。
 
-布局使用 `arc:TilePanel Columns="0" MinCellSize="220"` 做自适应列数（`MonitorPanel.axaml.cs:ApplyLayout` 按实测宽在 1～5 列间取：硬件大卡每列 ≥ 220 DIP + 8 间距、行高 162；紧凑两栏各自 ≥ 150 DIP、行高 78）；每格由标题/数值/小字 `TextBlock` + `arc:Gauge` 环或 `LlmLauncher.App/Controls/MetricBar.cs:Render` 自绘条与 sparkline 组成。
-**瓷砖下标只用于取值、与位置无关**，换顺序只动 `MonitorPanel.axaml` 的 `Grid.Column/Row`。
-没有 `SizeChanged` / `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
-
-20 块瓷砖的下标常量 `T_STATE=0 … T_SSD=19` 与数据来源见
-[`../modules/monitor.md`](../modules/monitor.md) §4；采样与线程模型见同文档 §4.1。
+**瓷砖下标只用于取值、与位置无关**：`T_STATE=0 … T_SSD=19` 的 20 个 `MetricTile` 下标与数据来源见 [`../modules/monitor.md`](../modules/monitor.md) §4，采样与线程模型见同文档 §4.1。布局只切桌面 / 窄窗两档（见上），没有 `TextRenderer.MeasureText` / `Invalidate` 那一套 WinForms 宽度补偿。
 
 ## 4. `EnvDialog` —— 环境变量编辑器
 

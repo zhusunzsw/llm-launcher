@@ -14,23 +14,24 @@ namespace LlmLauncher.ViewModels;
 public sealed class ParamLine : ObservableObject
 {
     private readonly Action? _changed;
-    private string _text = string.Empty;
+    private string _name = string.Empty;
+    private string _value = string.Empty;
     private bool _enabled = true;
+    private bool _isSwitch;
     private int _displayIndex = 1;
 
-    public ParamLine(string text, bool enabled = true, Action? changed = null)
+    public ParamLine(string name, string value = "", bool enabled = true, bool isSwitch = false, Action? changed = null)
     {
-        _text = text;
+        _name = name ?? string.Empty;
+        _value = value ?? string.Empty;
         _enabled = enabled;
+        _isSwitch = isSwitch;
         _changed = changed;
     }
 
-    public bool IsComment => _text.TrimStart().StartsWith("#", StringComparison.Ordinal);
+    public bool IsComment => _name.TrimStart().StartsWith("#", StringComparison.Ordinal);
 
-    /// <summary>超过 40 字符的长 token（路径等）在参数面板中独占整行。</summary>
-    public bool IsFullRow => _text.Length > 40;
-
-    /// <summary>当前行号（从 1 开始），用于可访问名称；增删行后由集合变更统一刷新。</summary>
+    /// <summary>当前序号（从 1 开始），用于可访问名称；增删后由集合变更统一刷新。</summary>
     public int DisplayIndex
     {
         get => _displayIndex;
@@ -39,40 +40,56 @@ public sealed class ParamLine : ObservableObject
             if (SetProperty(ref _displayIndex, value))
             {
                 Raise(nameof(EnableAccessibleName));
+                Raise(nameof(NameAccessibleName));
                 Raise(nameof(ValueAccessibleName));
                 Raise(nameof(DeleteAccessibleName));
             }
         }
     }
 
-    private string TokenSummary
+    private string ParamSummary
     {
         get
         {
-            var text = _text.Trim();
+            var text = _name.Trim();
             if (text.Length == 0) return "（空）";
             return text.Length > 24 ? text[..24] + "…" : text;
         }
     }
 
-    public string EnableAccessibleName => $"启用第 {DisplayIndex} 行参数 {TokenSummary}";
-    public string ValueAccessibleName => $"第 {DisplayIndex} 行参数 {TokenSummary}";
-    public string DeleteAccessibleName => $"删除第 {DisplayIndex} 行参数 {TokenSummary}";
+    public string EnableAccessibleName => $"启用第 {DisplayIndex} 项参数 {ParamSummary}";
+    public string NameAccessibleName => $"第 {DisplayIndex} 项参数名 {ParamSummary}";
+    public string ValueAccessibleName => $"第 {DisplayIndex} 项参数值 {ParamSummary}";
+    public string DeleteAccessibleName => $"删除第 {DisplayIndex} 项参数 {ParamSummary}";
+    public string ValuePlaceholder => IsSwitch ? "开关参数，留空即可" : "留空使用默认值";
+    public int NameColumnSpan => IsComment ? 2 : 1;
 
-    public string Text
+    public string Name
     {
-        get => _text;
+        get => _name;
         set
         {
-            if (SetProperty(ref _text, value))
+            var next = value ?? string.Empty;
+            if (SetProperty(ref _name, next))
             {
                 Raise(nameof(IsComment));
-                Raise(nameof(IsFullRow));
+                Raise(nameof(NameColumnSpan));
                 Raise(nameof(EnableAccessibleName));
+                Raise(nameof(NameAccessibleName));
                 Raise(nameof(ValueAccessibleName));
                 Raise(nameof(DeleteAccessibleName));
                 _changed?.Invoke();
             }
+        }
+    }
+
+    public string Value
+    {
+        get => _value;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (SetProperty(ref _value, next)) _changed?.Invoke();
         }
     }
 
@@ -84,9 +101,20 @@ public sealed class ParamLine : ObservableObject
             if (SetProperty(ref _enabled, value)) _changed?.Invoke();
         }
     }
+
+    public bool IsSwitch
+    {
+        get => _isSwitch;
+        set
+        {
+            if (SetProperty(ref _isSwitch, value)) Raise(nameof(ValuePlaceholder));
+        }
+    }
+
+    public ParamPair ToPair() => new(_name, _value, _isSwitch, _enabled);
 }
 
-/// <summary>准备页左侧参数档行下方就地展开的 token 行编辑器（不另起对话框）。</summary>
+/// <summary>准备页左侧参数档行下方就地展开的参数编辑器：参数名 / 数值成对编辑（不另起对话框）。</summary>
 public sealed partial class MainViewModel
 {
     public ICommand ToggleParamEditorCommand { get; }
@@ -118,7 +146,7 @@ public sealed partial class MainViewModel
 
     /// <summary>参数面板标题：项数与当前档 token 行同源。</summary>
     public string ParamEditorHeaderText =>
-        $"当前参数（每行一个 token，与 config.json 同源共 {ParamLines.Count} 项；勾选启用、直接修改）";
+        $"当前参数（共 {ParamLines.Count} 项：左参数名、右数值；数值留空用默认值，勾选启用）";
 
     private string _paramDraftPreviewText = string.Empty;
     public string ParamDraftPreviewText
@@ -161,19 +189,20 @@ public sealed partial class MainViewModel
         if (!CanSelectConfiguration || _selEngine is null || _selModel is null) return;
         var profile = _cfg.GetParamProfile(CatalogModelDir, _selModel.Path, CurrentParamTag());
         ParamLines.Clear();
-        var lines = profile?.Lines;
-        if (lines is { Count: > 0 })
+        List<ParamPair> pairs;
+        if (profile?.Lines is { Count: > 0 } lines)
         {
-            foreach (var line in lines)
-                if (line is not null) ParamLines.Add(new ParamLine(line.Text, line.Enabled, MarkParamDraftDirty));
+            pairs = ParamService.SplitLines(lines);
         }
         else
         {
             var args = profile?.Args is { Count: > 0 } ? profile.Args
                 : _selParam?.Args is { Count: > 0 } ? _selParam.Args
                 : _selEngine.DefaultArgs;
-            foreach (var arg in args) ParamLines.Add(new ParamLine(arg, true, MarkParamDraftDirty));
+            pairs = ParamService.SplitArgs(args);
         }
+        foreach (var pair in pairs)
+            ParamLines.Add(new ParamLine(pair.Name, pair.Value, pair.Enabled, pair.IsSwitch, MarkParamDraftDirty));
         _paramDraftDirty = false;
         IsParamEditorOpen = true;
         UpdateParamDraft();
@@ -192,7 +221,7 @@ public sealed partial class MainViewModel
     private void AddParamLine()
     {
         if (!IsParamEditorOpen) return;
-        ParamLines.Add(new ParamLine(string.Empty, true, MarkParamDraftDirty));
+        ParamLines.Add(new ParamLine(string.Empty, string.Empty, true, isSwitch: true, MarkParamDraftDirty));
         _paramDraftDirty = true;
         UpdateParamDraft();
     }
@@ -208,8 +237,8 @@ public sealed partial class MainViewModel
     {
         if (!IsParamEditorOpen || _selEngine is null || _selModel is null) return;
         ParamLines.Clear();
-        foreach (var arg in _selEngine.DefaultArgs)
-            ParamLines.Add(new ParamLine(arg, true, MarkParamDraftDirty));
+        foreach (var pair in ParamService.SplitArgs(_selEngine.DefaultArgs))
+            ParamLines.Add(new ParamLine(pair.Name, pair.Value, true, pair.IsSwitch, MarkParamDraftDirty));
         _paramDraftDirty = true;
         UpdateParamDraft();
     }
@@ -225,11 +254,18 @@ public sealed partial class MainViewModel
         for (var i = 0; i < ParamLines.Count; i++) ParamLines[i].DisplayIndex = i + 1;
     }
 
-    private List<ParamEditorLine> SnapshotParamLines() => ParamLines.Select(l => new ParamEditorLine
+    private List<ParamEditorLine> SnapshotParamLines()
     {
-        Text = l.Text,
-        Enabled = l.Enabled && !l.IsComment,
-    }).ToList();
+        var defaults = ParamService.BuildDefaultValueMap(_selEngine?.DefaultArgs);
+        var lines = new List<ParamEditorLine>(ParamLines.Count);
+        foreach (var line in ParamLines)
+        {
+            var text = ParamService.ResolveLineText(line.ToPair(), defaults);
+            if (string.IsNullOrWhiteSpace(text)) continue;
+            lines.Add(new ParamEditorLine { Text = text, Enabled = line.Enabled && !line.IsComment });
+        }
+        return lines;
+    }
 
     private void UpdateParamDraft()
     {
@@ -276,7 +312,7 @@ public sealed partial class MainViewModel
         }
         var key = ConfigService.ModelKey(CatalogModelDir, _selModel.Path);
         var tag = CurrentParamTag() ?? "默认";
-        if (!_cfg.SaveParamProfile(key, tag, result.Param.Args, lines, "UI token 行编辑器", out var error))
+        if (!_cfg.SaveParamProfile(key, tag, result.Param.Args, lines, "UI 参数编辑器", out var error))
         {
             SetStatus("参数档保存失败：" + (error ?? "未知错误"), true);
             await _dialogs.ShowAsync("保存失败", error ?? "未知错误", "旧参数档保留不变，未半截落盘。",

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -16,6 +17,9 @@ public sealed record ParamEditorResult(
     Param Param,
     IReadOnlyList<CatalogDiagnostic> Diagnostics,
     bool HasLexicalError);
+
+/// <summary>参数编辑器的一行：参数名 + 数值（开关参数数值为空）。</summary>
+public sealed record ParamPair(string Name, string Value, bool IsSwitch, bool Enabled);
 
 /// <summary>同名 .txt 读取 + 规范化。只读，绝不写回文件。</summary>
 public sealed class ParamService
@@ -93,7 +97,7 @@ public sealed class ParamService
         return new ParamReadResult(p, diagnostics);
     }
 
-    /// <summary>token 行编辑器实时校验：复用词法/引擎名剥离/模型 flag 剔除/路径重写，并查引号与 --host/--port。</summary>
+    /// <summary>参数编辑器实时校验：复用词法/引擎名剥离/模型 flag 剔除/路径重写，并查引号与 --host/--port。</summary>
     public ParamEditorResult NormalizeEditorLines(IReadOnlyList<ParamEditorLine> lines, Engine? engine,
                                                   string modelRoot, string templateRoot,
                                                   IReadOnlyCollection<string> modelFormats)
@@ -161,6 +165,160 @@ public sealed class ParamService
             list.Add(sb.ToString());   // 空引号 "" 也保留为空 token，避免吞掉 flag 的值
         }
         return list;
+    }
+
+    /// <summary>是否为参数名 token：以 - 开头且不是负数（-5 / -0.5 视为数值）。</summary>
+    public static bool IsFlagToken(string token)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length < 2 || token[0] != '-') return false;
+        if (token[1] == '-') return token.Length > 2;
+        return !double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+    }
+
+    /// <summary>把扁平 token 序列配成「参数名 / 数值」：--flag 后到下一个 flag 前的 token 都是它的值；
+    /// --flag=value 拆成一对；开关参数（后面没有值）Value 为空且 IsSwitch=true。</summary>
+    public static List<ParamPair> SplitArgs(IReadOnlyList<string> args)
+    {
+        var pairs = new List<ParamPair>();
+        string? name = null;
+        var values = new List<string>();
+        var isSwitch = true;
+
+        void Flush()
+        {
+            if (name is null) return;
+            pairs.Add(new ParamPair(name, string.Join(" ", values), isSwitch, true));
+            name = null;
+            values.Clear();
+            isSwitch = true;
+        }
+
+        foreach (var raw in args)
+        {
+            var token = raw?.Trim() ?? string.Empty;
+            if (token.Length == 0) continue;
+            if (IsFlagToken(token))
+            {
+                Flush();
+                var eq = token.StartsWith("--", StringComparison.Ordinal) ? token.IndexOf('=') : -1;
+                if (eq > 2)
+                {
+                    name = token[..eq];
+                    values.Add(token[(eq + 1)..]);
+                    isSwitch = false;
+                }
+                else
+                {
+                    name = token;
+                    isSwitch = true;
+                }
+            }
+            else if (name is null)
+            {
+                pairs.Add(new ParamPair(token, string.Empty, true, true));
+            }
+            else
+            {
+                values.Add(token);
+                isSwitch = false;
+            }
+        }
+        Flush();
+        return pairs;
+    }
+
+    /// <summary>把编辑器草稿行（可含注释 / 禁用行 / 一行多 token）配成参数对，保留注释与禁用状态。</summary>
+    public static List<ParamPair> SplitLines(IReadOnlyList<ParamEditorLine> lines)
+    {
+        var pairs = new List<ParamPair>();
+        string? name = null;
+        var values = new List<string>();
+        var isSwitch = true;
+        var enabled = true;
+
+        void Flush()
+        {
+            if (name is null) return;
+            pairs.Add(new ParamPair(name, string.Join(" ", values), isSwitch, enabled));
+            name = null;
+            values.Clear();
+            isSwitch = true;
+            enabled = true;
+        }
+
+        foreach (var line in lines)
+        {
+            if (line is null) continue;
+            var raw = line.Text ?? string.Empty;
+            var trimmed = raw.Trim();
+            if (trimmed.Length == 0) continue;
+            if (trimmed.StartsWith("#", StringComparison.Ordinal))
+            {
+                Flush();
+                pairs.Add(new ParamPair(trimmed, string.Empty, true, line.Enabled));
+                continue;
+            }
+            foreach (var token in Tokenize(raw))
+            {
+                if (IsFlagToken(token))
+                {
+                    Flush();
+                    var eq = token.StartsWith("--", StringComparison.Ordinal) ? token.IndexOf('=') : -1;
+                    if (eq > 2)
+                    {
+                        name = token[..eq];
+                        values.Add(token[(eq + 1)..]);
+                        isSwitch = false;
+                    }
+                    else
+                    {
+                        name = token;
+                        isSwitch = true;
+                    }
+                    enabled = line.Enabled;
+                }
+                else if (name is null)
+                {
+                    if (token.Length > 0) pairs.Add(new ParamPair(token, string.Empty, true, line.Enabled));
+                }
+                else
+                {
+                    values.Add(token);
+                    isSwitch = false;
+                    enabled &= line.Enabled;
+                }
+            }
+        }
+        Flush();
+        return pairs;
+    }
+
+    /// <summary>引擎默认参数里的「参数名 → 默认数值」（开关参数映射为空串）。</summary>
+    public static IReadOnlyDictionary<string, string> BuildDefaultValueMap(IReadOnlyList<string>? defaultArgs)
+    {
+        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (defaultArgs is null) return map;
+        foreach (var pair in SplitArgs(defaultArgs))
+        {
+            var name = pair.Name.Trim();
+            if (name.Length == 0 || name.StartsWith("#", StringComparison.Ordinal)) continue;
+            map[name] = pair.IsSwitch ? string.Empty : pair.Value;
+        }
+        return map;
+    }
+
+    /// <summary>把一行参数对还原为编辑器文本：显式数值优先；数值留空时回退引擎默认值，开关参数只留参数名；
+    /// 既非开关又无默认值的留空项返回 null（不下发，由引擎用内置默认）。</summary>
+    public static string? ResolveLineText(ParamPair pair, IReadOnlyDictionary<string, string>? defaults)
+    {
+        var name = (pair.Name ?? string.Empty).Trim();
+        if (name.Length == 0) return null;
+        if (name.StartsWith("#", StringComparison.Ordinal)) return name;
+        var value = (pair.Value ?? string.Empty).Trim();
+        if (value.Length > 0) return name + " " + value;
+        if (defaults is not null && defaults.TryGetValue(name, out var fallback))
+            return fallback.Length > 0 ? name + " " + fallback : name;
+        return pair.IsSwitch ? name : null;
     }
 
     /// <summary>删除文件开头的引擎 exe 名（真实 .txt 第一行是完整命令行）。</summary>
@@ -353,6 +511,33 @@ public sealed class ParamService
             var broken = service.NormalizeEditorLines(new[] { new ParamEditorLine { Text = "--prompt-file \"unclosed" } },
                 engine, root, root, new[] { "gguf" });
             Check(broken.HasLexicalError, "editor blocks unclosed quote");
+
+            // 参数名/数值配对：开关、多值、--flag=value、负数、留空回退默认值与旧草稿行拆分
+            var pairs = SplitArgs(new[] { "--host", "127.0.0.1", "--resident-experts", "--range", "12", "29", "--mmproj=vision.gguf", "--temperature", "-1.0" });
+            Check(pairs.Count == 5, "split args into pairs");
+            Check(pairs[0] is { Name: "--host", Value: "127.0.0.1", IsSwitch: false }, "pair host");
+            Check(pairs[1] is { Name: "--resident-experts", Value: "", IsSwitch: true }, "switch pair");
+            Check(pairs[2] is { Name: "--range", Value: "12 29" }, "multi-value pair");
+            Check(pairs[3] is { Name: "--mmproj", Value: "vision.gguf", IsSwitch: false }, "inline flag=value split");
+            Check(pairs[4] is { Name: "--temperature", Value: "-1.0" }, "negative numeric value stays value");
+            var defaults = BuildDefaultValueMap(new[] { "--host", "127.0.0.1", "--port", "8092", "--metrics" });
+            Check(ResolveLineText(new ParamPair("--temperature", "", false, true), defaults) is null, "blank value flag without default omitted");
+            Check(ResolveLineText(new ParamPair("--port", "", false, true), defaults) == "--port 8092", "blank value falls back to engine default");
+            Check(ResolveLineText(new ParamPair("--resident-experts", "", true, true), defaults) == "--resident-experts", "switch emits flag alone");
+            Check(ResolveLineText(new ParamPair("--metrics", "", false, true), defaults) == "--metrics", "engine default switch emits flag alone");
+            Check(ResolveLineText(new ParamPair("--host", "10.0.0.1", false, true), defaults) == "--host 10.0.0.1", "explicit value wins");
+            Check(ResolveLineText(new ParamPair("  ", "", true, true), defaults) is null, "blank name omitted");
+            var splitLines = SplitLines(new[]
+            {
+                new ParamEditorLine { Text = "# note", Enabled = true },
+                new ParamEditorLine { Text = "--host", Enabled = true },
+                new ParamEditorLine { Text = "127.0.0.1", Enabled = true },
+                new ParamEditorLine { Text = "--port 8080", Enabled = false },
+            });
+            Check(splitLines.Count == 3 && splitLines[0] is { Name: "# note" }
+                  && splitLines[1] is { Name: "--host", Value: "127.0.0.1", Enabled: true }
+                  && splitLines[2] is { Name: "--port", Value: "8080", Enabled: false },
+                  "split editor lines into pairs preserving comments/disabled");
 
             // 单档原子写回不动其它节点，编辑器行保真回显
             File.WriteAllText(Path.Combine(root, "config.json"), "{\"引擎\":{\"keep\":{}},\"参数档\":{}}");

@@ -54,7 +54,7 @@ public partial class MonitorPanel : UserControl
         if (change.Property == ShowWindowActionsProperty)
             WindowActions.IsVisible = change.GetNewValue<bool>();
         else if (change.Property == ShowRequestTableProperty)
-            RequestTableBand.IsVisible = change.GetNewValue<bool>();
+            RequestCard.IsVisible = change.GetNewValue<bool>();
         else if (change.Property == DataContextProperty)
         {
             if (_loaded) AttachViewModel();

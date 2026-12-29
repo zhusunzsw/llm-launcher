@@ -12,12 +12,42 @@
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
         </Style>
         <Style Selector="TextBlock.tbl-cell">
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextSecondary}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
         </Style>
         <Style Selector="TextBlock.tbl-head">
-            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource TextMuted}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- ===== #79 · 最近请求卡（画板 MonitorStrata REV 1.12） ===== -->
+        <Style Selector="TextBlock.req-state-text">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Success}" />
+        </Style>
+        <Style Selector="Panel.req-ring">
+            <Setter Property="Width" Value="50" />
+            <Setter Property="Height" Value="50" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow Panel.req-ring">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="Height" Value="46" />
+        </Style>
+        <Style Selector="TextBlock.req-ring-text">
+            <Setter Property="FontFamily" Value="{DynamicResource CalmMonoFontFamily}" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{arc:ArcDesignTokenResource Foreground}" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Grid.panel-root.narrow TextBlock.req-ring-text">
+            <Setter Property="FontSize" Value="12.5" />
         </Style>
 
         <!-- ===== #77 · 页头 / 分组骨架 / 01 硬件（画板 MonitorStrata REV 1.12） ===== -->
@@ -988,59 +1018,90 @@
                     </Border>
                 </Grid>
 
-                <!-- MO-02 最近请求：只有 strata 家族的 /metrics 有这张表；其他引擎整表说明原因，不逐格「—」。
-                     独立壳不显示（页矮，一屏看硬件即可），由 MonitorPanel.ShowRequestTable 关掉。 -->
-                <Border x:Name="RequestTableBand"
-                        Background="{arc:ArcDesignTokenResource Surface}"
-                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        MinHeight="56"
-                        Padding="12,9,12,10">
-                    <StackPanel Spacing="5">
-                        <Grid ColumnDefinitions="*,Auto">
-                            <TextBlock Grid.Column="0" Text="最近请求" Classes="section-title" />
-                            <TextBlock Grid.Column="1"
-                                       Text="{Binding RequestsNote}"
-                                       Classes="tbl-head"
-                                       VerticalAlignment="Center" />
+                <!-- #79 最近请求卡：全宽 8 列表格 + 卡头生成中 + 缓存复用环；独立壳整体隐藏。 -->
+                <Border x:Name="RequestCard" Classes="card" Padding="14,12">
+                    <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="0">
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" VerticalAlignment="Center">
+                            <Grid Grid.Column="0" ColumnDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                                <Border Grid.Column="0" Classes="icon-badge" VerticalAlignment="Center">
+                                    <lucide:LucideIcon Kind="Clock" Size="13"
+                                                       Foreground="{arc:ArcDesignTokenResource Accent}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <TextBlock Grid.Column="1" Text="最近请求" Classes="card-name" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2" Text="最近 12 条" Classes="card-sub" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
+                                            IsVisible="{Binding IsGenerating}"
+                                            AutomationProperties.Name="生成中">
+                                    <Ellipse Width="6" Height="6" Fill="{arc:ArcDesignTokenResource Success}" VerticalAlignment="Center" />
+                                    <TextBlock Text="生成中" Classes="req-state-text" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Grid.Column="1" Text="{Binding RequestsNote}" Classes="tbl-head"
+                                       HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       IsVisible="{Binding !HasRequestRows}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
+                                        IsVisible="{Binding ShowCacheReuseRing}">
+                                <TextBlock Text="缓存复用率" Classes="metric-kicker" VerticalAlignment="Center" />
+                                <Panel Classes="req-ring">
+                                    <controls:RingMeter Value="{Binding CacheReuseFraction}"
+                                                        Stroke="{arc:ArcDesignTokenResource Success}"
+                                                        Track="{arc:ArcDesignTokenResource ControlTrack}"
+                                                        AutomationProperties.Name="{Binding CacheReuseAccessibleName}" />
+                                    <TextBlock Text="{Binding CacheReusePercentText}" Classes="req-ring-text" />
+                                </Panel>
+                            </StackPanel>
                         </Grid>
-                        <Grid ColumnDefinitions="64,58,66,54,54,66,58,58"
-                              IsVisible="{Binding HasRequestRows}">
-                            <TextBlock Grid.Column="0" Text="时间" Classes="tbl-head" />
-                            <TextBlock Grid.Column="1" Text="状态" Classes="tbl-head" />
-                            <TextBlock Grid.Column="2" Text="提示词" Classes="tbl-head" />
-                            <TextBlock Grid.Column="3" Text="复用" Classes="tbl-head" />
-                            <TextBlock Grid.Column="4" Text="输出" Classes="tbl-head" />
-                            <TextBlock Grid.Column="5" Text="词元/秒" Classes="tbl-head" />
-                            <TextBlock Grid.Column="6" Text="首字" Classes="tbl-head" />
-                            <TextBlock Grid.Column="7" Text="时长" Classes="tbl-head" />
-                        </Grid>
-                        <TextBlock Text="{Binding RequestsEmptyText}"
+
+                        <Border Grid.Row="1"
+                                BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                BorderThickness="0,0,0,1"
+                                Margin="0,6,0,0"
+                                Padding="0,0,0,4"
+                                IsVisible="{Binding HasRequestRows}">
+                            <Grid ColumnDefinitions="72,60,1.3*,1*,0.9*,0.9*,0.8*,0.8*">
+                                <TextBlock Grid.Column="0" Text="时间" Classes="tbl-head" />
+                                <TextBlock Grid.Column="1" Text="状态" Classes="tbl-head" />
+                                <TextBlock Grid.Column="2" Text="提示词" Classes="tbl-head" TextAlignment="Right" />
+                                <TextBlock Grid.Column="3" Text="复用" Classes="tbl-head" TextAlignment="Right" />
+                                <TextBlock Grid.Column="4" Text="输出" Classes="tbl-head" TextAlignment="Right" />
+                                <TextBlock Grid.Column="5" Text="解码 tok/s" Classes="tbl-head" TextAlignment="Right" />
+                                <TextBlock Grid.Column="6" Text="首字" Classes="tbl-head" TextAlignment="Right" />
+                                <TextBlock Grid.Column="7" Text="时长" Classes="tbl-head" TextAlignment="Right" />
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Grid.Row="2" Text="{Binding RequestsEmptyText}"
                                    FontSize="12"
                                    Foreground="{arc:ArcDesignTokenResource TextMuted}"
                                    Margin="0,8,0,2"
                                    MaxWidth="620"
+                                   HorizontalAlignment="Left"
                                    TextWrapping="Wrap"
                                    IsVisible="{Binding HasRequestsEmpty}" />
-                        <ItemsControl ItemsSource="{Binding RequestRows}"
+
+                        <ItemsControl Grid.Row="2" ItemsSource="{Binding RequestRows}"
                                       IsVisible="{Binding HasRequestRows}">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid ColumnDefinitions="64,58,66,54,54,66,58,58" Margin="0,1">
-                                        <TextBlock Grid.Column="0" Text="{Binding Time}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Status}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="2" Text="{Binding Prompt}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="3" Text="{Binding Reused}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="4" Text="{Binding Output}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="5" Text="{Binding Tps}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="6" Text="{Binding Ttft}" Classes="tbl-cell" />
-                                        <TextBlock Grid.Column="7" Text="{Binding Duration}" Classes="tbl-cell" />
-                                    </Grid>
+                                    <Border BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
+                                            BorderThickness="0,0,0,1"
+                                            Padding="0,3">
+                                        <Grid ColumnDefinitions="72,60,1.3*,1*,0.9*,0.9*,0.8*,0.8*">
+                                            <TextBlock Grid.Column="0" Text="{Binding Time}" Classes="tbl-cell" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Status}" Foreground="{Binding StatusBrush}" Classes="tbl-cell" />
+                                            <TextBlock Grid.Column="2" Text="{Binding Prompt}" Classes="tbl-cell" TextAlignment="Right" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Reused}" Classes="tbl-cell" TextAlignment="Right" />
+                                            <TextBlock Grid.Column="4" Text="{Binding Output}" Classes="tbl-cell" TextAlignment="Right" />
+                                            <TextBlock Grid.Column="5" Text="{Binding Tps}" Classes="tbl-cell" TextAlignment="Right" />
+                                            <TextBlock Grid.Column="6" Text="{Binding Ttft}" Classes="tbl-cell" TextAlignment="Right" />
+                                            <TextBlock Grid.Column="7" Text="{Binding Duration}" Classes="tbl-cell" TextAlignment="Right" />
+                                        </Grid>
+                                    </Border>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <!-- 页脚：硬件采样状态；GPU 型号放 Tooltip，管理员权限与引擎归因在页面级 Alert。 -->

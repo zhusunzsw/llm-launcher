@@ -128,6 +128,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     private static readonly Color AccentFill = Color.FromRgb(0x74, 0xac, 0xff);
     private static readonly Color VioletFill = Color.FromRgb(0xb8, 0xa9, 0xff);
     private static readonly Color SuccessFill = Color.FromRgb(0x63, 0xdb, 0xa7);
+    private static readonly IBrush SuccessBrush = new SolidColorBrush(SuccessFill);
 
     private readonly LauncherService _launch;
     private readonly SystemSampler _sampler;
@@ -1299,8 +1300,82 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
             Check(DescribeRequests(true, emptyArr, 0).Note == "还没有完成的请求"
                   && DescribeRequests(true, emptyArr, 0).EmptyText.Length > 0,
                 "requests empty array guides next step");
-            Check(DescribeRequests(true, emptyArr, 3).Note == "3 条 · 最近在前",
-                "requests count summary");
+            Check(DescribeRequests(true, emptyArr, 3).Note == string.Empty
+                  && DescribeRequests(true, emptyArr, 3).EmptyText == string.Empty,
+                "requests with rows leaves note empty");
+
+            // #79 最近请求卡：缓存复用环口径、无 requests 隐藏、12 行上限、状态色。
+            var row = new EngineMetrics.RequestRecord(
+                new DateTimeOffset(2026, 12, 29, 14, 32, 8, TimeSpan.FromHours(8)),
+                12.4, "stop", 11204, 9412, 239, 245, 42.6);
+            var withRows = EngineMetrics.Snapshot.None with { Available = true, Requests = new[] { row } };
+            var firstRowReuse = DescribeCacheReuse(true, withRows, generating: false);
+            Check(firstRowReuse.Visible && firstRowReuse.PercentText == "84%"
+                  && firstRowReuse.Fraction is { } rfr && Math.Abs(rfr - 9412.0 / 11204.0) < 1e-9
+                  && firstRowReuse.AccessibleName == "缓存复用率 84%，9,412 ÷ 11,204",
+                "cache reuse reads first request row");
+            var firstRowWins = withRows with { State = "generating", PromptTokens = 200, ReusedTokens = 100 };
+            Check(DescribeCacheReuse(true, firstRowWins, generating: true).PercentText == "84%",
+                "cache reuse prefers first row over live");
+            Check(!DescribeCacheReuse(false, withRows, generating: false).Visible, "no session hides reuse ring");
+            Check(!DescribeCacheReuse(true, EngineMetrics.Snapshot.None with { Available = true },
+                    generating: false).Visible, "missing requests hides reuse ring");
+            Check(!DescribeCacheReuse(true, EngineMetrics.Snapshot.None, generating: false).Visible, "no metrics hides reuse ring");
+            var emptyReuse = DescribeCacheReuse(true, emptyArr, generating: false);
+            Check(emptyReuse.Visible && emptyReuse.Fraction is null && emptyReuse.PercentText == "—",
+                "empty requests shows track ring dash");
+            var liveEmpty = emptyArr with { State = "generating", PromptTokens = 200, ReusedTokens = 50 };
+            var liveReuse = DescribeCacheReuse(true, liveEmpty, generating: true);
+            Check(liveReuse.Visible && liveReuse.PercentText == "25%" && liveReuse.Fraction == 0.25,
+                "cache reuse falls back to same-frame live while generating");
+            var idleLive = DescribeCacheReuse(true, liveEmpty with { State = "idle" }, generating: false);
+            Check(idleLive.Visible && idleLive.Fraction is null && idleLive.PercentText == "—",
+                "cache reuse ignores live fields when idle");
+            var missingReusedRow = withRows with
+            {
+                State = "generating", PromptTokens = 100, ReusedTokens = 77,
+                Requests = new[] { row with { Reused = null } },
+            };
+            Check(DescribeCacheReuse(true, missingReusedRow, generating: true) is
+                  { Fraction: null, PercentText: "—" }, "first row missing reused stays dash");
+            var zeroPromptRow = withRows with { Requests = new[] { row with { PromptTokens = 0, Reused = 0 } } };
+            Check(DescribeCacheReuse(true, zeroPromptRow, generating: false) is
+                  { Visible: true, Fraction: null, PercentText: "—" }, "zero prompt keeps track dash");
+            var negativeReusedRow = withRows with { Requests = new[] { row with { Reused = -5 } } };
+            var negativeReuse = DescribeCacheReuse(true, negativeReusedRow, generating: false);
+            Check(negativeReuse is { Visible: true, Fraction: null, PercentText: "—" }
+                  && negativeReuse.AccessibleName == "缓存复用率 —",
+                "negative reused falls back to track dash");
+            var overPromptRow = withRows with { Requests = new[] { row with { PromptTokens = 100, Reused = 150 } } };
+            var overReuse = DescribeCacheReuse(true, overPromptRow, generating: false);
+            Check(overReuse is { Visible: true, Fraction: null, PercentText: "—" }
+                  && overReuse.AccessibleName == "缓存复用率 —",
+                "reused over prompt falls back to track dash");
+            var liveOver = emptyArr with { State = "generating", PromptTokens = 100, ReusedTokens = 101 };
+            Check(DescribeCacheReuse(true, liveOver, generating: true) is
+                  { Visible: true, Fraction: null, PercentText: "—", AccessibleName: "缓存复用率 —" },
+                "live reused over prompt falls back to track dash");
+
+            var many = new List<EngineMetrics.RequestRecord>(13);
+            for (var i = 0; i < 13; i++)
+                many.Add(row with { StartedAt = new DateTimeOffset(2026, 12, 29, 14, i, 0, TimeSpan.FromHours(8)) });
+            var builtRows = BuildRequestRows(many);
+            Check(builtRows.Count == 12 && builtRows[0].Time == "14:00:00" && builtRows[11].Time == "14:11:00",
+                "request rows capped at newest 12");
+            var doneRow = RequestRow.From(row);
+            Check(doneRow.Status == "完成" && ReferenceEquals(doneRow.StatusBrush, SuccessBrush),
+                "complete status maps success color");
+            Check(RequestRow.From(row with { Finish = "eos" }).Status == "完成", "eos maps complete");
+            var lengthRow = RequestRow.From(row with { Finish = "length" });
+            Check(lengthRow.Status == "最大词元" && ReferenceEquals(lengthRow.StatusBrush, WarnBrush),
+                "length status maps warning color");
+            var cancelRow = RequestRow.From(row with { Finish = "cancel" });
+            Check(cancelRow.Status == "取消" && ReferenceEquals(cancelRow.StatusBrush, WarnBrush),
+                "cancel status maps warning color");
+            var otherRow = RequestRow.From(row with { Finish = "mystery" });
+            Check(otherRow.Status == "mystery" && ReferenceEquals(otherRow.StatusBrush, DimBrush),
+                "unknown finish keeps text and neutral color");
+            Check(RequestRow.From(row with { PromptMs = 1500 }).Ttft == "1.5 s", "ttft formats seconds");
 
             // #33 白话摘要：缺读数不伪造；模型状态按真实会话/引擎状态。
             Check(BuildPlainModelSummary(null, null, false) == "未运行", "no run summary");
@@ -1319,11 +1394,18 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
 
     // ---------- MO-02 最近请求表：strata 的 /metrics.requests，其他引擎整表降级 ----------
 
+    private const int MaxRequestRows = 12;
+
     private IReadOnlyList<EngineMetrics.RequestRecord>? _lastRequests;
     private IReadOnlyList<RequestRow> _requestRows = Array.Empty<RequestRow>();
     private string _requestsNote = "服务未运行";
     private string _requestsEmptyText = string.Empty;
     private bool _hasRequestRows;
+    private bool _isGenerating;
+    private bool _showCacheReuseRing;
+    private double? _cacheReuseFraction;
+    private string _cacheReusePercentText = "—";
+    private string _cacheReuseAccessibleName = "缓存复用率 —";
 
     public IReadOnlyList<RequestRow> RequestRows
     {
@@ -1346,6 +1428,19 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     }
 
     public bool HasRequestsEmpty => _requestsEmptyText.Length > 0;
+
+    /// <summary>#79 最近请求卡头「● 生成中」：仅当前会话/引擎明确处于 generating 时显示。</summary>
+    public bool IsGenerating { get => _isGenerating; private set => SetProperty(ref _isGenerating, value); }
+
+    /// <summary>#79 缓存复用环是否显示：仅在引擎提供 requests 表（Basalt/strata）时显示；无 requests 引擎随表隐藏。</summary>
+    public bool ShowCacheReuseRing { get => _showCacheReuseRing; private set => SetProperty(ref _showCacheReuseRing, value); }
+
+    public double? CacheReuseFraction { get => _cacheReuseFraction; private set => SetProperty(ref _cacheReuseFraction, value); }
+
+    /// <summary>环心整数百分比；无有效同帧值时显示「—」（轨道环不画伪 0%）。</summary>
+    public string CacheReusePercentText { get => _cacheReusePercentText; private set => SetProperty(ref _cacheReusePercentText, value); }
+
+    public string CacheReuseAccessibleName { get => _cacheReuseAccessibleName; private set => SetProperty(ref _cacheReuseAccessibleName, value); }
 
     private readonly record struct RequestDisplay(string Note, string EmptyText);
 
@@ -1383,13 +1478,63 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
                 ? new RequestDisplay("该引擎的 /metrics 不提供请求记录", string.Empty)
                 : new RequestDisplay("该引擎无 /metrics", string.Empty);
         return rowCount > 0
-            ? new RequestDisplay($"{rowCount} 条 · 最近在前", string.Empty)
+            ? new RequestDisplay(string.Empty, string.Empty)
             : new RequestDisplay("还没有完成的请求", "服务运行中且提供请求记录；发起一次对话后，这里按请求累积。");
+    }
+
+    private readonly record struct CacheReuseDisplay(bool Visible, double? Fraction, string PercentText, string AccessibleName);
+
+    /// <summary>#79 缓存复用率：优先 requests[] 首行同帧 reused ÷ prompt_tokens；表尚无行且正在生成时用同帧 live 字段；
+    /// 缺任一项或分母为 0 → 轨道环 + 「—」；无 requests 表的引擎整环隐藏。</summary>
+    private static CacheReuseDisplay DescribeCacheReuse(bool isLive, EngineMetrics.Snapshot e, bool generating)
+    {
+        if (!isLive || !e.Available || e.Requests is null)
+            return new CacheReuseDisplay(false, null, "—", "缓存复用率 —");
+        long? prompt;
+        long? reused;
+        if (e.Requests.Count > 0)
+        {
+            prompt = e.Requests[0].PromptTokens;
+            reused = e.Requests[0].Reused;
+        }
+        else if (generating)
+        {
+            prompt = e.PromptTokens;
+            reused = e.ReusedTokens;
+        }
+        else
+        {
+            prompt = null;
+            reused = null;
+        }
+        if (prompt is not > 0 || reused is null || reused < 0 || reused > prompt)
+            return new CacheReuseDisplay(true, null, "—", "缓存复用率 —");
+        var fraction = reused.Value / (double)prompt.Value;
+        var pct = (fraction * 100).ToString("F0", CultureInfo.InvariantCulture) + "%";
+        var name = $"缓存复用率 {pct}，{reused.Value.ToString("N0", CultureInfo.InvariantCulture)} ÷ {prompt.Value.ToString("N0", CultureInfo.InvariantCulture)}";
+        return new CacheReuseDisplay(true, fraction, pct, name);
+    }
+
+    /// <summary>#79 表行：最多 12 条、保持引擎给出的最新在前顺序。</summary>
+    private static IReadOnlyList<RequestRow> BuildRequestRows(IReadOnlyList<EngineMetrics.RequestRecord> requests)
+    {
+        var count = Math.Min(requests.Count, MaxRequestRows);
+        var rows = new List<RequestRow>(count);
+        for (var i = 0; i < count; i++) rows.Add(RequestRow.From(requests[i]));
+        return rows;
     }
 
     /// <summary>只在引擎给出新的一帧请求列表时重建行（引用不同 = 引擎侧 1s 轮询换过帧，内容未必变）。</summary>
     private void UpdateRequests(EngineMetrics.Snapshot e, bool isLive)
     {
+        var generating = isLive && e.State == "generating";
+        IsGenerating = generating;
+        var cache = DescribeCacheReuse(isLive, e, generating);
+        ShowCacheReuseRing = cache.Visible;
+        CacheReuseFraction = cache.Fraction;
+        CacheReusePercentText = cache.PercentText;
+        CacheReuseAccessibleName = cache.AccessibleName;
+
         var display = DescribeRequests(isLive, e, e.Requests?.Count ?? 0);
         RequestsNote = display.Note;
         RequestsEmptyText = display.EmptyText;
@@ -1405,8 +1550,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         if (ReferenceEquals(e.Requests, _lastRequests)) return;
         _lastRequests = e.Requests;
 
-        var rows = new List<RequestRow>(e.Requests.Count);
-        for (var i = 0; i < e.Requests.Count; i++) rows.Add(RequestRow.From(e.Requests[i]));
+        var rows = BuildRequestRows(e.Requests);
         RequestRows = rows;
         HasRequestRows = rows.Count > 0;
     }
@@ -1416,6 +1560,7 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
     {
         public string Time { get; init; } = "—";
         public string Status { get; init; } = "—";
+        public IBrush StatusBrush { get; init; } = DimBrush;
         public string Prompt { get; init; } = "—";
         public string Reused { get; init; } = "—";
         public string Output { get; init; } = "—";
@@ -1423,24 +1568,35 @@ public sealed class MonitorViewModel : ObservableObject, IAsyncDisposable
         public string Ttft { get; init; } = "—";
         public string Duration { get; init; } = "—";
 
-        public static RequestRow From(EngineMetrics.RequestRecord r) => new()
+        public static RequestRow From(EngineMetrics.RequestRecord r)
         {
-            Time = r.StartedAt == default ? "—" : r.StartedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
-            Status = r.Finish switch
+            var status = r.Finish switch
             {
                 "stop" or "eos" => "完成",
                 "length" => "最大词元",
                 "cancel" => "取消",
                 null or "" => "—",
                 var other => other,
-            },
-            Prompt = r.PromptTokens is { } p ? p.ToString("N0", CultureInfo.InvariantCulture) : "—",
-            Reused = r.Reused is { } ru ? ru.ToString("N0", CultureInfo.InvariantCulture) : "—",
-            Output = r.OutputTokens is { } o ? o.ToString("N0", CultureInfo.InvariantCulture) : "—",
-            Tps = r.DecodeTokSPerSec is { } t ? t.ToString("F1", CultureInfo.InvariantCulture) : "—",
-            Ttft = r.PromptMs is { } ms ? FmtTtft(ms) : "—",
-            Duration = r.DurationS > 0 ? r.DurationS.ToString("F1", CultureInfo.InvariantCulture) + " s" : "—",
-        };
+            };
+            var statusBrush = r.Finish switch
+            {
+                "stop" or "eos" => SuccessBrush,
+                "length" or "cancel" => WarnBrush,
+                _ => DimBrush,
+            };
+            return new RequestRow
+            {
+                Time = r.StartedAt == default ? "—" : r.StartedAt.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                Status = status,
+                StatusBrush = statusBrush,
+                Prompt = r.PromptTokens is { } p ? p.ToString("N0", CultureInfo.InvariantCulture) : "—",
+                Reused = r.Reused is { } ru ? ru.ToString("N0", CultureInfo.InvariantCulture) : "—",
+                Output = r.OutputTokens is { } o ? o.ToString("N0", CultureInfo.InvariantCulture) : "—",
+                Tps = r.DecodeTokSPerSec is { } t ? t.ToString("F1", CultureInfo.InvariantCulture) : "—",
+                Ttft = r.PromptMs is { } ms ? FmtTtft(ms) : "—",
+                Duration = r.DurationS > 0 ? r.DurationS.ToString("F1", CultureInfo.InvariantCulture) + " s" : "—",
+            };
+        }
     }
 
     // ---------- 瓦片写入助手 ----------

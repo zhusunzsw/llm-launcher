@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using LlmLauncher.Core;
 using LlmLauncher.ViewModels;
@@ -21,6 +22,9 @@ public partial class MainView : UserControl
     {
         InitializeComponent();
         ModelCardsHost.AddHandler(KeyDownEvent, OnModelCardsKeyDown, RoutingStrategies.Tunnel);
+        DragDrop.SetAllowDrop(PrepareScrollViewer, true);
+        PrepareScrollViewer.AddHandler(DragDrop.DragOverEvent, OnPrepareDragOver);
+        PrepareScrollViewer.AddHandler(DragDrop.DropEvent, OnPrepareDrop);
         SizeChanged += OnSizeChanged;
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -172,6 +176,29 @@ public partial class MainView : UserControl
         if (_vm is null || !_wired) return;
         ParamPresetSelect.BringIntoView();
         ParamPresetSelect.Focus();
+    }
+
+    private void OnPrepareDragOver(object? sender, DragEventArgs e)
+    {
+        var files = e.DataTransfer?.TryGetFiles();
+        e.DragEffects = files is { Length: > 0 } && _vm is { CanImportModel: true }
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void OnPrepareDrop(object? sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (_vm is null) return;
+        var files = e.DataTransfer?.TryGetFiles();
+        if (files is not { Length: > 0 }) return;
+        var paths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .ToArray();
+        if (paths.Length > 0) _ = _vm.ImportDroppedModelsAsync(paths);
     }
 
     private void FindNextError()

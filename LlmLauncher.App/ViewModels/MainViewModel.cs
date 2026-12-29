@@ -306,6 +306,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         EditCurrentEngineCommand = new RelayCommand(_ => _ = EditCurrentEngineAsync());
         DeleteCurrentEngineCommand = new RelayCommand(_ => _ = DeleteCurrentEngineAsync());
         ImportModelCommand = new RelayCommand(_ => _ = ImportModelAsync());
+        CancelImportCommand = new RelayCommand(_ => _importCts?.Cancel());
         EditElectricityCommand = new RelayCommand(_ => _ = EditElectricityAsync());
         EditLoggingSettingsCommand = new RelayCommand(_ => _ = EditLoggingSettingsAsync());
         ExportLogCommand = new RelayCommand(_ => _ = ExportLogAsync());
@@ -602,6 +603,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public bool CanStop => (IsRunning || IsStarting) && !_stopping;
     public bool CanSelectConfiguration => !IsRunning && !IsStarting && !IsStopping && !_stopping;
     public bool CanEditParam => CanSelectConfiguration && _selEngine is not null && _selModel is not null;
+    public bool CanImportModel => CanSelectConfiguration && !IsImporting && _selEngine is not null;
     public bool CanOpenBench => IsRunning && _launch.CurrentRun?.Plan?.Endpoint is not null;
     public bool CanOpenWeb => IsRunning &&
                               _launch.CurrentRun?.Plan is { Endpoint: not null, Capabilities.WebUiEnabled: true };
@@ -824,6 +826,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     public ICommand EditCurrentEngineCommand { get; }
     public ICommand DeleteCurrentEngineCommand { get; }
     public ICommand ImportModelCommand { get; }
+    public ICommand CancelImportCommand { get; }
 
     /// <summary>rail「设置」→「电费设置…」：每千瓦时单价与币种，存 ui-state.json。</summary>
     public ICommand EditElectricityCommand { get; }
@@ -950,6 +953,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         private set => SetProperty(ref _hasModels, value);
     }
 
+    private string _emptyModelTitle = "没有匹配模型";
+    public string EmptyModelTitle
+    {
+        get => _emptyModelTitle;
+        private set => SetProperty(ref _emptyModelTitle, value);
+    }
+
     private string _emptyModelHint = "";
     public string EmptyModelHint
     {
@@ -957,16 +967,98 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         private set => SetProperty(ref _emptyModelHint, value);
     }
 
+    private string _emptyModelActionText = string.Empty;
+    public string EmptyModelActionText
+    {
+        get => _emptyModelActionText;
+        private set => SetProperty(ref _emptyModelActionText, value);
+    }
+
+    private ICommand? _emptyModelActionCommand;
+    public ICommand? EmptyModelActionCommand
+    {
+        get => _emptyModelActionCommand;
+        private set
+        {
+            if (SetProperty(ref _emptyModelActionCommand, value)) Raise(nameof(HasEmptyModelAction));
+        }
+    }
+    public bool HasEmptyModelAction => EmptyModelActionCommand is not null;
+
     private void RefreshEmptyModelHint()
     {
-        var hasEngines = _engines.Count > 0;
-        if (!hasEngines)
-            EmptyModelHint = "先添加推理引擎，再选择与引擎格式匹配的模型。";
-        else if (_selEngine is not null)
-            EmptyModelHint = $"当前引擎「{_selEngine.Display}」需要 .{_selEngine.ModelFormat} 模型；放入模型目录，或点「导入模型」。";
+        EmptyModelActionCommand = null;
+        EmptyModelActionText = string.Empty;
+        if (_engines.Count == 0)
+        {
+            EmptyModelTitle = "还没有推理引擎";
+            EmptyModelHint = "先添加推理引擎，再导入与引擎格式匹配的模型。";
+            EmptyModelActionText = "添加引擎";
+            EmptyModelActionCommand = AddEngineCommand;
+            return;
+        }
+        if (_selEngine is null)
+        {
+            EmptyModelTitle = "未选择推理引擎";
+            EmptyModelHint = "先在上方选择一个推理引擎，再导入模型。";
+            return;
+        }
+        var modelDir = CatalogModelDir;
+        if (string.IsNullOrWhiteSpace(modelDir) || !Directory.Exists(modelDir))
+        {
+            EmptyModelTitle = "未设置模型目录";
+            EmptyModelHint = "在「目录」中选择一个可用的模型目录，再导入模型。";
+            EmptyModelActionText = "设置目录";
+            EmptyModelActionCommand = EditDirectoriesCommand;
+            return;
+        }
+        var format = ModelImportService.NormalizeFormat(_selEngine.ModelFormat);
+        var state = ModelImportService.InspectDirectory(modelDir, format, _catalog?.ModelFormats ?? Array.Empty<string>());
+        if (!state.IsEmpty && state.OtherModelFormats.Count > 0)
+        {
+            EmptyModelTitle = "没有匹配的模型";
+            var found = string.Join("、", state.OtherModelFormats.Select(f => "." + f));
+            EmptyModelHint = $"当前引擎「{_selEngine.Display}」需要 .{format} 模型；模型目录里找到的是 {found}。换一个引擎，或导入 .{format} 模型。";
+        }
+        else if (state.IsEmpty)
+        {
+            EmptyModelTitle = "模型目录为空";
+            EmptyModelHint = $"把 .{format} 模型文件拖到这里，或点「导入模型」。";
+        }
         else
-            EmptyModelHint = "请先选择一个推理引擎。";
+        {
+            EmptyModelTitle = "没有匹配的模型";
+            EmptyModelHint = $"目录里没有 .{format} 模型；把 .{format} 模型文件拖到这里，或点「导入模型」。";
+        }
+        EmptyModelActionText = $"导入 .{format} 模型";
+        EmptyModelActionCommand = ImportModelCommand;
     }
+
+    private bool _isImporting;
+    public bool IsImporting
+    {
+        get => _isImporting;
+        private set
+        {
+            if (SetProperty(ref _isImporting, value)) Raise(nameof(CanImportModel));
+        }
+    }
+
+    private double _importProgressPercent;
+    public double ImportProgressPercent
+    {
+        get => _importProgressPercent;
+        private set => SetProperty(ref _importProgressPercent, value);
+    }
+
+    private string _importProgressText = string.Empty;
+    public string ImportProgressText
+    {
+        get => _importProgressText;
+        private set => SetProperty(ref _importProgressText, value);
+    }
+
+    private CancellationTokenSource? _importCts;
 
     private string _modelCountText = "0 个匹配";
     public string ModelCountText
@@ -1185,6 +1277,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
         Raise(nameof(CanStop));
         Raise(nameof(CanSelectConfiguration));
         Raise(nameof(CanEditParam));
+        Raise(nameof(CanImportModel));
         Raise(nameof(CanOpenBench));
         Raise(nameof(CanOpenWeb));
         Raise(nameof(StartHint));
@@ -2441,9 +2534,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
     /// <summary>从本地选择模型文件并复制到模型目录（纯本地，不下载、不联网）。</summary>
     private async Task ImportModelAsync()
     {
+        if (IsImporting)
+        {
+            SetStatus("正在导入模型，请先等待完成或取消");
+            return;
+        }
         if (IsRunning || IsStarting)
         {
             SetStatus("服务运行中不能导入模型，请先停止服务", true);
+            return;
+        }
+        if (_selEngine is null)
+        {
+            SetStatus("请先选择推理引擎，再导入模型", true);
+            await ShowImportErrorAsync("无法导入模型", "请先选择一个推理引擎，再导入模型。",
+                "导入前需要按当前引擎的模型格式校验扩展名。").ConfigureAwait(true);
             return;
         }
 
@@ -2458,53 +2563,186 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable, IAsyn
 
         var top = Owner is null ? null : TopLevel.GetTopLevel(Owner);
         if (top?.StorageProvider is null) return;
+        var format = ModelImportService.NormalizeFormat(_selEngine.ModelFormat);
+        var patterns = format.Length > 0
+            ? new[] { "*." + format }
+            : (_catalog?.ModelFormats ?? Array.Empty<string>()).Select(f => "*." + f).ToArray();
+        if (patterns.Length == 0) patterns = new[] { "*.gguf", "*.ninfer", "*.strata", "*.cyber", "*.basalt" };
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "选择本地模型文件（复制到模型目录）",
-            AllowMultiple = false,
+            AllowMultiple = true,
             FileTypeFilter = new[]
             {
-                new FilePickerFileType("本地模型文件")
+                new FilePickerFileType(format.Length > 0 ? $"当前引擎模型（.{format}）" : "本地模型文件")
                 {
-                    Patterns = new[] { "*.gguf", "*.ninfer", "*.strata", "*.cyber", "*.basalt" },
+                    Patterns = patterns,
                 },
+                new FilePickerFileType("所有文件") { Patterns = new[] { "*" } },
             },
         }).ConfigureAwait(true);
         if (files.Count == 0) return;
-        var src = files[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(src) || !File.Exists(src)) return;
+        var paths = files
+            .Select(f => f.TryGetLocalPath())
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p!)
+            .ToArray();
+        if (paths.Length == 0) return;
+        await ImportModelPathsAsync(paths).ConfigureAwait(true);
+    }
 
-        var fullDir = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        var fullSrc = Path.GetFullPath(src);
-        if (fullSrc.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase))
+    /// <summary>拖入准备页的本地文件走同一导入流程。</summary>
+    public Task ImportDroppedModelsAsync(IReadOnlyList<string> paths) => ImportModelPathsAsync(paths);
+
+    /// <summary>校验全部文件后再开始复制；复制走临时文件 + 进度 + 可取消，完成后重扫并选中新模型。</summary>
+    private async Task ImportModelPathsAsync(IReadOnlyList<string> paths)
+    {
+        if (IsImporting)
         {
+            SetStatus("正在导入模型，请先等待完成或取消");
+            return;
+        }
+        if (IsRunning || IsStarting)
+        {
+            SetStatus("服务运行中不能导入模型，请先停止服务", true);
+            return;
+        }
+        var uniquePaths = paths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (uniquePaths.Count == 0) return;
+
+        var dir = CatalogModelDir;
+        if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+        {
+            SetStatus("请先设置模型目录");
+            await EditDirectoriesAsync().ConfigureAwait(true);
+            dir = CatalogModelDir;
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir)) return;
+        }
+        if (_selEngine is null)
+        {
+            SetStatus("请先选择推理引擎，再导入模型", true);
+            await ShowImportErrorAsync("无法导入模型", "请先选择一个推理引擎，再导入模型。",
+                "导入前需要按当前引擎的模型格式校验扩展名。").ConfigureAwait(true);
+            return;
+        }
+
+        var engine = _selEngine;
+        var free = ModelImportService.GetAvailableFreeBytes(dir);
+        long reserved = 0;
+        var checks = new List<ModelImportCheck>();
+        var seenDest = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in uniquePaths)
+        {
+            var available = free.HasValue ? Math.Max(0, free.Value - reserved) : (long?)null;
+            var check = ModelImportService.Validate(path, dir, engine.Display, engine.ModelFormat, available);
+            if (check.Error == ModelImportError.AlreadyInModelDirectory)
+            {
+                checks.Add(check);
+                continue;
+            }
+            if (!check.Ok)
+            {
+                SetStatus("无法导入模型：" + check.Message, true);
+                await ShowImportErrorAsync("无法导入模型", check.Message,
+                    "未复制任何文件。请确认引擎格式、模型目录、同名文件与磁盘空间后重试。").ConfigureAwait(true);
+                return;
+            }
+            if (!seenDest.Add(check.DestinationPath))
+            {
+                var duplicate = $"同一批中有同名文件：{Path.GetFileName(check.DestinationPath)}（未导入任何文件）。";
+                SetStatus(duplicate, true);
+                await ShowImportErrorAsync("无法导入模型", duplicate, "请分次导入或重命名其中一个文件。").ConfigureAwait(true);
+                return;
+            }
+            reserved += check.SizeBytes;
+            checks.Add(check);
+        }
+
+        var toCopy = checks.Where(c => c.Ok).ToList();
+        if (toCopy.Count == 0)
+        {
+            var existingName = Path.GetFileName(checks[^1].SourcePath);
             SetStatus("模型已在模型目录中，正在重新扫描");
-            RefreshAll();
+            await RefreshAllAsync().ConfigureAwait(true);
+            SelectModelFile(existingName);
             return;
         }
 
-        var dest = Path.Combine(dir, Path.GetFileName(src));
-        if (File.Exists(dest))
-        {
-            SetStatus("模型目录中已有同名文件，未覆盖：" + Path.GetFileName(src), true);
-            return;
-        }
-
+        _importCts?.Dispose();
+        _importCts = new CancellationTokenSource();
+        var token = _importCts.Token;
+        IsImporting = true;
+        var canceled = false;
+        Exception? copyError = null;
+        string? lastImportedName = null;
         try
         {
-            await Task.Run(() => File.Copy(fullSrc, dest, false)).ConfigureAwait(true);
+            for (var i = 0; i < toCopy.Count; i++)
+            {
+                var check = toCopy[i];
+                var fileName = Path.GetFileName(check.DestinationPath);
+                var ordinal = i + 1;
+                var totalCount = toCopy.Count;
+                var progress = new Progress<long>(bytes =>
+                {
+                    var pct = check.SizeBytes > 0 ? Math.Min(100d, bytes * 100d / check.SizeBytes) : 100d;
+                    ImportProgressPercent = pct;
+                    var scope = totalCount > 1 ? $"{fileName}（{ordinal}/{totalCount}）" : fileName;
+                    ImportProgressText = $"正在导入 {scope} — {pct:0}% · {ModelImportService.FormatSize(bytes)} / {ModelImportService.FormatSize(check.SizeBytes)}";
+                });
+                ImportProgressPercent = 0;
+                ImportProgressText = $"正在导入 {fileName} — 0%";
+                await ModelImportService.CopyAsync(check.SourcePath, check.DestinationPath, progress, token).ConfigureAwait(true);
+                lastImportedName = fileName;
+                Audit("model.imported", $"{Path.GetFileName(check.SourcePath)} -> {check.DestinationPath}");
+            }
         }
-        catch (Exception ex)
+        catch (OperationCanceledException) { canceled = true; }
+        catch (Exception ex) { copyError = ex; }
+        finally
         {
-            SetStatus("导入模型失败：" + ex.Message, true);
-            _ = _dialogs.ShowAsync("导入模型失败", ex.Message, "请确认磁盘空间与目标目录写入权限。",
-                new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) });
+            IsImporting = false;
+            _importCts?.Dispose();
+            _importCts = null;
+            ImportProgressPercent = 0;
+            ImportProgressText = string.Empty;
+        }
+
+        if (copyError is not null)
+        {
+            SetStatus("导入模型失败：" + copyError.Message, true);
+            await ShowImportErrorAsync("导入模型失败", copyError.Message,
+                "请确认磁盘空间与目标目录写入权限；未完成的临时文件已清理。").ConfigureAwait(true);
+            return;
+        }
+        if (lastImportedName is null)
+        {
+            if (canceled) SetStatus("已取消导入");
             return;
         }
 
-        Audit("model.imported", $"{Path.GetFileName(src)} -> {dest}");
-        SetStatus("已导入模型 " + Path.GetFileName(src) + "，正在重新扫描");
-        RefreshAll();
+        await RefreshAllAsync().ConfigureAwait(true);
+        SelectModelFile(lastImportedName);
+        SetStatus(canceled ? $"已取消导入（已完成 {lastImportedName}）" : $"已导入并选择模型 {lastImportedName}");
+    }
+
+    private void SelectModelFile(string fileName)
+    {
+        for (var i = 0; i < _models.Count; i++)
+        {
+            if (!string.Equals(Path.GetFileName(_models[i].Path), fileName, StringComparison.OrdinalIgnoreCase)) continue;
+            SelectedModelIndex = i;
+            return;
+        }
+    }
+
+    private async Task ShowImportErrorAsync(string title, string message, string hint)
+    {
+        await _dialogs.ShowAsync(title, message, hint,
+            new[] { new DialogAction("确定", "ok", ButtonVariant.Danger) }).ConfigureAwait(true);
     }
 
     /// <summary>目录设置：改动写唯一载体 config.json；应用后重新扫描一次让三页一起换目录。</summary>

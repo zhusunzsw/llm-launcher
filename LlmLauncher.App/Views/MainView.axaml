@@ -187,7 +187,7 @@
         <!-- 内容 + 右侧导航栏（准备 / 运行 / 测速 / 监控） -->
         <Grid Grid.Row="1" Grid.Column="1" ClipToBounds="True">
             <!-- 准备页 -->
-            <ScrollViewer IsVisible="{Binding IsPrepareView}"
+            <ScrollViewer x:Name="PrepareScrollViewer" IsVisible="{Binding IsPrepareView}"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalContentAlignment="Stretch">
@@ -287,8 +287,9 @@
                                         </arc:Button>
                                         <arc:Button Variant="Secondary" Size="Small"
                                                     Command="{Binding ImportModelCommand}"
+                                                    IsEnabled="{Binding CanImportModel}"
                                                     AutomationProperties.Name="导入模型"
-                                                    ToolTip.Tip="从本地选择模型文件并复制到模型目录">
+                                                    ToolTip.Tip="从本地选择模型文件复制到模型目录，或把模型文件拖入准备页">
                                             <StackPanel Orientation="Horizontal" Spacing="6">
                                                 <lucide:LucideIcon Kind="ArrowDownToLine" Size="15" />
                                                 <TextBlock Text="导入模型" />
@@ -337,12 +338,32 @@
                                             BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}"
                                             BorderThickness="1"
                                             CornerRadius="10">
-                                        <StackPanel Spacing="6">
-                                            <TextBlock Text="没有匹配模型" Classes="section-title" />
+                                        <StackPanel Spacing="8">
+                                            <TextBlock Text="{Binding EmptyModelTitle}" Classes="section-title" />
                                             <TextBlock Text="{Binding EmptyModelHint}" Classes="secondary" TextWrapping="Wrap" />
+                                            <arc:Button Variant="Secondary" Size="Small" HorizontalAlignment="Left"
+                                                        Content="{Binding EmptyModelActionText}"
+                                                        Command="{Binding EmptyModelActionCommand}"
+                                                        IsVisible="{Binding HasEmptyModelAction}"
+                                                        AutomationProperties.Name="{Binding EmptyModelActionText}" />
                                         </StackPanel>
                                     </Border>
                                 </Grid>
+                                <Border IsVisible="{Binding IsImporting}" Margin="0,10,0,0" Padding="10,8" CornerRadius="8"
+                                        Background="{arc:ArcDesignTokenResource SurfaceMuted}"
+                                        BorderBrush="{arc:ArcDesignTokenResource BorderSubtle}" BorderThickness="1">
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <TextBlock Text="{Binding ImportProgressText}" Classes="meta" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                            <arc:Button Grid.Column="1" Variant="Ghost" Size="Small" Content="取消导入"
+                                                        Command="{Binding CancelImportCommand}"
+                                                        AutomationProperties.Name="取消导入" />
+                                        </Grid>
+                                        <ProgressBar Minimum="0" Maximum="100" Value="{Binding ImportProgressPercent}" Height="6"
+                                                     Foreground="{arc:ArcDesignTokenResource Accent}"
+                                                     Background="{arc:ArcDesignTokenResource SurfaceMuted}" />
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
                         </Border>
 

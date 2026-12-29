@@ -113,6 +113,7 @@ static class Program
             Core.LauncherService.RunSelfTest();
             Core.BenchCli.RunSelfTest();
             Core.DiagnosticsPackage.RunSelfTest();
+        Core.ModelImportService.RunSelfTest();
             Core.SystemSampler.RunSelfTest();
             ViewModels.MonitorViewModel.RunSelfTest();
             Services.CrashLog.RunSelfTest();

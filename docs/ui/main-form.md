@@ -42,7 +42,8 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 - 外层 `Grid ColumnDefinitions="Auto,*" RowDefinitions="68,*,30"`：左列是**通高导航栏**（`RowSpan=3`，顶到标题栏下方、底到窗口底），右列自上而下叠 68 DIP 命令头 / 内容 / 30 DIP 状态栏。
 - 准备页为两列：左侧自上而下是页头（「准备」+「重新扫描」+「目录」）→ 主卡（推理引擎 `arc:Select` + 打开引擎目录与更多引擎操作两个图标动作；模型标题行只保留匹配计数与「打开模型目录 / 导入模型」；模型卡两列）→ 参数档独立一行（`arc:Select` + 元信息 + 「编辑参数」；就地展开的 token 编辑器在其下，当前档全部 token 两列紧凑排布、超长值独占整行）→ 「最近」32 DIP chips + 「固定当前组合」→ 常用组合（仅有固定项时显示）。右侧「启动摘要」卡片：顶部总体状态块 → 服务端点 / 参数档 / 显存预算 → 告警列表（每条为短标题 + 一句原因 + 一个行动链接）→ 可展开的「启动命令与完整路径」→ 底部低强调「环境变量 / 重新导入 .txt」。左侧导航栏「设置」菜单含：目录设置… / 电费设置… / 日志设置… / 打开配置文件 / 配置诊断。
 - 目录就近：页头右端保留「重新扫描」与「目录」（`EditDirectoriesCommand` 开目录设置弹层）；引擎行只有「打开引擎目录」（`OpenEngineDirCommand`）与「更多引擎操作」两个图标动作，后者是 `arc:DropdownMenu`，菜单项「添加引擎… / 编辑当前引擎… / 删除当前引擎…」分别走 `AddEngineCommand` / `EditCurrentEngineCommand` / `DeleteCurrentEngineCommand`；模型标题行保留匹配计数 + 「打开模型目录 / 导入模型」。
-- **空态与首启**：首启向导卡及其专用状态已删除。无引擎、无匹配模型时只显示唯一一张空态卡（简短说明来自 `MainViewModel.cs:EmptyModelHint`），不重复渲染导入/重扫/目录按钮；配置入口仍走页头「目录 / 重新扫描」、引擎「更多引擎操作 → 添加引擎」、模型标题行「打开模型目录 / 导入模型」。
+- **空态与首启**：首启向导卡及其专用状态已删除。无引擎、无匹配模型时只显示唯一一张空态卡（标题/说明/行动按钮来自 `MainViewModel.cs:EmptyModelTitle` / `EmptyModelHint` / `EmptyModelActionText` / `EmptyModelActionCommand`，按分支给出下一步）：无引擎 → 标题「还没有推理引擎」+「添加引擎」；未选引擎 →「未选择推理引擎」无按钮；模型目录未设/不存在 →「未设置模型目录」+「设置目录」；目录为空 →「模型目录为空」+「导入 .<格式> 模型」；目录里只有其他格式模型 →「没有匹配的模型」+ 说明当前引擎需要的格式与已找到的格式 +「导入 .<格式> 模型」；目录有无关文件但无模型 →「没有匹配的模型」+ 无匹配格式说明。页头「目录 / 重新扫描」、模型标题行「打开模型目录 / 导入模型」照常保留。
+- **模型导入**：准备页任意处可接收本地模型文件拖放（`DragDrop.AllowDrop` + `DragOver`/`Drop`，`MainView.axaml.cs:OnPrepareDrop`），拖入与「导入模型」共用 `MainViewModel.ImportModelPathsAsync`：先按当前引擎 `模型格式` 校验扩展名，再校验模型目录、同名文件与磁盘剩余空间（多文件累计），全部通过才开始复制；同一批同名文件直接拒绝。复制先写同目录 `.importing-*` 临时文件再原子改名，进度区显示当前文件/序号、百分比与已复制/总量（150 ms 节流），「取消导入」取消后删除临时文件、不留下半截可选模型；完成后重新扫描并选中最后一个成功导入的模型。运行中、启动中或已有导入进行时 `CanImportModel=false`（拖放拒绝、导入按钮禁用）。
 - **引擎编辑/删除**：编辑保留原配置键，删除只移除引擎节点，不删模型与参数档。
 - **参数档跟着模型走**：换模型就换一整套档位；参数档选择器独立于模型卡之外的一行（220 至 260 DIP），右侧是大小/档位数与「编辑参数」。
 - **模型卡**：两列 `RadioButton.model-card`，标题完整换行显示，不截断；副行只保留 `格式 · 大小 · N 个参数档`（格式与引擎/目录重复的 `.basalt` 只出现一次）；选中态蓝色描边 + 对勾。卡片按模型相对键去重，避免引擎格式或目录造成的重复卡片。
@@ -92,9 +93,9 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | 区 | 控件 | 类型 | 说明 |
 |---|---|---|---|
 | 页头 | `EditDirectoriesCommand` `RefreshCommand` | Button | 「准备」页标题 + 「重新扫描」（后台重读配置并建立新 `CatalogSnapshot`，扫描中保留旧列表，新请求取消旧请求）+ 「目录」（打开三行目录设置弹层） |
-| 空态 | `EmptyModelHint` | Border 卡片 | 无引擎或无匹配模型时只渲染唯一一张空态卡；卡内不重复放导入/扫描/目录按钮，入口在页头与行内 |
+| 空态 | `EmptyModelTitle` `EmptyModelHint` `EmptyModelActionText` | Border 卡片 + Button | 无引擎或无匹配模型时只渲染唯一一张空态卡；标题/说明/行动按钮随「无引擎 / 未选引擎 / 未设目录 / 目录为空 / 格式不匹配」分支变化，按钮走对应命令（添加引擎 / 设置目录 / 导入模型） |
 | ① 引擎 | `EngineChoices` `SelectedEngineIndex` | `arc:Select` + 两个图标按钮 | 引擎下拉（顺序 = `CatalogSnapshot.Engines` 的引擎名序数顺序）；右侧「打开引擎目录」与「更多引擎操作」`arc:DropdownMenu`（添加引擎… / 编辑当前引擎… / 删除当前引擎…） |
-| ② 模型 | `Cards` / `SelectedModelKey` | `RadioButton.model-card` 两列 | 只列**当前引擎格式**的模型，按相对键去重；模型标题行只留匹配计数 + 「打开模型目录」「导入模型」；见 §3.1 |
+| ② 模型 | `Cards` / `SelectedModelKey` | `RadioButton.model-card` 两列 | 只列**当前引擎格式**的模型，按相对键去重；模型标题行只留匹配计数 + 「打开模型目录」「导入模型」；准备页支持拖入本地模型文件导入，复制中显示进度与「取消导入」；见 §3.1 |
 | ③ 参数档 | `Presets` `SelectedPresetIndex` `ParamTierMetaText` | `arc:Select` + Label + Button | 独立一行：参数档下拉 + 大小/档位数 + 「编辑参数 / 收起参数编辑」；规则见 [`../reference/params.md`](../reference/params.md) §1 |
 | ③ 参数编辑 | `IsParamEditorOpen` + `ParamLines` | Border + ItemsControl（`ParameterTokenPanel` 两列） | 就地在参数档行下方展开 token 行编辑器：直接列出当前档全部 token，每项一个等宽输入框（2 列紧凑网格，超过 40 字符的长值如路径独占整行），勾选启用、逐行删除、添加行、恢复默认与保存/取消；`RestoreDefaultParamDraftCommand` 用当前引擎默认参数填充当前档草稿，保存只替换当前档、不删除其他档位；`SaveParamDraftCommand` 拒绝未闭合引号，缺有效 `--host/--port` 时强确认（纯命令行引擎可显式「仍然保存」豁免）；`ParamDraftDiagnosticText` / `ParamDraftPreviewText` 实时显示诊断与草稿命令；切换引擎/模型/参数档前若有未保存草稿，弹「保存 / 放弃 / 取消」确认 |
 | ③ 最近 | `Recents` + `RecentChoice` | 32 DIP Button chips | 位于参数档下方第一行，标签 = 模型短名（去扩展名）· 参数档；`MainViewModel.cs:ResolveRecent` 预检引擎/模型/参数档；失效项禁用并在 `RecentUnavailableText` 一行写原因；`PinFavoriteCommand` 在「最近」标题行；见 §9 |
@@ -129,7 +130,7 @@ Arc 操作台使用准备/运行/测速/监控/测试五档模式：选引擎/�
 | 卡上内容 | 标题 = 模型文件名（完整换行，不截断）；副行 = `格式 · 量化（可空）· 大小 · N 个参数档`；不再重复显示与格式同名的目录 |
 | 数据来源 | `Model.SizeBytes` / `Presets` 来自 `CatalogSnapshot`，卡片构建不额外访问磁盘；模型按 `ConfigService.ModelKey` 去重、引擎按 Name 去重 |
 | 推荐标记 | **不显示**。不再从第一张卡生成 `★ 推荐`，也不保留隐藏字段 |
-| 空态 | 未选引擎或没有匹配格式时只显示唯一一张空态卡「没有匹配模型」+ `EmptyModelHint`，卡内不放按钮；模型组禁用 |
+| 空态 | 未选引擎或没有匹配格式时只显示唯一一张空态卡，标题/说明/行动按钮按分支变化（见 §2 空态与首启）；模型组禁用 |
 | 交互 | 点选/UIA 选中即同步摘要与最近高亮；ToolTip 显示模型完整相对路径与元信息 |
 
 ### 3.2 运行指标带（`MetricsBar`）

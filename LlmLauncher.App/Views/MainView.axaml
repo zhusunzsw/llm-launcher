@@ -194,6 +194,8 @@
                 <Grid x:Name="PrepareLayout"
                       ColumnDefinitions="*,366"
                       RowDefinitions="*"
+                      ColumnSpacing="20"
+                      RowSpacing="16"
                       MinHeight="774"
                       Margin="28,22,28,20">
                     <StackPanel Grid.Column="0" Spacing="16">
